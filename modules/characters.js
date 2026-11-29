@@ -31,6 +31,7 @@
 // No multiplayer, no stock market, no sign-in, no copied content.
 // ============================================================================
 import * as THREE from 'three';
+import { makeBlobShadow } from './world.js';
 
 export const STORAGE_KEY = 'gcc_character';
 
@@ -50,7 +51,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x111116,
     shirt: 0x8a1a1a,
     hairStyle: 'short black hair',
-    triangleEstimate: 1044,
+    triangleEstimate: 1650,
     ability: {
       id: 'driving-focus',
       name: 'Driving Focus',
@@ -70,7 +71,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x1a1216,
     shirt: 0xd95f8e, // pink top under the jacket
     hairStyle: 'long black hair in a ponytail',
-    triangleEstimate: 1104,
+    triangleEstimate: 1700,
     ability: {
       id: 'police-fade',
       name: 'Police Stars Fade Faster',
@@ -125,49 +126,64 @@ function at(mesh, x, y, z) {
 
 function cssHex(hex) { return '#' + hex.toString(16).padStart(6, '0'); }
 
-// Painted human face for the FRONT of the head box (128x128 canvas).
-// Drawn features — big eyes, brows, nose, lips — so the face reads clearly
-// at gameplay distance, where the old tiny 3D eye boxes vanished.
-function faceTexture(def) {
+// Painted human face for the head (512x512 canvas, HD).
+// Drawn in 128-space and scaled up: bigger eyes with iris + highlight,
+// shaped brows, nose shading with highlight, fuller lips, ears hint, hair
+// fringe, soft skin shading — so the face reads clearly at gameplay
+// distance, where the old tiny 3D eye boxes vanished.
+export function faceTexture(def) {
+  const S = 512;
   const c = document.createElement('canvas');
-  c.width = 128; c.height = 128;
+  c.width = S; c.height = S;
   const g = c.getContext('2d');
   const female = def.name === 'sara';
+  const u = S / 128; // all drawing coordinates are in 128-space, scaled up
+  g.scale(u, u);
   g.fillStyle = cssHex(def.skin);
   g.fillRect(0, 0, 128, 128);
-  // Soft cheek shading at the edges.
-  const shade = g.createRadialGradient(64, 64, 30, 64, 64, 90);
+  // Soft cheek shading at the edges + warm cheek tint.
+  let shade = g.createRadialGradient(64, 64, 28, 64, 64, 92);
   shade.addColorStop(0, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(0,0,0,0.18)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.20)');
   g.fillStyle = shade;
   g.fillRect(0, 0, 128, 128);
   // Hair fringe along the top (under the 3D hair cap).
   g.fillStyle = cssHex(def.hair);
-  g.fillRect(0, 0, 128, female ? 16 : 12);
-  // Blush (Sara only).
-  if (female) {
-    g.fillStyle = 'rgba(255,120,150,0.45)';
-    g.beginPath(); g.ellipse(28, 88, 12, 7, 0, 0, Math.PI * 2); g.fill();
-    g.beginPath(); g.ellipse(100, 88, 12, 7, 0, 0, Math.PI * 2); g.fill();
-  }
-  // Eyes — white, iris, pupil, lashes (Sara) / plain (Arslan).
+  g.fillRect(0, 0, 128, female ? 17 : 13);
+  // Hair side strands (frame the face).
+  g.fillRect(0, 0, 7, 52);
+  g.fillRect(121, 0, 7, 52);
+  // Blush (Sara only) + subtle blush for Arslan too, much fainter.
+  g.fillStyle = female ? 'rgba(255,120,150,0.45)' : 'rgba(255,120,120,0.12)';
+  g.beginPath(); g.ellipse(27, 90, 13, 8, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(101, 90, 13, 8, 0, 0, Math.PI * 2); g.fill();
+  // Eyes — white, iris (brown), pupil, glint, upper lid line, lashes (Sara).
   for (const s of [-1, 1]) {
     const ex = 64 + s * 24, ey = 52;
+    // Upper lid shadow line above the eye.
+    g.strokeStyle = 'rgba(0,0,0,0.35)';
+    g.lineWidth = 2;
+    g.beginPath(); g.ellipse(ex, ey - 1, 12, 8, 0, Math.PI, 0); g.stroke();
+    // White.
     g.fillStyle = '#ffffff';
-    g.beginPath(); g.ellipse(ex, ey, female ? 11 : 9, female ? 8 : 6, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(ex, ey, female ? 11.5 : 9.5, female ? 8.5 : 6.5, 0, 0, Math.PI * 2); g.fill();
+    // Iris — brown ring + darker rim.
+    g.fillStyle = '#5a3a1a';
+    g.beginPath(); g.arc(ex, ey, female ? 5.5 : 4.5, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#2a1a12';
-    g.beginPath(); g.arc(ex, ey, female ? 5 : 4, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ex, ey, female ? 4 : 3.2, 0, Math.PI * 2); g.fill();
+    // Pupil + glint.
     g.fillStyle = '#000000';
-    g.beginPath(); g.arc(ex, ey, 2.2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ex, ey, 2.4, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(ex - 1.5, ey - 1.5, 1.2, 0, Math.PI * 2); g.fill();
-    // Brows.
+    g.beginPath(); g.arc(ex - 1.8, ey - 1.8, 1.4, 0, Math.PI * 2); g.fill();
+    // Brows — thicker, shaped.
     g.strokeStyle = cssHex(def.hair);
-    g.lineWidth = female ? 3.5 : 4.5;
+    g.lineWidth = female ? 3.5 : 5;
     g.lineCap = 'round';
     g.beginPath();
-    g.moveTo(ex - 10, ey - 14);
-    g.quadraticCurveTo(ex, ey - (female ? 20 : 17), ex + 10, ey - 13);
+    g.moveTo(ex - 11, ey - 14);
+    g.quadraticCurveTo(ex, ey - (female ? 21 : 18), ex + 11, ey - 13);
     g.stroke();
     // Lashes (Sara only).
     if (female) {
@@ -176,29 +192,40 @@ function faceTexture(def) {
       for (let i = -1; i <= 1; i++) {
         g.beginPath();
         g.moveTo(ex + i * 6, ey - 7);
-        g.lineTo(ex + i * 7, ey - 12);
+        g.lineTo(ex + i * 7.5, ey - 13);
         g.stroke();
       }
     }
   }
-  // Nose — small shadow + highlight down the centre.
+  // Nose — shadow down the centre + bright highlight + nostril hint.
   g.strokeStyle = 'rgba(0,0,0,0.35)';
   g.lineWidth = 2.5;
-  g.beginPath(); g.moveTo(64, 62); g.lineTo(62, 76); g.lineTo(66, 78); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.25)';
-  g.beginPath(); g.ellipse(64, 70, 2, 5, 0, 0, Math.PI * 2); g.fill();
-  // Mouth — Arslan: firm straight line; Sara: fuller pink lips.
+  g.beginPath(); g.moveTo(64, 60); g.lineTo(61.5, 76); g.lineTo(66, 79); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.30)';
+  g.beginPath(); g.ellipse(64, 69, 2.2, 5.5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.beginPath(); g.ellipse(60, 79, 2, 1.4, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(68, 79, 2, 1.4, 0, 0, Math.PI * 2); g.fill();
+  // Mouth — Arslan: firm straight line with a lower-lip shadow;
+  // Sara: fuller pink lips with a centre line + highlight.
   if (female) {
     g.fillStyle = '#e85f8a';
-    g.beginPath(); g.ellipse(64, 98, 11, 5.5, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(64, 99, 12, 6, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#c23a68';
-    g.beginPath(); g.ellipse(64, 98, 9, 2.2, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(64, 99, 10, 2.4, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(64, 96.5, 5, 1.6, 0, 0, Math.PI * 2); g.fill();
   } else {
     g.strokeStyle = '#7a2a20';
-    g.lineWidth = 3;
+    g.lineWidth = 3.2;
     g.lineCap = 'round';
-    g.beginPath(); g.moveTo(54, 98); g.quadraticCurveTo(64, 101, 74, 98); g.stroke();
+    g.beginPath(); g.moveTo(53, 99); g.quadraticCurveTo(64, 102, 75, 99); g.stroke();
+    g.fillStyle = 'rgba(0,0,0,0.18)';
+    g.beginPath(); g.ellipse(64, 104, 8, 2.4, 0, 0, Math.PI * 2); g.fill();
   }
+  // Chin shading.
+  g.fillStyle = 'rgba(0,0,0,0.10)';
+  g.beginPath(); g.ellipse(64, 120, 14, 5, 0, 0, Math.PI * 2); g.fill();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -300,24 +327,25 @@ function buildCharacter(def) {
   const group = new THREE.Group();
   group.name = `player-${def.name}`;
 
-  // --- Legs: thigh pivot at hip (y 0.78, Test 1) -> knee pivot -> shin + shoe
+  // --- Legs: thigh pivot at hip (y 0.82, HD: longer legs for a 1:6
+  // head:body ratio) -> knee pivot -> shin + shoe
   // Sara stands slightly narrower than Arslan (female build).
   const hipX = def.name === 'sara' ? 0.13 : 0.15;
   const legs = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -hipX : hipX;
-    const thigh = limb(group, pants, 0.22, 0.39, 0.24, sx, 0.78, 2);
+    const thigh = limb(group, pants, 0.22, 0.42, 0.24, sx, 0.82, 2);
     const knee = new THREE.Group();
-    knee.position.y = -0.39;
+    knee.position.y = -0.42;
     thigh.pivot.add(knee);
-    const shin = box(0.2, 0.34, 0.22, pants, 2);
-    shin.position.y = -0.17;
+    const shin = box(0.2, 0.36, 0.22, pants, 2);
+    shin.position.y = -0.18;
     knee.add(shin);
     const shoe = box(0.22, 0.1, 0.36, shoeM, 2);
-    shoe.position.set(0, -0.36, 0.05);
+    shoe.position.set(0, -0.38, 0.05);
     knee.add(shoe);
     const sole = box(0.23, 0.03, 0.37, darkM, 1);
-    sole.position.set(0, -0.42, 0.05);
+    sole.position.set(0, -0.44, 0.05);
     knee.add(sole);
     // Trouser pocket detail (counts toward the triangle budget)
     const pocket = box(0.1, 0.12, 0.02, jacketTrim, 1);
@@ -332,7 +360,7 @@ function buildCharacter(def) {
   const chestW = def.name === 'sara' ? 0.54 : 0.62;
   const shoulderX = def.name === 'sara' ? 0.36 : 0.41;
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.y = 0.78;
+  torsoPivot.position.y = 0.82;
   group.add(torsoPivot);
 
   const torso = at(box(chestW, 0.72, 0.34, jacket, 2), 0, 0.36, 0);
@@ -365,33 +393,46 @@ function buildCharacter(def) {
   const headPivot = new THREE.Group();
   headPivot.position.y = 0.78;
   torsoPivot.add(headPivot);
-  // Human face: the FRONT (+z) face of the head box carries a painted face
-  // texture (eyes, brows, nose, lips) — clearly visible in gameplay,
-  // unlike the old tiny 3D eye boxes. Box material order: +x, -x, +y, -y, +z, -z.
+  // HD: round human head — a sphere (r 0.15, ~0.30 m, head:body ≈ 1:6)
+  // with the painted face on a curved front segment that hugs the sphere,
+  // so the face reads from the front and the head reads round from every
+  // side. Segment: phi centred on +z (front), theta covering the face
+  // vertically; the face texture maps across the segment.
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTexture(def), roughness: 0.7 });
-  const head = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.38, 0.34, 2, 2, 2),
-    [skin, skin, hairM, skin, faceMat, hairM]
-  );
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skin);
+  head.scale.y = 1.15;
   head.castShadow = true;
   head.position.set(0, 0.16, 0);
   headPivot.add(head);
-  // Ears only — eyes / brows / nose / mouth now live in the face texture.
+  const facePlate = new THREE.Mesh(
+    new THREE.SphereGeometry(0.157, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
+    faceMat
+  );
+  facePlate.scale.y = 1.15;
+  facePlate.position.set(0, 0.16, 0);
+  headPivot.add(facePlate);
+  // Ears — small spheres now, not boxes.
   for (const s of [-1, 1]) {
-    const ear = at(box(0.04, 0.1, 0.08, skin, 1), s * 0.2, 0.16, 0);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), skin);
+    ear.position.set(s * 0.15, 0.16, 0);
     headPivot.add(ear);
   }
 
-  // --- Hair: Arslan short black; Sara LONG black (down to the shoulders) ---
-  const hairTop = at(box(0.4, 0.14, 0.38, hairM, 2), 0, 0.38, 0);
-  headPivot.add(hairTop);
+  // --- Hair: Arslan short black cap; Sara LONG black (down to shoulders) ---
+  // A sphere-segment cap hugs the round head (ends above the brow line so
+  // the painted brows stay visible); Sara keeps her ponytail + strands.
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM);
+  hairCap.scale.y = 1.15;
+  hairCap.position.set(0, 0.16, 0);
+  headPivot.add(hairCap);
   const hairBack = at(box(0.4, def.name === 'sara' ? 0.55 : 0.3, 0.1, hairM, 1), 0, def.name === 'sara' ? 0.1 : 0.24, -0.19);
   headPivot.add(hairBack);
-  for (const s of [-1, 1]) {
-    const side = at(box(0.06, 0.24, 0.3, hairM, 1), s * 0.19, 0.28, 0);
-    headPivot.add(side);
-    const fringe = at(box(0.1, 0.08, 0.04, hairM, 1), s * 0.08, 0.34, 0.19);
-    headPivot.add(fringe);
+  if (def.name === 'sara') {
+    for (const s of [-1, 1]) {
+      const strand = at(box(0.06, 0.3, 0.08, hairM, 1), s * 0.16, 0.05, 0.12);
+      headPivot.add(strand);
+    }
   }
   let ponytail = null;
   if (def.name === 'sara') {
@@ -427,8 +468,11 @@ function buildCharacter(def) {
     const cuff = box(0.18, 0.05, 0.2, jacketTrim, 1);
     cuff.position.y = -0.29;
     elbow.add(cuff);
-    const hand = box(0.14, 0.12, 0.16, skin, 1);
+    // HD: round hands (spheres), not boxes.
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), skin);
+    hand.scale.set(1, 1.2, 1.1);
     hand.position.y = -0.36;
+    hand.castShadow = true;
     elbow.add(hand);
     arms[side] = { shoulder: upper.pivot, elbow };
   }
@@ -438,10 +482,15 @@ function buildCharacter(def) {
   phone.visible = false;
   group.add(phone);
 
+  // HD: blob contact shadow under the player (stays on the ground when
+  // jumping — its y is countered in update()).
+  const blob = makeBlobShadow(0.5, 0.5, 0.9);
+  group.add(blob);
+
   return {
     group,
     parts: {
-      torsoPivot, headPivot, legs, arms, ponytail, phone,
+      torsoPivot, headPivot, legs, arms, ponytail, phone, blob,
       jacketMat: jacket, pantsMat: pants,
     },
   };
@@ -493,7 +542,7 @@ export function createPlayer(scene, options = {}) {
   function resetPose() {
     const p = parts;
     p.torsoPivot.rotation.set(0, 0, 0);
-    p.torsoPivot.position.y = 0.78;
+    p.torsoPivot.position.y = 0.82;
     p.headPivot.rotation.set(0, 0, 0);
     for (const s of ['L', 'R']) {
       p.legs[s].hip.rotation.set(0, 0, 0);
@@ -581,6 +630,8 @@ export function createPlayer(scene, options = {}) {
       if (state.py <= 0) { state.py = 0; state.vy = 0; }
     }
     group.position.y = state.py;
+    // HD: the blob contact shadow stays on the ground while jumping.
+    if (parts.blob) parts.blob.position.y = 0.02 - state.py;
 
     // --- Procedural animation ---
     const t = state.actionTime;
@@ -607,6 +658,9 @@ export function createPlayer(scene, options = {}) {
         p.arms.L.elbow.rotation.x = -0.25;
         p.arms.R.elbow.rotation.x = -0.25;
         p.torsoPivot.rotation.x = state.action === 'run' ? 0.12 : 0.04;
+        // HD: torso bob + head look while walking/running.
+        p.torsoPivot.position.y = 0.82 + Math.abs(c) * 0.02;
+        p.headPivot.rotation.y = Math.sin(state.walkPhase * 0.5) * 0.08;
         if (p.ponytail) p.ponytail.rotation.x = s * 0.25;
         break;
       }
@@ -636,7 +690,7 @@ export function createPlayer(scene, options = {}) {
       case 'swim': {
         // Beach water: body near-horizontal, paddle arms, flutter kick.
         p.torsoPivot.rotation.x = -1.15;
-        p.torsoPivot.position.y = 0.55;
+        p.torsoPivot.position.y = 0.58;
         const ph = t * 5;
         p.arms.L.shoulder.rotation.x = -1.2 + Math.sin(ph) * 0.7;
         p.arms.R.shoulder.rotation.x = -1.2 + Math.sin(ph + Math.PI) * 0.7;
@@ -652,7 +706,7 @@ export function createPlayer(scene, options = {}) {
       }
       case 'crouch': {
         // Stealth: low, knees bent, arms tucked.
-        p.torsoPivot.position.y = 0.55;
+        p.torsoPivot.position.y = 0.58;
         p.torsoPivot.rotation.x = 0.35;
         p.legs.L.hip.rotation.x = -1.1;
         p.legs.R.hip.rotation.x = -1.1;
@@ -692,7 +746,7 @@ export function createPlayer(scene, options = {}) {
       }
       case 'cover': {
         // Take cover: crouched behind cover, head down, arms braced.
-        p.torsoPivot.position.y = 0.5;
+        p.torsoPivot.position.y = 0.53;
         p.torsoPivot.rotation.x = 0.45;
         p.headPivot.rotation.x = 0.35;
         p.legs.L.hip.rotation.x = -1.3;
@@ -779,45 +833,60 @@ export function createCharacterSelect(container, onSelect) {
   const host = container || document.body;
   const overlay = document.createElement('div');
   overlay.id = 'gcc-character-select';
+  // LANDSCAPE FIX (owner, 29 Nov 2026): the old overlay was a centred flex
+  // box with NO overflow — on a landscape phone (only ~360 px tall) the
+  // Arslan detail text pushed the SELECT button below the screen and the
+  // screen could not scroll at all, so the button was unreachable.
+  // Now: (1) the overlay scrolls (overflow-y:auto + touch-action:pan-y),
+  // (2) the single inner wrapper uses margin:auto, which centres it when
+  // it fits AND lets it scroll from the top when it doesn't (plain
+  // align-items:center clips the top when content overflows),
+  // (3) every size is a vh-based clamp(), so the whole screen — title,
+  // both cards and both SELECT buttons — fits inside one landscape screen
+  // with no scrolling needed, in English and in Urdu.
   overlay.setAttribute('style', [
     'position:fixed', 'inset:0', 'z-index:200', 'display:none',
-    'align-items:center', 'justify-content:center',
+    'overflow-y:auto', 'overscroll-behavior:contain',
+    'touch-action:pan-y', '-webkit-overflow-scrolling:touch',
     'background:rgba(4,5,12,.96)', 'font-family:Arial,Helvetica,sans-serif',
-    'color:#fff', 'text-align:center', 'padding:16px', 'box-sizing:border-box',
+    'color:#fff', 'text-align:center', 'box-sizing:border-box',
   ].join(';'));
 
   const cardStyle = [
-    'flex:1', 'min-width:220px', 'max-width:320px', 'padding:22px 18px',
+    'flex:1', 'min-width:200px', 'max-width:300px',
+    'padding:clamp(8px,2vh,16px) clamp(10px,2vw,16px)',
     'background:rgba(8,8,16,.85)', 'border:2px solid rgba(255,210,122,.55)',
-    'border-radius:18px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
+    'border-radius:16px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
   ].join(';');
   const btnStyle = [
-    'margin-top:16px', 'padding:12px 26px', 'font-size:17px', 'font-weight:bold',
+    'margin-top:clamp(6px,1.8vh,14px)',
+    'padding:clamp(8px,2.2vh,12px) clamp(18px,4vw,26px)',
+    'font-size:clamp(13px,3.4vh,16px)', 'font-weight:bold',
     'letter-spacing:1px', 'color:#201400', 'background:#ffd27a', 'border:none',
-    'border-radius:12px', 'cursor:pointer',
+    'border-radius:12px', 'cursor:pointer', 'touch-action:manipulation',
   ].join(';');
 
   function cardHTML(def, accent) {
     const ability = def.ability;
     return `
       <div style="${cardStyle};border-top:5px solid ${accent}">
-        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:120px;height:150px;border-radius:14px;border:2px solid ${accent}">
-        <div style="font-size:26px;font-weight:bold;margin-top:8px">${def.displayName}</div>
-        <div style="font-size:13px;color:#9fb3c8;margin-top:6px;line-height:1.5">${def.tagline}</div>
-        <div style="font-size:13px;color:#ddd;margin-top:10px">🧥 Black leather jacket<br>💇 ${def.hairStyle}</div>
-        <div style="margin-top:12px;font-size:14px;color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
-        <div style="font-size:13px;color:#ccc;line-height:1.4">${ability.description}</div>
-        <div style="font-size:12px;color:#9fb3c8;margin-top:6px">Unlocks after Mission ${ability.unlockAfterMission}</div>
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(64px,17vh,110px);height:clamp(80px,21vh,138px);border-radius:12px;border:2px solid ${accent}">
+        <div style="font-size:clamp(15px,4.2vh,22px);font-weight:bold;margin-top:clamp(3px,1vh,8px)">${def.displayName}</div>
+        <div style="font-size:clamp(11px,2.9vh,13px);color:#9fb3c8;margin-top:clamp(2px,0.8vh,6px);line-height:1.4">${def.tagline}</div>
+        <div style="font-size:clamp(11px,2.9vh,13px);color:#ddd;margin-top:clamp(4px,1.2vh,10px);line-height:1.4">🧥 Black leather jacket<br>💇 ${def.hairStyle}</div>
+        <div style="margin-top:clamp(4px,1.2vh,12px);font-size:clamp(12px,3.2vh,14px);color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
+        <div style="font-size:clamp(11px,2.9vh,13px);color:#ccc;line-height:1.35">${ability.description}</div>
+        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Unlocks after Mission ${ability.unlockAfterMission}</div>
         <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
       </div>`;
   }
 
   overlay.innerHTML = `
-    <div style="width:100%;max-width:760px">
-      <div style="font-size:30px;font-weight:bold;letter-spacing:2px;color:#ffd27a">GRAND CITY CHASE</div>
-      <div style="font-size:18px;font-weight:bold;margin-top:6px">Choose your character</div>
-      <div style="font-size:13px;color:#9fb3c8;margin-top:4px">اپنا کردار چنیں &nbsp;•&nbsp; You can change outfits later in the shop.</div>
-      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:20px">
+    <div style="margin:auto;width:100%;max-width:780px;padding:8px 12px;box-sizing:border-box">
+      <div style="font-size:clamp(16px,4.5vh,26px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">GRAND CITY CHASE</div>
+      <div style="font-size:clamp(13px,3.6vh,17px);font-weight:bold;margin-top:clamp(2px,0.8vh,6px)">Choose your character</div>
+      <div style="font-size:clamp(11px,3vh,13px);color:#9fb3c8;margin-top:2px">اپنا کردار چنیں &nbsp;•&nbsp; You can change outfits later in the shop.</div>
+      <div style="display:flex;gap:clamp(8px,2vw,16px);justify-content:center;flex-wrap:wrap;margin-top:clamp(6px,1.6vh,14px)">
         ${cardHTML(CHARACTER_DEFS.arslan, '#00e5ff')}
         ${cardHTML(CHARACTER_DEFS.sara, '#ff2d95')}
       </div>

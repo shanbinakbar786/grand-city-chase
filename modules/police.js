@@ -801,11 +801,11 @@ export class AudioSystem {
     this.master.connect(this.ctx.destination);
 
     this.musicBus = this.ctx.createGain();
-    this.musicBus.gain.value = MUSIC_GAIN;
+    this.musicBus.gain.value = (typeof this._musicVol === 'number' ? this._musicVol : 50) / 100 * 0.1;
     this.musicBus.connect(this.master);
 
     this.sfxBus = this.ctx.createGain();
-    this.sfxBus.gain.value = SFX_GAIN;
+    this.sfxBus.gain.value = (typeof this._sfxVol === 'number' ? this._sfxVol : 50) / 100;
     this.sfxBus.connect(this.master);
 
     // Shared white-noise buffer for rain + footsteps.
@@ -831,6 +831,22 @@ export class AudioSystem {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.05);
     }
     return this.muted;
+  }
+
+  /** Music volume 0..100 (Settings slider). Stored before init() too. */
+  setMusicVolume(v) {
+    this._musicVol = Math.max(0, Math.min(100, Number(v) || 0));
+    if (this.musicBus && this.ctx) {
+      this.musicBus.gain.setTargetAtTime(this._musicVol / 100 * 0.1, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  /** Sound-effects volume 0..100 (Settings slider). Stored before init() too. */
+  setSfxVolume(v) {
+    this._sfxVol = Math.max(0, Math.min(100, Number(v) || 0));
+    if (this.sfxBus && this.ctx) {
+      this.sfxBus.gain.setTargetAtTime(this._sfxVol / 100, this.ctx.currentTime, 0.05);
+    }
   }
 
   /* ---- Car engine: oscillator hum, pitch follows speed (0..1) ---- */

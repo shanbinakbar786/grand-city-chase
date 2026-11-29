@@ -173,6 +173,18 @@ export const STRINGS = {
     language: 'Language',
     languageName: 'English',
     graphics: 'Graphics',
+    sound: 'Sound',
+    on: 'On',
+    off: 'Off',
+    music: 'Music',
+    effects: 'Effects',
+    controls: 'Controls',
+    aimAssist: 'Aim assist',
+    autoAccel: 'Auto-accelerate',
+    sensitivity: 'Look sensitivity',
+    resetProgress: 'Reset progress',
+    resetConfirm: 'Delete ALL progress and start over? This cannot be undone.',
+    saved: 'Saved \u2713',
     back: 'BACK',
     start: 'START MISSION',
     locked: 'LOCKED',
@@ -239,6 +251,18 @@ export const STRINGS = {
     language: 'زبان',
     languageName: 'اردو',
     graphics: 'گرافکس',
+    sound: 'آواز',
+    on: 'آن',
+    off: 'بند',
+    music: 'موسیقی',
+    effects: 'اثرات',
+    controls: 'کنٹرول',
+    aimAssist: 'نشانہ مدد',
+    autoAccel: 'خودکار رفتار',
+    sensitivity: 'دیکھنے کی حساسیت',
+    resetProgress: 'پیشرفت ختم کریں',
+    resetConfirm: 'کیا آپ ساری پیشرفت مٹا کر دوبارہ شروع کرنا چاہتے ہیں؟ یہ واپس نہیں ہو سکے گا۔',
+    saved: 'محفوظ \u2713',
     back: 'واپس',
     start: 'مشن شروع کریں',
     locked: 'بند ہے',
@@ -651,6 +675,7 @@ export function defaultSave(character) {
     ownedItems: [],
     playerPosition: { x: 0, y: 0, z: -8 },
     language: currentLanguage,
+    settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: 100,
     savedAt: new Date().toISOString(),
   };
@@ -677,6 +702,15 @@ function normalizeSave(raw) {
         }
       : { x: 0, y: 0, z: -8 },
     language: raw.language === 'ur' ? 'ur' : 'en',
+    settings: (raw.settings && typeof raw.settings === 'object') ? {
+      quality: ['auto', 'low', 'medium', 'high'].includes(raw.settings.quality) ? raw.settings.quality : 'auto',
+      muted: !!raw.settings.muted,
+      musicVol: typeof raw.settings.musicVol === 'number' ? Math.max(0, Math.min(100, raw.settings.musicVol)) : 50,
+      sfxVol: typeof raw.settings.sfxVol === 'number' ? Math.max(0, Math.min(100, raw.settings.sfxVol)) : 50,
+      aimAssist: raw.settings.aimAssist !== false,
+      autoAccel: !!raw.settings.autoAccel,
+      sensitivity: typeof raw.settings.sensitivity === 'number' ? Math.max(0.5, Math.min(2, raw.settings.sensitivity)) : 1,
+    } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
     savedAt: raw.savedAt || new Date().toISOString(),
   };
@@ -687,6 +721,10 @@ export function saveGame(state) {
   save.savedAt = new Date().toISOString();
   try {
     if (typeof localStorage !== 'undefined' && localStorage) {
+      // MOBILE FIRST (item 8): keep a backup of the previous save, so a
+      // bad write never wipes the player's progress.
+      const prev = localStorage.getItem(SAVE_KEY);
+      if (prev) { try { localStorage.setItem(SAVE_KEY + '_backup', prev); } catch (e) {} }
       localStorage.setItem(SAVE_KEY, JSON.stringify(save));
     } else {
       memorySave = save;
@@ -799,7 +837,7 @@ function ensureScreenStyle() {
   const style = document.createElement('style');
   style.id = GCC_STYLE_ID;
   style.textContent = [
-    '.gcc-screen{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);color:#fff;font-family:Arial,Helvetica,sans-serif;padding:16px;box-sizing:border-box}',
+    '.gcc-screen{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);color:#fff;font-family:Arial,Helvetica,sans-serif;padding:16px;box-sizing:border-box;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}',
     '.gcc-logo{font-size:clamp(30px,6vw,58px);font-weight:bold;letter-spacing:4px;color:#ffd27a;text-shadow:0 0 22px rgba(255,210,122,.55),0 2px 8px rgba(0,0,0,.9)}',
     '.gcc-tag{margin-top:10px;font-size:clamp(13px,2vw,17px);color:#cdd6e4}',
     '.gcc-tag-ur{margin-top:6px;font-size:clamp(14px,2vw,18px);color:#9fb3c8}',
@@ -813,7 +851,8 @@ function ensureScreenStyle() {
     '.gcc-btn.gold{background:rgba(255,210,122,.9);color:#201400}',
     '.gcc-btn.small{width:auto;display:inline-block;padding:9px 16px;font-size:15px;margin:6px 4px 0}',
     '.gcc-btn.small.on{background:rgba(255,210,122,.9);color:#201400}',
-    '.gcc-row{margin-top:6px}',
+    '.gcc-row{margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}',
+    '.gcc-slider{flex:1;min-width:140px;accent-color:#ffd27a;cursor:pointer}',
     '.gcc-list{text-align:left;margin:10px 0;font-size:15px;line-height:1.7;color:#e8ecf4}',
     '.gcc-list li{margin-bottom:6px}',
     '.gcc-mission{display:flex;justify-content:space-between;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.12);font-size:15px}',
@@ -921,6 +960,31 @@ export function createMainMenu(container, callbacks) {
   const doneSet = new Set(missionsDone);
   const coins = (save && typeof save.coins === 'number') ? save.coins : 0;
 
+  // MOBILE FIRST (item 14): one settings object, remembered in the save.
+  function readSettings() {
+    const st = ((loadGame() || {}).settings) || {};
+    return {
+      quality: ['auto', 'low', 'medium', 'high'].includes(st.quality) ? st.quality : 'auto',
+      language: currentLanguage,
+      muted: !!st.muted,
+      musicVol: typeof st.musicVol === 'number' ? st.musicVol : 50,
+      sfxVol: typeof st.sfxVol === 'number' ? st.sfxVol : 50,
+      aimAssist: st.aimAssist !== false,
+      autoAccel: !!st.autoAccel,
+      sensitivity: typeof st.sensitivity === 'number' ? st.sensitivity : 1,
+    };
+  }
+  function pushSettings(patch) {
+    const next = { ...readSettings(), ...patch };
+    try {
+      const cur = loadGame() || defaultSave();
+      cur.settings = next;
+      saveGame(cur);
+    } catch (e) {}
+    if (typeof cb.onSettings === 'function') cb.onSettings(next);
+    return next;
+  }
+
   function render(view) {
     clearContainer(container);
     const el = document.createElement('div');
@@ -947,6 +1011,9 @@ export function createMainMenu(container, callbacks) {
         '<div style="margin-top:10px">' + rows + '</div>' +
         '<button class="gcc-btn" data-act="back">' + t('back') + '</button></div>';
     } else if (view === 'settings') {
+      const st = readSettings();
+      const qOn = (q) => (st.quality === q ? ' on' : '');
+      const onOff = (v) => (v ? ' on' : '');
       el.innerHTML =
         '<div class="gcc-panel"><div class="gcc-logo" style="font-size:28px">' + t('settings') + '</div>' +
         '<div class="gcc-h">' + t('language') + '</div>' +
@@ -956,11 +1023,29 @@ export function createMainMenu(container, callbacks) {
         '</div>' +
         '<div class="gcc-h">' + t('graphics') + '</div>' +
         '<div class="gcc-row">' +
-        '<button class="gcc-btn small on" data-quality="auto">Auto</button>' +
-        '<button class="gcc-btn small" data-quality="low">Low</button>' +
-        '<button class="gcc-btn small" data-quality="medium">Medium</button>' +
-        '<button class="gcc-btn small" data-quality="high">High</button>' +
+        '<button class="gcc-btn small' + qOn('auto') + '" data-quality="auto">Auto</button>' +
+        '<button class="gcc-btn small' + qOn('low') + '" data-quality="low">Low</button>' +
+        '<button class="gcc-btn small' + qOn('medium') + '" data-quality="medium">Medium</button>' +
+        '<button class="gcc-btn small' + qOn('high') + '" data-quality="high">High</button>' +
         '</div>' +
+        '<div class="gcc-h">' + t('sound') + '</div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + onOff(!st.muted) + '" data-set="muted" data-val="false">' + t('sound') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(st.muted) + '" data-set="muted" data-val="true">' + t('sound') + ': ' + t('off') + '</button>' +
+        '</div>' +
+        '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('music') + '</span><input type="range" min="0" max="100" value="' + st.musicVol + '" data-slider="musicVol" class="gcc-slider" aria-label="' + t('music') + '"></div>' +
+        '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('effects') + '</span><input type="range" min="0" max="100" value="' + st.sfxVol + '" data-slider="sfxVol" class="gcc-slider" aria-label="' + t('effects') + '"></div>' +
+        '<div class="gcc-h">' + t('controls') + '</div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + onOff(st.aimAssist) + '" data-set="aimAssist" data-val="true">' + t('aimAssist') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.aimAssist) + '" data-set="aimAssist" data-val="false">' + t('aimAssist') + ': ' + t('off') + '</button>' +
+        '</div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + onOff(st.autoAccel) + '" data-set="autoAccel" data-val="true">' + t('autoAccel') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.autoAccel) + '" data-set="autoAccel" data-val="false">' + t('autoAccel') + ': ' + t('off') + '</button>' +
+        '</div>' +
+        '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('sensitivity') + '</span><input type="range" min="0.5" max="2" step="0.1" value="' + st.sensitivity + '" data-slider="sensitivity" class="gcc-slider" aria-label="' + t('sensitivity') + '"></div>' +
+        '<button class="gcc-btn" data-act="reset" style="margin-top:16px;border-color:rgba(255,90,90,.6);color:#ff9a9a">' + t('resetProgress') + '</button>' +
         '<button class="gcc-btn" data-act="back" style="margin-top:18px">' + t('back') + '</button></div>';
     } else {
       const hasSave = !!save;
@@ -969,7 +1054,7 @@ export function createMainMenu(container, callbacks) {
         '<div class="gcc-tag">' + t('tagline') + '</div>' +
         '<div class="gcc-panel" style="margin-top:22px">' +
         '<button class="gcc-btn gold" data-act="play">' + t('play') + '</button>' +
-        '<button class="gcc-btn" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + '</button>' +
+        '<button class="gcc-btn" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/5' : '') + '</button>' +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
         '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +
@@ -993,6 +1078,16 @@ export function createMainMenu(container, callbacks) {
         } else if (act === 'howto') {
           if (typeof cb.onHowToPlay === 'function') cb.onHowToPlay();
           else createHowToPlay(container, () => render('menu'));
+        } else if (act === 'reset') {
+          if (typeof window !== 'undefined' && window.confirm && window.confirm(t('resetConfirm'))) {
+            try {
+              if (typeof localStorage !== 'undefined' && localStorage) {
+                localStorage.removeItem(SAVE_KEY);
+                localStorage.removeItem(SAVE_KEY + '_backup');
+              }
+            } catch (e) {}
+            if (typeof window !== 'undefined' && window.location) window.location.reload();
+          }
         } else if (act === 'back') render('menu');
       });
     });
@@ -1000,16 +1095,30 @@ export function createMainMenu(container, callbacks) {
       btn.addEventListener('click', () => {
         setLanguage(btn.getAttribute('data-lang'));
         if (typeof cb.onLanguage === 'function') cb.onLanguage(currentLanguage);
+        pushSettings({ language: currentLanguage });
         render('settings');
       });
     });
     el.querySelectorAll('[data-quality]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (typeof cb.onSettings === 'function') {
-          cb.onSettings({ quality: btn.getAttribute('data-quality'), language: currentLanguage });
-        }
+        pushSettings({ quality: btn.getAttribute('data-quality') });
         el.querySelectorAll('[data-quality]').forEach((b) => b.classList.remove('on'));
         btn.classList.add('on');
+      });
+    });
+    el.querySelectorAll('[data-set]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-set');
+        const val = btn.getAttribute('data-val') === 'true';
+        pushSettings({ [key]: val });
+        render('settings');
+      });
+    });
+    el.querySelectorAll('[data-slider]').forEach((sl) => {
+      // 'change' (on release) so dragging a slider does not spam saves.
+      sl.addEventListener('change', () => {
+        const key = sl.getAttribute('data-slider');
+        pushSettings({ [key]: parseFloat(sl.value) });
       });
     });
     el.querySelectorAll('[data-mission]').forEach((btn) => {

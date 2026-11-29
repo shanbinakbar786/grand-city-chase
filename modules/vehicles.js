@@ -68,6 +68,8 @@
 // ============================================================================
 
 import * as THREE from 'three';
+import { makeBlobShadow } from './world.js';
+import { CHARACTER_DEFS, faceTexture } from './characters.js';
 
 /* ================= Constants (match Test 1 street) ================= */
 
@@ -194,6 +196,98 @@ export function repaintVehicle(vehicle, color, coins) {
   return createGarage().repaint(vehicle, color, coins);
 }
 
+/* ================= Bike rider =================
+   HD (owner: "the bike design is wrong — the rider must sit on it
+   properly, not float"): a seated human figure — same round head, painted
+   face, hair and jacket as the player — built as a child of the bike's
+   leanGroup, so it leans into turns WITH the bike. Hidden while the bike
+   is parked; enterVehicle() shows it and recolours it to the current
+   character (Arslan/Sara), so the rider always matches the player. */
+
+function buildBikeRider(lean) {
+  const rider = new THREE.Group();
+  rider.visible = false;
+  lean.add(rider);
+  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x0d0d12, roughness: 0.7 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.85 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111116, roughness: 0.8 });
+  const faceMat = new THREE.MeshStandardMaterial({ map: null, roughness: 0.7 });
+  function riderBox(w, h, d, mat, x, y, z) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    rider.add(m);
+    return m;
+  }
+  // Torso — leaning forward over the tank.
+  const torso = riderBox(0.44, 0.52, 0.28, jacketMat, 0, 1.15, -0.32);
+  torso.rotation.x = 0.3;
+  // Head — round sphere + painted face plate + hair cap (same as the player).
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), skinMat);
+  head.scale.y = 1.15;
+  head.position.set(0, 1.5, -0.14);
+  head.castShadow = true;
+  rider.add(head);
+  const facePlate = new THREE.Mesh(
+    new THREE.SphereGeometry(0.137, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
+    faceMat);
+  facePlate.scale.y = 1.15;
+  facePlate.position.set(0, 1.5, -0.14);
+  rider.add(facePlate);
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairMat);
+  hairCap.scale.y = 1.15;
+  hairCap.position.set(0, 1.5, -0.14);
+  rider.add(hairCap);
+  // Sara's ponytail (hidden for Arslan).
+  const ponytail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), hairMat);
+  ponytail.scale.set(0.7, 1.6, 0.7);
+  ponytail.position.set(0, 1.38, -0.28);
+  ponytail.visible = false;
+  rider.add(ponytail);
+  rider.userData.ponytail = ponytail;
+  // A limb is a box stretched from joint A to joint B (quaternion aim).
+  function limbBetween(ax, ay, az, bx, by, bz, w, mat) {
+    const len = Math.hypot(bx - ax, by - ay, bz - az);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, len), mat);
+    m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    m.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(bx - ax, by - ay, bz - az).normalize());
+    m.castShadow = true;
+    rider.add(m);
+    return m;
+  }
+  for (const s of [-1, 1]) {
+    limbBetween(s * 0.24, 1.32, -0.28, s * 0.29, 0.98, 0.82, 0.09, jacketMat); // arm: shoulder → grip
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), skinMat);
+    hand.position.set(s * 0.29, 0.98, 0.82); // hand ON the grip
+    rider.add(hand);
+    limbBetween(s * 0.14, 0.95, -0.35, s * 0.16, 0.62, 0.02, 0.13, pantsMat); // thigh: hip → knee
+    limbBetween(s * 0.16, 0.62, 0.02, s * 0.16, 0.38, -0.18, 0.11, pantsMat); // shin: knee → peg
+    riderBox(0.12, 0.08, 0.26, shoeMat, s * 0.16, 0.36, -0.08); // shoe on the peg
+  }
+  // Recolour to a character (Arslan/Sara) — called on enterVehicle, so the
+  // rider always matches the character the player picked.
+  rider.userData.applyCharacter = (name) => {
+    const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
+    jacketMat.color.set(def.jacket);
+    pantsMat.color.set(def.pants);
+    skinMat.color.set(def.skin);
+    hairMat.color.set(def.hair);
+    shoeMat.color.set(def.shoes);
+    const tex = faceTexture(def);
+    if (faceMat.map) faceMat.map.dispose();
+    faceMat.map = tex;
+    faceMat.needsUpdate = true;
+    ponytail.visible = def.name === 'sara';
+  };
+  rider.userData.applyCharacter('arslan');
+  return rider;
+}
+
 /* ================= Low-poly car builder =================
    Proportions follow the Test 1 red sports car exactly:
    body 1.9 × 0.55 × 4.4, cabin on top, wheels r=0.36 at x ±0.85, z ±1.45.
@@ -205,12 +299,34 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   const wheels = [];
   let wheelRadius = 0.36;
 
-  function addBox(w, h, d, mat, x, y, z, castShadow = true) {
+  function addBox(w, h, d, mat, x, y, z, castShadow = true, rx = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
+    if (rx) m.rotation.x = rx;
     m.castShadow = castShadow;
     group.add(m);
     return m;
+  }
+
+  // HD: wheel-arch bulge — an open half-cylinder shell arching over the
+  // wheel (top half only, so the tyre stays visible from the side).
+  function addArch(x, z, radius) {
+    const arch = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius + 0.08, radius + 0.08, 0.34, 10, 1, true, 0, Math.PI),
+      bodyMat
+    );
+    arch.rotation.z = Math.PI / 2; // cylinder axis -> across the car
+    arch.position.set(x, radius, z);
+    arch.castShadow = true;
+    group.add(arch);
+  }
+
+  // HD: sloped hood (front, leaning down toward the nose) + sloped
+  // windshield (leaning back up to the cabin roof) — the car stops
+  // looking like a shoebox.
+  function addHoodAndShield(hoodY, hoodZ, shieldY, shieldZ) {
+    addBox(1.7, 0.1, 0.9, bodyMat, 0, hoodY, hoodZ, true, -0.21);
+    addBox(1.55, 0.08, 1.0, glassMat, 0, shieldY, shieldZ, true, 0.42);
   }
 
   function addWheel(x, z, radius, front) {
@@ -275,6 +391,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.85, -1.4, 0.34, false);
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
+    addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
+    addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
@@ -286,6 +405,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.85, -1.4, 0.34, false);
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
+    addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
+    addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
@@ -299,14 +421,23 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.85, -1.45, 0.36, false);
     addWheel(0.85, -1.45, 0.36, false);
     addLights(2.17, -2.17, 0.5);
+    addHoodAndShield(0.66, 1.75, 1.0, 0.6);
+    addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
+    addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
   }
 
   if (model === 'bike') {
     // Two-wheeler: both wheels in line, built inside a leanGroup so the
     // bike can lean into turns while riding (see update()).
+    // HD (owner: "the bike design is wrong") — a proper motorcycle: two
+    // round wheels WITH rims, front fender, bigger rounded fuel tank,
+    // exhaust pipe + muffler, mirrors, grips, round headlight, long seat,
+    // and a RIDER sitting on it properly (not floating), leaning with it.
     const lean = new THREE.Group();
     group.add(lean);
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
+    const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8d8de, roughness: 0.15, metalness: 0.9 });
     function bikeBox(w, h, d, mat, x, y, z, castShadow = true) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
@@ -316,13 +447,19 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     }
     function bikeWheel(z, front) {
       const pivot = new THREE.Group();
-      pivot.position.set(0, 0.34, z);
+      pivot.position.set(0, 0.36, z);
       const tyre = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.34, 0.34, 0.14, 14), darkMat,
+        new THREE.CylinderGeometry(0.36, 0.36, 0.16, 16), darkMat,
       );
       tyre.rotation.z = Math.PI / 2; // cylinder axis → across the bike
       tyre.castShadow = true;
       pivot.add(tyre);
+      // Rim disc — a CHILD of the tyre, so it spins with the wheel.
+      const rim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, 0.18, 12), rimMat,
+      );
+      rim.castShadow = true;
+      tyre.add(rim);
       lean.add(pivot);
       wheels.push(tyre);
       if (front) frontPivots.push(pivot);
@@ -330,17 +467,63 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     }
     bikeWheel(0.85, true);   // front wheel (steers)
     bikeWheel(-0.85, false); // rear wheel
+    // Front fender — half-torus arc over the front wheel.
+    const fender = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 12, Math.PI), bodyMat);
+    fender.rotation.y = Math.PI / 2;
+    fender.position.set(0, 0.36, 0.85);
+    fender.castShadow = true;
+    lean.add(fender);
     bikeBox(0.14, 0.14, 1.6, bodyMat, 0, 0.62, 0);          // frame
-    bikeBox(0.36, 0.24, 0.55, bodyMat, 0, 0.78, 0.15);      // fuel tank
-    bikeBox(0.3, 0.1, 0.6, darkMat, 0, 0.8, -0.45);         // seat
-    bikeBox(0.1, 0.5, 0.1, darkMat, 0, 0.68, 0.82);         // front fork
+    bikeBox(0.4, 0.26, 0.6, bodyMat, 0, 0.78, 0.15);        // fuel tank (bigger)
+    // Rounded tank cap — a cylinder lying along the tank top.
+    const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 10), bodyMat);
+    tankCap.rotation.x = Math.PI / 2;
+    tankCap.position.set(0, 0.9, 0.15);
+    tankCap.castShadow = true;
+    lean.add(tankCap);
+    bikeBox(0.32, 0.09, 0.75, darkMat, 0, 0.82, -0.5);      // seat (longer)
+    bikeBox(0.12, 0.5, 0.12, darkMat, 0, 0.68, 0.82);       // front fork
+    // Rear fender — small sloped tail over the rear wheel.
+    const tail = bikeBox(0.3, 0.05, 0.4, bodyMat, 0, 0.62, -0.98);
+    tail.rotation.x = 0.3;
+    // Handlebar + grips + mirrors.
     const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 6), darkMat);
     bars.rotation.z = Math.PI / 2;
     bars.position.set(0, 0.98, 0.82);
     lean.add(bars);
-    bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xfff6c8 }), 0, 0.72, 1.02, false); // headlight
+    for (const s of [-1, 1]) {
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), darkMat);
+      grip.rotation.z = Math.PI / 2;
+      grip.position.set(s * 0.3, 0.98, 0.82);
+      lean.add(grip);
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), darkMat);
+      stalk.position.set(s * 0.3, 1.08, 0.82);
+      stalk.rotation.z = s * -0.3;
+      lean.add(stalk);
+      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.03), chromeMat);
+      mirror.position.set(s * 0.35, 1.17, 0.82);
+      lean.add(mirror);
+    }
+    // Exhaust pipe (right side) + muffler.
+    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 8), chromeMat);
+    exhaust.rotation.x = Math.PI / 2;
+    exhaust.position.set(0.22, 0.35, -0.1);
+    exhaust.castShadow = true;
+    lean.add(exhaust);
+    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.35, 8), chromeMat);
+    muffler.rotation.x = Math.PI / 2;
+    muffler.position.set(0.22, 0.35, -0.62);
+    muffler.castShadow = true;
+    lean.add(muffler);
+    // Round headlight (bigger) + tail light.
+    const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xfff6c8 }));
+    headlight.position.set(0, 0.78, 1.02);
+    lean.add(headlight);
     bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 0.72, -1.02, false); // tail light
-    return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(1.0), leanGroup: lean };
+    // ---- Rider: sits ON the bike, leans with it (child of leanGroup). ----
+    const rider = buildBikeRider(lean);
+    return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
   }
 
   // 'sports' — the Test 1 red sports car, rebuilt 1:1.
@@ -353,6 +536,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   addWheel(-0.85, -1.45, 0.36, false);
   addWheel(0.85, -1.45, 0.36, false);
   addLights(2.72, -2.22, 0.52);
+  addHoodAndShield(0.68, 1.8, 1.05, 0.85);
+  addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
+  addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
   return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.6) };
 }
 
@@ -372,20 +558,28 @@ export function createVehicle(scene, options = {}) {
   const model = def.model;
   const bounds = { ...STREET_BOUNDS, ...(options.bounds || {}) };
 
-  const bodyMat = new THREE.MeshStandardMaterial({
+  // HD: glossy car paint — clearcoat lacquer + sky reflections (only
+  // ~12 cars max use MeshPhysicalMaterial; buildings/trees never do).
+  const bodyMat = new THREE.MeshPhysicalMaterial({
     color: options.color !== undefined ? options.color : def.color,
-    roughness: 0.25, metalness: 0.55,
+    roughness: 0.28, metalness: 0.85,
+    clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.2,
   });
   const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x0a0e1a, roughness: 0.1, metalness: 0.8,
+    color: 0x0a0e1a, roughness: 0.05, metalness: 0.9, envMapIntensity: 1.5,
   });
   const darkMat = new THREE.MeshStandardMaterial({
     color: 0x0c0c10, roughness: 0.8,
   });
 
-  const { group, wheels, frontPivots, wheelRadius, beam, leanGroup } =
+  const { group, wheels, frontPivots, wheelRadius, beam, leanGroup, rider } =
     buildCarMeshes(model, bodyMat, glassMat, darkMat);
   scene.add(group);
+
+  // HD: blob contact shadow under the car/bike (grounds it off the map).
+  const blobSize = model === 'bike' ? [0.5, 1.1]
+    : model === 'truck' ? [1.2, 2.8] : [1.1, 2.3];
+  group.add(makeBlobShadow(blobSize[0], blobSize[1], 0.9));
 
   // --- Driving state (speed in m/s; forward = +sin/+cos of rotY, as in Test 1) ---
   let speed = 0;          // m/s, negative = reversing
@@ -410,6 +604,7 @@ export function createVehicle(scene, options = {}) {
     stats,
     damage: 0,
     drifting: false,
+    rider: rider || null, // bike only — the seated rider (hidden when parked)
 
     get speed() { return speed; },
     get speedKmh() { return Math.abs(speed) * 3.6; },
@@ -579,6 +774,15 @@ export function enterVehicle(player, vehicle) {
   activePlayer = player;
   player.visible = false;
   vehicle.setHeadlights(true);
+  // HD: the bike rider appears, coloured as the current character
+  // (read from storage — the player may have picked Sara after the bike
+  // was built, so recolour on every entry, not at build time).
+  if (vehicle.model === 'bike' && vehicle.rider) {
+    let name = 'arslan';
+    try { name = localStorage.getItem('gcc_character') || 'arslan'; } catch (e) {}
+    if (vehicle.rider.userData.applyCharacter) vehicle.rider.userData.applyCharacter(name);
+    vehicle.rider.visible = true;
+  }
   return vehicle;
 }
 
@@ -602,6 +806,8 @@ export function exitVehicle() {
     player.position.z, STREET_BOUNDS.minZ, STREET_BOUNDS.maxZ);
   player.visible = true;
   vehicle.setHeadlights(false);
+  // HD: the bike rider gets off with the player (hidden while parked).
+  if (vehicle.rider) vehicle.rider.visible = false;
   return player;
 }
 

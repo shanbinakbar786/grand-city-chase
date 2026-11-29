@@ -44,6 +44,7 @@
  *     creates no renderer of its own.
  */
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -68,9 +69,9 @@ const SKY_KEYS = [
   { t: 0.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
   { t: 0.20, sky: 0x0c0e26, sun: 0x9fb4ff, sunI: 0.60, hemi: 0.52, lamps: 1.0, windows: 1.20 },
   { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.50, hemi: 0.40, lamps: 0.7, windows: 0.80 },
-  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.30, hemi: 0.75, lamps: 0.15, windows: 0.25 },
-  { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 1.85, hemi: 1.0, lamps: 0.0, windows: 0.10 },
-  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.45, hemi: 0.85, lamps: 0.10, windows: 0.20 },
+  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.30, hemi: 0.70, lamps: 0.15, windows: 0.25 },
+  { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 1.85, hemi: 0.85, lamps: 0.0, windows: 0.10 },
+  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.45, hemi: 0.80, lamps: 0.10, windows: 0.20 },
   { t: 0.78, sky: 0xff9a3c, sun: 0xff7a30, sunI: 0.90, hemi: 0.50, lamps: 0.45, windows: 0.45 },
   { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.50, hemi: 0.40, lamps: 0.85, windows: 0.80 },
   { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
@@ -91,16 +92,36 @@ function canvasTexture(w, h, draw) {
   return t;
 }
 
-// Building facade: dark base + grid of windows. Gold-lit most, a few
-// neon pink / blue, the rest dark. One texture is shared by many buildings.
+// Building facade: HD 256x512 — coloured base + brick courses, framed
+// windows with sills (some curtained / AC units), ground-floor door +
+// shopfront, roof parapet line. Windows stay in the SAME 6x14 grid as
+// before so the emissive map still lines up with the lit windows.
 function facadeTexture(base, litRatio) {
-  return canvasTexture(128, 256, (g) => {
-    g.fillStyle = base; g.fillRect(0, 0, 128, 256);
-    const cols = 6, rows = 14, ww = 14, hh = 10, gx = 8, gy = 8;
+  return canvasTexture(256, 512, (g) => {
+    g.fillStyle = base; g.fillRect(0, 0, 256, 512);
+    // Brick / concrete texture: faint horizontal courses + noise speckle.
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    for (let y = 12; y < 512; y += 18) g.fillRect(0, y, 256, 1);
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.10)';
+      g.fillRect(Math.random() * 256, Math.random() * 512, 2, 2);
+    }
+    // Roof parapet (top band, darker).
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(0, 0, 256, 10);
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fillRect(0, 10, 256, 2);
+    // Windows: 6 cols x 14 rows, same grid as before (x: 8 + col*19, y: 16 + r*34).
+    const cols = 6, rows = 14, ww = 13, hh = 20, gx = 8, gy = 16;
     for (let r = 0; r < rows; r++) {
       for (let col = 0; col < cols; col++) {
-        const x = gx + col * (ww + 5), y = gy + r * (hh + 6);
+        const x = gx + col * (ww + 6), y = gy + r * (hh + 14);
         const roll = Math.random();
+        // Frame + sill (drawn for every window so the wall reads built).
+        g.fillStyle = 'rgba(0,0,0,0.45)';
+        g.fillRect(x - 2, y - 2, ww + 4, hh + 4);
+        g.fillStyle = 'rgba(255,255,255,0.18)';
+        g.fillRect(x - 2, y + hh + 2, ww + 4, 3); // sill
         if (roll < litRatio) {
           g.fillStyle = ['#ffd27a', '#ffca66', '#ffe9a8'][Math.floor(Math.random() * 3)];
         } else if (roll < litRatio + 0.08) {
@@ -109,42 +130,117 @@ function facadeTexture(base, litRatio) {
           g.fillStyle = '#04050a';
         }
         g.fillRect(x, y, ww, hh);
+        // Window cross bars (mullions) on lit windows.
+        if (roll < litRatio) {
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          g.fillRect(x + ww / 2 - 1, y, 2, hh);
+          g.fillRect(x, y + hh / 2 - 1, ww, 2);
+        }
+        // Occasional curtain (top half lighter) / AC unit (small grey box).
+        if (roll < litRatio && Math.random() < 0.25) {
+          g.fillStyle = 'rgba(255,255,255,0.35)';
+          g.fillRect(x, y, ww, hh * 0.4);
+        } else if (Math.random() < 0.12) {
+          g.fillStyle = '#8a8f96';
+          g.fillRect(x + 2, y + hh - 2, 9, 6);
+        }
       }
     }
+    // Ground floor: door (centre) + shopfront glass (left/right).
+    const gy2 = 512 - 64;
+    g.fillStyle = 'rgba(0,0,0,0.5)';
+    g.fillRect(0, gy2 - 4, 256, 4); // floor band
+    // Shopfront glass left + right.
+    g.fillStyle = '#0e2233';
+    g.fillRect(12, gy2 + 6, 84, 52);
+    g.fillRect(160, gy2 + 6, 84, 52);
+    g.fillStyle = 'rgba(140,220,255,0.25)';
+    g.fillRect(12, gy2 + 6, 84, 10);
+    g.fillRect(160, gy2 + 6, 84, 10);
+    // Door centre.
+    g.fillStyle = '#3a2418';
+    g.fillRect(108, gy2 + 6, 40, 52);
+    g.fillStyle = '#ffd27a';
+    g.fillRect(142, gy2 + 30, 4, 4); // handle
+    g.strokeStyle = 'rgba(255,255,255,0.25)';
+    g.lineWidth = 2;
+    g.strokeRect(108, gy2 + 6, 40, 52);
   });
 }
 
-// Neon sign text (glowing outline + white core), transparent background.
-function signTexture(text, color) {
-  return canvasTexture(256, 96, (g) => {
-    g.clearRect(0, 0, 256, 96);
-    g.font = 'bold 52px Arial';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = color; g.shadowBlur = 30;
-    g.strokeStyle = color; g.lineWidth = 5;
-    g.strokeText(text, 128, 50);
-    g.shadowBlur = 10;
-    g.fillStyle = '#ffffff';
-    g.fillText(text, 128, 50);
-  });
-}
-
-// Road surface: dark asphalt, dashed gold centre line, pale edge lines.
-// Repeated along the road length so one texture serves every road.
-function roadTexture() {
-  const t = canvasTexture(128, 256, (g) => {
-    g.fillStyle = '#12121c'; g.fillRect(0, 0, 128, 256);
-    // faint asphalt noise
-    for (let i = 0; i < 260; i++) {
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.25)';
-      g.fillRect(Math.random() * 128, Math.random() * 256, 2, 2);
+// Neon sign text (glowing outline + white core) on a dark backing plate,
+// 512x192 — readable in daylight too. Optional sub-text under the word.
+function signTexture(text, color, subText = '') {
+  return canvasTexture(512, 192, (g) => {
+    g.clearRect(0, 0, 512, 192);
+    // Dark backing plate so the sign reads in daylight too.
+    g.fillStyle = 'rgba(4,5,12,0.82)';
+    const r = 18;
+    g.beginPath();
+    g.moveTo(r, 0); g.lineTo(512 - r, 0); g.quadraticCurveTo(512, 0, 512, r);
+    g.lineTo(512, 192 - r); g.quadraticCurveTo(512, 192, 512 - r, 192);
+    g.lineTo(r, 192); g.quadraticCurveTo(0, 192, 0, 192 - r);
+    g.lineTo(0, r); g.quadraticCurveTo(0, 0, r, 0);
+    g.closePath(); g.fill();
+    g.strokeStyle = color; g.lineWidth = 3;
+    g.stroke();
+    // Main word (auto-shrink so long names still fit).
+    let size = 104;
+    g.font = `bold ${size}px Arial`;
+    while (g.measureText(text).width > 470 && size > 40) {
+      size -= 6;
+      g.font = `bold ${size}px Arial`;
     }
-    // edge lines
-    g.fillStyle = '#555566';
-    g.fillRect(4, 0, 3, 256); g.fillRect(121, 0, 3, 256);
-    // dashed centre line
-    g.fillStyle = '#9a7b24';
-    g.fillRect(62, 10, 4, 90); g.fillRect(62, 150, 4, 90);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = color; g.shadowBlur = 34;
+    g.strokeStyle = color; g.lineWidth = 6;
+    g.strokeText(text, 256, subText ? 82 : 98);
+    g.shadowBlur = 12;
+    g.fillStyle = '#ffffff';
+    g.fillText(text, 256, subText ? 82 : 98);
+    // Sub-text (e.g. "OPEN 24 HRS").
+    if (subText) {
+      g.shadowBlur = 0;
+      g.font = 'bold 30px Arial';
+      g.fillStyle = color;
+      g.fillText(subText, 256, 152);
+    }
+  });
+}
+
+// Road surface: HD 512x512 tile — lighter asphalt (reads sunlit by day),
+// noise + worn patches, white edge lines, double yellow centre, a lane
+// arrow. Repeated along the road length so one texture serves every road.
+// (No baked stop line — stop lines are geometry at the crossings, so they
+// don't repeat every tile.)
+function roadTexture() {
+  const t = canvasTexture(512, 512, (g) => {
+    g.fillStyle = '#26262f'; g.fillRect(0, 0, 512, 512);
+    // Asphalt noise + worn patches.
+    for (let i = 0; i < 2600; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.28)';
+      g.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    }
+    for (let i = 0; i < 7; i++) { // darker worn patches
+      g.fillStyle = 'rgba(0,0,0,0.18)';
+      g.beginPath();
+      g.ellipse(Math.random() * 512, Math.random() * 512, 30 + Math.random() * 50, 14 + Math.random() * 22, Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Edge lines (white, slightly worn).
+    g.fillStyle = '#c8c8c8';
+    g.fillRect(14, 0, 7, 512);
+    g.fillRect(491, 0, 7, 512);
+    // Centre: double yellow line.
+    g.fillStyle = '#c9a227';
+    g.fillRect(246, 0, 6, 512);
+    g.fillRect(260, 0, 6, 512);
+    // Lane arrow (points along +v, repeats every tile — reads as a lane).
+    g.fillStyle = 'rgba(255,255,255,0.75)';
+    g.beginPath();
+    g.moveTo(256, 120); g.lineTo(236, 168); g.lineTo(248, 168);
+    g.lineTo(248, 210); g.lineTo(264, 210); g.lineTo(264, 168); g.lineTo(276, 168);
+    g.closePath(); g.fill();
   });
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
@@ -189,6 +285,166 @@ function rainStreakTexture() {
     g.fillStyle = grad;
     g.fillRect(6, 0, 4, 64);
   });
+}
+
+// Glass curtain wall: dark glass + sky-reflection gradient + mullion grid.
+function glassTexture() {
+  return canvasTexture(256, 128, (g) => {
+    g.fillStyle = '#0a1420'; g.fillRect(0, 0, 256, 128);
+    const grad = g.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, 'rgba(140,200,255,0.35)');
+    grad.addColorStop(0.5, 'rgba(140,200,255,0.08)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.25)');
+    g.fillStyle = grad; g.fillRect(0, 0, 256, 128);
+    // Mullion grid (frames).
+    g.fillStyle = 'rgba(200,210,220,0.85)';
+    for (let x = 0; x <= 256; x += 32) g.fillRect(x, 0, 3, 128);
+    for (let y = 0; y <= 128; y += 32) g.fillRect(0, y, 256, 3);
+  });
+}
+
+// Sidewalk concrete: light grey slabs + speckle (tiled along sidewalks).
+function sidewalkTexture() {
+  const t = canvasTexture(256, 256, (g) => {
+    g.fillStyle = '#2e2e38'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let y = 0; y <= 256; y += 64) g.fillRect(0, y, 256, 2);
+    for (let x = 0; x <= 256; x += 64) g.fillRect(x, 0, 2, 256);
+    for (let i = 0; i < 300; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.20)';
+      g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+  });
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// NPC face — 128x128, painted on the front of the NPC head.
+// Three variants: 'male' | 'female' | 'elder' (moustache / glasses).
+// skinHex (number) keeps the face plate the same tone as the head sphere.
+function npcFaceTexture(variant = 'male', skinHex) {
+  return canvasTexture(128, 128, (g) => {
+    const skin = skinHex !== undefined
+      ? '#' + skinHex.toString(16).padStart(6, '0')
+      : ['#c98d64', '#d9a077', '#8a5a3b'][Math.floor(Math.random() * 3)];
+    g.fillStyle = skin;
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(0,0,0,0.15)';
+    g.beginPath(); g.ellipse(64, 118, 16, 6, 0, 0, Math.PI * 2); g.fill();
+    // Hair cap.
+    g.fillStyle = variant === 'elder' ? '#dddddd' : '#1a1a1a';
+    g.fillRect(0, 0, 128, variant === 'female' ? 20 : 14);
+    if (variant === 'female') { g.fillRect(0, 0, 8, 60); g.fillRect(120, 0, 8, 60); }
+    // Eyes.
+    for (const s of [-1, 1]) {
+      const ex = 64 + s * 23, ey = 54;
+      g.fillStyle = '#ffffff';
+      g.beginPath(); g.ellipse(ex, ey, 8, 6, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#2a1a12';
+      g.beginPath(); g.arc(ex, ey, 3.6, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#1a1a1a';
+      g.lineWidth = 3;
+      g.beginPath(); g.moveTo(ex - 9, ey - 12); g.quadraticCurveTo(ex, ey - 16, ex + 9, ey - 11); g.stroke();
+    }
+    // Glasses (elder).
+    if (variant === 'elder') {
+      g.strokeStyle = '#222222'; g.lineWidth = 2.5;
+      for (const s of [-1, 1]) {
+        g.beginPath(); g.arc(64 + s * 23, 54, 11, 0, Math.PI * 2); g.stroke();
+      }
+      g.beginPath(); g.moveTo(52, 54); g.lineTo(76, 54); g.stroke();
+    }
+    // Nose + mouth.
+    g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(64, 62); g.lineTo(62, 75); g.stroke();
+    if (variant === 'elder') { // moustache
+      g.fillStyle = '#dddddd';
+      g.beginPath(); g.ellipse(64, 92, 13, 4, 0, 0, Math.PI * 2); g.fill();
+    }
+    g.strokeStyle = variant === 'female' ? '#c23a68' : '#7a2a20';
+    g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(56, 100); g.quadraticCurveTo(64, 103, 72, 100); g.stroke();
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared HD helpers (also used by characters.js / vehicles.js)        */
+/* ------------------------------------------------------------------ */
+
+// Blob contact shadow (cheap, always-on): a dark radial disc that grounds
+// an object even where the real shadow map doesn't reach. One shared texture.
+let _blobTex = null;
+export function blobShadowTexture() {
+  if (_blobTex) return _blobTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
+  grad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  _blobTex = new THREE.CanvasTexture(c);
+  return _blobTex;
+}
+
+export function makeBlobShadow(radiusX = 1, radiusZ = 1, opacity = 1) {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(radiusX * 2, radiusZ * 2),
+    new THREE.MeshBasicMaterial({
+      map: blobShadowTexture(),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    })
+  );
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.02;
+  return m;
+}
+
+// Procedural sky environment (one-time, ~50 ms each): a vertical gradient
+// sky baked into a PMREM env map, so every MeshStandard/Physical material
+// gets soft realistic reflections. No HDR file, no download — drawn on a
+// canvas, converted in memory. GTA research §6: bake a STATIC env map per
+// time-of-day (day + night) instead of updating it live — the day env is a
+// bright blue sky with a hot sun blob; the night env is a dark blue sky
+// with a dim moon, so night materials are not lit by a day sky.
+export function makeEnvironment(renderer, scene, night = false) {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 32;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 32);
+  if (night) {
+    grad.addColorStop(0.0, '#070912'); // zenith — near-black blue
+    grad.addColorStop(0.45, '#141a2e'); // horizon — dim blue
+    grad.addColorStop(0.52, '#2a2a3a'); // faint moon band
+    grad.addColorStop(0.58, '#0c0a10'); // ground haze
+    grad.addColorStop(1.0, '#050408'); // dark ground
+  } else {
+    grad.addColorStop(0.0, '#3a6ab0'); // zenith blue
+    grad.addColorStop(0.45, '#7ec3f2'); // horizon blue
+    grad.addColorStop(0.52, '#ffd9a0'); // warm sun band
+    grad.addColorStop(0.58, '#5a4a3a'); // ground haze
+    grad.addColorStop(1.0, '#14100c'); // dark ground
+  }
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 32);
+  // Bright sun blob by day (glossy paint gets a hot highlight); dim moon
+  // blob by night.
+  g.fillStyle = night ? 'rgba(200,210,255,0.5)' : 'rgba(255,244,200,0.95)';
+  g.beginPath(); g.arc(48, 13, 3.5, 0, Math.PI * 2); g.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromEquirectangular(tex);
+  scene.environment = envRT.texture;
+  tex.dispose();
+  pmrem.dispose();
+  return envRT.texture;
 }
 
 /* ------------------------------------------------------------------ */
@@ -238,6 +494,68 @@ export function createWorld(scene, opts = {}) {
   group.name = 'GrandCity';
   scene.add(group);
 
+  /* ---------- Merge buckets (HD/FPS round, owner order 29 Nov 2026) ----------
+     Static geometry is merged per shared material so the renderer draws
+     ~100 meshes instead of ~1,700 — the main lever that takes FPS from 20
+     to 30–60. Rules: only STATIC meshes go in (nothing that moves or
+     animates per-frame: no player, cars, NPCs, guards, police, neon signs,
+     clouds, rain, water). A bucket is one material; every geometry in it
+     must have the same attributes (position/normal/uv) and the same
+     indexed-ness (boxes/cylinders/spheres/planes/cones are indexed;
+     icosahedrons are NOT — they only ever share a bucket with each other).
+     Shared animated materials (lamp heads, pools, facades) still work on
+     merged meshes because the animation is on the material, not the mesh.
+     bucketAdd clones the geometry and bakes the matrix into it. */
+  const mergeBuckets = new Map(); // material -> { geos, castShadow, receiveShadow }
+  function bucketAdd(material, geometry, matrix, opts = {}) {
+    let b = mergeBuckets.get(material);
+    if (!b) {
+      b = { geos: [], castShadow: false, receiveShadow: false };
+      mergeBuckets.set(material, b);
+    }
+    const g = geometry.clone();
+    g.applyMatrix4(matrix);
+    b.geos.push(g);
+    if (opts.castShadow) b.castShadow = true;
+    if (opts.receiveShadow) b.receiveShadow = true;
+  }
+  const _v3 = new THREE.Vector3();
+  const _q4 = new THREE.Quaternion();
+  const _e3 = new THREE.Euler();
+  function xform(x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
+    _e3.set(rx, ry, rz);
+    _q4.setFromEuler(_e3);
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), _q4.clone(), new THREE.Vector3(sx, sy, sz));
+  }
+  // Group transform (translate + rotY + uniform scale) composed with a
+  // local transform — for parts built inside a rotated/scaled group
+  // (houses, benches, carts, parked cars, traffic lights, street trees).
+  function place(gx, gz, gry, gs, lx, ly, lz, lry = 0, sx = 1, sy = 1, sz = 1, lrx = 0, lrz = 0) {
+    const g = new THREE.Matrix4().compose(
+      new THREE.Vector3(gx, 0, gz),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, gry, 0)),
+      new THREE.Vector3(gs, gs, gs));
+    _e3.set(lrx, lry, lrz);
+    _q4.setFromEuler(_e3);
+    const l = new THREE.Matrix4().compose(
+      new THREE.Vector3(lx, ly, lz), _q4.clone(), new THREE.Vector3(sx, sy, sz));
+    return g.multiply(l);
+  }
+  function flushMerges() {
+    for (const [material, b] of mergeBuckets) {
+      if (!b.geos.length) continue;
+      const merged = mergeGeometries(b.geos, false);
+      if (!merged) continue; // mixed indexed/non-indexed — skip, don't break
+      const mesh = new THREE.Mesh(merged, material);
+      mesh.castShadow = b.castShadow;
+      mesh.receiveShadow = b.receiveShadow;
+      group.add(mesh);
+      for (const g of b.geos) g.dispose();
+    }
+    mergeBuckets.clear();
+  }
+
   /* ---------- Sky, fog, lights (ONE shadow light only) ---------- */
   scene.background = new THREE.Color(0x05060f);
   if (scene.fog && scene.fog.isFogExp2) {
@@ -247,20 +565,51 @@ export function createWorld(scene, opts = {}) {
     scene.fog = new THREE.FogExp2(0x05060f, 0.007);
   }
 
-  const hemi = new THREE.HemisphereLight(0x3a4a7a, 0x140a18, 0.25);
+  // HD: cooler blue sky fill so the lit side is warm and the shaded side
+  // is cool blue — that warm/cool contrast is what the eye uses to read
+  // 3D volume. Hemi intensity is lower by day (0.85 at noon) so the
+  // sun's far side reads darker against the lit side.
+  const hemi = new THREE.HemisphereLight(0x4a6a9a, 0x140a18, 0.25);
   group.add(hemi);
+
+  // HD: faint cool fill light from the opposite side (no shadows) so
+  // shadowed faces are never pure black.
+  const fillLight = new THREE.DirectionalLight(0x8fb0ff, 0.25);
+  fillLight.position.set(-60, 40, -60);
+  group.add(fillLight);
+  group.add(fillLight.target);
 
   // THE single shadow-casting light. Sun by day, moon by night — same light,
   // colour / intensity / position lerped by the day/night cycle.
   const sunMoon = new THREE.DirectionalLight(0x8fa8ff, 0.35);
   sunMoon.castShadow = true;
   sunMoon.shadow.mapSize.set(opts.shadowMapSize || 2048, opts.shadowMapSize || 2048);
-  sunMoon.shadow.camera.left = -120; sunMoon.shadow.camera.right = 120;
-  sunMoon.shadow.camera.top = 120; sunMoon.shadow.camera.bottom = -120;
+  // HD: tight ±60 m frustum that FOLLOWS the player (setFocus) — ~17 px
+  // per metre instead of ~8.5, and shadows exist everywhere on the map.
+  sunMoon.shadow.camera.left = -60; sunMoon.shadow.camera.right = 60;
+  sunMoon.shadow.camera.top = 60; sunMoon.shadow.camera.bottom = -60;
   sunMoon.shadow.camera.near = 1; sunMoon.shadow.camera.far = 320;
   sunMoon.shadow.bias = -0.002;
   group.add(sunMoon);
   group.add(sunMoon.target);
+
+  // Shadow focus: the player position the shadow frustum follows.
+  // Snapped to whole texels so the shadows don't shimmer while moving.
+  let focusX = 0, focusZ = 0;
+  function setFocus(x, z) { focusX = x || 0; focusZ = z || 0; }
+  function setShadowSize(n) {
+    const s = [512, 1024, 2048].includes(n) ? n : 2048;
+    if (sunMoon.shadow.mapSize.x !== s) {
+      sunMoon.shadow.mapSize.set(s, s);
+      if (sunMoon.shadow.map) { sunMoon.shadow.map.dispose(); sunMoon.shadow.map = null; }
+    }
+  }
+  // MOBILE FIRST (item 9): Low quality turns the real shadow map OFF —
+  // the biggest single GPU saving on a cheap phone (blob shadows stay).
+  function setShadowsEnabled(on) {
+    sunMoon.castShadow = !!on;
+    if (!on && sunMoon.shadow.map) { sunMoon.shadow.map.dispose(); sunMoon.shadow.map = null; }
+  }
 
   // A few small accent lights (NO shadows) for the neon mood, as in Test 1.
   const accentLights = [];
@@ -329,12 +678,13 @@ export function createWorld(scene, opts = {}) {
   }
 
   /* ---------- Shared materials / geometries ---------- */
-  // DAY VIEW: two lighter facades so buildings read as coloured buildings
-  // in daylight (GTA-5 day), not just dark night towers.
-  const facadeMats = ['#0b0b16', '#101024', '#14101c', '#46506e', '#6e5646'].map((base, i) => {
+  // HD DAY VIEW: lighter coloured facades so buildings read as coloured
+  // buildings in daylight (GTA-5 day), not black towers — the HD facade
+  // texture adds brick, frames, sills and a ground-floor shopfront.
+  const facadeMats = ['#2e3348', '#33344a', '#3a3040', '#46506e', '#6e5646', '#7a4a3a', '#8a7a5a'].map((base, i) => {
     // ONE texture instance shared as both map and emissiveMap, so the
     // gold-lit windows in the emissive map line up with the facade.
-    const tex = facadeTexture(base, [0.42, 0.38, 0.45, 0.30, 0.28][i]);
+    const tex = facadeTexture(base, [0.42, 0.38, 0.45, 0.30, 0.28, 0.35, 0.32][i]);
     return new THREE.MeshStandardMaterial({
       map: tex, emissiveMap: tex,
       emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.85,
@@ -362,16 +712,31 @@ export function createWorld(scene, opts = {}) {
   const roadMats = []; // wet-road look lerps these
   function roadMaterial() {
     const m = new THREE.MeshStandardMaterial({
-      map: roadTex, roughness: 0.35, metalness: 0.15,
+      map: roadTex, roughness: 0.9, metalness: 0.05,
     });
     roadMats.push(m);
     return m;
   }
 
+  // HD: procedural environment map (one-time PMREM sky) so standard /
+  // physical materials get soft realistic reflections. Only when the
+  // caller passes its renderer (the browser does; headless tests skip it).
+  // Two baked envs (day + night) — applyTimeOfDay swaps them at dusk/dawn.
+  let dayEnv = null, nightEnv = null;
+  if (opts.renderer) {
+    try {
+      dayEnv = makeEnvironment(opts.renderer, scene, false);
+      nightEnv = makeEnvironment(opts.renderer, scene, true);
+      scene.environment = dayEnv; // start on the day env
+    } catch (e) { /* keep going without env */ }
+  }
+
   /* ---------- Ground + district ground pads ---------- */
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(460, 460),
-    new THREE.MeshStandardMaterial({ color: 0x0a0a12, roughness: 0.95 })
+    // HD: lighter ground so the day view doesn't read as a black void
+    // between the roads.
+    new THREE.MeshStandardMaterial({ color: 0x181822, roughness: 0.95 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -398,7 +763,7 @@ export function createWorld(scene, opts = {}) {
     const tex = roadTex.clone();
     tex.needsUpdate = true;
     tex.repeat.set(1, Math.max(1, Math.round(length / 14)));
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.15 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.05 });
     roadMats.push(mat);
     const road = new THREE.Mesh(new THREE.PlaneGeometry(width, length), mat);
     road.rotation.x = -Math.PI / 2;
@@ -417,29 +782,46 @@ export function createWorld(scene, opts = {}) {
   addRoad(130, 0, 10, 60, true);
   addRoad(-125, 0, 8, 60, true);
 
-  // Sidewalks along both avenues.
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x1c1c26, roughness: 0.9 });
+  // Sidewalks along both avenues (HD: concrete slab texture, tiled).
+  const sidewalkTex = sidewalkTexture();
+  sidewalkTex.repeat.set(1, 28);
+  const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.95 });
+  const sidewalkGeo = new THREE.PlaneGeometry(3, 400);
   function addSidewalk(cx, cz, w, len, vertical) {
-    const sw = new THREE.Mesh(new THREE.PlaneGeometry(w, len), sidewalkMat);
-    sw.rotation.x = -Math.PI / 2;
-    sw.rotation.z = vertical ? 0 : Math.PI / 2;
-    sw.position.set(cx, 0.015, cz);
-    sw.receiveShadow = true;
-    group.add(sw);
+    // Merged: all 4 sidewalks share one geometry + material → 1 mesh.
+    bucketAdd(sidewalkMat, sidewalkGeo,
+      xform(cx, 0.015, cz, 0, 1, 1, 1, -Math.PI / 2, vertical ? 0 : Math.PI / 2),
+      { receiveShadow: true });
   }
   addSidewalk(-6.5, 0, 3, 400, true); addSidewalk(6.5, 0, 3, 400, true);
   addSidewalk(0, -6.5, 3, 400, false); addSidewalk(0, 6.5, 3, 400, false);
 
+  // HD: curbs — a low concrete edge along each sidewalk facing the road.
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0x55555e, roughness: 0.95 });
+  const curbGeo = new THREE.BoxGeometry(0.3, 0.15, 400);
+  function addCurb(cx, cz, w, len, vertical) {
+    // Merged: all 4 curbs → 1 mesh.
+    bucketAdd(curbMat, curbGeo, xform(cx, 0.075, cz, vertical ? 0 : Math.PI / 2),
+      { castShadow: true, receiveShadow: true });
+  }
+  addCurb(-5.1, 0, 0.3, 400, true); addCurb(5.1, 0, 0.3, 400, true);
+  addCurb(0, -5.1, 0.3, 400, false); addCurb(0, 5.1, 0.3, 400, false);
+
   // Crosswalk stripes at the main junctions.
   const stripeMat = new THREE.MeshBasicMaterial({ color: 0xbbbbbb });
   const stripeGeo = new THREE.BoxGeometry(0.65, 0.02, 3.2);
+  const stopLineXGeo = new THREE.BoxGeometry(9, 0.02, 0.6);
+  const stopLineZGeo = new THREE.BoxGeometry(0.6, 0.02, 9);
   function crosswalk(cx, cz, alongX) {
+    // Merged: all stripes + stop lines share stripeMat → 1 mesh total.
     for (let i = -4; i <= 4; i++) {
-      const s = new THREE.Mesh(stripeGeo, stripeMat);
-      s.position.set(cx + (alongX ? i * 1.1 : 0), 0.03, cz + (alongX ? 0 : i * 1.1));
-      if (!alongX) s.rotation.y = Math.PI / 2;
-      group.add(s);
+      bucketAdd(stripeMat, stripeGeo,
+        xform(cx + (alongX ? i * 1.1 : 0), 0.03, cz + (alongX ? 0 : i * 1.1),
+          alongX ? 0 : Math.PI / 2));
     }
+    // HD: stop line (white bar) just before the crossing, on the approach.
+    bucketAdd(stripeMat, alongX ? stopLineXGeo : stopLineZGeo,
+      xform(cx + (alongX ? 0 : 6.5), 0.03, cz + (alongX ? 6.5 : 0)));
   }
   crosswalk(0, 0, true); crosswalk(0, 0, false);
   crosswalk(0, 100, true); crosswalk(0, -100, true);
@@ -447,8 +829,8 @@ export function createWorld(scene, opts = {}) {
 
   /* ---------- Neon signs ---------- */
   const neonSignMats = []; // flickered subtly at night
-  function addSign(text, color, x, y, z, rotY, w = 3.4) {
-    const tex = signTexture(text, color);
+  function addSign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
+    const tex = signTexture(text, color, subText);
     const mat = new THREE.MeshBasicMaterial({
       map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false,
     });
@@ -461,7 +843,8 @@ export function createWorld(scene, opts = {}) {
   }
 
   /* ---------- Buildings ---------- */
-  const buildingMeshes = []; // exposed indirectly via minimap-friendly data if needed
+  // HD: roof-cap material shared by every building cap (see addBuilding).
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.9 });
   let signIdx = 0;
   const shopSigns = [
     { t: 'MART', c: '#ff2d95' }, { t: 'CAFE', c: '#00e5ff' },
@@ -471,12 +854,15 @@ export function createWorld(scene, opts = {}) {
   ];
 
   function addBuilding(x, z, w, h, d, mat, sign) {
-    const b = new THREE.Mesh(boxGeo, mat || pick(facadeMats));
-    b.scale.set(w, h, d);
-    b.position.set(x, h / 2, z);
-    b.castShadow = true; b.receiveShadow = true;
-    group.add(b);
-    buildingMeshes.push(b);
+    // Merged: the box goes in its facade bucket, the roof cap in capMat.
+    // HD (owner: "buildings look like rockets"): EVERY building gets a flat
+    // parapet cap slab — it breaks the tall plain slab silhouette and reads
+    // as a finished building, not a rocket.
+    const m = mat || pick(facadeMats);
+    bucketAdd(m, boxGeo, xform(x, h / 2, z, 0, w, h, d),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 0.6, 0.5, d + 0.6),
+      { castShadow: true });
     if (sign) {
       // face: '-x' faces the NS avenue from the east side, '+x' from the west,
       // '-z' / '+z' face the EW avenue.
@@ -486,7 +872,6 @@ export function createWorld(scene, opts = {}) {
       const rotY = face === '-x' ? -Math.PI / 2 : face === '+x' ? Math.PI / 2 : face === '-z' ? Math.PI : 0;
       addSign(sign.text, sign.color, sx, sign.y || rand(3.6, 7), sz, rotY, sign.w || 3.4);
     }
-    return b;
   }
 
   function nextShopSign() {
@@ -496,7 +881,8 @@ export function createWorld(scene, opts = {}) {
   /* ----- Downtown (start) — tall gold-lit towers along the Test 1 street ----- */
   for (let z = -56; z <= 56; z += 14) {
     for (const side of [-1, 1]) {
-      const w = rand(9, 13), h = rand(8, 25), d = rand(10, 13);
+      // HD: heights capped (was 8–25) and varied — no uniform black towers.
+      const w = rand(9, 13), h = rand(7, 20), d = rand(10, 13);
       const shop = nextShopSign();
       addBuilding(
         side * (9 + w / 2), z + rand(-1.5, 1.5), w, h, d, null,
@@ -509,22 +895,46 @@ export function createWorld(scene, opts = {}) {
   // Second row of taller towers behind the street frontage.
   for (let z = -49; z <= 49; z += 14) {
     for (const side of [-1, 1]) {
-      addBuilding(side * rand(26, 34), z + rand(-2, 2), rand(10, 14), rand(18, 34), rand(10, 14));
+      addBuilding(side * rand(26, 34), z + rand(-2, 2), rand(10, 14), rand(14, 28), rand(10, 14));
     }
   }
   // Landmark tower at the downtown corner.
-  addBuilding(-24, -24, 16, 38, 16, facadeMats[1],
+  addBuilding(-24, -24, 16, 32, 16, facadeMats[1],
     { text: 'GRAND', color: '#ffd27a', face: '+x', y: 12, w: 5 });
-  addBuilding(24, 24, 14, 30, 14, facadeMats[2],
+  addBuilding(24, 24, 14, 28, 14, facadeMats[2],
     { text: 'CITY', color: '#00e5ff', face: '-x', y: 10, w: 4 });
+
+  // HD: roof detail on the landmark towers — parapet cap, rooftop AC
+  // boxes, and balcony slabs on the street face. (Merged; mats hoisted so
+  // every call shares the same buckets.)
+  const acMat = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.8 });
+  const balcMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
+  function addRoofDetail(x, z, w, h, d, face) {
+    bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 0.6, 0.5, d + 0.6),
+      { castShadow: true });
+    for (const [ox, oz] of [[-w / 4, -d / 4], [w / 4, d / 4]]) {
+      bucketAdd(acMat, boxGeo, xform(x + ox, h + 1, z + oz, 0, 1.6, 1, 1.2),
+        { castShadow: true });
+    }
+    // Balconies on the street face (every ~9 m up).
+    const bx = face === '-x' ? x - w / 2 - 0.4 : face === '+x' ? x + w / 2 + 0.4 : x;
+    const bz = face === '-z' ? z - d / 2 - 0.4 : face === '+z' ? z + d / 2 + 0.4 : z;
+    for (let by = 8; by < h - 4; by += 9) {
+      bucketAdd(balcMat, boxGeo,
+        xform(bx, by, bz, 0,
+          face === '-x' || face === '+x' ? 1.2 : 4, 0.25,
+          face === '-x' || face === '+x' ? 4 : 1.2));
+    }
+  }
+  addRoofDetail(-24, -24, 16, 32, 16, '+x');
+  addRoofDetail(24, 24, 14, 28, 14, '-x');
 
   // "GRAND CITY" gantry across the road at z = -52 (as in Test 1).
   (function gantry() {
+    const gantryPoleGeo = new THREE.CylinderGeometry(0.18, 0.18, 7.5, 8);
     for (const s of [-1, 1]) {
-      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 7.5, 8), poleMat);
-      p.position.set(s * 5.6, 3.75, -52);
-      p.castShadow = true;
-      group.add(p);
+      bucketAdd(poleMat, gantryPoleGeo, xform(s * 5.6, 3.75, -52),
+        { castShadow: true });
     }
     addSign('GRAND CITY', '#ffd27a', 0, 6.6, -52, 0, 11);
   })();
@@ -551,34 +961,30 @@ export function createWorld(scene, opts = {}) {
   // Market stalls along the bazaar street.
   const awningPink = awningTexture('#ff2d95', '#ffffff');
   const awningGold = awningTexture('#ffd27a', '#ffffff');
-  const stallGoods = [0xff5b6e, 0x7dff5e, 0xffa94d, 0x00e5ff, 0xc77dff];
+  const stallCounterMat = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
+  const awningPinkMat = new THREE.MeshStandardMaterial({ map: awningPink, roughness: 0.8, side: THREE.DoubleSide });
+  const awningGoldMat = new THREE.MeshStandardMaterial({ map: awningGold, roughness: 0.8, side: THREE.DoubleSide });
+  const stallGoodsMats = [0xff5b6e, 0x7dff5e, 0xffa94d, 0x00e5ff, 0xc77dff].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+  const stallAwningGeo = new THREE.PlaneGeometry(3.4, 2);
+  const stallPostGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6);
   for (let i = 0; i < 10; i++) {
-    const stall = new THREE.Group();
+    // Merged: 10 stalls × 9 meshes → 9 merged meshes (counter, awning ×2,
+    // posts, goods ×5 buckets).
     const sx = -148 + (i % 5) * 12;
     const sz = i < 5 ? -13 : 13;
-    const counter = new THREE.Mesh(boxGeo,
-      new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 }));
-    counter.scale.set(3, 1, 1.6); counter.position.y = 0.5; counter.castShadow = true;
-    stall.add(counter);
-    const awning = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 2),
-      new THREE.MeshStandardMaterial({ map: i % 2 ? awningPink : awningGold, roughness: 0.8, side: THREE.DoubleSide }));
-    awning.rotation.x = -Math.PI / 2 + 0.25;
-    awning.position.y = 2.4;
-    stall.add(awning);
+    bucketAdd(stallCounterMat, boxGeo, xform(sx, 0.5, sz, 0, 3, 1, 1.6),
+      { castShadow: true });
+    bucketAdd(i % 2 ? awningPinkMat : awningGoldMat, stallAwningGeo,
+      xform(sx, 2.4, sz, 0, 1, 1, 1, -Math.PI / 2 + 0.25, 0));
     for (let p = 0; p < 4; p++) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), poleMat);
-      post.position.set(p % 2 ? 1.5 : -1.5, 1.2, p < 2 ? 0.8 : -0.8);
-      stall.add(post);
+      bucketAdd(poleMat, stallPostGeo,
+        xform(sx + (p % 2 ? 1.5 : -1.5), 1.2, sz + (p < 2 ? 0.8 : -0.8)));
     }
     for (let k = 0; k < 3; k++) {
-      const goods = new THREE.Mesh(boxGeo,
-        new THREE.MeshStandardMaterial({ color: pick(stallGoods), roughness: 0.7 }));
-      goods.scale.set(0.7, 0.5, 0.6);
-      goods.position.set(-0.9 + k * 0.9, 1.25, 0);
-      stall.add(goods);
+      bucketAdd(pick(stallGoodsMats), boxGeo,
+        xform(sx + (-0.9 + k * 0.9), 1.25, sz, 0, 0.7, 0.5, 0.6));
     }
-    stall.position.set(sx, 0, sz);
-    group.add(stall);
   }
   addSign('BAZAAR', '#ffd27a', -125, 7.5, -9.5, 0, 8);
 
@@ -606,106 +1012,193 @@ export function createWorld(scene, opts = {}) {
     { t: 'BEACH', c: '#00e5ff' }, { t: 'SURF', c: '#ff2d95' },
     { t: 'JUICE', c: '#ffd27a' }, { t: 'CAFE', c: '#00e5ff' },
   ];
+  const beachMat = new THREE.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.9 });
   for (let i = 0; i < 4; i++) {
     const bx = -45 + i * 30;
     const s = beachSigns[i];
     addBuilding(bx, 100, rand(12, 16), rand(5, 8), 10,
-      new THREE.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.9 }),
+      beachMat,
       { text: s.t, color: s.c, face: '+z', y: 4, w: 3.2 });
   }
   addSign('BEACH', '#00e5ff', 0, 8, 108, 0, 8);
   // Palm trees on the sand.
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 7);
+  const palmFrondGeo = new THREE.ConeGeometry(0.4, 2.6, 4);
   function addPalm(x, z) {
-    const palm = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 4.5, 7), trunkMat);
-    trunk.position.y = 2.25; trunk.rotation.z = rand(-0.08, 0.08);
-    trunk.castShadow = true;
-    palm.add(trunk);
+    // Merged: trunk → trunkMat bucket, 6 fronds → palmLeafMat bucket.
+    const tilt = rand(-0.08, 0.08);
+    bucketAdd(trunkMat, palmTrunkGeo, xform(x, 2.25, z, 0, 1, 1, 1, 0, tilt),
+      { castShadow: true });
     for (let i = 0; i < 6; i++) {
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.6, 4), palmLeafMat);
       const a = (i / 6) * Math.PI * 2;
-      frond.position.set(Math.cos(a) * 0.9, 4.7, Math.sin(a) * 0.9);
-      frond.rotation.set(Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1);
-      frond.castShadow = true;
-      palm.add(frond);
+      bucketAdd(palmLeafMat, palmFrondGeo,
+        xform(x + Math.cos(a) * 0.9, 4.7, z + Math.sin(a) * 0.9,
+          0, 1, 1, 1, Math.sin(a) * 1.1, -Math.cos(a) * 1.1),
+        { castShadow: true });
     }
-    palm.position.set(x, 0, z);
-    group.add(palm);
   }
   for (let i = 0; i < 12; i++) addPalm(rand(-90, 90), rand(122, 185));
   addPalm(-12, 118); addPalm(12, 118);
 
   /* ----- Shopping Mall (east, unlocks after Mission 3) ----- */
-  const mall = new THREE.Mesh(boxGeo,
-    new THREE.MeshStandardMaterial({ color: 0x1a2030, roughness: 0.4, metalness: 0.4 }));
-  mall.scale.set(56, 14, 30);
-  mall.position.set(130, 7, -30);
-  mall.castShadow = true; mall.receiveShadow = true;
-  group.add(mall);
-  // Glass front facing the road.
-  const mallGlass = new THREE.Mesh(new THREE.PlaneGeometry(50, 9), darkWindowMat);
+  const mallMat = new THREE.MeshStandardMaterial({ color: 0x232838, roughness: 0.4, metalness: 0.4 });
+  bucketAdd(mallMat, boxGeo, xform(130, 7, -30, 0, 56, 14, 30),
+    { castShadow: true, receiveShadow: true });
+  // HD: glass curtain wall with a mullion grid (reads as a real mall).
+  const mallGlassMat = new THREE.MeshStandardMaterial({
+    map: glassTexture(), roughness: 0.08, metalness: 0.85, envMapIntensity: 1.5,
+  });
+  const mallGlass = new THREE.Mesh(new THREE.PlaneGeometry(50, 9), mallGlassMat);
   mallGlass.position.set(130, 6, -14.8);
   group.add(mallGlass);
   // Gold window strip above the glass.
-  const mallStrip = new THREE.Mesh(new THREE.PlaneGeometry(50, 2), warmWindowMat);
-  mallStrip.position.set(130, 11.5, -14.8);
-  group.add(mallStrip);
-  addSign('MALL', '#00e5ff', 130, 15.5, -14.6, 0, 9);
+  bucketAdd(warmWindowMat, new THREE.PlaneGeometry(50, 2), xform(130, 11.5, -14.8));
+  // HD: main entrance — double glass doors + canopy slab + 2 columns.
+  const mallDoorMat = new THREE.MeshStandardMaterial({ color: 0x0e2233, roughness: 0.05, metalness: 0.9 });
+  bucketAdd(mallDoorMat, new THREE.PlaneGeometry(5, 4.5), xform(130, 2.4, -14.75));
+  const mallCanopyMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.7 });
+  bucketAdd(mallCanopyMat, boxGeo, xform(130, 5.2, -13.6, 0, 9, 0.4, 3),
+    { castShadow: true });
+  const mallColGeo = new THREE.CylinderGeometry(0.25, 0.25, 5.2, 8);
+  for (const s of [-1, 1]) {
+    bucketAdd(poleMat, mallColGeo, xform(130 + s * 4, 2.6, -12.6),
+      { castShadow: true });
+  }
+  // HD: huge front sign (12 m, with sub-text) + the back sign.
+  addSign('SHOPPING MALL', '#00e5ff', 130, 15.5, -14.6, 0, 12, 'OPEN 24 HRS');
   addSign('SHOPPING MALL', '#ffd27a', 130, 7.5, 9.5, Math.PI, 8);
-  // Parking-lot markings + a few parked cars.
+  // HD: side service door + loading bay on the west face.
+  const mallServiceMat = new THREE.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.8 });
+  bucketAdd(mallServiceMat, new THREE.PlaneGeometry(3, 3.5),
+    xform(101.8, 1.8, -30, -Math.PI / 2));
+  // Loading bay slab + planters share the curb concrete (0x55555e).
+  bucketAdd(curbMat, boxGeo, xform(100, 0.15, -30, 0, 6, 0.3, 8));
+  // HD: planters (green shrubs in concrete boxes) along the front.
+  const shrubGeo = new THREE.IcosahedronGeometry(0.9, 0);
+  for (const px of [108, 122, 138, 152]) {
+    bucketAdd(curbMat, boxGeo, xform(px, 0.35, -11.5, 0, 2.2, 0.7, 1.2),
+      { castShadow: true });
+    bucketAdd(treeLeafMat, shrubGeo, xform(px, 1.2, -11.5, 0, 1, 0.75, 1),
+      { castShadow: true });
+  }
+  // Parking-lot markings + parked cars (glossy paint, wheels, sloped hood).
   const parkLineMat = new THREE.MeshBasicMaterial({ color: 0xdddddd });
+  const parkLineGeo = new THREE.BoxGeometry(0.15, 0.02, 5);
   for (let i = 0; i < 8; i++) {
-    const line = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.02, 5), parkLineMat);
-    line.position.set(102 + i * 8, 0.03, 28);
-    group.add(line);
+    bucketAdd(parkLineMat, parkLineGeo, xform(102 + i * 8, 0.03, 28));
   }
   const parkedColors = [0xc40000, 0x1a5cff, 0xffd27a, 0xdddddd, 0x21e04c, 0xff2d95];
   const parkedCarBodyGeo = new THREE.BoxGeometry(1.8, 0.55, 4.0);
   const parkedCarTopGeo = new THREE.BoxGeometry(1.5, 0.45, 1.9);
-  for (let i = 0; i < 6; i++) {
-    const pc = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: parkedColors[i], roughness: 0.3, metalness: 0.5,
-    });
-    const pb = new THREE.Mesh(parkedCarBodyGeo, bodyMat);
-    pb.position.y = 0.5; pb.castShadow = true; pc.add(pb);
-    const pt = new THREE.Mesh(parkedCarTopGeo, darkWindowMat);
-    pt.position.set(0, 0.95, -0.2); pt.castShadow = true; pc.add(pt);
-    pc.position.set(106 + i * 8, 0, 28);
-    pc.rotation.y = i % 2 ? 0.04 : -0.04;
-    group.add(pc);
+  const parkedWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.3, 12);
+  const parkedTyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.8 });
+  const parkedHoodGeo = new THREE.BoxGeometry(1.6, 0.08, 0.9);
+  const parkedCarSpecs = []; // { x, z, rotY, color } — bodies/hoods instanced below
+  function addParkedCar(x, z, color, rotY = 0) {
+    // GTA research §6 (InstancedMesh): the 10 parked cars share ONE body
+    // geometry + ONE hood geometry — one InstancedMesh each (2 draw calls
+    // instead of 20), with per-instance colour for the paint. Wheels + roof
+    // tops merge into 2 buckets (as before).
+    parkedCarSpecs.push({ x, z, rotY, color });
+    bucketAdd(darkWindowMat, parkedCarTopGeo, place(x, z, rotY, 1, 0, 0.95, -0.2),
+      { castShadow: true });
+    for (const [wx, wz] of [[-0.85, 1.4], [0.85, 1.4], [-0.85, -1.4], [0.85, -1.4]]) {
+      bucketAdd(parkedTyreMat, parkedWheelGeo,
+        place(x, z, rotY, 1, wx, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2),
+        { castShadow: true });
+    }
   }
+  for (let i = 0; i < 6; i++) {
+    addParkedCar(106 + i * 8, 28, parkedColors[i], i % 2 ? 0.04 : -0.04);
+  }
+  // HD: 4 more parked cars — mall link road + village approach.
+  addParkedCar(124, -10, 0x8a5a44, 0);
+  addParkedCar(136, 10, 0x2f6fd0, 0.1);
+  addParkedCar(-10, -100, 0xffc400, 0.2);
+  addParkedCar(10, -100, 0x21e04c, -0.15);
+  // Build the two InstancedMeshes (white base material × per-instance paint).
+  (function buildParkedCars() {
+    const n = parkedCarSpecs.length;
+    const instBodyMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, roughness: 0.28, metalness: 0.85,
+      clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.2,
+    });
+    const bodies = new THREE.InstancedMesh(parkedCarBodyGeo, instBodyMat, n);
+    const hoods = new THREE.InstancedMesh(parkedHoodGeo, instBodyMat, n);
+    const col = new THREE.Color();
+    parkedCarSpecs.forEach((spec, i) => {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, spec.rotY, 0));
+      bodies.setMatrixAt(i, new THREE.Matrix4().compose(
+        new THREE.Vector3(spec.x, 0.5, spec.z), q, new THREE.Vector3(1, 1, 1)));
+      const hoodLocal = new THREE.Matrix4().compose(
+        new THREE.Vector3(0, 0.72, 1.6),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.21, 0, 0)),
+        new THREE.Vector3(1, 1, 1));
+      hoods.setMatrixAt(i, new THREE.Matrix4().compose(
+        new THREE.Vector3(spec.x, 0, spec.z), q, new THREE.Vector3(1, 1, 1)).multiply(hoodLocal));
+      col.set(spec.color);
+      bodies.setColorAt(i, col);
+      hoods.setColorAt(i, col);
+    });
+    bodies.castShadow = true; hoods.castShadow = true;
+    bodies.instanceMatrix.needsUpdate = true;
+    hoods.instanceMatrix.needsUpdate = true;
+    if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+    if (hoods.instanceColor) hoods.instanceColor.needsUpdate = true;
+    group.add(bodies);
+    group.add(hoods);
+  })();
 
   /* ----- Village (north, unlocks after Mission 4) ----- */
-  function addHouse(x, z) {
-    const house = new THREE.Group();
+  // HD: house materials hoisted once — every house shares these buckets.
+  const houseDoorMat = new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.9 });
+  const houseChimneyMat = new THREE.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.95 });
+  const housePorchMat = new THREE.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9 });
+  const houseShutterMat = new THREE.MeshStandardMaterial({ color: 0x2c4a2c, roughness: 0.9 });
+  const houseStepMat = new THREE.MeshStandardMaterial({ color: 0x77777f, roughness: 0.95 });
+  const houseWinGeo = new THREE.PlaneGeometry(0.9, 0.9);
+  const houseDoorGeo = new THREE.PlaneGeometry(1.1, 2);
+  const houseBushGeo = new THREE.IcosahedronGeometry(0.7, 0);
+  const housePostGeo = new THREE.CylinderGeometry(0.09, 0.09, 2.2, 6);
+  function addHouse(x, z, rotY = null) {
+    // Merged: ~15 meshes per house → 13 shared buckets for the whole village.
+    const gry = rotY !== null ? rotY : rand(-0.15, 0.15);
     const w = rand(6, 8), h = rand(3.4, 4.4), d = rand(6, 8);
-    const walls = new THREE.Mesh(boxGeo, pick(houseWallMats));
-    walls.scale.set(w, h, d);
-    walls.position.y = h / 2;
-    walls.castShadow = true; walls.receiveShadow = true;
-    house.add(walls);
+    bucketAdd(pick(houseWallMats), boxGeo, place(x, z, gry, 1, 0, h / 2, 0, 0, w, h, d),
+      { castShadow: true, receiveShadow: true });
     // Pitched roof (4-sided pyramid).
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.72, rand(1.8, 2.6), 4), roofMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1, 1, d / w);
-    roof.position.y = h + 1.0;
-    roof.castShadow = true;
-    house.add(roof);
+    const roofH = rand(1.8, 2.6);
+    bucketAdd(roofMat, new THREE.ConeGeometry(w * 0.72, roofH, 4),
+      place(x, z, gry, 1, 0, h + 1.0, 0, Math.PI / 4, 1, 1, d / w),
+      { castShadow: true });
     // Warm lit windows + door.
-    const winGeo = new THREE.PlaneGeometry(0.9, 0.9);
-    for (const [wx, wz, ry] of [[-1.2, d / 2 + 0.02, 0], [1.2, d / 2 + 0.02, 0]]) {
-      const win = new THREE.Mesh(winGeo, warmWindowMat);
-      win.position.set(wx, 1.8, wz); win.rotation.y = ry;
-      house.add(win);
+    for (const wx of [-1.2, 1.2]) {
+      bucketAdd(warmWindowMat, houseWinGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.02));
     }
-    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 2),
-      new THREE.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.9 }));
-    door.position.set(0, 1, d / 2 + 0.02);
-    house.add(door);
-    house.position.set(x, 0, z);
-    house.rotation.y = rand(-0.15, 0.15);
-    group.add(house);
+    bucketAdd(houseDoorMat, houseDoorGeo, place(x, z, gry, 1, 0, 1, d / 2 + 0.02));
+    // HD: chimney, porch (slab + roof + posts), shutters, door step, garden.
+    bucketAdd(houseChimneyMat, boxGeo, place(x, z, gry, 1, w / 4, h + 1.6, -d / 5, 0, 0.7, 1.6, 0.7),
+      { castShadow: true });
+    bucketAdd(housePorchMat, boxGeo, place(x, z, gry, 1, 0, 0.09, d / 2 + 0.7, 0, 2.6, 0.18, 1.4),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(roofMat, boxGeo, place(x, z, gry, 1, 0, 2.3, d / 2 + 0.7, 0, 2.8, 0.15, 1.6),
+      { castShadow: true });
+    for (const s of [-1, 1]) {
+      bucketAdd(poleMat, housePostGeo, place(x, z, gry, 1, s * 1.1, 1.1, d / 2 + 1.2),
+        { castShadow: true });
+    }
+    // Shutters beside each window.
+    for (const wx of [-1.2, 1.2]) {
+      for (const s of [-1, 1]) {
+        bucketAdd(houseShutterMat, boxGeo,
+          place(x, z, gry, 1, wx + s * 0.62, 1.8, d / 2 + 0.03, 0, 0.28, 1.0, 0.06));
+      }
+    }
+    // Door step + a garden bush.
+    bucketAdd(houseStepMat, boxGeo, place(x, z, gry, 1, 0, 0.09, d / 2 + 0.4, 0, 1.6, 0.18, 0.8));
+    bucketAdd(treeLeafMat, houseBushGeo,
+      place(x, z, gry, 1, -w / 2 - 0.6, 0.6, d / 2 - 1, 0, 1, 0.8, 1),
+      { castShadow: true });
   }
   for (let gx = -48; gx <= 48; gx += 16) {
     for (let gz = -178; gz <= -112; gz += 16) {
@@ -714,17 +1207,21 @@ export function createWorld(scene, opts = {}) {
       addHouse(gx + rand(-2, 2), gz + rand(-2, 2));
     }
   }
+  // HD: the player's SAFEHOUSE house (index.html ZONES.safehouse, (-9, 72))
+  // — a proper house with a pitched roof by the road south of Downtown,
+  // door facing the road, so the safehouse zone has a real home, not just
+  // a floating sign. (The zone moved here from (-6,-14) — it sat on the
+  // spawn sightline and its sign overlapped the GRAND CITY gantry.)
+  addHouse(-12, 72, Math.PI / 2);
   // Village trees.
+  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 7);
+  const villageLeafGeo = new THREE.IcosahedronGeometry(1.8, 0);
   function addTree(x, z) {
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 2.2, 7), trunkMat);
-    trunk.position.y = 1.1; trunk.castShadow = true;
-    tree.add(trunk);
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(1.8, 0), treeLeafMat);
-    leaves.position.y = 3.2; leaves.castShadow = true;
-    tree.add(leaves);
-    tree.position.set(x, 0, z);
-    group.add(tree);
+    // Merged: trunk → trunkMat bucket, 2 canopies → treeLeafMat bucket.
+    bucketAdd(trunkMat, villageTrunkGeo, xform(x, 1.1, z), { castShadow: true });
+    bucketAdd(treeLeafMat, villageLeafGeo, xform(x, 3.2, z), { castShadow: true });
+    bucketAdd(treeLeafMat, villageLeafGeo, xform(x + 0.55, 4.1, z + 0.3, 0, 0.6, 0.6, 0.6),
+      { castShadow: true });
   }
   for (let i = 0; i < 14; i++) addTree(rand(-70, 70), rand(-185, -105));
   for (let i = 0; i < 6; i++) addTree(rand(-60, 60), rand(60, 95)); // a few near the beach road
@@ -733,6 +1230,23 @@ export function createWorld(scene, opts = {}) {
   groundPad(0, -145, 8, 80, 0x6b5232, 0.014);
   groundPad(-24, -145, 44, 6, 0x6b5232, 0.014);
   groundPad(24, -145, 44, 6, 0x6b5232, 0.014);
+
+  /* ---------- HD: far skyline silhouette ring ----------
+     Cheap dark towers beyond the map edge — flat colour, no texture,
+     fog does the work. The city feels big instead of ending at a void. */
+  (function addSkyline() {
+    const skyMat = new THREE.MeshStandardMaterial({ color: 0x11131f, roughness: 1 });
+    const skyGeo = new THREE.BoxGeometry(1, 1, 1);
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
+      const r = rand(215, 245);
+      const h = rand(30, 60);
+      const w = rand(18, 30);
+      // Merged: 14 far towers → 1 mesh.
+      bucketAdd(skyMat, skyGeo,
+        xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
+    }
+  })();
 
   /* ---------- DAY VIEW: street trees along the avenues ----------
      Palms already line the Beach and leafy trees fill the Village; these
@@ -746,17 +1260,17 @@ export function createWorld(scene, opts = {}) {
     new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85 }),
   ];
   function addStreetTree(x, z) {
-    const tree = new THREE.Group();
-    const trunk = new THREE.Mesh(streetTrunkGeo, trunkMat);
-    trunk.position.y = 1.2; trunk.castShadow = true;
-    tree.add(trunk);
-    const leaves = new THREE.Mesh(streetLeafGeo, pick(streetLeafMats));
-    leaves.position.y = 3.4; leaves.castShadow = true;
-    tree.add(leaves);
-    tree.position.set(x, 0, z);
-    tree.scale.setScalar(rand(0.85, 1.25));
-    tree.rotation.y = rand(0, Math.PI * 2);
-    group.add(tree);
+    // Merged: trunk → trunkMat, canopies → one of the 3 leaf buckets.
+    // Group scale/rotation are baked into the matrix via place().
+    const gs = rand(0.85, 1.25);
+    const gry = rand(0, Math.PI * 2);
+    bucketAdd(trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2, 0),
+      { castShadow: true });
+    bucketAdd(pick(streetLeafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0),
+      { castShadow: true });
+    bucketAdd(pick(streetLeafMats), streetLeafGeo,
+      place(x, z, gry, gs, 0.55, 4.3, 0.3, 0, 0.62, 0.62, 0.62),
+      { castShadow: true });
   }
   // Along the NS avenue sidewalks (x = ±8.2, just off the sidewalk edge).
   for (let z = -180; z <= 180; z += 40) {
@@ -775,26 +1289,72 @@ export function createWorld(scene, opts = {}) {
   addStreetTree(100, 38); addStreetTree(160, 38); addStreetTree(100, -44);
 
   /* ---------- DAY VIEW: NPC pedestrians walking the sidewalks ----------
-     Simple low-poly people (a few per district, different shirt colours),
-     walking slowly along the sidewalks with a leg/arm swing, so the
-     streets feel alive in the day like in the video. */
-  const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
-  const npcPantsMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.9 });
+     HD: sphere heads with painted faces (male / female / elder), hair
+     variants (short / cap / long / bun), open-jacket variants, varied
+     trousers, blob contact shadows — people that read as people, not
+     blank mannequins. 28 total: 23 walking + 2 chatting pairs + 1 sitting. */
+  const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b];
+  const npcSkinMats = npcSkinColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+  const npcPantsMats = [0x2c3e50, 0x3a2c22, 0x1a2a3a].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const npcJacketMats = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
   const npcHairMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+  const npcHairGreyMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
   const npcShirtMats = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9]
     .map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+  const npcHeadGeo = new THREE.SphereGeometry(0.14, 8, 6);
+  const npcFaceGeo = new THREE.SphereGeometry(0.147, 8, 6, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
+  const npcHairCapGeo = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.42);
   const npcs = [];
   function makeNPC(shirtMat) {
     const npc = new THREE.Group();
+    const variant = pick(['male', 'male', 'female', 'elder']);
+    const skinIdx = Math.floor(Math.random() * npcSkinColors.length);
+    const skinMat = npcSkinMats[skinIdx];
+    const pantsMat = pick(npcPantsMats);
     const torso = new THREE.Mesh(boxGeo, shirtMat);
     torso.scale.set(0.5, 0.62, 0.28); torso.position.y = 1.06; torso.castShadow = true;
     npc.add(torso);
-    const head = new THREE.Mesh(boxGeo, npcSkinMat);
-    head.scale.set(0.3, 0.32, 0.3); head.position.y = 1.55; head.castShadow = true;
+    // Open-jacket variant: two front panels over the shirt.
+    if (Math.random() < 0.4) {
+      const jm = pick(npcJacketMats);
+      for (const s of [-1, 1]) {
+        const panel = new THREE.Mesh(boxGeo, jm);
+        panel.scale.set(0.14, 0.5, 0.03);
+        panel.position.set(s * 0.15, 1.08, 0.15);
+        npc.add(panel);
+      }
+    }
+    // HD: sphere head + curved face plate (painted face, same skin tone).
+    const head = new THREE.Mesh(npcHeadGeo, skinMat);
+    head.scale.y = 1.1; head.position.y = 1.55; head.castShadow = true;
     npc.add(head);
-    const hair = new THREE.Mesh(boxGeo, npcHairMat);
-    hair.scale.set(0.32, 0.12, 0.32); hair.position.y = 1.72;
-    npc.add(hair);
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: npcFaceTexture(variant, npcSkinColors[skinIdx]), roughness: 0.8,
+    });
+    const face = new THREE.Mesh(npcFaceGeo, faceMat);
+    face.scale.y = 1.1; face.position.y = 1.55;
+    npc.add(face);
+    // Hair variants: short cap / cap with brim / long / bun.
+    const hairStyle = pick(['short', 'short', 'cap', 'long', 'bun']);
+    const hairMat = variant === 'elder' ? npcHairGreyMat : npcHairMat;
+    const cap = new THREE.Mesh(npcHairCapGeo, hairMat);
+    cap.scale.y = 1.1; cap.position.y = 1.55;
+    npc.add(cap);
+    if (hairStyle === 'cap') {
+      const brim = new THREE.Mesh(boxGeo, hairMat);
+      brim.scale.set(0.3, 0.04, 0.18); brim.position.set(0, 1.68, 0.14);
+      npc.add(brim);
+    } else if (hairStyle === 'long') {
+      const back = new THREE.Mesh(boxGeo, hairMat);
+      back.scale.set(0.3, 0.5, 0.08); back.position.set(0, 1.3, -0.15);
+      npc.add(back);
+    } else if (hairStyle === 'bun') {
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), hairMat);
+      bun.position.set(0, 1.74, -0.1);
+      npc.add(bun);
+    }
     function limb(w, h, d, mat, px, py) {
       const pivot = new THREE.Group();
       pivot.position.set(px, py, 0);
@@ -804,16 +1364,19 @@ export function createWorld(scene, opts = {}) {
       npc.add(pivot);
       return pivot;
     }
-    const legL = limb(0.18, 0.75, 0.2, npcPantsMat, -0.13, 0.75);
-    const legR = limb(0.18, 0.75, 0.2, npcPantsMat, 0.13, 0.75);
+    const legL = limb(0.18, 0.75, 0.2, pantsMat, -0.13, 0.75);
+    const legR = limb(0.18, 0.75, 0.2, pantsMat, 0.13, 0.75);
     const armL = limb(0.13, 0.58, 0.15, shirtMat, -0.32, 1.32);
     const armR = limb(0.13, 0.58, 0.15, shirtMat, 0.32, 1.32);
-    return { group: npc, legL, legR, armL, armR, phase: rand(0, Math.PI * 2) };
+    // Blob contact shadow grounds the NPC even off the shadow map.
+    npc.add(makeBlobShadow(0.45, 0.45, 0.9));
+    return { group: npc, legL, legR, armL, armR, head, phase: rand(0, Math.PI * 2) };
   }
   function addNPC(axis, fixed, from, to) {
     const npc = makeNPC(pick(npcShirtMats));
     npcs.push({
       ...npc,
+      mode: 'walk',
       axis, fixed, from, to,
       speed: rand(0.8, 1.5),
       dir: Math.random() < 0.5 ? 1 : -1,
@@ -831,36 +1394,225 @@ export function createWorld(scene, opts = {}) {
   addNPC('x', 112, -50, 50);    // beach boardwalk
   addNPC('x', 10, 100, 160);    // mall forecourt
   addNPC('z', -24, -178, -112); // village path
+  // HD: 11 more walkers so the streets feel full (23 walking total).
+  addNPC('z', -6.5, -150, 150); addNPC('z', 6.5, -150, 150);
+  addNPC('x', -6.5, -150, 150); addNPC('x', 6.5, -150, 150);
+  addNPC('z', -140, -28, 28); addNPC('z', -110, -28, 28); // bazaar
+  addNPC('x', 118, -50, 50); addNPC('x', 106, -50, 50);   // beach
+  addNPC('x', 18, 100, 160);                              // mall
+  addNPC('z', 24, -178, -112); addNPC('z', -40, -178, -112); // village
+  // HD: chatting pairs — two NPCs standing face-to-face, idle sway.
+  function addChatPair(x, z, alongX) {
+    for (const s of [-1, 1]) {
+      const npc = makeNPC(pick(npcShirtMats));
+      const px = alongX ? x + s * 0.7 : x;
+      const pz = alongX ? z : z + s * 0.7;
+      npc.group.position.set(px, 0, pz);
+      npc.group.rotation.y = alongX ? (s > 0 ? -Math.PI / 2 : Math.PI / 2) : (s > 0 ? Math.PI : 0);
+      npcs.push({ ...npc, mode: 'chat' });
+      group.add(npc.group);
+    }
+  }
+  addChatPair(-20, 40, true);    // downtown, between the tower rows
+  addChatPair(-135, -20, false); // bazaar, by the stalls
+  // HD: sitting NPC — placed on the downtown bench in the city-life
+  // section below (addSitNPC is defined here, called there).
+  function addSitNPC(x, z, rotY) {
+    const npc = makeNPC(pick(npcShirtMats));
+    npc.group.position.set(x, -0.28, z);
+    npc.group.rotation.y = rotY;
+    npcs.push({ ...npc, mode: 'sit' });
+    group.add(npc.group);
+  }
 
   /* ---------- DAY VIEW: parked bikes as street props ---------- */
+  // HD: parked bikes (decorative) — round torus wheels with rim discs +
+  // headlight, matching the rebuilt City Bike. Merged into buckets.
+  const parkedBikeTyreMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+  const parkedBikeBodyMat = new THREE.MeshStandardMaterial({ color: 0xc40000, roughness: 0.35, metalness: 0.5 });
+  const parkedBikeRimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
+  const parkedBikeWheelGeo = new THREE.TorusGeometry(0.34, 0.09, 8, 14);
+  const parkedBikeRimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.06, 10);
+  const parkedBikeBarGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6);
+  const parkedBikeLightGeo = new THREE.SphereGeometry(0.08, 8, 6);
+  const parkedBikeLightMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
   function addParkedBike(x, z, rotY) {
-    const bike = new THREE.Group();
-    const wheelGeo = new THREE.TorusGeometry(0.34, 0.09, 8, 14);
-    const tyreMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
-    const bikeBodyMat = new THREE.MeshStandardMaterial({ color: 0xc40000, roughness: 0.35, metalness: 0.5 });
     for (const wz of [-0.85, 0.85]) {
-      const w = new THREE.Mesh(wheelGeo, tyreMat);
-      w.rotation.y = Math.PI / 2; // ring into the YZ plane (rolls along Z)
-      w.position.set(0, 0.34, wz); w.castShadow = true;
-      bike.add(w);
+      bucketAdd(parkedBikeTyreMat, parkedBikeWheelGeo,
+        place(x, z, rotY, 1, 0, 0.34, wz, Math.PI / 2), { castShadow: true });
+      bucketAdd(parkedBikeRimMat, parkedBikeRimGeo,
+        place(x, z, rotY, 1, 0, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
     }
-    const frame = new THREE.Mesh(boxGeo, bikeBodyMat);
-    frame.scale.set(0.12, 0.12, 1.5); frame.position.y = 0.62; frame.castShadow = true;
-    bike.add(frame);
-    const seat = new THREE.Mesh(boxGeo, tyreMat);
-    seat.scale.set(0.3, 0.08, 0.55); seat.position.set(0, 0.78, -0.45);
-    bike.add(seat);
-    const tank = new THREE.Mesh(boxGeo, bikeBodyMat);
-    tank.scale.set(0.34, 0.22, 0.5); tank.position.set(0, 0.78, 0.15);
-    bike.add(tank);
-    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), tyreMat);
-    bars.rotation.z = Math.PI / 2; bars.position.set(0, 0.95, 0.8);
-    bike.add(bars);
-    bike.position.set(x, 0, z); bike.rotation.y = rotY;
-    group.add(bike);
+    bucketAdd(parkedBikeBodyMat, boxGeo, place(x, z, rotY, 1, 0, 0.62, 0, 0, 0.12, 0.12, 1.5),
+      { castShadow: true });
+    bucketAdd(parkedBikeTyreMat, boxGeo, place(x, z, rotY, 1, 0, 0.78, -0.45, 0, 0.3, 0.08, 0.55));
+    bucketAdd(parkedBikeBodyMat, boxGeo, place(x, z, rotY, 1, 0, 0.78, 0.15, 0, 0.34, 0.22, 0.5));
+    bucketAdd(parkedBikeTyreMat, parkedBikeBarGeo,
+      place(x, z, rotY, 1, 0, 0.95, 0.8, 0, 1, 1, 1, 0, Math.PI / 2));
+    bucketAdd(parkedBikeLightMat, parkedBikeLightGeo, place(x, z, rotY, 1, 0, 0.78, 1.0));
   }
   addParkedBike(-20, 110, 0.4);  // beach boardwalk
   addParkedBike(112, 34, -0.3);  // mall parking lot
+
+  /* ---------- HD: traffic lights + traffic signs ---------- */
+  // HD: traffic-light materials hoisted — the 3 dot colours are shared.
+  const tlHeadMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 });
+  const tlPoleGeo = new THREE.CylinderGeometry(0.09, 0.11, 4.6, 8);
+  const tlDotGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const tlDotRedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2020).multiplyScalar(0.25) });
+  const tlDotAmberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa500).multiplyScalar(0.25) });
+  const tlDotGreenMat = new THREE.MeshBasicMaterial({ color: 0x21e04c });
+  function addTrafficLight(x, z, rotY) {
+    // Merged: pole → poleMat, head → tlHeadMat, dots → 3 shared dot mats.
+    bucketAdd(poleMat, tlPoleGeo, place(x, z, rotY, 1, 0, 2.3, 0),
+      { castShadow: true });
+    bucketAdd(tlHeadMat, boxGeo, place(x, z, rotY, 1, 0, 4.4, 0, 0, 0.45, 1.1, 0.45),
+      { castShadow: true });
+    // Three dots: red / amber / green — green lit (static, player direction).
+    const dots = [
+      [tlDotRedMat, 4.75], [tlDotAmberMat, 4.4], [tlDotGreenMat, 4.05],
+    ];
+    for (const [mat, dy] of dots) {
+      bucketAdd(mat, tlDotGeo, place(x, z, rotY, 1, 0, dy, 0.24));
+    }
+  }
+  addTrafficLight(6.8, -6.8, Math.PI);   // centre junction corner
+  addTrafficLight(-6.8, 106.8, 0);      // beach junction corner
+
+  // HD: road-sign materials hoisted once (red/white shared by stop + speed).
+  const signPoleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6);
+  const signRedMat = new THREE.MeshStandardMaterial({ color: 0xc40000, roughness: 0.6 });
+  const signWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  const signStopOuterGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.06, 8);
+  const signStopInnerGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.07, 8);
+  const signSpeedRingGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.06, 16);
+  const signSpeedDiscGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.07, 16);
+  const oneWayTex = canvasTexture(128, 64, (g) => {
+    g.fillStyle = '#1a5cff'; g.fillRect(0, 0, 128, 64);
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.moveTo(96, 10); g.lineTo(96, 24); g.lineTo(118, 24); g.lineTo(118, 40);
+    g.lineTo(96, 40); g.lineTo(96, 54); g.lineTo(60, 32);
+    g.closePath(); g.fill();
+  });
+  const oneWayMat = new THREE.MeshBasicMaterial({ map: oneWayTex, side: THREE.DoubleSide });
+  const oneWayGeo = new THREE.PlaneGeometry(1.2, 0.6);
+  function addRoadSign(x, z, rotY, kind) {
+    // Merged: pole → poleMat, faces → shared red/white/one-way buckets.
+    bucketAdd(poleMat, signPoleGeo, place(x, z, rotY, 1, 0, 1.3, 0),
+      { castShadow: true });
+    if (kind === 'stop') {
+      // Red octagon + white inner octagon.
+      bucketAdd(signRedMat, signStopOuterGeo,
+        place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
+      bucketAdd(signWhiteMat, signStopInnerGeo,
+        place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
+    } else if (kind === 'speed') {
+      // White disc + red ring behind.
+      bucketAdd(signRedMat, signSpeedRingGeo,
+        place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
+      bucketAdd(signWhiteMat, signSpeedDiscGeo,
+        place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
+    } else { // 'oneway' — blue plate + white arrow (canvas texture).
+      bucketAdd(oneWayMat, oneWayGeo, place(x, z, rotY, 1, 0, 2.9, 0));
+    }
+  }
+  addRoadSign(7.5, -12, Math.PI, 'stop');
+  addRoadSign(-7.5, 12, 0, 'stop');
+  addRoadSign(7.5, 40, Math.PI, 'speed');
+  addRoadSign(-7.5, -40, 0, 'speed');
+  addRoadSign(7.5, 80, Math.PI, 'oneway');
+  addRoadSign(-7.5, -80, 0, 'oneway');
+
+  /* ---------- HD: more city life — shops, bus stop, benches, vendors ---------- */
+  // 4 street-level shops on the Downtown avenue (past the tower rows):
+  // glass front + awning + readable HD sign with sub-text.
+  const shopDefs = [
+    { x: 9.5, z: 75, face: '-x', text: 'BAKERY', color: '#ffd27a', sub: 'FRESH BREAD' },
+    { x: -9.5, z: -75, face: '+x', text: 'PHARMACY', color: '#00e5ff', sub: 'OPEN 24 HRS' },
+    { x: 9.5, z: -80, face: '-x', text: 'MOBILE SHOP', color: '#ff2d95', sub: 'REPAIR' },
+    { x: -9.5, z: 80, face: '+x', text: 'JUICE BAR', color: '#21e04c', sub: 'FRESH JUICE' },
+  ];
+  const shopAwningTex = awningTexture('#ff2d95', '#ffffff');
+  const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9 });
+  const shopKioskMat = new THREE.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.85 });
+  const shopGlassMat = new THREE.MeshStandardMaterial({
+    map: glassTexture(), roughness: 0.08, metalness: 0.85,
+  });
+  const shopAwningMat = new THREE.MeshStandardMaterial({ map: shopAwningTex, roughness: 0.8, side: THREE.DoubleSide });
+  const shopFrontGeo = new THREE.PlaneGeometry(3, 1.8);
+  const shopAwningGeo = new THREE.PlaneGeometry(2.8, 1.2);
+  for (const s of shopDefs) {
+    // Merged: kiosk → shopKioskMat, glass front → shopGlassMat,
+    // awning → shopAwningMat (3 buckets for all 4 shops).
+    const fx = s.face === '-x' ? -1.28 : 1.28;
+    const fry = s.face === '-x' ? -Math.PI / 2 : Math.PI / 2;
+    bucketAdd(shopKioskMat, boxGeo, xform(s.x, 1.5, s.z, 0, 2.5, 3, 3.5),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(shopGlassMat, shopFrontGeo, xform(s.x + fx, 1.4, s.z, fry));
+    bucketAdd(shopAwningMat, shopAwningGeo,
+      xform(s.x + (s.face === '-x' ? -1.4 : 1.4), 3.1, s.z, 0, 1, 1, 1, -Math.PI / 2 + 0.3, 0));
+    const sx = s.face === '-x' ? s.x - 1.45 : s.x + 1.45;
+    addSign(s.text, s.color, sx, 3.9, s.z, s.face === '-x' ? -Math.PI / 2 : Math.PI / 2, 3.2, s.sub);
+  }
+  // Bus stop on the EW avenue near Downtown: shelter + bench + sign.
+  (function addBusStop() {
+    // Merged: roof/back → hoisted mats, posts → poleMat, seat → bench wood.
+    const busRoofMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.8 });
+    const busBackMat = new THREE.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.85 });
+    const busPostGeo = new THREE.CylinderGeometry(0.07, 0.07, 2.5, 6);
+    bucketAdd(busRoofMat, boxGeo, xform(20, 2.5, -9.5, 0, 3.4, 0.15, 1.4),
+      { castShadow: true });
+    bucketAdd(busBackMat, boxGeo, xform(20, 1.4, -10.1, 0, 3.4, 1.2, 0.1));
+    for (const s of [-1, 1]) {
+      bucketAdd(poleMat, busPostGeo, xform(20 + s * 1.5, 1.25, -9));
+    }
+    bucketAdd(benchWoodMat, boxGeo, xform(20, 0.5, -9.4, 0, 3, 0.12, 0.5));
+    addSign('BUS STOP', '#00e5ff', 20, 3.1, -9.5, 0, 3.4, '');
+  })();
+  // Benches (2 Downtown, 1 Beach, 1 Village) — one has a sitting NPC.
+  function addBench(x, z, rotY) {
+    // Merged: wood → benchWoodMat bucket, legs → poleMat bucket.
+    bucketAdd(benchWoodMat, boxGeo, place(x, z, rotY, 1, 0, 0.45, 0, 0, 1.8, 0.12, 0.5),
+      { castShadow: true });
+    bucketAdd(benchWoodMat, boxGeo,
+      place(x, z, rotY, 1, 0, 0.8, -0.22, 0, 1.8, 0.6, 0.1, -0.15, 0));
+    for (const s of [-1, 1]) {
+      bucketAdd(poleMat, boxGeo, place(x, z, rotY, 1, s * 0.75, 0.22, 0, 0, 0.1, 0.45, 0.45));
+    }
+  }
+  addBench(-9, 30, Math.PI / 2);   // downtown, faces the road — sitting NPC here
+  addBench(9, -30, -Math.PI / 2);  // downtown, other side
+  addBench(-20, 112, 0);           // beach boardwalk, faces the sea
+  addBench(-26, -140, Math.PI / 2); // village path
+  addSitNPC(-9, 30, Math.PI / 2);
+  // Street vendors: fruit carts in the Bazaar (box + wheels + umbrella).
+  const cartBodyMat = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
+  const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10);
+  const cartPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6);
+  const cartUmbrellaMat = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
+  const cartUmbrellaGeo = new THREE.ConeGeometry(1.3, 0.7, 8);
+  const cartFruitMats = [0xff5b6e, 0x7dff5e, 0xffa94d].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+  function addFruitCart(x, z, rotY) {
+    // Merged: body → cartBodyMat, wheels → trunkMat, pole → poleMat,
+    // umbrella → cartUmbrellaMat, fruit → 3 fruit buckets.
+    bucketAdd(cartBodyMat, boxGeo, place(x, z, rotY, 1, 0, 0.7, 0, 0, 1.6, 0.9, 1),
+      { castShadow: true });
+    for (const [wx, wz] of [[-0.6, 0.45], [0.6, 0.45], [-0.6, -0.45], [0.6, -0.45]]) {
+      bucketAdd(trunkMat, cartWheelGeo,
+        place(x, z, rotY, 1, wx, 0.22, wz, 0, 1, 1, 1, 0, Math.PI / 2));
+    }
+    bucketAdd(poleMat, cartPoleGeo, place(x, z, rotY, 1, 0, 1.9, 0));
+    bucketAdd(cartUmbrellaMat, cartUmbrellaGeo, place(x, z, rotY, 1, 0, 2.9, 0),
+      { castShadow: true });
+    for (let i = 0; i < 3; i++) {
+      bucketAdd(cartFruitMats[i], boxGeo,
+        place(x, z, rotY, 1, -0.45 + i * 0.45, 1.28, 0, 0, 0.4, 0.25, 0.4));
+    }
+  }
+  addFruitCart(-138, 20, 0.3);
+  addFruitCart(-112, -20, -0.4);
 
   /* ---------- Street lamps (emissive heads + visible light pools + a few real lights) ----------
      Real lamps: ONE PointLight per lamp would be ~78 lights and kill the
@@ -885,17 +1637,11 @@ export function createWorld(scene, opts = {}) {
   const poolGeo = new THREE.PlaneGeometry(9, 9);
   const lampLights = []; // the few REAL point lights (downtown street only)
   function addLamp(x, z, realLight) {
-    const pole = new THREE.Mesh(lampPoleGeo, lampPoleMat);
-    pole.position.set(x, 2.6, z);
-    pole.castShadow = true;
-    group.add(pole);
-    const head = new THREE.Mesh(lampHeadGeo, lampHeadMat);
-    head.position.set(x, 5.3, z);
-    group.add(head);
-    const pool = new THREE.Mesh(poolGeo, poolMat);
-    pool.rotation.x = -Math.PI / 2;
-    pool.position.set(x, 0.04, z);
-    group.add(pool);
+    // Merged: 76 lamps × 3 meshes → 3 buckets (pole / head / pool).
+    // The 4 real PointLights stay separate (they light the street).
+    bucketAdd(lampPoleMat, lampPoleGeo, xform(x, 2.6, z), { castShadow: true });
+    bucketAdd(lampHeadMat, lampHeadGeo, xform(x, 5.3, z));
+    bucketAdd(poolMat, poolGeo, xform(x, 0.04, z, 0, 1, 1, 1, -Math.PI / 2, 0));
     if (realLight) {
       const pl = new THREE.PointLight(0xffd9a0, 22, 30, 2);
       pl.position.set(x, 5, z);
@@ -982,9 +1728,16 @@ export function createWorld(scene, opts = {}) {
     if (scene.background && scene.background.isColor) scene.background.copy(skyColor);
     if (scene.fog) {
       scene.fog.color.copy(skyColor);
-      scene.fog.density = weather === 'rain' ? 0.011 : 0.007;
+      // HD: day fog thinner (0.0045) so far buildings stay visible but
+      // hazed; night stays 0.007, rain 0.011.
+      scene.fog.density = weather === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0045, 0.007, k.lamps);
     }
     hemi.intensity = k.hemi;
+
+    // GTA research §6: baked env map per time-of-day — swap to the dark
+    // night env once the lamps are mostly on (dusk/dawn), so night
+    // materials are lit by a night sky, not a bright day sky.
+    if (dayEnv && nightEnv) scene.environment = k.lamps > 0.5 ? nightEnv : dayEnv;
 
     // Sun / moon arc. Daylight: t 0.22 (east horizon) → 0.50 (overhead) →
     // 0.85 (west horizon). Night: the same arc, dim blue, as the moon.
@@ -996,8 +1749,15 @@ export function createWorld(scene, opts = {}) {
         : (timeOfDay - DAY_END) / (1 - (DAY_END - DAY_START)));
     const angle = dayF * Math.PI; // 0 = east horizon, PI = west horizon
     const elevation = Math.sin(angle);
-    sunMoon.position.set(Math.cos(angle) * 120, 25 + elevation * 110, 60);
-    sunMoon.target.position.set(0, 0, 0);
+    // Direction from the sun/moon (same for sprites and the shadow light).
+    sunDirVec.set(Math.cos(angle) * 120, 25 + elevation * 110, 60).normalize();
+    // HD: the shadow light follows the player (texel-snapped focus), so
+    // shadows exist at the map edge too — not just at the centre.
+    const texel = 120 / (sunMoon.shadow.mapSize.x || 2048);
+    const fx = Math.round(focusX / texel) * texel;
+    const fz = Math.round(focusZ / texel) * texel;
+    sunMoon.target.position.set(fx, 0, fz);
+    sunMoon.position.copy(sunMoon.target.position).addScaledVector(sunDirVec, 150);
     sunMoon.color.copy(k.sun);
     sunMoon.intensity = k.sunI;
 
@@ -1010,7 +1770,6 @@ export function createWorld(scene, opts = {}) {
 
     // Sun / moon discs ride the same arc as the light (the light IS the sun
     // by day and the moon by night); clouds fade out at night.
-    sunDirVec.copy(sunMoon.position).normalize();
     sunSprite.position.copy(sunDirVec).multiplyScalar(380);
     sunSprite.material.opacity = isDay ? 1 : 0;
     moonSprite.position.copy(sunDirVec).multiplyScalar(380);
@@ -1024,11 +1783,13 @@ export function createWorld(scene, opts = {}) {
     rain.visible = rainAmount > 0.02;
     rainMat.opacity = rainAmount * 0.75;
     for (const p of puddles) p.visible = rainAmount > 0.4;
-    // Wet-road look: darker, shinier, more reflective while raining.
+    // Wet-road look: dry day rough (0.9), shinier at night (0.22) so lamps
+    // and neon streak on the asphalt, wettest in rain (0.12).
     const wet = rainAmount;
+    const nightF = lastK ? lastK.lamps : 0;
     for (const m of roadMats) {
-      m.roughness = THREE.MathUtils.lerp(0.35, 0.12, wet);
-      m.metalness = THREE.MathUtils.lerp(0.15, 0.45, wet);
+      m.roughness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.9, 0.22, nightF), 0.12, wet);
+      m.metalness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.05, 0.35, nightF), 0.45, wet);
     }
   }
 
@@ -1046,7 +1807,7 @@ export function createWorld(scene, opts = {}) {
     rainTarget = w === 'rain' ? 1 : 0;
     manualWeatherHold = 120; // auto-weather leaves a manual choice alone for 2 min
     autoRainLeft = 0;
-    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : 0.007;
+    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0045, 0.007, lastK ? lastK.lamps : 0);
   }
 
   function getWeather() { return weather; }
@@ -1131,8 +1892,23 @@ export function createWorld(scene, opts = {}) {
       if (c.position.x > 230) c.position.x = -230;
     }
 
-    // --- NPC pedestrians walk the sidewalks (turn at the path ends) ---
+    // --- NPC pedestrians: walk / chat / sit, with torso bob + head look ---
     for (const n of npcs) {
+      if (n.mode === 'sit') {
+        // Sitting on a bench: legs folded, gentle idle sway.
+        n.legL.rotation.x = -1.35; n.legR.rotation.x = -1.35;
+        n.armL.rotation.x = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
+        n.armR.rotation.x = -Math.sin(elapsed * 1.2 + n.phase) * 0.08;
+        continue;
+      }
+      if (n.mode === 'chat') {
+        // Standing face-to-face, chatting: small arm gestures + head nods.
+        const ch = Math.sin(elapsed * 1.5 + n.phase);
+        n.armL.rotation.x = -0.3 + ch * 0.25;
+        n.armR.rotation.x = -0.3 - ch * 0.25;
+        if (n.head) n.head.rotation.y = Math.sin(elapsed * 0.7 + n.phase) * 0.2;
+        continue;
+      }
       n.pos += n.dir * n.speed * step;
       if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
       if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
@@ -1147,6 +1923,9 @@ export function createWorld(scene, opts = {}) {
       const swing = Math.sin(n.phase) * 0.55;
       n.legL.rotation.x = swing; n.legR.rotation.x = -swing;
       n.armL.rotation.x = -swing * 0.8; n.armR.rotation.x = swing * 0.8;
+      // HD: torso bob + head look while walking.
+      n.group.position.y = Math.abs(Math.sin(n.phase)) * 0.03;
+      if (n.head) n.head.rotation.y = Math.sin(n.phase * 0.5) * 0.12;
     }
 
     // --- Subtle neon flicker at night (one sign at a time, barely visible) ---
@@ -1155,6 +1934,10 @@ export function createWorld(scene, opts = {}) {
       neonSignMats[Math.floor(elapsed * 0.5) % neonSignMats.length].opacity = flicker;
     }
   }
+
+  // Merge pass (HD/FPS): flush every static bucket into its merged mesh.
+  // This runs once, after ALL static construction, before the first frame.
+  flushMerges();
 
   // Initial state.
   applyTimeOfDay();
@@ -1172,5 +1955,8 @@ export function createWorld(scene, opts = {}) {
     unlockDistrict,
     getSpawnPoint,
     getStreetBounds,
+    setFocus,       // HD: move the shadow frustum to follow the player
+    setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality
+    setShadowsEnabled, // MOBILE FIRST (item 9): Low quality = no real shadows
   };
 }
