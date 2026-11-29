@@ -1,0 +1,679 @@
+// ============================================================================
+// Grand City Chase — characters.js (Worker 2 of 5)
+// ----------------------------------------------------------------------------
+// PUBLIC API
+//   import * as THREE from 'three'
+//   export const CHARACTER_DEFS = { arslan: {...}, sara: {...} }
+//     — displayName, colours, ability { id, name, description,
+//       unlockAfterMission }, triangleEstimate
+//   export function createPlayer(scene, { name: 'arslan' | 'sara' })
+//     → { group, name, update(dt, input), setPosition(x, z), getPosition(),
+//         playAction(action), setOutfit(color), ability }
+//       input = { moveX, moveZ, run, jump, action }
+//       (moveX / moveZ are a world-space direction, as built by the caller
+//        from camera yaw — same convention as Test 1 in index.html)
+//   export function createCharacterSelect(container, onSelect)
+//     → { show(), hide() }   — onSelect('arslan' | 'sara'); choice saved to
+//       localStorage key 'gcc_character'
+//   export function getAbility(player)
+//     → ability object for a player name ('arslan'|'sara') or a player object
+//   export function isAbilityUnlocked(player, missionsDone)
+//     → true when missionsDone >= the ability's unlockAfterMission
+//       (Arslan after Mission 2, Sara after Mission 3 — v1 final list §19)
+//   export function countTriangles(group) — helper: real triangle count of a
+//     built character group (geometry index / position count).
+//
+// STYLE: matches Test 1 (index.html) — Three.js r160, BoxGeometry low-poly
+// humanoids, MeshStandardMaterial, pivot Groups for limbs, procedural limb
+// swings (no external model/animation files). Both characters wear BLACK
+// LEATHER jackets (as in the final logo) and keep the same face/outfit
+// every time. No killing / blood: punch & push only scare / knock out.
+// No multiplayer, no stock market, no sign-in, no copied content.
+// ============================================================================
+import * as THREE from 'three';
+
+export const STORAGE_KEY = 'gcc_character';
+
+// ---------------------------------------------------------------------------
+// Character definitions
+// ---------------------------------------------------------------------------
+export const CHARACTER_DEFS = {
+  arslan: {
+    name: 'arslan',
+    displayName: 'Arslan',
+    tagline: 'New in Grand City — needs money for his family and a house.',
+    skin: 0xc98d64,
+    hair: 0x050505,
+    jacket: 0x0d0d12, // black leather jacket (final logo)
+    jacketTrim: 0x2a2a33,
+    pants: 0x1a1a22,
+    shoes: 0x111116,
+    shirt: 0x8a1a1a,
+    hairStyle: 'short black hair',
+    triangleEstimate: 1044,
+    ability: {
+      id: 'driving-focus',
+      name: 'Driving Focus',
+      description: 'Time slows for everything except his car.',
+      unlockAfterMission: 2,
+    },
+  },
+  sara: {
+    name: 'sara',
+    displayName: 'Sara',
+    tagline: 'Arslan’s partner — joins him on the jobs around Grand City.',
+    skin: 0xd9a077,
+    hair: 0x1a0d08,
+    jacket: 0x0d0d12, // black leather jacket (final logo)
+    jacketTrim: 0x33222a,
+    pants: 0x23202e,
+    shoes: 0x1a1216,
+    shirt: 0x7a1e4d,
+    hairStyle: 'long black hair in a ponytail',
+    triangleEstimate: 1104,
+    ability: {
+      id: 'police-fade',
+      name: 'Police Stars Fade Faster',
+      description: 'Wanted stars fade away faster after a chase.',
+      unlockAfterMission: 3,
+    },
+  },
+};
+
+export function getAbility(player) {
+  const name = typeof player === 'string' ? player : (player && player.name);
+  const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
+  return { ...def.ability };
+}
+
+export function isAbilityUnlocked(player, missionsDone) {
+  const ability = getAbility(player);
+  return Number(missionsDone || 0) >= ability.unlockAfterMission;
+}
+
+export function countTriangles(group) {
+  let total = 0;
+  group.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      const g = obj.geometry;
+      total += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    }
+  });
+  return Math.round(total);
+}
+
+// ---------------------------------------------------------------------------
+// Small builders (same materials / proportions as Test 1)
+// ---------------------------------------------------------------------------
+function mat(color, roughness = 0.7) {
+  return new THREE.MeshStandardMaterial({ color, roughness });
+}
+
+// Box with 2 segments per side on the big body parts (48 triangles each)
+// and 1 segment on small details (12 triangles) — keeps each character in
+// the v1 budget of 1,000–5,000 triangles without any external model.
+function box(w, h, d, material, seg = 1) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d, seg, seg, seg), material);
+  m.castShadow = true;
+  return m;
+}
+
+function at(mesh, x, y, z) {
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+// A limb segment hung from a pivot at its top, mesh extending downwards.
+function limb(parent, material, w, h, d, px, py, seg = 2) {
+  const pivot = new THREE.Group();
+  pivot.position.set(px, py, 0);
+  const m = box(w, h, d, material, seg);
+  m.position.y = -h / 2;
+  pivot.add(m);
+  parent.add(pivot);
+  return { pivot, mesh: m };
+}
+
+// ---------------------------------------------------------------------------
+// Build one character. Returns { group, parts } where parts holds every
+// pivot the animation code needs.
+// ---------------------------------------------------------------------------
+function buildCharacter(def) {
+  const skin = mat(def.skin, 0.7);
+  const jacket = mat(def.jacket, 0.55); // leather: slightly glossy
+  const jacketTrim = mat(def.jacketTrim, 0.6);
+  const pants = mat(def.pants, 0.8);
+  const hairM = mat(def.hair, 0.6);
+  const shirtM = mat(def.shirt, 0.8);
+  const shoeM = mat(def.shoes, 0.5);
+  const whiteM = mat(0xffffff, 0.6);
+  const darkM = mat(0x111111, 0.5);
+
+  const group = new THREE.Group();
+  group.name = `player-${def.name}`;
+
+  // --- Legs: thigh pivot at hip (y 0.78, Test 1) -> knee pivot -> shin + shoe
+  const legs = {};
+  for (const side of ['L', 'R']) {
+    const sx = side === 'L' ? -0.15 : 0.15;
+    const thigh = limb(group, pants, 0.22, 0.39, 0.24, sx, 0.78, 2);
+    const knee = new THREE.Group();
+    knee.position.y = -0.39;
+    thigh.pivot.add(knee);
+    const shin = box(0.2, 0.34, 0.22, pants, 2);
+    shin.position.y = -0.17;
+    knee.add(shin);
+    const shoe = box(0.22, 0.1, 0.36, shoeM, 2);
+    shoe.position.set(0, -0.36, 0.05);
+    knee.add(shoe);
+    const sole = box(0.23, 0.03, 0.37, darkM, 1);
+    sole.position.set(0, -0.42, 0.05);
+    knee.add(sole);
+    // Trouser pocket detail (counts toward the triangle budget)
+    const pocket = box(0.1, 0.12, 0.02, jacketTrim, 1);
+    pocket.position.set(side === 'L' ? -0.06 : 0.06, -0.08, 0.13);
+    thigh.pivot.add(pocket);
+    legs[side] = { hip: thigh.pivot, knee };
+  }
+
+  // --- Torso pivot (lets the whole upper body lean / crouch) ---
+  const torsoPivot = new THREE.Group();
+  torsoPivot.position.y = 0.78;
+  group.add(torsoPivot);
+
+  const torso = at(box(0.62, 0.72, 0.34, jacket, 2), 0, 0.36, 0);
+  torsoPivot.add(torso);
+  // Jacket details: shirt V, zipper, collar, pockets, shoulder pads, cuffs
+  const shirt = at(box(0.2, 0.5, 0.02, shirtM, 1), 0, 0.42, 0.18);
+  torsoPivot.add(shirt);
+  const zipper = at(box(0.04, 0.62, 0.02, jacketTrim, 1), 0, 0.36, 0.18);
+  torsoPivot.add(zipper);
+  const collar = at(box(0.5, 0.1, 0.36, jacketTrim, 1), 0, 0.74, 0);
+  torsoPivot.add(collar);
+  for (const s of [-1, 1]) {
+    const pocket = at(box(0.16, 0.14, 0.02, jacketTrim, 1), s * 0.18, 0.22, 0.18);
+    torsoPivot.add(pocket);
+    const pad = at(box(0.16, 0.08, 0.3, jacketTrim, 1), s * 0.36, 0.68, 0);
+    torsoPivot.add(pad);
+    const button = at(box(0.05, 0.05, 0.02, whiteM, 1), s * 0.12, 0.55, 0.18);
+    torsoPivot.add(button);
+  }
+  const backPanel = at(box(0.5, 0.6, 0.02, jacketTrim, 1), 0, 0.36, -0.18);
+  torsoPivot.add(backPanel);
+  const belt = at(box(0.6, 0.08, 0.36, darkM, 1), 0, 0.02, 0);
+  torsoPivot.add(belt);
+  const buckle = at(box(0.08, 0.06, 0.02, whiteM, 1), 0, 0.02, 0.19);
+  torsoPivot.add(buckle);
+  const neck = at(box(0.14, 0.1, 0.14, skin, 1), 0, 0.76, 0);
+  torsoPivot.add(neck);
+
+  // --- Head pivot (look / nod) ---
+  const headPivot = new THREE.Group();
+  headPivot.position.y = 0.78;
+  torsoPivot.add(headPivot);
+  const head = at(box(0.36, 0.38, 0.34, skin, 2), 0, 0.16, 0);
+  headPivot.add(head);
+  // Face — same every time: eyes, brows, nose, mouth, ears
+  for (const s of [-1, 1]) {
+    const eye = at(box(0.05, 0.07, 0.02, darkM, 1), s * 0.09, 0.18, 0.18);
+    headPivot.add(eye);
+    const brow = at(box(0.09, 0.02, 0.02, hairM, 1), s * 0.09, 0.26, 0.18);
+    headPivot.add(brow);
+    const ear = at(box(0.04, 0.1, 0.08, skin, 1), s * 0.2, 0.16, 0);
+    headPivot.add(ear);
+  }
+  const nose = at(box(0.05, 0.09, 0.04, skin, 1), 0, 0.13, 0.19);
+  headPivot.add(nose);
+  const mouth = at(box(0.1, 0.02, 0.02, darkM, 1), 0, 0.03, 0.18);
+  headPivot.add(mouth);
+
+  // --- Hair: Arslan short black; Sara long + ponytail ---
+  const hairTop = at(box(0.4, 0.14, 0.38, hairM, 2), 0, 0.38, 0);
+  headPivot.add(hairTop);
+  const hairBack = at(box(0.4, 0.3, 0.1, hairM, 1), 0, 0.24, -0.19);
+  headPivot.add(hairBack);
+  for (const s of [-1, 1]) {
+    const side = at(box(0.06, 0.24, 0.3, hairM, 1), s * 0.19, 0.28, 0);
+    headPivot.add(side);
+    const fringe = at(box(0.1, 0.08, 0.04, hairM, 1), s * 0.08, 0.34, 0.19);
+    headPivot.add(fringe);
+  }
+  let ponytail = null;
+  if (def.name === 'sara') {
+    // Ponytail: 4 stacked segments hanging down the back, swings with motion
+    ponytail = new THREE.Group();
+    ponytail.position.set(0, 0.34, -0.22);
+    headPivot.add(ponytail);
+    let parent = ponytail;
+    for (let i = 0; i < 4; i++) {
+      const segPivot = new THREE.Group();
+      segPivot.position.y = i === 0 ? 0 : -0.14;
+      parent.add(segPivot);
+      const segMesh = box(0.14 - i * 0.02, 0.16, 0.12 - i * 0.015, hairM, 1);
+      segMesh.position.y = -0.07;
+      segPivot.add(segMesh);
+      parent = segPivot;
+    }
+    const tie = at(box(0.16, 0.05, 0.05, shirtM, 1), 0, 0.01, 0);
+    ponytail.add(tie);
+  }
+
+  // --- Arms: shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand
+  const arms = {};
+  for (const side of ['L', 'R']) {
+    const sx = side === 'L' ? -0.41 : 0.41;
+    const upper = limb(torsoPivot, jacket, 0.18, 0.33, 0.2, sx, 0.66, 2);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.33;
+    upper.pivot.add(elbow);
+    const fore = box(0.16, 0.3, 0.18, jacket, 2);
+    fore.position.y = -0.15;
+    elbow.add(fore);
+    const cuff = box(0.18, 0.05, 0.2, jacketTrim, 1);
+    cuff.position.y = -0.29;
+    elbow.add(cuff);
+    const hand = box(0.14, 0.12, 0.16, skin, 1);
+    hand.position.y = -0.36;
+    elbow.add(hand);
+    arms[side] = { shoulder: upper.pivot, elbow };
+  }
+
+  // --- Phone prop (hidden until the use-phone pose) ---
+  const phone = at(box(0.09, 0.16, 0.02, darkM, 1), 0.41, 1.32, 0.22);
+  phone.visible = false;
+  group.add(phone);
+
+  return {
+    group,
+    parts: {
+      torsoPivot, headPivot, legs, arms, ponytail, phone,
+      jacketMat: jacket, pantsMat: pants,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+const ACTIONS = {
+  idle: { duration: 0, loop: true },
+  walk: { duration: 0, loop: true },
+  run: { duration: 0, loop: true },
+  jump: { duration: 0.55, loop: false },
+  climb: { duration: 0, loop: true },
+  swim: { duration: 0, loop: true },
+  crouch: { duration: 0, loop: true },
+  punch: { duration: 0.45, loop: false },
+  push: { duration: 0.5, loop: false },
+  cover: { duration: 0, loop: true },
+  eat: { duration: 1.2, loop: false },
+  change: { duration: 1.0, loop: false },
+  phone: { duration: 0, loop: true },
+  aim: { duration: 0, loop: true },
+};
+
+const WALK_SPEED = 5.5; // Test 1 walk speed
+const RUN_SPEED = 9.5; // Test 1 sprint speed
+
+export function createPlayer(scene, options = {}) {
+  const name = options.name === 'sara' ? 'sara' : 'arslan';
+  const def = CHARACTER_DEFS[name];
+  const { group, parts } = buildCharacter(def);
+  scene.add(group);
+
+  const state = {
+    action: 'idle',
+    actionTime: 0,
+    walkPhase: 0,
+    vy: 0,
+    py: 0, // jump height above ground
+    yaw: 0,
+    moving: false,
+    sprinting: false,
+    outfitColor: def.jacket,
+  };
+
+  function resetPose() {
+    const p = parts;
+    p.torsoPivot.rotation.set(0, 0, 0);
+    p.torsoPivot.position.y = 0.78;
+    p.headPivot.rotation.set(0, 0, 0);
+    for (const s of ['L', 'R']) {
+      p.legs[s].hip.rotation.set(0, 0, 0);
+      p.legs[s].knee.rotation.set(0, 0, 0);
+      p.arms[s].shoulder.rotation.set(0, 0, 0);
+      p.arms[s].elbow.rotation.set(0, 0, 0);
+    }
+    if (p.ponytail) p.ponytail.rotation.set(0, 0, 0);
+  }
+
+  function playAction(action) {
+    if (!ACTIONS[action]) return false;
+    // One-shot actions interrupt; persistent poses replace the current one.
+    state.action = action;
+    state.actionTime = 0;
+    if (action === 'jump' && state.py === 0) state.vy = 7.5; // Test 1 hop
+    parts.phone.visible = action === 'phone';
+    return true;
+  }
+
+  function setPosition(x, z) {
+    group.position.x = x;
+    group.position.z = z;
+  }
+
+  function getPosition() {
+    return { x: group.position.x, y: group.position.y, z: group.position.z };
+  }
+
+  // Change clothes: swap the jacket colour (shop "New Outfit", 300 coins).
+  function setOutfit(color) {
+    const c = new THREE.Color(color);
+    parts.jacketMat.color.copy(c);
+    state.outfitColor = c.getHex();
+    return state.outfitColor;
+  }
+
+  function update(dt, input = {}) {
+    dt = Math.min(dt || 0, 0.05);
+    const moveX = input.moveX || 0;
+    const moveZ = input.moveZ || 0;
+    const moving = Math.hypot(moveX, moveZ) > 0.01;
+    const sprint = Boolean(input.run);
+    state.moving = moving;
+    state.sprinting = sprint && moving;
+
+    // One-shot actions time out back to idle / walk.
+    state.actionTime += dt;
+    const defAction = ACTIONS[state.action];
+    if (defAction && !defAction.loop && state.actionTime >= defAction.duration) {
+      state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
+      state.actionTime = 0;
+      parts.phone.visible = false;
+    }
+    // Direct action request via the shared input object.
+    if (input.action && input.action !== state.action) playAction(input.action);
+    // Movement-driven action when no pose is held.
+    const poseHeld = ['crouch', 'cover', 'aim', 'phone', 'swim', 'climb'].includes(state.action);
+    if (!poseHeld && ACTIONS[state.action] && ACTIONS[state.action].loop) {
+      state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
+    }
+    if (input.jump) playAction('jump');
+
+    // --- Movement (world-space direction, Test 1 convention) ---
+    if (moving && state.action !== 'climb' && state.action !== 'swim') {
+      const speed = state.action === 'crouch' ? WALK_SPEED * 0.45
+        : sprint ? RUN_SPEED : WALK_SPEED;
+      group.position.x += moveX * speed * dt;
+      group.position.z += moveZ * speed * dt;
+      const targetYaw = Math.atan2(moveX, moveZ);
+      let dyaw = targetYaw - state.yaw;
+      dyaw = ((dyaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      state.yaw += dyaw * Math.min(1, dt * 12);
+      group.rotation.y = state.yaw;
+    }
+
+    // --- Jump physics (Test 1: small hop, lands back on the ground) ---
+    if (state.py > 0 || state.vy !== 0) {
+      state.vy -= 22 * dt;
+      state.py += state.vy * dt;
+      if (state.py <= 0) { state.py = 0; state.vy = 0; }
+    }
+    group.position.y = state.py;
+
+    // --- Procedural animation ---
+    const t = state.actionTime;
+    const p = parts;
+    const speedFactor = state.action === 'run' ? 1.6 : 1;
+    if (moving && (state.action === 'walk' || state.action === 'run')) {
+      state.walkPhase += dt * 10 * speedFactor;
+    }
+    const s = Math.sin(state.walkPhase);
+    const c = Math.cos(state.walkPhase);
+    resetPose();
+
+    switch (state.action) {
+      case 'walk':
+      case 'run': {
+        const amp = state.action === 'run' ? 0.75 : 0.55;
+        const armAmp = state.action === 'run' ? 0.85 : 0.45;
+        p.legs.L.hip.rotation.x = s * amp;
+        p.legs.R.hip.rotation.x = -s * amp;
+        p.legs.L.knee.rotation.x = Math.max(0, -c) * amp * 0.9;
+        p.legs.R.knee.rotation.x = Math.max(0, c) * amp * 0.9;
+        p.arms.L.shoulder.rotation.x = -s * armAmp;
+        p.arms.R.shoulder.rotation.x = s * armAmp;
+        p.arms.L.elbow.rotation.x = -0.25;
+        p.arms.R.elbow.rotation.x = -0.25;
+        p.torsoPivot.rotation.x = state.action === 'run' ? 0.12 : 0.04;
+        if (p.ponytail) p.ponytail.rotation.x = s * 0.25;
+        break;
+      }
+      case 'jump': {
+        p.legs.L.hip.rotation.x = -0.5;
+        p.legs.R.hip.rotation.x = 0.35;
+        p.legs.L.knee.rotation.x = 0.7;
+        p.legs.R.knee.rotation.x = 0.5;
+        p.arms.L.shoulder.rotation.x = -2.4;
+        p.arms.R.shoulder.rotation.x = -2.4;
+        break;
+      }
+      case 'climb': {
+        // Ladder / ledge: alternating reach-up arms, bent knees, upright body.
+        const ph = t * 6;
+        p.arms.L.shoulder.rotation.x = -2.4 + Math.sin(ph) * 0.35;
+        p.arms.R.shoulder.rotation.x = -2.4 + Math.sin(ph + Math.PI) * 0.35;
+        p.arms.L.elbow.rotation.x = -0.4;
+        p.arms.R.elbow.rotation.x = -0.4;
+        p.legs.L.hip.rotation.x = -0.7 + Math.sin(ph) * 0.3;
+        p.legs.R.hip.rotation.x = -0.7 + Math.sin(ph + Math.PI) * 0.3;
+        p.legs.L.knee.rotation.x = 0.9;
+        p.legs.R.knee.rotation.x = 0.9;
+        p.torsoPivot.rotation.x = 0.08;
+        break;
+      }
+      case 'swim': {
+        // Beach water: body near-horizontal, paddle arms, flutter kick.
+        p.torsoPivot.rotation.x = -1.15;
+        p.torsoPivot.position.y = 0.55;
+        const ph = t * 5;
+        p.arms.L.shoulder.rotation.x = -1.2 + Math.sin(ph) * 0.7;
+        p.arms.R.shoulder.rotation.x = -1.2 + Math.sin(ph + Math.PI) * 0.7;
+        p.arms.L.elbow.rotation.x = -0.3;
+        p.arms.R.elbow.rotation.x = -0.3;
+        p.legs.L.hip.rotation.x = Math.sin(ph) * 0.35;
+        p.legs.R.hip.rotation.x = Math.sin(ph + Math.PI) * 0.35;
+        p.legs.L.knee.rotation.x = 0.3;
+        p.legs.R.knee.rotation.x = 0.3;
+        p.headPivot.rotation.x = 0.5; // head up out of the water
+        if (p.ponytail) p.ponytail.rotation.x = 0.6;
+        break;
+      }
+      case 'crouch': {
+        // Stealth: low, knees bent, arms tucked.
+        p.torsoPivot.position.y = 0.55;
+        p.torsoPivot.rotation.x = 0.35;
+        p.legs.L.hip.rotation.x = -1.1;
+        p.legs.R.hip.rotation.x = -1.1;
+        p.legs.L.knee.rotation.x = 1.5;
+        p.legs.R.knee.rotation.x = 1.5;
+        p.arms.L.shoulder.rotation.x = -0.5;
+        p.arms.R.shoulder.rotation.x = -0.5;
+        p.arms.L.elbow.rotation.x = -0.9;
+        p.arms.R.elbow.rotation.x = -0.9;
+        if (moving) {
+          state.walkPhase += dt * 7;
+          const cs = Math.sin(state.walkPhase);
+          p.legs.L.hip.rotation.x += cs * 0.25;
+          p.legs.R.hip.rotation.x -= cs * 0.25;
+        }
+        break;
+      }
+      case 'punch': {
+        // One straight punch with the right arm (scare / knock out only).
+        const k = Math.sin(Math.min(1, t / ACTIONS.punch.duration) * Math.PI);
+        p.arms.R.shoulder.rotation.x = -1.5 * k;
+        p.arms.R.elbow.rotation.x = -0.1;
+        p.arms.L.shoulder.rotation.x = -0.4;
+        p.arms.L.elbow.rotation.x = -1.1;
+        p.torsoPivot.rotation.y = -0.25 * k;
+        break;
+      }
+      case 'push': {
+        // Two-handed shove, then step back.
+        const k = Math.sin(Math.min(1, t / ACTIONS.push.duration) * Math.PI);
+        p.arms.L.shoulder.rotation.x = -1.3 * k;
+        p.arms.R.shoulder.rotation.x = -1.3 * k;
+        p.arms.L.elbow.rotation.x = -0.15;
+        p.arms.R.elbow.rotation.x = -0.15;
+        p.torsoPivot.rotation.x = 0.18 * k;
+        break;
+      }
+      case 'cover': {
+        // Take cover: crouched behind cover, head down, arms braced.
+        p.torsoPivot.position.y = 0.5;
+        p.torsoPivot.rotation.x = 0.45;
+        p.headPivot.rotation.x = 0.35;
+        p.legs.L.hip.rotation.x = -1.3;
+        p.legs.R.hip.rotation.x = -0.9;
+        p.legs.L.knee.rotation.x = 1.7;
+        p.legs.R.knee.rotation.x = 1.4;
+        p.arms.L.shoulder.rotation.x = -0.9;
+        p.arms.R.shoulder.rotation.x = -0.9;
+        p.arms.L.elbow.rotation.x = -1.2;
+        p.arms.R.elbow.rotation.x = -1.2;
+        break;
+      }
+      case 'eat': {
+        // Raise food to the mouth twice, chew (head bob).
+        const k = Math.sin(Math.min(1, t / ACTIONS.eat.duration) * Math.PI * 2);
+        p.arms.R.shoulder.rotation.x = -1.1 - Math.max(0, k) * 0.4;
+        p.arms.R.elbow.rotation.x = -1.5;
+        p.arms.L.shoulder.rotation.x = -0.2;
+        p.headPivot.rotation.x = 0.12 + Math.max(0, -k) * 0.08;
+        break;
+      }
+      case 'change': {
+        // Change clothes: arms out, quick spin of the torso.
+        const k = Math.min(1, t / ACTIONS.change.duration);
+        p.arms.L.shoulder.rotation.z = 1.2;
+        p.arms.R.shoulder.rotation.z = -1.2;
+        p.torsoPivot.rotation.y = k * Math.PI * 2;
+        break;
+      }
+      case 'phone': {
+        // Hold phone up in the right hand, glance at it.
+        p.arms.R.shoulder.rotation.x = -0.9;
+        p.arms.R.elbow.rotation.x = -1.6;
+        p.headPivot.rotation.x = 0.25;
+        p.arms.L.shoulder.rotation.x = -0.15;
+        break;
+      }
+      case 'aim': {
+        // Aim pose (weapon held with both hands — scare only, no firing here).
+        p.arms.R.shoulder.rotation.x = -1.5;
+        p.arms.R.elbow.rotation.x = -0.15;
+        p.arms.L.shoulder.rotation.x = -1.4;
+        p.arms.L.elbow.rotation.x = -0.7;
+        p.torsoPivot.rotation.y = -0.15;
+        p.headPivot.rotation.y = 0.1;
+        break;
+      }
+      default: { // idle — gentle breathing + slight arm sway
+        const b = Math.sin(t * 2) * 0.02;
+        p.torsoPivot.rotation.x = b;
+        p.arms.L.shoulder.rotation.x = b * 2;
+        p.arms.R.shoulder.rotation.x = -b * 2;
+        p.arms.L.elbow.rotation.x = -0.15;
+        p.arms.R.elbow.rotation.x = -0.15;
+        break;
+      }
+    }
+    return state.action;
+  }
+
+  return {
+    group,
+    name,
+    update,
+    setPosition,
+    getPosition,
+    playAction,
+    setOutfit,
+    ability: getAbility(name),
+    // Introspection helpers (handy for the checker / HUD).
+    get action() { return state.action; },
+    get triangleCount() { return countTriangles(group); },
+    get outfitColor() { return state.outfitColor; },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Character select screen (first time only — caller shows it when no saved
+// choice exists). DOM overlay in the Test 1 premium style: dark panels,
+// gold accents, neon pink / cyan. No images needed — each card shows the
+// character's colours, hair, ability and unlock.
+// ---------------------------------------------------------------------------
+export function createCharacterSelect(container, onSelect) {
+  const host = container || document.body;
+  const overlay = document.createElement('div');
+  overlay.id = 'gcc-character-select';
+  overlay.setAttribute('style', [
+    'position:fixed', 'inset:0', 'z-index:200', 'display:none',
+    'align-items:center', 'justify-content:center',
+    'background:rgba(4,5,12,.96)', 'font-family:Arial,Helvetica,sans-serif',
+    'color:#fff', 'text-align:center', 'padding:16px', 'box-sizing:border-box',
+  ].join(';'));
+
+  const cardStyle = [
+    'flex:1', 'min-width:220px', 'max-width:320px', 'padding:22px 18px',
+    'background:rgba(8,8,16,.85)', 'border:2px solid rgba(255,210,122,.55)',
+    'border-radius:18px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
+  ].join(';');
+  const btnStyle = [
+    'margin-top:16px', 'padding:12px 26px', 'font-size:17px', 'font-weight:bold',
+    'letter-spacing:1px', 'color:#201400', 'background:#ffd27a', 'border:none',
+    'border-radius:12px', 'cursor:pointer',
+  ].join(';');
+
+  function cardHTML(def, accent) {
+    const ability = def.ability;
+    return `
+      <div style="${cardStyle};border-top:5px solid ${accent}">
+        <div style="font-size:44px;line-height:1">${def.name === 'sara' ? '👩' : '👨'}</div>
+        <div style="font-size:26px;font-weight:bold;margin-top:8px">${def.displayName}</div>
+        <div style="font-size:13px;color:#9fb3c8;margin-top:6px;line-height:1.5">${def.tagline}</div>
+        <div style="font-size:13px;color:#ddd;margin-top:10px">🧥 Black leather jacket<br>💇 ${def.hairStyle}</div>
+        <div style="margin-top:12px;font-size:14px;color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
+        <div style="font-size:13px;color:#ccc;line-height:1.4">${ability.description}</div>
+        <div style="font-size:12px;color:#9fb3c8;margin-top:6px">Unlocks after Mission ${ability.unlockAfterMission}</div>
+        <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
+      </div>`;
+  }
+
+  overlay.innerHTML = `
+    <div style="width:100%;max-width:760px">
+      <div style="font-size:30px;font-weight:bold;letter-spacing:2px;color:#ffd27a">GRAND CITY CHASE</div>
+      <div style="font-size:18px;font-weight:bold;margin-top:6px">Choose your character</div>
+      <div style="font-size:13px;color:#9fb3c8;margin-top:4px">اپنا کردار چنیں &nbsp;•&nbsp; You can change outfits later in the shop.</div>
+      <div style="display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:20px">
+        ${cardHTML(CHARACTER_DEFS.arslan, '#00e5ff')}
+        ${cardHTML(CHARACTER_DEFS.sara, '#ff2d95')}
+      </div>
+    </div>`;
+
+  overlay.querySelectorAll('button[data-char]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const choice = btn.getAttribute('data-char');
+      try { localStorage.setItem(STORAGE_KEY, choice); } catch (e) { /* private mode */ }
+      hide();
+      if (typeof onSelect === 'function') onSelect(choice);
+    });
+  });
+  host.appendChild(overlay);
+
+  function show() { overlay.style.display = 'flex'; }
+  function hide() { overlay.style.display = 'none'; }
+
+  return { show, hide };
+}
