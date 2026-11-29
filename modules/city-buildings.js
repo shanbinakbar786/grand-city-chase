@@ -96,7 +96,18 @@
  * chimney/porch/shutter/step/fence, beach, mall, shop kiosk/glass/
  * awning). Shared ctx.mats are used everywhere else. Never one
  * material per object.
+ *
+ * ROUND 4 (worker B, real photo textures): facades / mall walls /
+ * mall floor keep their exact painted output as the first-load
+ * fallback and repaint with CC0 photos from Poly Haven (local files
+ * under assets/textures/) when each photo arrives — see
+ * enhanceCanvasTexture in modules/city-shared.js.
  */
+
+// Photo enhancement (ROUND 4) — the shared loader + repaint helper
+// and the per-base facade photo map. Plain `new Image()` loading
+// (not THREE.TextureLoader) so the headless harness stub keeps working.
+import { enhanceCanvasTexture, facadePhotoForBase } from './city-shared.js';
 
 export function buildBuildings(ctx) {
   const T = ctx.THREE;
@@ -189,7 +200,8 @@ export function buildBuildings(ctx) {
   function realFacadeTexture(base, litRatio, variant) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 512;
-    const g = c.getContext('2d');
+    let g = c.getContext('2d');
+    const bg = g; // base-wall context — g is retargeted to the details canvas below
     const e = document.createElement('canvas');
     e.width = 128; e.height = 256;
     const eg = e.getContext('2d');
@@ -241,6 +253,14 @@ export function buildBuildings(ctx) {
       g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
       g.fillRect(0, y, 256, 33);
     }
+    // ROUND 4 (photo textures): from here on (parapet, windows, ground
+    // floor) everything paints onto a transparent DETAILS canvas, not
+    // the wall canvas — so the wall can later be repainted with a photo
+    // while the windows / door / shopfront (and the emissive map they
+    // align with) stay pixel-identical. Composited onto the wall below.
+    const d = document.createElement('canvas');
+    d.width = 256; d.height = 512;
+    g = d.getContext('2d');
     // Roof parapet (top band, darker) + cap highlight.
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(0, 0, 256, 10);
@@ -357,12 +377,18 @@ export function buildBuildings(ctx) {
     g.strokeRect(108, 472, 40, 36);
     g.fillStyle = '#ffd27a';
     g.fillRect(142, 496, 4, 4); // handle
+    bg.drawImage(d, 0, 0); // composite the details onto the wall
     const t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = 8; // High tier: sharp facades at glancing angles
     const et = new T.CanvasTexture(e);
     et.colorSpace = T.SRGBColorSpace;
     t.userData.emissiveMap = et;
+    // ROUND 4: when the photo loads, repaint ONLY the wall canvas with
+    // the photo (tinted toward this base) and re-composite the details.
+    // The windows-only emissive map from pass 1 stays valid.
+    const photo = facadePhotoForBase(base);
+    enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha);
     return t;
   }
   // ROUND 3 shared variation textures (one small texture each, reused
@@ -476,7 +502,69 @@ export function buildBuildings(ctx) {
   const beachMat = new T.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.9, map: mottleTex, bumpMap: mottleTex, bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.4 });
   // ROUND 3: the mall box was a flat dark slab — mottled panels, less
   // chrome (metalness 0.4 -> 0.25), softer reflections.
-  const mallMat = new T.MeshStandardMaterial({ color: 0x3a4058, roughness: 0.55, metalness: 0.25, map: mottleTex, bumpMap: mottleTex, bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.7 });
+  // ROUND 4 (photo textures): local seeded RNG for the NEW painters
+  // below, so they do not shift the global Math.random sequence the
+  // harness seeds for the build.
+  function seededRnd(seed) {
+    let s = seed;
+    return () => {
+      s |= 0; s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  // ROUND 4: the mall's big walls get a real concrete photo (washed
+  // toward white so the slate-blue mallMat colour still rules); the
+  // shared mottleTex stays for the beach cafes + kiosks.
+  const mallWallTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    const rnd = seededRnd(0x5f3a29c1);
+    g.fillStyle = '#f2efe8'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 24; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(120,100,70,0.10)';
+      g.beginPath();
+      g.ellipse(rnd() * 128, rnd() * 128, 10 + rnd() * 22, 8 + rnd() * 16, rnd() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+      g.fillRect(rnd() * 128, rnd() * 128, 2, 2);
+    }
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    enhanceCanvasTexture(t, c, 'concrete-wall-512.jpg', null, '#ffffff', 0.5);
+    return t;
+  })();
+  // ROUND 4: the mall floor (and the clothes-shop room floor) get real
+  // marble tiles. Painted fallback: large light tiles on a grid.
+  const mallFloorTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const g = c.getContext('2d');
+    const rnd = seededRnd(0x2b7a41d9);
+    g.fillStyle = '#c9c4b8'; g.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)';
+        g.fillRect(i * 128, j * 128, 128, 128);
+      }
+    }
+    g.fillStyle = 'rgba(0,0,0,0.20)';
+    for (let k = 0; k <= 512; k += 128) { g.fillRect(0, k, 512, 2); g.fillRect(k, 0, 2, 512); }
+    for (let i = 0; i < 500; i++) {
+      g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.08)';
+      g.fillRect(rnd() * 512, rnd() * 512, 2, 2);
+    }
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    enhanceCanvasTexture(t, c, 'marble-tiles-512.jpg', null);
+    return t;
+  })();
+  const mallFloorMat = new T.MeshStandardMaterial({ map: mallFloorTex, roughness: 0.35, metalness: 0.05 });
+  const mallMat = new T.MeshStandardMaterial({ color: 0x3a4058, roughness: 0.55, metalness: 0.25, map: mallWallTex, bumpMap: mallWallTex, bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.7 });
   // ROUND 3 glass: less mirror-perfect chrome (roughness 0.08 -> 0.15,
   // metalness 0.85 -> 0.55) so glass reads as glass in daylight, not chrome.
   const mallGlassMat = new T.MeshStandardMaterial({
@@ -985,7 +1073,7 @@ export function buildBuildings(ctx) {
     { castShadow: true, receiveShadow: true });
   bucketAdd(mallMat, boxGeo, xform(130, 14.3, -30, 0, 56, 0.6, 30),
     { castShadow: true, receiveShadow: true });
-  bucketAdd(houseStepMat, boxGeo, xform(130, 0.05, -30, 0, 56, 0.1, 30),
+  bucketAdd(mallFloorMat, boxGeo, xform(130, 0.05, -30, 0, 56, 0.1, 30),
     { receiveShadow: true });
   addCollider(102, 158, -45, -15);
   counts.mall = 1;
@@ -1018,7 +1106,7 @@ export function buildBuildings(ctx) {
     { receiveShadow: true });
   bucketAdd(roomWallMat, boxGeo, xform(130, 4.05, -20, 0, 12, 0.15, 10),
     { receiveShadow: true });
-  bucketAdd(houseStepMat, boxGeo, xform(130, 0.12, -20, 0, 12, 0.12, 10),
+  bucketAdd(mallFloorMat, boxGeo, xform(130, 0.12, -20, 0, 12, 0.12, 10),
     { receiveShadow: true });
   // SHOP sign on the back wall (reuses the existing 'SHOP' sign
   // material — no new draw call).
@@ -1103,11 +1191,22 @@ export function buildBuildings(ctx) {
     // Roofline (round 2): gabled prism on every other house,
     // pitched pyramid on the rest — no two neighbours alike.
     // Eave slab under either roof + gutters front/back + downpipe.
+    // ROUND 4 (Worker C): gable ridge cap — a dark ridge strip along
+    // the apex so the roof reads as tiled, not a bare prism (12 tris).
     if (idx % 2 === 1) {
       const [pry, psx, psy, psz, pcy] = gableXform(w, d, h, roofH);
       bucketAdd(M.roofMat, prismGeo,
         place(x, z, gry, 1, 0, pcy, 0, pry, psx, psy, psz),
         { castShadow: true });
+      if (w >= d) {
+        bucketAdd(capMat, boxGeo,
+          place(x, z, gry, 1, 0, h + roofH - 0.08, 0, 0, w + 0.7, 0.14, 0.22),
+          { castShadow: true });
+      } else {
+        bucketAdd(capMat, boxGeo,
+          place(x, z, gry, 1, 0, h + roofH - 0.08, 0, 0, 0.22, 0.14, d + 0.7),
+          { castShadow: true });
+      }
     } else {
       // Pitched roof (4-sided pyramid) overhanging the walls.
       bucketAdd(M.roofMat, new T.ConeGeometry((w + 0.8) * 0.72, roofH, 4),
@@ -1125,9 +1224,16 @@ export function buildBuildings(ctx) {
     bucketAdd(gutterMat, boxGeo,
       place(x, z, gry, 1, w / 2 + 0.48, h / 2, d / 2 + 0.48, 0, 0.1, h, 0.1));
     // Lit windows: front (with shutters + sills), back, and one each side.
+    // ROUND 4 (Worker C): every front/back window gets a wood FRAME box
+    // behind it (plane moved +0.01 proud so it never z-fights) and every
+    // side window gets a stone SILL — the window reads as fitted, not
+    // pasted on. Porch light above the door (warmWindowMat: dark by day,
+    // lit gold at night via world.js) so the door reads at dusk.
     for (const wx of [-1.2, 1.2]) {
-      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.02));
-      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.02, Math.PI));
+      bucketAdd(housePorchMat, boxGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.005, 0, 1.14, 1.14, 0.04));
+      bucketAdd(housePorchMat, boxGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.005, 0, 1.14, 1.14, 0.04));
+      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.03));
+      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.03, Math.PI));
       for (const s of [-1, 1]) {
         bucketAdd(houseShutterMat, boxGeo,
           place(x, z, gry, 1, wx + s * 0.62, 1.8, d / 2 + 0.03, 0, 0.28, 1.0, 0.06));
@@ -1138,7 +1244,11 @@ export function buildBuildings(ctx) {
     for (const s of [-1, 1]) {
       bucketAdd(M.warmWindowMat, winGeo,
         place(x, z, gry, 1, s * (w / 2 + 0.02), 1.8, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2));
+      bucketAdd(houseStepMat, boxGeo,
+        place(x, z, gry, 1, s * (w / 2 + 0.05), 1.25, 0, 0, 0.1, 0.12, 1.1));
     }
+    bucketAdd(M.warmWindowMat, boxGeo,
+      place(x, z, gry, 1, 0, 2.6, d / 2 + 0.1, 0, 0.3, 0.4, 0.12));
     // Real door: framed (posts + lintel) with a step.
     bucketAdd(houseDoorMat, doorGeo, place(x, z, gry, 1, 0, 1, d / 2 + 0.02));
     for (const s of [-1, 1]) {

@@ -92,6 +92,47 @@ export const ENTER_DISTANCE = 4.2;
 export const REPAIR_COST_PER_DAMAGE = 2; // coins per damage point (max 200)
 export const REPAINT_COST = 150;         // flat spray-shop repaint price
 
+/* ================= Round-4 (Worker C) plate + spoke textures ============
+   Own plate texts ("GCC 101" …) — never a copied or real plate. Both
+   textures are painted on canvas once and cached; the headless harness
+   canvas stub no-ops the 2D calls, so this stays safe headless. */
+const _plateTexCache = new Map();
+function plateTexture(text) {
+  let t = _plateTexCache.get(text);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 128, 32);
+  g.strokeStyle = '#1a1a1a'; g.lineWidth = 3; g.strokeRect(2, 2, 124, 28);
+  g.fillStyle = '#111111'; g.font = 'bold 20px Arial';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 64, 17);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  _plateTexCache.set(text, t);
+  return t;
+}
+let _spokeTex = null;
+function spokeTexture() {
+  if (_spokeTex) return _spokeTex;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 64, 64);
+  g.strokeStyle = '#c8c8d0'; g.lineWidth = 5; g.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    g.beginPath(); g.moveTo(32, 32);
+    g.lineTo(32 + Math.cos(a) * 29, 32 + Math.sin(a) * 29); g.stroke();
+  }
+  g.fillStyle = '#9a9aa2';
+  g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();
+  _spokeTex = new THREE.CanvasTexture(c);
+  _spokeTex.colorSpace = THREE.SRGBColorSpace;
+  return _spokeTex;
+}
+
 /* ================= Model stats =================
    topSpeed in km/h, accel in m/s², handling 0…1 (higher = sharper turn).
    The v1 plan lists "Faster Car 800" — that is the coupe, the fastest car. */
@@ -437,6 +478,37 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   let wheelRadius = 0.36;
   // Round-2 detail: silver hub discs + dark side mirrors / door lines.
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
+  // Round-4 (Worker C): spoked-wheel faces (texture planes on both wheel
+  // faces, children of the tyre so they spin with it), chrome exhaust
+  // material, and the plate/bumper helpers below.
+  const spokePlaneGeo = new THREE.PlaneGeometry(1, 1);
+  const spokeMat = new THREE.MeshBasicMaterial({
+    map: spokeTexture(), transparent: true, side: THREE.DoubleSide,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8d8de, roughness: 0.15, metalness: 0.9 });
+  const plateGeo = new THREE.PlaneGeometry(0.55, 0.14);
+  function addPlate(text, rearZ) {
+    const plate = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({
+      map: plateTexture(text),
+    }));
+    plate.name = 'license-plate';
+    plate.position.set(0, 0.45, rearZ - 0.03);
+    plate.rotation.y = Math.PI; // faces backward, readable from behind
+    group.add(plate);
+    return plate;
+  }
+  function addBumpers(frontZ, rearZ, y = 0.42, w = 1.75) {
+    addBox(w, 0.16, 0.2, darkMat, 0, y, frontZ + 0.03);
+    addBox(w, 0.16, 0.2, darkMat, 0, y, rearZ - 0.03);
+  }
+  function addExhaust(rearZ, x = 0.55, y = 0.32) {
+    const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 6), chromeMat);
+    ex.rotation.x = Math.PI / 2;
+    ex.position.set(x, y, rearZ - 0.05);
+    ex.castShadow = true;
+    group.add(ex);
+    return ex;
+  }
 
   function addBox(w, h, d, mat, x, y, z, castShadow = true, rx = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -493,6 +565,16 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
       new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.32, 8, 1, true), rimMat,
     );
     tyre.add(hub);
+    // Round-4 (Worker C): SPOKED wheel faces — a 5-spoke texture plane on
+    // each wheel face, also a child of the tyre so the spokes spin with
+    // the wheel. 2 tris per face; the hub ring frames them.
+    for (const sy of [-1, 1]) {
+      const sp = new THREE.Mesh(spokePlaneGeo, spokeMat);
+      sp.rotation.x = Math.PI / 2; // plane normal -> along the axle
+      sp.position.y = sy * 0.16;
+      sp.scale.setScalar(radius * 1.6);
+      tyre.add(sp);
+    }
     group.add(pivot);
     wheels.push(tyre);
     if (front) frontPivots.push(pivot);
@@ -533,6 +615,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(0.9, -1.6, wheelRadius, false);
     addLights(2.52, -2.52, 0.6);
     addMirrorsDoorLines(1.06, 0.95, 1.7, 1.01, 0.6, 1.7, 1.0); // cab mirrors + door line
+    addBumpers(2.52, -2.52, 0.5, 2.0);
+    addExhaust(-2.52, 0.6, 0.35);
+    addPlate('GCC 505', -2.52);
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.5) };
   }
 
@@ -551,6 +636,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
+    addBumpers(2.12, -2.12);
+    addExhaust(-2.12);
+    addPlate('GCC 202', -2.12);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
@@ -566,6 +654,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
+    addBumpers(2.12, -2.12);
+    addExhaust(-2.12);
+    addPlate('GCC 101', -2.12);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
@@ -583,6 +674,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addMirrorsDoorLines(1.0, 0.9, 0.6, 0.96, 0.5, -0.35, 1.7);
     addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
     addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
+    addBumpers(2.17, -2.17, 0.4);
+    addExhaust(-2.17);
+    addPlate('GCC 404', -2.17);
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
   }
 
@@ -744,6 +838,15 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     headlight.position.set(0, 0.80, 1.04);
     lean.add(headlight);
     bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 0.72, -1.02, false); // tail light
+    // Round-4 (Worker C): bike license plate "GCC 125" under the tail light.
+    {
+      const bp = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({ map: plateTexture('GCC 125') }));
+      bp.name = 'license-plate';
+      bp.position.set(0, 0.58, -1.05);
+      bp.rotation.y = Math.PI;
+      bp.scale.set(0.6, 0.85, 1); // bike plate is narrower than a car plate
+      group.add(bp);
+    }
     // HANDLEBAR — one merged dark assembly (bar + grips + stalks) so it
     // costs one draw call, plus one merged chrome mirror pair.
     lean.add(mergedMesh([
@@ -781,6 +884,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   addMirrorsDoorLines(1.0, 0.95, 0.85, 0.96, 0.52, -0.25, 1.7);
   addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
   addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
+  addBumpers(2.72, -2.22, 0.42);
+  addExhaust(-2.22);
+  addPlate('GCC 303', -2.22);
   return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.6) };
 }
 

@@ -596,8 +596,11 @@ function portraitDataURL(def) {
 }
 
 // A limb segment hung from a pivot at its top, mesh extending downwards.
-function limb(parent, material, w, h, d, px, py, seg = 2) {
+// `name` (optional) is the Mixamo bone name for the pivot — mixamo.js
+// retargets clips onto pivots by name (see modules/mixamo.js).
+function limb(parent, material, w, h, d, px, py, seg = 2, name = '') {
   const pivot = new THREE.Group();
+  if (name) pivot.name = name;
   pivot.position.set(px, py, 0);
   const m = box(w, h, d, material, seg);
   m.position.y = -h / 2;
@@ -631,8 +634,9 @@ function buildCharacter(def) {
   const legs = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -hipX : hipX;
-    const thigh = limb(group, pants, 0.22, 0.48, 0.24, sx, 0.92, 2);
+    const thigh = limb(group, pants, 0.22, 0.48, 0.24, sx, 0.92, 2, side === 'L' ? 'LeftUpLeg' : 'RightUpLeg');
     const knee = new THREE.Group();
+    knee.name = side === 'L' ? 'LeftLeg' : 'RightLeg';
     knee.position.y = -0.48;
     thigh.pivot.add(knee);
     const shin = box(0.2, 0.42, 0.22, pants, 2);
@@ -665,6 +669,7 @@ function buildCharacter(def) {
   const chestW = def.name === 'sara' ? 0.54 : 0.62;
   const shoulderX = def.name === 'sara' ? 0.36 : 0.41;
   const torsoPivot = new THREE.Group();
+  torsoPivot.name = 'Spine'; // Mixamo bone name — see modules/mixamo.js
   torsoPivot.position.y = 0.92;
   group.add(torsoPivot);
 
@@ -701,6 +706,7 @@ function buildCharacter(def) {
 
   // --- Head pivot (look / nod) ---
   const headPivot = new THREE.Group();
+  headPivot.name = 'Head'; // Mixamo bone name — see modules/mixamo.js
   headPivot.position.y = 0.8;
   torsoPivot.add(headPivot);
   // REAL proportions (owner round 2): a real adult head is ~1/7.5 of
@@ -784,8 +790,9 @@ function buildCharacter(def) {
   const arms = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -shoulderX : shoulderX;
-    const upper = limb(torsoPivot, jacket, 0.18, 0.36, 0.2, sx, 0.66, 2);
+    const upper = limb(torsoPivot, jacket, 0.18, 0.36, 0.2, sx, 0.66, 2, side === 'L' ? 'LeftArm' : 'RightArm');
     const elbow = new THREE.Group();
+    elbow.name = side === 'L' ? 'LeftForeArm' : 'RightForeArm';
     elbow.position.y = -0.36;
     upper.pivot.add(elbow);
     const fore = box(0.16, 0.34, 0.18, jacket, 2);
@@ -1188,6 +1195,23 @@ export function createPlayer(scene, options = {}) {
     return state.action;
   }
 
+  // Mixamo rig map (modules/mixamo.js): the named pivots above, exposed
+  // so a clip player can retarget onto this player. Additive only —
+  // every existing field below is unchanged.
+  const rig = {
+    root: group,
+    Spine: parts.torsoPivot,
+    Head: parts.headPivot,
+    LeftUpLeg: parts.legs.L.hip,
+    LeftLeg: parts.legs.L.knee,
+    RightUpLeg: parts.legs.R.hip,
+    RightLeg: parts.legs.R.knee,
+    LeftArm: parts.arms.L.shoulder,
+    LeftForeArm: parts.arms.L.elbow,
+    RightArm: parts.arms.R.shoulder,
+    RightForeArm: parts.arms.R.elbow,
+  };
+
   return {
     group,
     name,
@@ -1196,6 +1220,7 @@ export function createPlayer(scene, options = {}) {
     getPosition,
     playAction,
     setOutfit,
+    rig,
     ability: getAbility(name),
     // Introspection helpers (handy for the checker / HUD).
     get action() { return state.action; },

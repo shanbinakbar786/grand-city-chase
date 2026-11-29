@@ -60,6 +60,11 @@ import { createTraffic } from './city-traffic.js';
 import { buildHills } from './city-hills.js';
 // ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
 import { buildAirstrip, createPlane } from './city-plane.js';
+// ROUND 4 (Worker E — HD lighting): HDRI-backed PMREM env, golden-hour
+// tuning values, fog helper, cheap neon pulse (no bloom, no new lights).
+import {
+  buildEnvironment, setEnvironmentForTimeOfDay, fogDensityFor, neonPulse,
+} from './hd-lighting.js';
 
 // Re-exported so existing importers keep working: characters.js and
 // vehicles.js import makeBlobShadow from './world.js'; the smoke test
@@ -96,8 +101,8 @@ const SKY_KEYS = [
   { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.60, hemi: 0.70, lamps: 0.15, windows: 0.25 },
   { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 2.30, hemi: 0.72, lamps: 0.0, windows: 0.10 },
   { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.80, hemi: 0.72, lamps: 0.10, windows: 0.20 },
-  { t: 0.78, sky: 0xff9a3c, sun: 0xff7a30, sunI: 0.90, hemi: 0.50, lamps: 0.45, windows: 0.45 },
-  { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.50, hemi: 0.40, lamps: 0.85, windows: 0.80 },
+  { t: 0.78, sky: 0xff9a3c, sun: 0xff8a3c, sunI: 1.05, hemi: 0.50, lamps: 0.45, windows: 0.45 }, // ROUND 4 (E): deeper orange + brighter golden hour, like GTA 6 ref 7
+  { t: 0.83, sky: 0x3a1e4a, sun: 0xff6a4a, sunI: 0.55, hemi: 0.40, lamps: 0.85, windows: 0.80 }, // ROUND 4 (E): warmer dusk
   { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
   { t: 1.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
 ];
@@ -248,6 +253,7 @@ export function createWorld(scene, opts = {}) {
   sunMoon.shadow.camera.top = 60; sunMoon.shadow.camera.bottom = -60;
   sunMoon.shadow.camera.near = 1; sunMoon.shadow.camera.far = 320;
   sunMoon.shadow.bias = -0.002;
+  sunMoon.shadow.normalBias = 0.02; // ROUND 4 (E): facade acne fix
   group.add(sunMoon);
   group.add(sunMoon.target);
 
@@ -348,16 +354,20 @@ export function createWorld(scene, opts = {}) {
   const warmWindowDay = new THREE.Color(0x2a3548);
   const warmWindowNight = new THREE.Color(0xffd27a);
 
-  // HD: procedural environment map (one-time PMREM sky) so standard /
-  // physical materials get soft realistic reflections. Only when the
-  // caller passes its renderer (the browser does; headless tests skip it).
+  // ROUND 4 (Worker E — HD lighting): HDRI-backed PMREM env (1K CC0 HDRI,
+  // procedural fallback if it fails/offline). buildEnvironment sets
+  // scene.environment immediately from the procedural envs, then swaps in
+  // the HDRI day env when it loads. Only when the caller passes its
+  // renderer (the browser does; headless tests skip it).
   // Two baked envs (day + night) — applyTimeOfDay swaps them at dusk/dawn.
-  let dayEnv = null, nightEnv = null;
+  let dayEnv = null, nightEnv = null, hdEnv = null;
   if (opts.renderer) {
     try {
-      dayEnv = makeEnvironment(opts.renderer, scene, false);
-      nightEnv = makeEnvironment(opts.renderer, scene, true);
-      scene.environment = dayEnv; // start on the day env
+      hdEnv = buildEnvironment(opts.renderer, scene, {
+        hdrUrl: './assets/textures/kloppenheim_06_puresky_1k.hdr',
+        onReady: ({ source }) => { if (source === 'hdri' && hdEnv) dayEnv = hdEnv.day; },
+      });
+      dayEnv = hdEnv.day; nightEnv = hdEnv.night;
     } catch (e) { /* keep going without env */ }
   }
 
@@ -665,16 +675,17 @@ export function createWorld(scene, opts = {}) {
     if (scene.background && scene.background.isColor) scene.background.copy(skyColor);
     if (scene.fog) {
       scene.fog.color.copy(skyColor);
-      // HD: day fog thinner (0.0045) so far buildings stay visible but
-      // hazed; night stays 0.007, rain 0.011.
-      scene.fog.density = weather === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0045, 0.007, k.lamps);
+      // ROUND 4 (E): fogDensityFor — day 0.0045, golden-hour haze 0.0055,
+      // night 0.007, rain 0.011; far buildings stay visible but hazed.
+      scene.fog.density = fogDensityFor(weather, k.lamps);
     }
     hemi.intensity = k.hemi;
 
     // GTA research §6: baked env map per time-of-day — swap to the dark
     // night env once the lamps are mostly on (dusk/dawn), so night
     // materials are lit by a night sky, not a bright day sky.
-    if (dayEnv && nightEnv) scene.environment = k.lamps > 0.5 ? nightEnv : dayEnv;
+    // ROUND 4 (E): same threshold, via setEnvironmentForTimeOfDay.
+    if (dayEnv && nightEnv) setEnvironmentForTimeOfDay(scene, dayEnv, nightEnv, k.lamps);
 
     // Sun / moon arc. Daylight: t 0.22 (east horizon) → 0.50 (overhead) →
     // 0.85 (west horizon). Night: the same arc, dim blue, as the moon.
@@ -926,6 +937,17 @@ export function createWorld(scene, opts = {}) {
 
   // Merge pass (HD/FPS): flush every static bucket into its merged mesh.
   // This runs once, after ALL static construction, before the first frame.
+  // ROUND 4 (Worker E — Vegas-night neon, no bloom, no new lights):
+  // register the lamp pools + facade mats with the neon pulse (it only
+  // modulates the values applyTimeOfDay just set). neonSignMats are NOT
+  // registered — the existing flicker block in update() already drives
+  // them; one modulator per material, never both. updateNeon() is called
+  // from index.html AFTER world.update() each frame.
+  try {
+    neonPulse.register(poolMat, { kind: 'opacity', depth: 0.08, speed: 0.9 });
+    for (const m of dayNightFacadeMats) neonPulse.register(m, { kind: 'emissive', depth: 0.06, speed: 1.6 });
+  } catch (e) { /* neon is cosmetic — never break the world */ }
+
   flushMerges();
 
   // Initial state.
@@ -956,5 +978,6 @@ export function createWorld(scene, opts = {}) {
     plane,          // ROUND 3 (owner item 6): flyable plane (city-plane.js)
     checkNPCCollision, // ROUND 3 (§1 #6): player-vs-NPC push-out on foot
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
+    hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
   };
 }

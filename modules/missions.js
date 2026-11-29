@@ -870,10 +870,11 @@ function ensureScreenStyle() {
     '.gcc-bar>div{height:100%;width:0%;background:linear-gradient(90deg,#ffd27a,#ff9d00);border-radius:5px;transition:width .2s}',
     '.gcc-loading{margin-top:12px;font-size:14px;letter-spacing:3px;color:#ffd27a}',
     '.gcc-panel{background:rgba(8,8,16,.72);border:1px solid rgba(255,210,122,.45);border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.6);padding:22px 26px;max-width:min(560px,92vw);width:100%;box-sizing:border-box}',
-    '.gcc-btn{display:block;width:100%;margin:8px 0;padding:13px 18px;border-radius:14px;border:1px solid rgba(255,210,122,.5);background:rgba(8,8,16,.66);color:#fff;font-size:18px;font-weight:bold;letter-spacing:2px;cursor:pointer;font-family:Arial,Helvetica,sans-serif}',
+    '.gcc-btn{display:block;width:100%;margin:8px 0;padding:13px 18px;border-radius:14px;border:1px solid rgba(255,210,122,.5);background:rgba(8,8,16,.66);color:#fff;font-size:18px;font-weight:bold;letter-spacing:2px;cursor:pointer;font-family:Arial,Helvetica,sans-serif;box-shadow:0 0 0 2px rgba(8,8,16,.9),0 0 0 3px rgba(255,210,122,.35),0 4px 16px rgba(0,0,0,.5)}', // ROUND 4 (owner: UI frames) — framed gold border on every menu button
     '.gcc-btn:hover,.gcc-btn:active{background:rgba(255,210,122,.35)}',
     '.gcc-btn:disabled{opacity:.4;cursor:default}',
-    '.gcc-btn.gold{background:rgba(255,210,122,.9);color:#201400}',
+    '.gcc-btn.gold{background:rgba(255,210,122,.9);color:#201400;box-shadow:0 0 0 2px #201400,0 0 0 4px rgba(255,210,122,.8),0 0 24px rgba(255,210,122,.45)}',
+    '.gcc-btn.big{padding:18px;font-size:22px}', // ROUND 4: RESUME is the biggest button
     '.gcc-btn.small{width:auto;display:inline-block;padding:9px 16px;font-size:15px;margin:6px 4px 0}',
     '.gcc-btn.small.on{background:rgba(255,210,122,.9);color:#201400}',
     '.gcc-row{margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}',
@@ -915,6 +916,20 @@ export function createSplash(container, onDone) {
     '<div class="gcc-bar"><div id="gcc-load-fill"></div></div>' +
     '<div class="gcc-loading">LOADING...</div>';
   container.appendChild(el);
+  // ROUND 4 (owner: GTA 5-style start flow): the splash reads as a
+  // SEQUENCE — logo first, then the tagline line, then the loading bar —
+  // instead of everything appearing at once. Still 2.5 s, tap to skip.
+  const tagEl = el.querySelector('.gcc-tag');
+  const tagUrEl = el.querySelector('.gcc-tag-ur');
+  const barEl = el.querySelector('.gcc-bar');
+  const loadingEl = el.querySelector('.gcc-loading');
+  for (const n of [tagEl, tagUrEl, barEl, loadingEl]) {
+    if (n) { n.style.opacity = '0'; n.style.transition = 'opacity .6s'; }
+  }
+  const stageTimers = [
+    setTimeout(() => { if (tagEl) tagEl.style.opacity = '1'; if (tagUrEl) tagUrEl.style.opacity = '1'; }, 700),
+    setTimeout(() => { if (barEl) barEl.style.opacity = '1'; if (loadingEl) loadingEl.style.opacity = '1'; }, 1300),
+  ];
   const fill = el.querySelector('#gcc-load-fill');
   let progress = 0;
   const tick = setInterval(() => {
@@ -926,12 +941,13 @@ export function createSplash(container, onDone) {
     if (done) return;
     done = true;
     clearInterval(tick);
+    for (const st of stageTimers) clearTimeout(st);
     clearContainer(container);
     if (typeof onDone === 'function') onDone();
   };
   const timer = setTimeout(finish, 2500); // 2–3 sec splash (plan §16)
   el.addEventListener('click', finish);
-  return () => { clearTimeout(timer); clearInterval(tick); clearContainer(container); };
+  return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearContainer(container); };
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,13 +1117,19 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn" data-act="back" style="margin-top:18px">' + t('back') + '</button></div>';
     } else {
       const hasSave = !!save;
+      // ROUND 4 (owner: RESUME must be prominent): when a save exists,
+      // RESUME/CONTINUE is FIRST and GOLD and BIG, showing progress +
+      // coins on the button itself; PLAY comes second. Without a save,
+      // PLAY is first + gold as before and CONTINUE is disabled below.
+      const continueBtn = '<button class="gcc-btn' + (hasSave ? ' gold big' : '') + '" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/5 \u2022 ◉ $' + coins.toLocaleString('en-US') : '') + '</button>';
       el.innerHTML =
         '<div class="gcc-logo">GRAND CITY CHASE</div>' +
         '<div class="gcc-tag">' + t('tagline') + '</div>' +
         '<div class="gcc-panel" style="margin-top:22px">' +
-        '<button class="gcc-btn gold" data-act="play">' + t('play') + '</button>' +
+        (hasSave ? continueBtn : '') +
+        '<button class="gcc-btn' + (hasSave ? '' : ' gold') + '" data-act="play">' + t('play') + '</button>' +
         '<button class="gcc-btn" disabled style="opacity:.45">' + t('onlineSoon') + '</button>' +
-        '<button class="gcc-btn" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/5' : '') + '</button>' +
+        (hasSave ? '' : continueBtn) +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
         '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +

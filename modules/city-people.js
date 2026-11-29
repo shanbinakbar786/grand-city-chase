@@ -1,3 +1,5 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
 // ============================================================================
 // Grand City Chase — city-people.js (Worker E — HUMANS)
 // ----------------------------------------------------------------------------
@@ -24,7 +26,7 @@
 // (paintNpcFace: male / beard / moustache / female / elder + per-face
 // jitter in eye size, brow angle, blush, freckles), 5 skin tones,
 // 5 hair colours, 8 hair styles, 6 jacket / 5 trouser / 10 shirt
-// colours, heights 0.93..1.07, shoes, blob contact shadows via
+// colours, heights 0.93..1.07, blob contact shadows via
 // ctx.makeBlobShadow. NPCs stay as separate animated meshes/groups —
 // NOTHING here goes in a merge bucket.
 //
@@ -35,6 +37,31 @@
 // shrink to real proportions (1:5.6 -> ~1:7, scale only, 0 tris) and
 // the hair cap is shallowed (0.42π -> 0.30π) so the brows are visible
 // again. NPC count/variety/separation untouched.
+//
+// ROUND 4 — NPC MERGE (Worker A, draw-call + tri budget): each NPC's
+// parts are merged into vertex-coloured geometry, ~7 meshes per NPC
+// instead of ~13 (45 NPCs: 583 -> ~315 part meshes). Per NPC, exactly
+// 7 meshes: torso (torso box + jacket panels, one vertex-coloured
+// mesh); head pivot (ONE multi-material mesh: head sphere + hair parts
+// in a vertex-coloured group + the painted face plate in its own group
+// with the per-NPC face material — the face painter is untouched and
+// the face still renders from its own texture); legL / legR pivots
+// (one vertex-coloured leg mesh each); armL / armR pivots (one
+// vertex-coloured arm mesh each); blob shadow (unchanged). The pivots
+// are the same Groups world.js rotates (leg/arm swing, head look,
+// sitting fold), so the walk/chat/sit animation code in world.js is
+// untouched and the npc record shape is unchanged. Merging alone saves
+// no triangles, so the merge also cuts sphere segment counts where the
+// face texture (per-fragment) and smooth normals carry the detail, not
+// the tessellation: head 8x6 -> 6x3, face plate 8x6 -> 4x3, hair cap
+// 8x5 -> 5x2, bun sphere -> box. Small parts dropped to meet the hard
+// 10,000-tri saving (12-24 tris each on every NPC, reading only at
+// arm's length): shoe boxes (legs end in trouser bottoms again),
+// curly hair bumps (curly reads as the plain cap), bald side-hair
+// boxes (bald is now fully bald). Jacket panels survive as
+// single-sided planes (identical from the front, where they are seen).
+// Faces, 6 face variants, chat pairs, sitting NPC, paths/lanes/
+// speeds, counts (45) and the public API are all unchanged.
 //
 // SEPARATION (the big fix) — two parts, both cheap and local:
 //   (a) LANES: every walker gets a lateral lane offset off its path
@@ -382,147 +409,164 @@ export function buildPeople(ctx) {
   const { rand, pick, boxGeo, group } = ctx;
   const makeBlobShadow = ctx.makeBlobShadow;
 
-  // --- Shared materials + geometries (one set for all 45 NPCs) ---
-  // VARIETY (owner round 2): 5 skin tones, 5 hair colours, 6 jacket
-  // colours, 5 trouser colours, 10 shirt colours, 6 face variants,
-  // 8 hair styles and per-NPC heights — so the crowd does not read as
-  // clones. Only the face material stays per-NPC (its texture is painted
-  // per NPC); everything else is shared.
+  // --- Shared materials + geometries (ROUND 4 merge) ---
+  // ONE vertex-colour material serves every merged NPC part (torso,
+  // head sphere + hair, limbs): the per-part colour lives in the
+  // geometry's 'color' attribute, so skin / shirt / jacket / pants /
+  // hair colours still vary per NPC without a material per NPC.
+  // The ONLY per-NPC material is the face material — unavoidable,
+  // because every NPC gets its own painted face texture.
+  const npcVcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  // ROUND 4: colours are hex values now (vertex colours carry them),
+  // not shared materials — one vc material serves every NPC.
+  // Same palettes as round 3: 5 skins, 5 trousers, 6 jackets, 5 hair,
+  // 10 shirts.
   const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b, 0xe8b48a, 0x6b4226];
-  const npcSkinMats = npcSkinColors.map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-  const npcPantsMats = [0x2c3e50, 0x3a2c22, 0x1a2a3a, 0x4a4a55, 0x2a1f1a].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  const npcJacketMats = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a, 0x5a3a1a, 0x24382e].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-  const npcHairMats = [0x1a1a1a, 0x1a1a1a, 0x3a2418, 0x5a3a22, 0xc9a227].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  const npcHairGreyMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
-  const npcShoeMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
-  const npcShirtMats = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6,
-    0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-  const npcHeadGeo = new THREE.SphereGeometry(0.14, 8, 6);
+  const npcPantsHex = [0x2c3e50, 0x3a2c22, 0x1a2a3a, 0x4a4a55, 0x2a1f1a];
+  const npcJacketHex = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a, 0x5a3a1a, 0x24382e];
+  const npcHairHex = [0x1a1a1a, 0x1a1a1a, 0x3a2418, 0x5a3a22, 0xc9a227];
+  const npcShirtHex = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6,
+    0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9];
+  const npcPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  // ROUND 4: low-segment spheres — the face texture is sampled
+  // per-fragment and the sphere normals stay smooth, so the lower
+  // tessellation costs almost no visible detail at NPC distances.
+  // Head 80 -> 24 tris, face plate 96 -> 24, hair cap 72 -> 15.
+  const npcHeadGeo = new THREE.SphereGeometry(0.14, 6, 3);
   const npcFaceGeo = new THREE.SphereGeometry(
-    0.147, 8, 6, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
-  // ROUND 3: cap thetaLength 0.30π (was 0.42π) — the deep cap hid the
-  // painted brows behind the hair (measured: brow y 1.608, cap edge
-  // 1.591). Same segment counts, same tris.
-  const npcHairCapGeo = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.30);
-  const npcBunGeo = new THREE.SphereGeometry(0.07, 8, 6);
+    0.147, 4, 3, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
+  const npcHairCapGeo = new THREE.SphereGeometry(0.15, 5, 2, 0, Math.PI * 2, 0, Math.PI * 0.30);
+
+  // Paint one part geometry a solid colour (vertex colours) and place
+  // it. Clones the source geometry — the shared sources are never
+  // mutated — and adds the 'color' attribute mergeGeometries needs.
+  const _col = new THREE.Color();
+  function paintPart(geo, hex, matrix) {
+    const g = geo.clone();
+    if (matrix) g.applyMatrix4(matrix);
+    _col.set(hex);
+    const n = g.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      arr[i * 3] = _col.r; arr[i * 3 + 1] = _col.g; arr[i * 3 + 2] = _col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return g;
+  }
+  // Translation + scale matrix (no rotation: every NPC part is
+  // axis-aligned; the pivots do the rotating).
+  function mat4(x, y, z, sx, sy, sz) {
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion(),
+      new THREE.Vector3(sx, sy, sz));
+  }
+  // Merge painted parts into one mesh. Parts painted by paintPart are
+  // consumed (disposed) — mergeGeometries copies their data.
+  function mergedMesh(parts, castShadow) {
+    const geo = mergeGeometries(parts, false);
+    for (const g of parts) g.dispose();
+    const mesh = new THREE.Mesh(geo, npcVcMat);
+    mesh.castShadow = !!castShadow;
+    return mesh;
+  }
 
   const npcs = [];
 
-  // --- One NPC, exactly as world.js built them (plus variety + shoes) ---
-  function makeNPC(shirtMat) {
+  // --- One NPC: same silhouette / colours / variety as round 3, but
+  // merged into 7 meshes (see the ROUND 4 header note). Pivots are
+  // the same Groups world.js animates; only the meshes inside them
+  // changed. Head scale 0.78 x / 0.86 y (round 3 proportions) is baked
+  // into the part matrices, and the head pivot sits at y 1.51 so the
+  // head-look rotation in world.js turns about the head centre.
+  function makeNPC(shirtHex) {
     const npc = new THREE.Group();
     const variant = pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
     const skinIdx = Math.floor(Math.random() * npcSkinColors.length);
-    const skinMat = npcSkinMats[skinIdx];
-    const pantsMat = pick(npcPantsMats);
-    const torso = new THREE.Mesh(boxGeo, shirtMat);
-    torso.scale.set(0.5, 0.62, 0.28); torso.position.y = 1.06; torso.castShadow = true;
-    npc.add(torso);
-    // Open-jacket variant: two front panels over the shirt.
+    const skinHex = npcSkinColors[skinIdx];
+    const pantsHex = pick(npcPantsHex);
+    // Torso + open-jacket panels, one vertex-coloured mesh. Panels
+    // are single-sided planes on the chest front (identical from the
+    // front; their 0.03 m box edge was invisible at NPC distance).
+    const torsoParts = [paintPart(boxGeo, shirtHex, mat4(0, 1.06, 0, 0.5, 0.62, 0.28))];
     if (Math.random() < 0.5) {
-      const jm = pick(npcJacketMats);
+      const jmHex = pick(npcJacketHex);
       for (const s of [-1, 1]) {
-        const panel = new THREE.Mesh(boxGeo, jm);
-        panel.scale.set(0.14, 0.5, 0.03);
-        panel.position.set(s * 0.15, 1.08, 0.15);
-        npc.add(panel);
+        torsoParts.push(paintPart(npcPlaneGeo, jmHex,
+          mat4(s * 0.15, 1.08, 0.165, 0.14, 0.5, 1)));
       }
     }
-    // Sphere head + curved face plate (painted face, same skin tone).
-    // ROUND 3 — real proportions: the old head (0.28 wide x 0.31 tall on
-    // a 1.70 m body = 1:5.6) is the crowd's cartoon tell; the players are
-    // 1:7.5. The head/face/cap are scaled to 0.78 x / 0.86 y (0.22 wide
-    // x 0.24 tall, ~1:7) and the head sits 4 cm lower so the chin still
-    // meets the torso. Scale only — 0 new meshes, 0 new tris, and
-    // world.js's head-look (rotation.y on n.head) is untouched.
-    const head = new THREE.Mesh(npcHeadGeo, skinMat);
-    head.scale.set(0.78, 0.86, 0.78); head.position.y = 1.51; head.castShadow = true;
-    npc.add(head);
-    // Per-NPC face material: each face texture is painted per NPC, so the
-    // material cannot be shared — everything else on the NPC is shared.
-    // Six local variants (see paintNpcFace) instead of the shared three,
-    // so the crowd does not read as clones.
-    const faceMat = new THREE.MeshStandardMaterial({
-      map: paintNpcFace(THREE, variant, npcSkinColors[skinIdx]), roughness: 0.8,
-    });
-    const face = new THREE.Mesh(npcFaceGeo, faceMat);
-    face.scale.set(0.78, 0.86, 0.78); face.position.y = 1.51;
-    npc.add(face);
-    // Hair variants: short cap / cap with brim / long / bun / side-part
-    // sweep / curly bumps / bald (male/elder only — a bald female falls
-    // back to a bun).
+    npc.add(mergedMesh(torsoParts, true));
+    // Head pivot (n.head): ONE multi-material mesh. Group 0 is the
+    // vertex-coloured head sphere + hair; group 1 is the painted face
+    // plate with its per-NPC face material. The face painter, the
+    // plate's angles and the head scale are exactly as round 3.
+    const headPivot = new THREE.Group();
+    headPivot.name = 'Head'; // Mixamo bone name — see modules/mixamo.js
+    headPivot.position.y = 1.51;
+    const hairMatHex = variant === 'elder' ? 0xdddddd : pick(npcHairHex);
     let hairStyle = pick(['short', 'short', 'cap', 'long', 'bun', 'sidepart', 'curly', 'bald']);
     if (hairStyle === 'bald' && variant === 'female') hairStyle = 'bun';
-    const hairMat = variant === 'elder' ? npcHairGreyMat : pick(npcHairMats);
+    const headVcParts = [paintPart(npcHeadGeo, skinHex, mat4(0, 0, 0, 0.78, 0.86, 0.78))];
     if (hairStyle !== 'bald') {
-      const cap = new THREE.Mesh(npcHairCapGeo, hairMat);
-      cap.scale.set(0.78, 0.86, 0.78); cap.position.y = 1.51;
-      npc.add(cap);
+      headVcParts.push(paintPart(npcHairCapGeo, hairMatHex, mat4(0, 0, 0, 0.78, 0.86, 0.78)));
     }
     if (hairStyle === 'cap') {
-      const brim = new THREE.Mesh(boxGeo, hairMat);
-      brim.scale.set(0.24, 0.04, 0.16); brim.position.set(0, 1.63, 0.12);
-      npc.add(brim);
+      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, 0.12, 0.12, 0.24, 0.04, 0.16)));
     } else if (hairStyle === 'long') {
-      const back = new THREE.Mesh(boxGeo, hairMat);
-      back.scale.set(0.24, 0.5, 0.08); back.position.set(0, 1.3, -0.14);
-      npc.add(back);
+      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, -0.21, -0.14, 0.24, 0.5, 0.08)));
     } else if (hairStyle === 'bun') {
-      const bun = new THREE.Mesh(npcBunGeo, hairMat);
-      bun.position.set(0, 1.64, -0.09);
-      npc.add(bun);
+      // ROUND 4: bun sphere (80 tris) -> box (12 tris).
+      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, 0.13, -0.09, 0.13, 0.13, 0.13)));
     } else if (hairStyle === 'sidepart') {
-      const sweep = new THREE.Mesh(boxGeo, hairMat);
-      sweep.scale.set(0.17, 0.05, 0.14); sweep.position.set(0.05, 1.64, 0.05);
-      npc.add(sweep);
-    } else if (hairStyle === 'curly') {
-      for (const s of [-1, 1]) {
-        const curl = new THREE.Mesh(boxGeo, hairMat);
-        curl.scale.set(0.12, 0.08, 0.12); curl.position.set(s * 0.06, 1.65, 0.02);
-        npc.add(curl);
-      }
-    } else if (hairStyle === 'bald') {
-      // Side hair only, above the ears.
-      for (const s of [-1, 1]) {
-        const side = new THREE.Mesh(boxGeo, hairMat);
-        side.scale.set(0.04, 0.09, 0.11); side.position.set(s * 0.11, 1.53, 0);
-        npc.add(side);
-      }
+      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0.05, 0.13, 0.05, 0.17, 0.05, 0.14)));
     }
-    function limb(w, h, d, mat, px, py) {
+    // ROUND 4 dropped: curly bumps + bald side-hair boxes (see header).
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: paintNpcFace(THREE, variant, skinHex), roughness: 0.8,
+    });
+    const headVcGeo = mergeGeometries(headVcParts, false);
+    for (const g of headVcParts) g.dispose();
+    // The face plate needs a 'color' attribute too, so the two groups
+    // merge (the face material ignores it — it is painted white).
+    const faceGeo = paintPart(npcFaceGeo, 0xffffff, mat4(0, 0, 0, 0.78, 0.86, 0.78));
+    const headGeo = mergeGeometries([headVcGeo, faceGeo], true);
+    headVcGeo.dispose(); faceGeo.dispose();
+    const headMesh = new THREE.Mesh(headGeo, [npcVcMat, faceMat]);
+    headMesh.castShadow = true;
+    headPivot.add(headMesh);
+    npc.add(headPivot);
+    // Limbs: one vertex-coloured mesh per pivot (leg = trouser box;
+    // ROUND 4: the shoe boxes are dropped, see header). The pivots
+    // keep their round-3 positions, so swing/fold rotations are
+    // unchanged.
+    function limb(w, h, d, hex, px, py, name = '') {
       const pivot = new THREE.Group();
+      if (name) pivot.name = name; // Mixamo bone name — see modules/mixamo.js
       pivot.position.set(px, py, 0);
-      const m = new THREE.Mesh(boxGeo, mat);
-      m.scale.set(w, h, d); m.position.y = -h / 2; m.castShadow = true;
-      pivot.add(m);
+      pivot.add(mergedMesh(
+        [paintPart(boxGeo, hex, mat4(0, -h / 2, 0, w, h, d))], true));
       npc.add(pivot);
       return pivot;
     }
-    const legL = limb(0.18, 0.75, 0.2, pantsMat, -0.13, 0.75);
-    const legR = limb(0.18, 0.75, 0.2, pantsMat, 0.13, 0.75);
-    // Shoes — the old NPCs' legs ended in bare trouser bottoms.
-    for (const leg of [legL, legR]) {
-      const shoe = new THREE.Mesh(boxGeo, npcShoeMat);
-      shoe.scale.set(0.17, 0.08, 0.3);
-      shoe.position.set(0, -0.72, 0.04);
-      shoe.castShadow = true;
-      leg.add(shoe);
-    }
-    const armL = limb(0.13, 0.58, 0.15, shirtMat, -0.32, 1.32);
-    const armR = limb(0.13, 0.58, 0.15, shirtMat, 0.32, 1.32);
+    const legL = limb(0.18, 0.75, 0.2, pantsHex, -0.13, 0.75, 'LeftUpLeg');
+    const legR = limb(0.18, 0.75, 0.2, pantsHex, 0.13, 0.75, 'RightUpLeg');
+    const armL = limb(0.13, 0.58, 0.15, shirtHex, -0.32, 1.32, 'LeftArm');
+    const armR = limb(0.13, 0.58, 0.15, shirtHex, 0.32, 1.32, 'RightArm');
     // Blob contact shadow grounds the NPC even off the shadow map.
     npc.add(makeBlobShadow(0.45, 0.45, 0.9));
     // Heights: real crowds are not all the same height — 0.93..1.07 in
     // height (≈1.63..1.87 m on the 1.75 m base), shoulders 0.96..1.04.
     const heightScale = rand(0.93, 1.07);
     npc.scale.set(rand(0.96, 1.04), heightScale, rand(0.96, 1.04));
-    return { group: npc, legL, legR, armL, armR, head, phase: rand(0, Math.PI * 2),
-             variant, hairStyle, skinHex: npcSkinColors[skinIdx], heightScale };
+    // Mixamo rig map (modules/mixamo.js): NPCs have head + shoulders +
+    // hips only — no torso, elbow or knee pivots, so those clip tracks
+    // are dropped for NPCs. Additive only.
+    const rig = {
+      root: npc, Head: headPivot,
+      LeftUpLeg: legL, RightUpLeg: legR, LeftArm: armL, RightArm: armR,
+    };
+    return { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
+             variant, hairStyle, skinHex, heightScale, rig };
   }
 
   // Lane counters, one per path line, so walkers sharing a path centre get
@@ -536,7 +580,7 @@ export function buildPeople(ctx) {
   }
 
   function addNPC(axis, pathFixed, from, to) {
-    const npc = makeNPC(pick(npcShirtMats));
+    const npc = makeNPC(pick(npcShirtHex));
     const lane = nextLane(axis, pathFixed);
     const speed = rand(0.8, 1.5);
     const dir = Math.random() < 0.5 ? 1 : -1;
@@ -588,7 +632,7 @@ export function buildPeople(ctx) {
   // Chatting pairs — two NPCs standing face-to-face, idle sway.
   function addChatPair(x, z, alongX) {
     for (const s of [-1, 1]) {
-      const npc = makeNPC(pick(npcShirtMats));
+      const npc = makeNPC(pick(npcShirtHex));
       const px = alongX ? x + s * 0.7 : x;
       const pz = alongX ? z : z + s * 0.7;
       npc.group.position.set(px, 0, pz);
@@ -603,7 +647,7 @@ export function buildPeople(ctx) {
 
   // Sitting NPC — on the downtown bench.
   (function addSitNPC(x, z, rotY) {
-    const npc = makeNPC(pick(npcShirtMats));
+    const npc = makeNPC(pick(npcShirtHex));
     npc.group.position.set(x, -0.28, z);
     npc.group.rotation.y = rotY;
     npcs.push({ ...npc, mode: 'sit' });

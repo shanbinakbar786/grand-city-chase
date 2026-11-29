@@ -169,6 +169,13 @@ export function buildNature(ctx) {
     const iz = Math.abs(z) >= Math.abs(x) ? -Math.sign(z) * c2d : 0;
     bucketAdd(M.trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
       { castShadow: true });
+    // ROUND 4 (Worker C): BRANCHES — 2 thin boxes fanning off the trunk
+    // top into the canopy (12 tris each, trunkMat bucket). A trunk with
+    // no branches reads as a pole; the branches seat the canopy on it.
+    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.65, 0, 0, 1.15, 0.09, 0.09, leanRx, leanRz + 0.55),
+      { castShadow: true });
+    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.85, 0.15, 0, 1.05, 0.09, 0.09, leanRx, leanRz - 0.5),
+      { castShadow: true });
     bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMats), streetLeafGeo,
@@ -236,6 +243,15 @@ export function buildNature(ctx) {
     const c2s = rand(0.5, 0.7);
     const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
     bucketAdd(M.trunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
+      { castShadow: true });
+    // ROUND 4 (Worker C): branches (as the avenue trees) + a THIRD small
+    // canopy puff so village trees read fuller than the avenue trees.
+    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.45, 0, 0, 1.1, 0.09, 0.09, leanRx, leanRz + 0.55),
+      { castShadow: true });
+    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.65, 0.15, 0, 1.0, 0.09, 0.09, leanRx, leanRz - 0.5),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), villageLeafGeo,
+      place(x, z, gry, gs, -0.5, 4.3, -0.3, 0, 0.45, 0.45, 0.45, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.2, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
       { castShadow: true });
@@ -519,6 +535,8 @@ export function buildNature(ctx) {
       place(x, z, rotY, 1, 0, 0.8, -0.22, 0, 1.8, 0.6, 0.1, -0.15, 0));
     for (const s of [-1, 1]) {
       bucketAdd(M.poleMat, boxGeo, place(x, z, rotY, 1, s * 0.75, 0.22, 0, 0, 0.1, 0.45, 0.45));
+      // ROUND 4 (Worker C): armrest bar at each seat end.
+      bucketAdd(benchWoodMat, boxGeo, place(x, z, rotY, 1, s * 0.85, 0.78, 0, 0, 0.08, 0.08, 0.5));
     }
     addRotatedCollider(x, z, rotY, 0.95, 0.3); // seat + backrest footprint
   }
@@ -561,6 +579,12 @@ export function buildNature(ctx) {
       bucketAdd(cartFruitMats[i], boxGeo,
         place(x, z, rotY, 1, -0.45 + i * 0.45, 1.28, 0, 0, 0.4, 0.25, 0.4));
     }
+    // ROUND 4 (Worker C): lower shelf under the counter + a second fruit
+    // pile on top, so the cart reads as loaded, not a bare box.
+    bucketAdd(cartBodyMat, boxGeo, place(x, z, rotY, 1, 0, 0.35, 0, 0, 1.4, 0.08, 0.8),
+      { castShadow: true });
+    bucketAdd(cartFruitMats[1], boxGeo,
+      place(x, z, rotY, 1, 0.3, 1.5, 0.2, 0, 0.35, 0.2, 0.35));
     addRotatedCollider(x, z, rotY, 0.85, 0.55); // cart body + wheels
   }
   addFruitCart(-138, 20, 0.3);
@@ -575,6 +599,28 @@ export function buildNature(ctx) {
   addSignpost(-58, 108, 0.3);  // beach boardwalk west end
   addSignpost(6.5, -102, 0);   // village path entrance
 
+  /* ---------- Street-name signs with READABLE faces (ROUND 4, Worker C)
+     Bucketed sign planes (one shared material per name — 4 draw calls
+     for 4 signs) on posts, clear of trees/roads/paths: MAIN ST + PARK AVE
+     on the NS avenue sidewalks (z ±50 is between the 40/60 tree rows),
+     OCEAN DR + MARKET ST on the EW avenue sidewalks (x ±70 is between
+     the 60/80 tree rows). */
+  const streetNameGeo = new THREE.PlaneGeometry(1.6, 0.6);
+  function addStreetNameSign(x, z, rotY, text, color) {
+    bucketAdd(M.poleMat, signPostGeo, place(x, z, rotY, 1, 0, 1.2, 0),
+      { castShadow: true });
+    const mat = new THREE.MeshBasicMaterial({
+      map: ctx.tex.signTexture(text, color), transparent: true,
+      side: THREE.DoubleSide, toneMapped: false,
+    });
+    bucketAdd(mat, streetNameGeo, place(x, z, rotY, 1, 0, 2.35, 0));
+    addCollider(x, z, 0.25, 0.25); // post
+  }
+  addStreetNameSign(-8.2, 50, 0, 'MAIN ST', '#ffffff');
+  addStreetNameSign(8.2, -50, Math.PI, 'PARK AVE', '#ffffff');
+  addStreetNameSign(70, 8.2, Math.PI, 'OCEAN DR', '#00e5ff');
+  addStreetNameSign(-70, -8.2, 0, 'MARKET ST', '#ffd27a');
+
   /* ---------- Street lamps: 84 total, 4 REAL lights ----------
      NS avenue x = ±5.4, z -210..210 step 20 (44 lamps);
      EW avenue z = ±5.4, x -200..200 step 20, x ≠ 0 (40 lamps).
@@ -583,26 +629,37 @@ export function buildNature(ctx) {
      sides, z -50..50 — every other lamp is pole + head + light-pool
      disc only (84 real lights would kill FPS). */
   const realLights = new Set(['-5.4,-50', '5.4,-10', '-5.4,10', '5.4,50']);
-  function addLamp(x, z) {
+  function addLamp(x, z, axis) {
+    // ROUND 4 (Worker C): the pole now carries a horizontal ARM reaching
+    // ~1 m toward the road, with the head at the arm's end — the light
+    // hangs OVER the road, as on a real street, instead of on the pole.
+    const dir = axis === 'ns' ? -Math.sign(x) : -Math.sign(z);
+    const ax = axis === 'ns' ? x + dir * 0.5 : x;
+    const az = axis === 'ns' ? z : z + dir * 0.5;
+    const hx = axis === 'ns' ? x + dir * 0.95 : x;
+    const hz = axis === 'ns' ? z : z + dir * 0.95;
     bucketAdd(M.lampPoleMat, M.lampPoleGeo, xform(x, 2.6, z), { castShadow: true });
-    bucketAdd(M.lampHeadMat, M.lampHeadGeo, xform(x, 5.3, z));
+    bucketAdd(M.lampPoleMat, boxGeo,
+      xform(ax, 5.15, az, 0, axis === 'ns' ? 1.0 : 0.1, 0.1, axis === 'ns' ? 0.1 : 1.0),
+      { castShadow: true });
+    bucketAdd(M.lampHeadMat, M.lampHeadGeo, xform(hx, 5.15, hz));
     bucketAdd(M.poolMat, M.poolGeo, xform(x, 0.04, z, 0, 1, 1, 1, -Math.PI / 2, 0));
     addCollider(x, z, 0.3, 0.3); // lamp pole
     if (realLights.has(`${x},${z}`)) {
       const pl = new THREE.PointLight(0xffd9a0, 22, 30, 2);
-      pl.position.set(x, 5, z);
+      pl.position.set(hx, 5, hz);
       group.add(pl);
       ctx.lampLights.push(pl);
     }
   }
   for (let z = -210; z <= 210; z += 20) {
-    addLamp(-5.4, z);
-    addLamp(5.4, z);
+    addLamp(-5.4, z, 'ns');
+    addLamp(5.4, z, 'ns');
   }
   for (let x = -200; x <= 200; x += 20) {
     if (x === 0) continue; // centre junction — NS lamps cover it
-    addLamp(x, -5.4);
-    addLamp(x, 5.4);
+    addLamp(x, -5.4, 'ew');
+    addLamp(x, 5.4, 'ew');
   }
 
   // ROUND 2 (coordinator integration fix): expose skyWinMat so world.js

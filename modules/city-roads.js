@@ -3,6 +3,18 @@
  * ==========================================
  * The whole road network + ground, hand-made, no copied assets.
  *
+ * ROUND 4 (worker B, real photo textures): the road / sidewalk / pad
+ * painters below keep their exact painted output as the first-load
+ * fallback and repaint with CC0 photos from Poly Haven (local files
+ * under assets/textures/) when each photo arrives — see
+ * enhanceCanvasTexture in modules/city-shared.js. Painted lane lines
+ * are re-drawn over the bare-asphalt photo; ground bands (ruts, worn
+ * paths) are re-drawn over the dirt photo; sidewalks / sand / grass /
+ * boardwalk use the photo alone (it carries its own joints / planks).
+ * Photo enhancement uses the shared loader + repaint helper from
+ * modules/city-shared.js (plain `new Image()` loading, not
+ * THREE.TextureLoader, so the headless harness stub keeps working).
+ *
  * Owns ONLY this file. Built against the frozen ctx from CITY-PLAN.md §4
  * (see modules/world.js createWorld — the ctx object built there).
  *
@@ -125,6 +137,9 @@
  * local boundCapMat, same colour as A's parapets.
  */
 
+// Photo enhancement (ROUND 4) — the shared loader + repaint helper.
+import { enhanceCanvasTexture } from './city-shared.js';
+
 // Road texture colours — exported so the harness can verify the painted
 // canvas colours (plan §9: "verify via the painted canvas colours").
 // Base is mid-grey (#565660), clearly lighter than the shared #26262f.
@@ -199,6 +214,28 @@ export function makeRoadTexture(THREE) {
     g.fill();
   }
   // Edge lines: thick bright white (was 7 px #c8c8c8).
+  paintRoadMarkings(g);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real asphalt photo as the base; the painted lane markings
+  // are re-drawn on top (the photo is bare asphalt). The painter draws
+  // in 512-space under a 2x scale, so the details callback re-applies it.
+  enhanceCanvasTexture(t, c, 'asphalt-1024.jpg', (gg) => {
+    gg.save(); gg.scale(2, 2); paintRoadMarkings(gg); gg.restore();
+  });
+  return t;
+}
+
+// Road markings (edge lines, double yellow centre, lane arrow) in
+// 512-space: painted in pass 1 AND re-painted over the photo on
+// enhancement — the photo is bare asphalt, so without this the road
+// would lose its lane lines. Deterministic (no Math.random), safe to
+// run twice.
+function paintRoadMarkings(g) {
+  // Edge lines: thick bright white (was 7 px #c8c8c8).
   g.fillStyle = ROAD_EDGE_FILL;
   g.fillRect(10, 0, 10, 512);
   g.fillRect(492, 0, 10, 512);
@@ -212,17 +249,46 @@ export function makeRoadTexture(THREE) {
   g.moveTo(256, 100); g.lineTo(230, 160); g.lineTo(246, 160);
   g.lineTo(246, 212); g.lineTo(266, 212); g.lineTo(266, 160); g.lineTo(282, 160);
   g.closePath(); g.fill();
+}
+
+/** RED-BRICK sidewalk texture (ROUND 4, Worker C): the reference game's
+ * strongest street cue is red-brick sidewalks against grey asphalt.
+ * Painted brick courses (offset rows, dark mortar, varied red faces) as
+ * the first-load fallback, repainted with the EXISTING photo
+ * assets/textures/brick-red-512.jpg (Worker B, do not re-download),
+ * tinted slightly darker red so it reads brick, not pink. Side streets
+ * keep the concrete pavement texture. */
+export function makeBrickSidewalkTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = '#5e241d'; g.fillRect(0, 0, 512, 512); // mortar
+  const reds = ['#a83c30', '#96402f', '#b04a38', '#8f3a2c', '#a84434'];
+  for (let row = 0; row < 16; row++) {
+    const y = row * 32;
+    const off = row % 2 ? 32 : 0;
+    for (let col = -1; col < 9; col++) {
+      g.fillStyle = reds[(row * 3 + col + 9) % reds.length];
+      g.fillRect(col * 64 + off + 2, y + 2, 60, 28);
+    }
+  }
+  for (let i = 0; i < 500; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.12)';
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1, 28);
+  t.userData.canvas = c;
+  enhanceCanvasTexture(t, c, 'brick-red-512.jpg', null, '#7a1f18', 0.30);
   return t;
 }
 
 /** Own lighter sidewalk texture (ROUND 3: 512x512, drawn in 256-space under a 2x scale): light concrete + joints. */
-export function makeSidewalkTexture(THREE) {
-  const c = document.createElement('canvas');
+export function makeSidewalkTexture(THREE) {  const c = document.createElement('canvas');
   c.width = 512; c.height = 512;
   const g = c.getContext('2d');
   g.scale(2, 2);
@@ -255,6 +321,9 @@ export function makeSidewalkTexture(THREE) {
   t.anisotropy = 4;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real concrete-pavement photo — it carries its own slab
+  // joints, so nothing is re-painted on top.
+  enhanceCanvasTexture(t, c, 'pavement-512.jpg', null);
   return t;
 }
 
@@ -300,22 +369,29 @@ export function makePadTexture(THREE, base, kind, horizontal = false, size = 256
   }
   // Along-path bands: vertical in canvas by default (NS paths / the
   // bazaar street run along the canvas vertical), horizontal for EW paths.
-  function vBand(x, w, style) { // vertical band (along the path)
-    if (horizontal) { g.fillStyle = style; g.fillRect(0, x, 256, w); }
-    else { g.fillStyle = style; g.fillRect(x, 0, w, 256); }
+  function vBand(gg, x, w, style) { // vertical band (along the path)
+    if (horizontal) { gg.fillStyle = style; gg.fillRect(0, x, 256, w); }
+    else { gg.fillStyle = style; gg.fillRect(x, 0, w, 256); }
   }
-  if (kind === 'earth') {
-    // Worn path down the middle of the bazaar pad, ruts either side.
-    vBand(108, 40, 'rgba(255,255,255,0.05)');
-    vBand(104, 8, 'rgba(0,0,0,0.12)');
-    vBand(144, 8, 'rgba(0,0,0,0.12)');
+  // Ground bands (worn path / ruts) in 256-space: painted in pass 1
+  // AND re-painted over the dirt photo on enhancement — the photo is
+  // bare dirt, so without this the paths would lose their ruts.
+  // Deterministic (no Math.random), safe to run twice.
+  function paintPadBands(gg) {
+    if (kind === 'earth') {
+      // Worn path down the middle of the bazaar pad, ruts either side.
+      vBand(gg, 108, 40, 'rgba(255,255,255,0.05)');
+      vBand(gg, 104, 8, 'rgba(0,0,0,0.12)');
+      vBand(gg, 144, 8, 'rgba(0,0,0,0.12)');
+    }
+    if (kind === 'dirt') {
+      // Twin ruts along the dirt path + a lighter worn centre.
+      vBand(gg, 84, 10, 'rgba(0,0,0,0.12)');
+      vBand(gg, 162, 10, 'rgba(0,0,0,0.12)');
+      vBand(gg, 118, 20, 'rgba(255,255,255,0.05)');
+    }
   }
-  if (kind === 'dirt') {
-    // Twin ruts along the dirt path + a lighter worn centre.
-    vBand(84, 10, 'rgba(0,0,0,0.12)');
-    vBand(162, 10, 'rgba(0,0,0,0.12)');
-    vBand(118, 20, 'rgba(255,255,255,0.05)');
-  }
+  paintPadBands(g);
   if (kind === 'boardwalk') {
     // Planks run along the boardwalk (canvas horizontal): 8 rows, each
     // its own tone, dark seams between rows, staggered end joints.
@@ -334,6 +410,24 @@ export function makePadTexture(THREE, base, kind, horizontal = false, size = 256
   t.anisotropy = 4;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real ground photo per kind ('base' keeps its painted
+  // mottling — it is the dark under-city base, mostly covered).
+  // Boardwalk / sand / grass / lot use the photo alone (it carries its
+  // own planks / grain); earth + dirt get their bands re-painted.
+  const padPhoto = {
+    sand: 'sand-512.jpg', grass: 'grass-512.jpg', earth: 'dirt-512.jpg',
+    dirt: 'dirt-512.jpg', lot: 'asphalt-1024.jpg', boardwalk: 'planks-512.jpg',
+    far: 'grass-512.jpg',
+  }[kind];
+  if (padPhoto) {
+    const needsBands = kind === 'earth' || kind === 'dirt';
+    enhanceCanvasTexture(t, c, padPhoto, needsBands ? (gg) => {
+      gg.save();
+      if (size !== 256) gg.scale(size / 256, size / 256);
+      paintPadBands(gg);
+      gg.restore();
+    } : null);
+  }
   return t;
 }
 
@@ -389,6 +483,12 @@ export function buildRoads(ctx) {
   const sidewalkTex = makeSidewalkTexture(THREE);
   sidewalkTex.repeat.set(1, 28);
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.95 });
+  // ROUND 4 (Worker C): red-brick sidewalks on the two MAIN avenues only
+  // (NS + EW); the ring road + side streets keep the concrete pavement.
+  const brickSidewalkMat = new THREE.MeshStandardMaterial({
+    map: makeBrickSidewalkTexture(THREE), roughness: 0.95,
+  });
+  brickSidewalkMat.userData.isBrickSidewalk = true; // harness check
 
   // Round-2 colliders (returned so the coordinator can merge them into
   // world.colliders — same shape as worker A/D: { minX, maxX, minZ, maxZ }).
@@ -555,8 +655,8 @@ export function buildRoads(ctx) {
   /* avenue). One bucket per material: all sidewalks -> 1 mesh, all    */
   /* curbs -> 1 mesh.                                                   */
   /* ------------------------------------------------------------------ */
-  function addSidewalkRun(cx, cz, len, vertical) {
-    bucketAdd(sidewalkMat, new THREE.PlaneGeometry(3, len),
+  function addSidewalkRun(cx, cz, len, vertical, mat = sidewalkMat) {
+    bucketAdd(mat, new THREE.PlaneGeometry(3, len),
       xform(cx, 0.015, cz, 0, 1, 1, 1, -Math.PI / 2, vertical ? 0 : Math.PI / 2),
       { receiveShadow: true });
   }
@@ -567,7 +667,8 @@ export function buildRoads(ctx) {
   }
   // NS avenue sidewalks + curbs (x=+/-6.5 / +/-5.1, full length; the EW
   // avenue and ring road surfaces cover the crossing patches).
-  addSidewalkRun(-6.5, 0, 440, true); addSidewalkRun(6.5, 0, 440, true);
+  // ROUND 4: the two main avenues get the red-brick sidewalk material.
+  addSidewalkRun(-6.5, 0, 440, true, brickSidewalkMat); addSidewalkRun(6.5, 0, 440, true, brickSidewalkMat);
   for (const sx of [-5.1, 5.1]) {
     for (const [cz, len] of [[-160, 110], [-50, 90], [50, 90], [160, 110]]) {
       addCurbRun(sx, cz, len, true); // skips EW ave (z -5..5) + ring (z -104..-96)
@@ -576,8 +677,8 @@ export function buildRoads(ctx) {
   // EW avenue sidewalks + curbs (z=+/-6.5 / +/-5.1), skipping the NS
   // avenue (x -8..8), mall link (x 125..135), bazaar street (x -129..-121).
   for (const sz of [-6.5, 6.5]) {
-    addSidewalkRun(-180, sz, 80, false); addSidewalkRun(-64, sz, 112, false);
-    addSidewalkRun(64, sz, 112, false); addSidewalkRun(180, sz, 80, false);
+    addSidewalkRun(-180, sz, 80, false, brickSidewalkMat); addSidewalkRun(-64, sz, 112, false, brickSidewalkMat);
+    addSidewalkRun(64, sz, 112, false, brickSidewalkMat); addSidewalkRun(180, sz, 80, false, brickSidewalkMat);
   }
   for (const sz of [-5.1, 5.1]) {
     for (const [cx, len] of [[-172.5, 85], [-62.5, 115], [62.5, 115], [175.5, 79]]) {

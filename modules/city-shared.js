@@ -28,7 +28,115 @@ export function canvasTexture(w, h, draw) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  t.userData.canvas = c; // ROUND 4: photo enhancement repaints this canvas
   return t;
+}
+
+/* ------------------------------------------------------------------ */
+/* REAL PHOTO TEXTURES (ROUND 4, worker B) — CC0 photos from Poly     */
+/* Haven (https://polyhaven.com — every asset CC0 1.0, licence:       */
+/* https://polyhaven.com/license), downloaded once and stored locally  */
+/* under assets/textures/ so the game loads them from its own host.   */
+/*                                                                      */
+/* How it works: every texture below is STILL painted on a canvas      */
+/* first (the exact pre-round-4 painting — same colours, same windows, */
+/* same markings), so the game looks identical the moment it loads,    */
+/* offline, and in the headless harness. When a photo finishes         */
+/* downloading (plain `new Image()` — NOT THREE.TextureLoader, whose   */
+/* ImageLoader needs document.createElementNS, which the harness stub  */
+/* does not provide), the canvas is repainted with the photo as the    */
+/* base and the painted details composited back on top, then           */
+/* texture.needsUpdate = true. If a photo 404s or the device is       */
+/* offline, the painted version simply stays — never a broken texture. */
+/*                                                                      */
+/* Facades are the delicate case: the windows-only emissive map is     */
+/* painted in the SAME pass as the wall, so the two must stay aligned. */
+/* The facade painters therefore paint the wall on one canvas and ALL  */
+/* window / door / shopfront / parapet detail on a second, transparent */
+/* details canvas; the photo repaint redraws only the wall canvas and  */
+/* re-composites the details canvas unchanged — the emissive map from  */
+/* pass 1 stays valid, and at night still ONLY the windows glow.       */
+/* ------------------------------------------------------------------ */
+
+const PHOTO_DIR = 'assets/textures/';
+
+// One cached Image per photo file; onLoad fires once it is decoded.
+// Safe headless (the harness Image stub fires load async) and offline
+// (onerror simply never calls back — the painted fallback stays).
+const _photoCache = new Map();
+export function loadPhotoImage(file, onLoad) {
+  const url = PHOTO_DIR + file;
+  let e = _photoCache.get(url);
+  if (!e) {
+    e = { img: null, loaded: false, failed: false, waiters: [] };
+    _photoCache.set(url, e);
+    try {
+      const img = new Image();
+      img.onload = () => {
+        e.img = img; e.loaded = true;
+        const ws = e.waiters; e.waiters = [];
+        for (const w of ws) { try { w(img); } catch (err) { /* ignore */ } }
+      };
+      img.onerror = () => { e.failed = true; e.waiters = []; }; // keep painted fallback
+      img.src = url;
+    } catch (err) { e.failed = true; /* no Image available: painted fallback stays */ }
+  }
+  if (e.loaded && e.img) { try { onLoad(e.img); } catch (err) { /* ignore */ } }
+  else if (!e.loaded && !e.failed) e.waiters.push(onLoad);
+  return e;
+}
+
+// Enhance a canvas texture with a photo: when the photo loads, clear
+// the canvas, draw the photo (aspect-preserving centre crop — `zoom`
+// > 1 uses a smaller centre region, for dense tile photos — so brick
+// courses / planks keep real scale instead of stretching), optionally
+// tint it toward `tint` (a CSS colour at `tintAlpha`, keeps each
+// facade's own colour family), then run `details(g, img)` to re-paint
+// the deterministic details (lane lines, ruts, …) on top, and flag the
+// texture for re-upload. Until the photo arrives the painted canvas is
+// what the game shows. `details` must be transform-self-contained
+// (apply its own save/scale/restore) — the helper draws with an
+// identity transform.
+export function enhanceCanvasTexture(tex, canvas, photoFile, details, tint, tintAlpha, zoom) {
+  loadPhotoImage(photoFile, (img) => {
+    const g = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    const iw = img.width || W, ih = img.height || H;
+    const z = zoom && zoom > 1 ? zoom : 1;
+    const scale = Math.max(W / iw, H / ih) * z;
+    const sw = W / scale, sh = H / scale;
+    const sx = (iw - sw) / 2, sy = (ih - sh) / 2;
+    g.clearRect(0, 0, W, H);
+    g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    if (tint && tintAlpha > 0) {
+      g.globalAlpha = tintAlpha;
+      g.fillStyle = tint;
+      g.fillRect(0, 0, W, H);
+      g.globalAlpha = 1;
+    }
+    if (details) { try { details(g, img); } catch (err) { /* keep photo base */ } }
+    g.restore();
+    tex.needsUpdate = true;
+  });
+}
+
+// Which photo backs each facade base colour. Warm/sunny first (GTA 6
+// refs: beige/tan varied facades); the tint keeps each base's own
+// colour family so neighbouring towers still vary.
+export function facadePhotoForBase(base) {
+  switch (base) {
+    case '#7a4a3a': case '#c08a68': return { file: 'brick-red-512.jpg', tintAlpha: 0.18 };
+    case '#b0704f': return { file: 'brick-red-512.jpg', tintAlpha: 0.28 };
+    case '#6e5646': return { file: 'brick-yellow-512.jpg', tintAlpha: 0.30 };
+    case '#8a7a5a': return { file: 'plaster-yellow-512.jpg', tintAlpha: 0.22 };
+    case '#efe3c8': return { file: 'plaster-cream-512.jpg', tintAlpha: 0.15 };
+    case '#e2cda2': return { file: 'plaster-clay-512.jpg', tintAlpha: 0.18 };
+    case '#d6b98a': return { file: 'plaster-yellow-512.jpg', tintAlpha: 0.20 };
+    case '#dec39c': return { file: 'plaster-clay-512.jpg', tintAlpha: 0.22 };
+    default: return { file: 'concrete-wall-512.jpg', tintAlpha: 0.35 }; // all grey/slate bases
+  }
 }
 
 // Building facade: HD 256x512 — coloured base + brick courses, framed
@@ -48,7 +156,8 @@ export function canvasTexture(w, h, draw) {
 export function facadeTexture(base, litRatio) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 512;
-  const g = c.getContext('2d');
+  let g = c.getContext('2d');
+  const bg = g; // base-wall context — g is retargeted to the details canvas below
   const e = document.createElement('canvas');
   e.width = 128; e.height = 256;
   const eg = e.getContext('2d');
@@ -84,6 +193,14 @@ export function facadeTexture(base, litRatio) {
     g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
     g.fillRect(0, y, 256, 33);
   }
+  // ROUND 4 (photo textures): from here on (parapet, windows, ground
+  // floor) everything paints onto a transparent DETAILS canvas, not the
+  // wall canvas — so the wall can later be repainted with a photo while
+  // the windows / door / shopfront (and the emissive map they align
+  // with) stay pixel-identical. Composited onto the wall at the end.
+  const d = document.createElement('canvas');
+  d.width = 256; d.height = 512;
+  g = d.getContext('2d');
   // Roof parapet (top band, darker).
   g.fillStyle = 'rgba(0,0,0,0.35)';
   g.fillRect(0, 0, 256, 10);
@@ -194,7 +311,14 @@ export function facadeTexture(base, litRatio) {
   g.strokeStyle = 'rgba(255,255,255,0.25)';
   g.lineWidth = 2;
   g.strokeRect(108, gy2 + 6, 40, 52);
-  return finishFacadeTexture(c, e);
+  bg.drawImage(d, 0, 0); // composite the details onto the wall
+  const t = finishFacadeTexture(c, e);
+  // ROUND 4: when the photo loads, repaint ONLY the wall canvas with
+  // the photo (tinted toward this base) and re-composite the details.
+  // The windows-only emissive map from pass 1 stays valid.
+  const photo = facadePhotoForBase(base);
+  enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha);
+  return t;
 }
 
 // Helper: wrap two painted canvases as map + windows-only emissive map.
@@ -254,6 +378,27 @@ export function signTexture(text, color, subText = '') {
 // arrow. Repeated along the road length so one texture serves every road.
 // (No baked stop line — stop lines are geometry at the crossings, so they
 // don't repeat every tile.)
+// Shared road markings (edge lines, double yellow centre, lane arrow):
+// painted in pass 1 AND re-painted over the photo on enhancement —
+// the photo is bare asphalt, so without this the road would lose its
+// lane lines. Deterministic (no Math.random), safe to run twice.
+function paintSharedRoadLines(g) {
+  // Edge lines (white, slightly worn).
+  g.fillStyle = '#c8c8c8';
+  g.fillRect(14, 0, 7, 512);
+  g.fillRect(491, 0, 7, 512);
+  // Centre: double yellow line.
+  g.fillStyle = '#c9a227';
+  g.fillRect(246, 0, 6, 512);
+  g.fillRect(260, 0, 6, 512);
+  // Lane arrow (points along +v, repeats every tile — reads as a lane).
+  g.fillStyle = 'rgba(255,255,255,0.75)';
+  g.beginPath();
+  g.moveTo(256, 120); g.lineTo(236, 168); g.lineTo(248, 168);
+  g.lineTo(248, 210); g.lineTo(264, 210); g.lineTo(264, 168); g.lineTo(276, 168);
+  g.closePath(); g.fill();
+}
+
 export function roadTexture() {
   const t = canvasTexture(512, 512, (g) => {
     g.fillStyle = '#26262f'; g.fillRect(0, 0, 512, 512);
@@ -268,23 +413,13 @@ export function roadTexture() {
       g.ellipse(Math.random() * 512, Math.random() * 512, 30 + Math.random() * 50, 14 + Math.random() * 22, Math.random() * 3, 0, Math.PI * 2);
       g.fill();
     }
-    // Edge lines (white, slightly worn).
-    g.fillStyle = '#c8c8c8';
-    g.fillRect(14, 0, 7, 512);
-    g.fillRect(491, 0, 7, 512);
-    // Centre: double yellow line.
-    g.fillStyle = '#c9a227';
-    g.fillRect(246, 0, 6, 512);
-    g.fillRect(260, 0, 6, 512);
-    // Lane arrow (points along +v, repeats every tile — reads as a lane).
-    g.fillStyle = 'rgba(255,255,255,0.75)';
-    g.beginPath();
-    g.moveTo(256, 120); g.lineTo(236, 168); g.lineTo(248, 168);
-    g.lineTo(248, 210); g.lineTo(264, 210); g.lineTo(264, 168); g.lineTo(276, 168);
-    g.closePath(); g.fill();
+    paintSharedRoadLines(g);
   });
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real asphalt photo as the base; the lane lines are
+  // re-painted on top of it.
+  enhanceCanvasTexture(t, t.userData.canvas, 'asphalt-1024.jpg', (gg) => paintSharedRoadLines(gg));
   return t;
 }
 
@@ -384,6 +519,9 @@ export function sidewalkTexture() {
   });
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real concrete-pavement photo — it carries its own slab
+  // joints, so nothing is re-painted on top.
+  enhanceCanvasTexture(t, t.userData.canvas, 'pavement-512.jpg', null);
   return t;
 }
 
@@ -620,6 +758,9 @@ export function plasterTexture() {
   for (let i = 0; i < 5; i++) g.fillRect(Math.random() * 256, 0, 3, 60 + Math.random() * 90);
   _plasterTex = new THREE.CanvasTexture(c);
   _plasterTex.colorSpace = THREE.SRGBColorSpace;
+  // ROUND 4: real white-stucco photo (near-white, so the 4 house tints
+  // still multiply cleanly); the painted mottling is the fallback.
+  enhanceCanvasTexture(_plasterTex, c, 'stucco-white-512.jpg', null);
   return _plasterTex;
 }
 
@@ -646,6 +787,10 @@ export function roofTileTexture() {
   _tileTex.colorSpace = THREE.SRGBColorSpace;
   _tileTex.wrapS = THREE.RepeatWrapping;
   _tileTex.wrapT = THREE.RepeatWrapping;
+  // ROUND 4: real clay roof tiles (washed toward white at 0.55 so the
+  // roofMat red still rules the colour; zoom 2 keeps the tile rows at
+  // the painted scale instead of shrinking to noise in 128 px).
+  enhanceCanvasTexture(_tileTex, c, 'roof-tiles-512.jpg', null, '#ffffff', 0.55, 2);
   return _tileTex;
 }
 
