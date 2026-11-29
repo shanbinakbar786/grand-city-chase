@@ -1,0 +1,387 @@
+/**
+ * Grand City Chase — CITY NATURE (Worker C: Trees & Environment)
+ * ================================================================
+ * All nature + street furniture, hand-made, no copied assets.
+ *
+ *   export function buildNature(ctx) { ... }  ->  { waterTex }
+ *
+ * Owns: palms, street trees, village trees, shrubs, planters, gardens,
+ * skyline ring, beach water (+ umbrellas / loungers), street lamps
+ * (76 poles/heads/pools + exactly 4 REAL PointLights), benches, bus
+ * stop, fruit carts, signposts.
+ *
+ * NOT owned here (coordinator / world.js keeps them): clouds, sun/moon
+ * sprites, rain particles, puddles — the animated sky/weather loop.
+ *
+ * Rules followed (CITY-PLAN.md §4, §9, §10):
+ * - STATIC geometry only, merged into buckets via ctx.bucketAdd.
+ * - One material per bucket; every geometry in a bucket has the same
+ *   attributes and the same indexed-ness. Icosahedrons are NOT indexed,
+ *   so they ONLY ever share a bucket with other icosahedrons
+ *   (treeLeafMat + the two leaf variants below). Everything else used
+ *   here (box / cylinder / sphere / plane / cone) is indexed.
+ * - Shared ctx.mats wherever possible. Own materials are created ONLY
+ *   for things no other worker uses (extra leaf colours, skyline,
+ *   bench wood, shelter, cart, umbrella, lounger) — one instance each,
+ *   never one per object.
+ * - All positions inside ±195, except the skyline ring which sits
+ *   deliberately BEYOND the map edge (radius 202–245) as backdrop.
+ * - Nothing on a road, crossing, dirt path or the spawn sightline
+ *   (spawn (0,-8) looking down the NS avenue to the gantry at z=-52).
+ * - Downtown tree canopies stay clear of the building faces at
+ *   |x| = 10.2: avenue trees use gs 0.85–1.0, so the canopy edge
+ *   reaches at most 8.2 + 1.7 = 9.9 < 10.2. The second, smaller
+ *   canopy is always offset TOWARD the road, never toward a building.
+ * - Density (§9): trees / lamps / benches run the FULL length of both
+ *   avenues to z/x ±180 and fill every district — no empty dead ends.
+ * - Depth (§10): foreground (planters, benches, bus stop, carts near
+ *   the street), mid-ground (street trees, lamps, signs), background
+ *   (two skyline rings, 14 tall + 8 nearer mid towers).
+ * - Performance (§10, stretch ≤70k tris / ≤180 visible draw calls):
+ *   everything static is bucket-merged (~24 draw calls from this
+ *   file), only 4 real PointLights, no per-object materials.
+ *
+ * @param {object} ctx — frozen coordinator context (see CITY-PLAN.md §4)
+ * @returns {{ waterTex: THREE.Texture }} — beach water texture, so the
+ *   coordinator's update loop can keep shimmering it (offset anim).
+ */
+export function buildNature(ctx) {
+  const { THREE, group, rand, pick, bucketAdd, xform, place, boxGeo } = ctx;
+  const M = ctx.mats;
+
+  /* ---------- Own materials (one instance each, shared) ---------- */
+  // Leaf colour variants — ICOSAHEDRONS ONLY (same bucket rule as
+  // ctx.mats.treeLeafMat: never mix indexed geometry into these).
+  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85 });
+  const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85 });
+  const leafMats = [M.treeLeafMat, leafMat2, leafMat3];
+  // Skyline — BOXES ONLY (flat dark silhouette, fog does the work).
+  const skyMat = new THREE.MeshStandardMaterial({ color: 0x11131f, roughness: 1 });
+  const skyMat2 = new THREE.MeshStandardMaterial({ color: 0x181a28, roughness: 1 });
+  // Street furniture — BOXES ONLY (indexed, safe in one bucket each).
+  const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9 });
+  const shelterMat = new THREE.MeshStandardMaterial({ color: 0x2e2e38, roughness: 0.8 });
+  const cartBodyMat = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
+  const loungerMat = new THREE.MeshStandardMaterial({ color: 0x2e6f8e, roughness: 0.8 });
+  // Umbrellas — CONES ONLY.
+  const cartUmbrellaMat = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
+  const umbrellaMatA = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
+  const umbrellaMatB = new THREE.MeshStandardMaterial({ color: 0x00b8d9, roughness: 0.8 });
+  // Fruit piles — BOXES ONLY.
+  const cartFruitMats = [0xff5b6e, 0x7dff5e, 0xffa94d].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+
+  /* ---------- Shared geometries (created once, reused) ---------- */
+  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 7);
+  const streetLeafGeo = new THREE.IcosahedronGeometry(1.7, 0); // non-indexed!
+  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 7);
+  const villageLeafGeo = new THREE.IcosahedronGeometry(1.8, 0); // non-indexed!
+  const shrubGeo = new THREE.IcosahedronGeometry(0.9, 0); // non-indexed!
+  const bushGeo = new THREE.IcosahedronGeometry(0.7, 0); // non-indexed!
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 7);
+  const palmFrondGeo = new THREE.ConeGeometry(0.4, 2.6, 4);
+  const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10);
+  const cartPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6);
+  const cartUmbrellaGeo = new THREE.ConeGeometry(1.3, 0.7, 8);
+  const beachPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6);
+  const beachUmbrellaGeo = new THREE.ConeGeometry(1.4, 0.6, 8);
+  const busPostGeo = new THREE.CylinderGeometry(0.07, 0.07, 2.5, 6);
+  const signPostGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6);
+
+  /* ---------- Street trees (two-part canopies, distinct shapes) ----------
+     gs is capped at 1.0 on the avenues (0.85–1.0) so the main canopy
+     (r 1.7) never reaches the downtown building faces at |x| = 10.2:
+     8.2 + 1.7 = 9.9 max. The small second canopy is offset toward the
+     road, never toward a building. */
+  function addStreetTree(x, z) {
+    const gs = rand(0.85, 1.0);
+    const gry = rand(0, Math.PI * 2);
+    // Second-canopy offset toward the road (inward).
+    const ix = Math.abs(x) > Math.abs(z) ? -Math.sign(x) * 0.55 : 0;
+    const iz = Math.abs(z) >= Math.abs(x) ? -Math.sign(z) * 0.55 : 0;
+    bucketAdd(M.trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2, 0),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), streetLeafGeo,
+      place(x, z, gry, gs, ix, 4.3, iz, 0, 0.62, 0.62, 0.62),
+      { castShadow: true });
+  }
+
+  // NS avenue, both sides, full length (z -170..170, step 20).
+  // Skipped: z = ±70 (street shops at ±75/±80 sit at x ±9.5 — a tree
+  // there would clip the kiosk), z = 110 (on the boardwalk),
+  // z = -150 (village EW dirt path runs z -148..-142 — a tree there
+  // would overhang the path), z = 0 is not on this grid (junction
+  // stays clear).
+  for (let z = -170; z <= 170; z += 20) {
+    if (Math.abs(z) === 70 || z === 110 || z === -150) continue;
+    addStreetTree(-8.2, z);
+    addStreetTree(8.2, z);
+  }
+  // EW avenue, both sides, full length (x -180..180, step 20).
+  // Skipped: x = 0 (centre junction) and |x| < 48 — the downtown tower
+  // rows (faces out to |x| 10.2, second row to ~41) occupy the strip
+  // beside the EW avenue there, so a tree at (±20/±40, ±8.2) would sit
+  // inside a tower footprint. First clear x is ±60.
+  // Also skipped: x -170..-80 (bazaar stretch) — the bazaar shop rows
+  // (gz ±16, faces as close as z ±8) sit right behind the avenue
+  // there, so an avenue tree canopy would clip a shop face. The
+  // bazaar is greened instead by its corner trees + side-street
+  // trees below.
+  for (let x = -180; x <= 180; x += 20) {
+    if (x === 0 || Math.abs(x) < 48) continue;
+    if (x >= -170 && x <= -80) continue;
+    addStreetTree(x, -8.2);
+    addStreetTree(x, 8.2);
+  }
+  // Bazaar corners (clear of the shop rows: buildings end at |z| 38 and
+  // |x| 163.5 / 86.5; canopies are z-separated from the rows).
+  addStreetTree(-165, 42); addStreetTree(-165, -42);
+  addStreetTree(-85, 42); addStreetTree(-85, -42);
+  // Bazaar side-street trees (clear of the gz ±32 shop rows, whose
+  // z extent ends at ±40; canopies 42.3..45.7).
+  addStreetTree(-131, 44); addStreetTree(-119, -44);
+  // Mall forecourt + parking-lot north edge (clear of the mall box
+  // faces at x 102/158 and of the parked-car row at z 28).
+  addStreetTree(100, 38); addStreetTree(160, 38);
+  addStreetTree(98, -44); addStreetTree(162, -44);
+  addStreetTree(118, 40); addStreetTree(142, 40);
+
+  /* ---------- Village trees (yard gaps, never on a path) ----------
+     Houses sit on a 16 m grid (gx -48..48, gz -178..-112, offset ±2,
+     half-size ≤ 4). Trees sit on the grid MIDPOINTS (x -56..56,
+     z -170..-122), so every tree is ≥ 7 m clear of every house.
+     Paths stay clear: NS path is |x| < 4 (nearest tree |x| ≥ 21);
+     EW path is z -148..-142 (nearest tree z -140 / -152, canopy
+     edge ≥ 1.8 m clear). */
+  function addVillageTree(x, z) {
+    const gs = rand(0.9, 1.2);
+    const gry = rand(0, Math.PI * 2);
+    bucketAdd(M.trunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1, 0),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.2, 0),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), villageLeafGeo,
+      place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, 0.6, 0.6, 0.6),
+      { castShadow: true });
+  }
+  for (const vx of [-56, -40, -24, 24, 40, 56]) {
+    for (const vz of [-170, -154, -138, -122]) {
+      // z jitter kept to ±1 so even the tallest canopy (r 1.8 × gs 1.2)
+      // stays ≥ 0.8 m clear of the EW path edge (z -142).
+      addVillageTree(vx + rand(-3, 3), vz + rand(-1, 1));
+    }
+  }
+  // A few trees near the beach road (z 60..95, |x| ≥ 20 — off the NS
+  // avenue, clear of the shops at (±9.5, ±75/80), the safehouse at
+  // (-12, 72) and the beach cafes at z 95..105).
+  for (const [bx, bz] of [[-30, 65], [30, 70], [-45, 85], [45, 80], [-20, 92], [20, 88]]) {
+    addVillageTree(bx, bz);
+  }
+
+  /* ---------- Palms (clustered, varied lean/height — NOT a grid) ---------- */
+  function addPalm(x, z) {
+    const s = rand(0.85, 1.3); // height variation
+    const lean = rand(-0.1, 0.1);
+    bucketAdd(M.trunkMat, palmTrunkGeo, xform(x, 2.25 * s, z, 0, 1, s, 1, 0, lean),
+      { castShadow: true });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      bucketAdd(M.palmLeafMat, palmFrondGeo,
+        xform(x + Math.cos(a) * 0.9 * s, 4.6 * s, z + Math.sin(a) * 0.9 * s,
+          0, 1, 1, 1, Math.sin(a) * 1.1, -Math.cos(a) * 1.1),
+        { castShadow: true });
+    }
+  }
+  // 14 on the sand in 6 small clusters + 2 by the boardwalk.
+  const palmClusters = [
+    [-62, 148], [-58, 153], [-65, 155],
+    [-27, 166], [-22, 171],
+    [14, 136], [18, 141], [12, 143],    [40, 158], [45, 163], [38, 166],
+    [66, 130], [71, 135],
+    [-8, 180],
+  ];
+  for (const [px, pz] of palmClusters) addPalm(px, pz);
+  addPalm(-12, 118); addPalm(12, 118); // boardwalk pair
+
+  /* ---------- Shrubs, planters, gardens (foreground layer) ---------- */
+  function addShrub(x, z, s = 1) {
+    bucketAdd(pick(leafMats), shrubGeo,
+      xform(x, 0.65 * s, z, rand(0, Math.PI * 2), s, s * 0.75, s),
+      { castShadow: true });
+  }
+  function addPlanter(x, z) {
+    // Concrete box (curbMat — boxes only, shared with the curbs) + shrub.
+    bucketAdd(M.curbMat, boxGeo, xform(x, 0.35, z, 0, 2.2, 0.7, 1.2),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), shrubGeo, xform(x, 1.2, z, 0, 1, 0.75, 1),
+      { castShadow: true });
+  }
+  // Mall front planters, whole front (z -11.5, clear of the entrance
+  // columns at (126/134, -12.6) and the service bay at z -34..-26).
+  for (const px of [112, 124, 136, 148, 160]) addPlanter(px, -11.5); // no 100: A already plants one at (100,-11.5)
+  // Downtown corner shrubs, tight against the tower faces but clear:
+  // x extent 8.1..9.9 < face 10.2.
+  addShrub(9, -45); addShrub(-9, 45); addShrub(9, 45); addShrub(-9, -45);
+  // Village path-side garden shrubs (off the paths, clear of houses
+  // whose nearest x extent is 10).
+  addShrub(6.5, -120); addShrub(-6.5, -130);
+  addShrub(6.5, -170); addShrub(-6.5, -160);
+  // Bush by the safehouse door: house (-12, 72) faces the road (+x);
+  // bush sits just south-east of its footprint (z 76.1..77.5, house
+  // ends z 75.5), off the sidewalk.
+  addShrub(-10, 76.8, 0.8);
+  // Beach shrubs (sand, clear of palms / boardwalk / umbrellas).
+  addShrub(-55, 118); addShrub(55, 118);
+  addShrub(-58, 140); addShrub(58, 150);
+  // Bazaar edge shrubs (clear of the shop rows; (-82, 12) is east of
+  // the shops' x extent and off the EW avenue road/sidewalk).
+  addShrub(-168, 20); addShrub(-168, -20); addShrub(-82, 12);
+
+  /* ---------- Skyline ring (background layer — beyond the edge) ----------
+     14 tall towers (radius 215–245, heights 30–68) + 8 nearer mid
+     towers (radius 202–214, heights 15–30) for depth: the city reads
+     as continuing, not ending at a void. Flat dark colour, fog works. */
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
+    const r = rand(215, 245);
+    const h = i % 5 === 0 ? rand(55, 68) : rand(30, 60);
+    const w = rand(18, 30);
+    bucketAdd(skyMat, boxGeo,
+      xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
+    const r = rand(202, 214);
+    const h = rand(15, 30);
+    const w = rand(12, 22);
+    bucketAdd(skyMat2, boxGeo,
+      xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
+  }
+
+  /* ---------- Beach water (returned so the coordinator shimmers it) ---------- */
+  const waterTex = ctx.tex.waterTexture();
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(460, 60),
+    new THREE.MeshStandardMaterial({
+      map: waterTex, color: 0x2f7fb8, transparent: true, opacity: 0.92,
+      roughness: 0.15, metalness: 0.35,
+    })
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(0, 0.06, 195);
+  group.add(water);
+
+  /* ---------- Beach umbrellas + sun loungers (on the sand) ---------- */
+  function addBeachUmbrella(x, z, mat) {
+    bucketAdd(M.poleMat, beachPoleGeo, xform(x, 1.1, z), { castShadow: true });
+    bucketAdd(mat, beachUmbrellaGeo, xform(x, 2.3, z), { castShadow: true });
+  }
+  function addLounger(x, z, rotY) {
+    // Low frame + tilted backrest, facing the sea (+z).
+    bucketAdd(loungerMat, boxGeo, place(x, z, rotY, 1, 0, 0.25, 0, 0, 0.7, 0.15, 1.8),
+      { castShadow: true });
+    bucketAdd(loungerMat, boxGeo,
+      place(x, z, rotY, 1, 0, 0.5, -0.95, 0, 0.7, 0.12, 0.8, -0.6, 0),
+      { castShadow: true });
+  }
+  addBeachUmbrella(-35, 155, umbrellaMatA);
+  addBeachUmbrella(20, 150, umbrellaMatB);
+  addBeachUmbrella(55, 140, umbrellaMatA);
+  addBeachUmbrella(-45, 175, umbrellaMatB);
+  addLounger(-33, 157, 0.2); addLounger(-35, 152, -0.15);
+  addLounger(22, 152, 0.1); addLounger(18, 148, -0.2);
+  addLounger(57, 142, 0.15); addLounger(53, 138, -0.1);
+
+  /* ---------- Benches (9 — every district has somewhere to sit) ---------- */
+  function addBench(x, z, rotY) {
+    bucketAdd(benchWoodMat, boxGeo, place(x, z, rotY, 1, 0, 0.45, 0, 0, 1.8, 0.12, 0.5),
+      { castShadow: true });
+    bucketAdd(benchWoodMat, boxGeo,
+      place(x, z, rotY, 1, 0, 0.8, -0.22, 0, 1.8, 0.6, 0.1, -0.15, 0));
+    for (const s of [-1, 1]) {
+      bucketAdd(M.poleMat, boxGeo, place(x, z, rotY, 1, s * 0.75, 0.22, 0, 0, 0.1, 0.45, 0.45));
+    }
+  }
+  addBench(-9, 30, Math.PI / 2);    // downtown — the sitting-NPC bench
+  addBench(9, -30, -Math.PI / 2);   // downtown, other side
+  addBench(-9, -60, Math.PI / 2);   // downtown, north end
+  addBench(-20, 112, 0);            // beach boardwalk, faces the sea
+  addBench(25, 112, 0);             // beach boardwalk, second bench
+  addBench(-26, -138, Math.PI / 2); // village path (clear of the house
+  //   row at gz -146: bench z -138.9..-137.1, house z ends -140)
+  addBench(6.5, -160, Math.PI / 2); // village, by the NS path
+  addBench(-125, -8.2, 0);          // bazaar, on the EW avenue sidewalk
+  addBench(110, -8, Math.PI / 2);   // mall forecourt
+
+  /* ---------- Bus stop (EW avenue near Downtown) ---------- */
+  (function addBusStop() {
+    bucketAdd(shelterMat, boxGeo, xform(20, 2.5, -9.5, 0, 3.4, 0.15, 1.4),
+      { castShadow: true });
+    bucketAdd(shelterMat, boxGeo, xform(20, 1.4, -10.1, 0, 3.4, 1.2, 0.1));
+    for (const s of [-1, 1]) {
+      bucketAdd(M.poleMat, busPostGeo, xform(20 + s * 1.5, 1.25, -9));
+    }
+    bucketAdd(benchWoodMat, boxGeo, xform(20, 0.5, -9.4, 0, 3, 0.12, 0.5));
+    ctx.addSign('BUS STOP', '#00e5ff', 20, 3.1, -9.5, 0, 3.4, '');
+  })();
+
+  /* ---------- Fruit carts (Bazaar, 2) ---------- */
+  function addFruitCart(x, z, rotY) {
+    bucketAdd(cartBodyMat, boxGeo, place(x, z, rotY, 1, 0, 0.7, 0, 0, 1.6, 0.9, 1),
+      { castShadow: true });
+    for (const [wx, wz] of [[-0.6, 0.45], [0.6, 0.45], [-0.6, -0.45], [0.6, -0.45]]) {
+      bucketAdd(M.trunkMat, cartWheelGeo,
+        place(x, z, rotY, 1, wx, 0.22, wz, 0, 1, 1, 1, 0, Math.PI / 2));
+    }
+    bucketAdd(M.poleMat, cartPoleGeo, place(x, z, rotY, 1, 0, 1.9, 0));
+    bucketAdd(cartUmbrellaMat, cartUmbrellaGeo, place(x, z, rotY, 1, 0, 2.9, 0),
+      { castShadow: true });
+    for (let i = 0; i < 3; i++) {
+      bucketAdd(cartFruitMats[i], boxGeo,
+        place(x, z, rotY, 1, -0.45 + i * 0.45, 1.28, 0, 0, 0.4, 0.25, 0.4));
+    }
+  }
+  addFruitCart(-138, 20, 0.3);
+  addFruitCart(-112, -20, -0.4);
+
+  /* ---------- Signposts (mid-ground detail, no text to duplicate) ---------- */
+  function addSignpost(x, z, rotY) {
+    bucketAdd(M.poleMat, signPostGeo, place(x, z, rotY, 1, 0, 1.2, 0),
+      { castShadow: true });
+    bucketAdd(benchWoodMat, boxGeo, place(x, z, rotY, 1, 0, 2.3, 0, 0, 1.4, 0.5, 0.08));
+  }
+  addSignpost(-58, 108, 0.3);  // beach boardwalk west end
+  addSignpost(6.5, -102, 0);   // village path entrance
+
+  /* ---------- Street lamps: 76 total, 4 REAL lights ----------
+     NS avenue x = ±5.4, z -190..190 step 20 (40 lamps);
+     EW avenue z = ±5.4, x -180..180 step 20, x ≠ 0 (36 lamps).
+     The 4 real PointLights sit on the downtown street, alternating
+     sides, z -50..50 — every other lamp is pole + head + light-pool
+     disc only (76 real lights would kill FPS). */
+  const realLights = new Set(['-5.4,-50', '5.4,-10', '-5.4,10', '5.4,50']);
+  function addLamp(x, z) {
+    bucketAdd(M.lampPoleMat, M.lampPoleGeo, xform(x, 2.6, z), { castShadow: true });
+    bucketAdd(M.lampHeadMat, M.lampHeadGeo, xform(x, 5.3, z));
+    bucketAdd(M.poolMat, M.poolGeo, xform(x, 0.04, z, 0, 1, 1, 1, -Math.PI / 2, 0));
+    if (realLights.has(`${x},${z}`)) {
+      const pl = new THREE.PointLight(0xffd9a0, 22, 30, 2);
+      pl.position.set(x, 5, z);
+      group.add(pl);
+      ctx.lampLights.push(pl);
+    }
+  }
+  for (let z = -190; z <= 190; z += 20) {
+    addLamp(-5.4, z);
+    addLamp(5.4, z);
+  }
+  for (let x = -180; x <= 180; x += 20) {
+    if (x === 0) continue; // centre junction — NS lamps cover it
+    addLamp(x, -5.4);
+    addLamp(x, 5.4);
+  }
+
+  return { waterTex };
+}
