@@ -1,3 +1,5 @@
+import { getLiveNPCs } from './city-people.js';
+
 // ============================================================================
 // Grand City Chase — MOVING TRAFFIC (Worker F)
 // ----------------------------------------------------------------------------
@@ -53,6 +55,16 @@
 //     lights. Worker B's roads module owns the cycling red/amber/green
 //     lights; the coordinator wires them in world.js. These cars do not
 //     stop at lights and must not be presented as doing so.
+//   - ROUND 5 (Worker E) — PEDESTRIAN BRAKING: cars and the tram NEVER
+//     drive through people. Before moving, each car / the tram checks
+//     for NPCs ahead in its path (live list from city-people.js via
+//     getLiveNPCs(), overridable per-instance with setPedestrians());
+//     a pedestrian within ~9 m ahead slows it to a stop ~3.5 m short
+//     (cars) / ~5 m short (tram, whose nose is 3.5 m ahead of its
+//     centre), and it resumes when the path is clear. No world.js or
+//     index.html change is needed: world.update() already calls
+//     traffic.update() every frame, and the NPC list is registered by
+//     buildPeople() before createTraffic() runs.
 //   - Parked-car clearance (verified against city-parked.js): parked
 //     rows sit on the shoulders at x/z = +/-10 (and the mall lot /
 //     village lanes, all off the avenues), while traffic lanes run at
@@ -62,8 +74,8 @@
 //     2.0 m => +/-192 max). Lanes cross crosswalks along their length —
 //     that is correct, as real traffic does.
 //
-// Exports: createTraffic(ctx) -> { update(dt), setPlayerPosition(x, z),
-//   checkPlayerCollision(px, pz, r), cars, tram, colliders } — `cars` and
+// Exports: createTraffic(ctx) -> { update, setPlayerPosition, setPedestrians,
+//   checkPlayerCollision, cars, tram, colliders } — `cars` and
 //   `tram` are exposed for the harness/coordinator to inspect (each car:
 //   { mesh, lane, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
 //   { mesh, x, z, dir, speed, target, dwellUntil, stoppedUntil }).
@@ -289,6 +301,20 @@ export function createTraffic(ctx) {
 
   // --- player position (null until the coordinator reports it) ------------
   let player = null;
+
+  // --- pedestrians (ROUND 5) ------------------------------------------------
+  // The NPC list to brake for. Null = use the live registry from
+  // city-people.js (buildPeople() registers it; world.js builds people
+  // before traffic, so it is filled before the first update). An
+  // explicit list overrides the registry — the harness and the
+  // coordinator use setPedestrians(); the game never needs to call it.
+  let pedestrianOverride = null;
+  function setPedestrians(list) {
+    pedestrianOverride = Array.isArray(list) ? list : null;
+  }
+  function pedestrians() {
+    return pedestrianOverride || getLiveNPCs() || [];
+  }
   // Sim clock (seconds), advanced by update(dt) — checkPlayerCollision
   // stamps stoppedUntil against this same clock.
   let now = 0;
@@ -306,6 +332,46 @@ export function createTraffic(ctx) {
   const LANE_HALF_WIDTH = 1.9;
   const BRAKE = 20;
   const ACCEL = 6;
+
+  // ROUND 5 — pedestrian braking: the fastest speed that still stops
+  // `stopGap` metres short of the nearest NPC ahead in the lane
+  // (same proportional slowdown shape as the player braking above).
+  // Returns cruiseSpeed when no NPC is ahead in the lane.
+  // stopGap / detectRange are the car's defaults (3.5 m / 9 m); the
+  // tram passes its own (5.0 m / 10 m — its nose is 3.5 m ahead of
+  // its centre, so 5 m centre-to-NPC still leaves ~1.5 m of clear gap).
+  function npcDesiredSpeed(x, z, dx, dz, cruiseSpeed, stopGap = 3.5, detectRange = 9) {
+    let desired = cruiseSpeed;
+    for (const n of pedestrians()) {
+      if (!n || !n.group || !n.group.position) continue;
+      const relX = n.group.position.x - x;
+      const relZ = n.group.position.z - z;
+      const ahead = relX * dx + relZ * dz;
+      if (ahead <= 0 || ahead >= detectRange) continue;
+      const lateral = Math.abs(relX * -dz + relZ * dx);
+      if (lateral > LANE_HALF_WIDTH) continue;
+      const d = cruiseSpeed * Math.max(0, Math.min(1, (ahead - stopGap) / 5.5));
+      if (d < desired) desired = d;
+    }
+    return desired;
+  }
+
+  // Nearest NPC ahead in the lane (m), or Infinity when none — used
+  // for emergency braking (below). Same lane test as npcDesiredSpeed.
+  function npcNearestAhead(x, z, dx, dz) {
+    let nearest = Infinity;
+    for (const n of pedestrians()) {
+      if (!n || !n.group || !n.group.position) continue;
+      const relX = n.group.position.x - x;
+      const relZ = n.group.position.z - z;
+      const ahead = relX * dx + relZ * dz;
+      if (ahead <= 0 || ahead >= 9) continue;
+      const lateral = Math.abs(relX * -dz + relZ * dx);
+      if (lateral > LANE_HALF_WIDTH) continue;
+      if (ahead < nearest) nearest = ahead;
+    }
+    return nearest;
+  }
 
   function update(dt) {
     if (!dt || dt <= 0) return;
@@ -325,6 +391,13 @@ export function createTraffic(ctx) {
           desired = car.cruiseSpeed * Math.max(0, Math.min(1, (ahead - STOP_GAP) / 8));
         }
       }
+      // ROUND 5: NEVER drive through a pedestrian — brake for any NPC
+      // ahead in this lane (min with the player braking above, and
+      // never overriding the 1 s collision stop).
+      if (now >= car.stoppedUntil) {
+        desired = Math.min(desired,
+          npcDesiredSpeed(car.x, car.z, car.dx, car.dz, car.cruiseSpeed));
+      }
       // Tram crossing: EW cars brake for the tram at the (0, +/-2.5)
       // crossings — but only when the car itself is near the crossing
       // (|x| < 25), so a far-away car never freezes for a tram it will
@@ -337,7 +410,16 @@ export function createTraffic(ctx) {
         }
       }
       if (desired < car.speed) {
-        car.speed = Math.max(desired, car.speed - BRAKE * dt);
+        // ROUND 5: emergency stop — an NPC less than 5 m ahead gets a
+        // harder brake (35 m/s^2) than normal traffic braking, so the
+        // car still stops short even if the pedestrian only just
+        // stepped into view. (A pedestrian appearing < ~4 m ahead of
+        // a full-speed car cannot be avoided by any braking — in play
+        // that cannot happen: NPCs walk on sidewalks and never
+        // teleport into a lane.)
+        const npcNear = npcNearestAhead(car.x, car.z, car.dx, car.dz);
+        const brakeRate = npcNear < 5 ? 35 : BRAKE;
+        car.speed = Math.max(desired, car.speed - brakeRate * dt);
       } else if (desired > car.speed) {
         car.speed = Math.min(desired, car.speed + ACCEL * dt);
       }
@@ -382,6 +464,13 @@ export function createTraffic(ctx) {
           }
           tramDesired = 0;
         }
+      }
+      // ROUND 5: the tram brakes for a pedestrian on the tracks (only
+      // while it is actually running — not while dwelling / stopped).
+      // Stop gap 5 m, detection 10 m (see npcDesiredSpeed).
+      if (now >= tram.stoppedUntil && now >= tram.dwellUntil) {
+        tramDesired = Math.min(tramDesired,
+          npcDesiredSpeed(0, tram.z, 0, tram.dz, tram.cruiseSpeed, 5.0, 10));
       }
       if (tramDesired < tram.speed) {
         tram.speed = Math.max(tramDesired, tram.speed - BRAKE * dt);
@@ -443,5 +532,5 @@ export function createTraffic(ctx) {
     return { hit: false, car: null, x: px, z: pz };
   }
 
-  return { update, setPlayerPosition, cars, checkPlayerCollision, tram, colliders: shelterColliders };
+  return { update, setPlayerPosition, setPedestrians, cars, checkPlayerCollision, tram, colliders: shelterColliders };
 }
