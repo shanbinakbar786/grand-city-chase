@@ -35,76 +35,178 @@ export function canvasTexture(w, h, draw) {
 // windows with sills (some curtained / AC units), ground-floor door +
 // shopfront, roof parapet line. Windows stay in the SAME 6x14 grid as
 // before so the emissive map still lines up with the lit windows.
+// ROUND 3 (de-cartoon): the wall is no longer one flat colour —
+// large-scale tonal mottling, a vertical sun/dirt gradient (grime at the
+// base, sun-bleached top), per-storey tint jitter, rain/dirt streaks
+// under the windows, and windows that vary (bright warm, muted curtain,
+// pale daylight, cool sky-glass, blinds) instead of one flat gold.
+// The returned texture carries its windows-only emissive companion as
+// `tex.userData.emissiveMap` (128x256, black except the lit windows):
+// at night ONLY the windows glow, the wall stays dark — the old
+// emissiveMap===map made the whole wall glow, which read cartoon-flat.
+// Return contract unchanged: still returns the one map texture.
 export function facadeTexture(base, litRatio) {
-  return canvasTexture(256, 512, (g) => {
-    g.fillStyle = base; g.fillRect(0, 0, 256, 512);
-    // Brick / concrete texture: faint horizontal courses + noise speckle.
-    g.fillStyle = 'rgba(0,0,0,0.08)';
-    for (let y = 12; y < 512; y += 18) g.fillRect(0, y, 256, 1);
-    for (let i = 0; i < 500; i++) {
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.10)';
-      g.fillRect(Math.random() * 256, Math.random() * 512, 2, 2);
-    }
-    // Roof parapet (top band, darker).
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillRect(0, 0, 256, 10);
-    g.fillStyle = 'rgba(255,255,255,0.10)';
-    g.fillRect(0, 10, 256, 2);
-    // Windows: 6 cols x 14 rows, same grid as before (x: 8 + col*19, y: 16 + r*34).
-    const cols = 6, rows = 14, ww = 13, hh = 20, gx = 8, gy = 16;
-    for (let r = 0; r < rows; r++) {
-      for (let col = 0; col < cols; col++) {
-        const x = gx + col * (ww + 6), y = gy + r * (hh + 14);
-        const roll = Math.random();
-        // Frame + sill (drawn for every window so the wall reads built).
-        g.fillStyle = 'rgba(0,0,0,0.45)';
-        g.fillRect(x - 2, y - 2, ww + 4, hh + 4);
-        g.fillStyle = 'rgba(255,255,255,0.18)';
-        g.fillRect(x - 2, y + hh + 2, ww + 4, 3); // sill
-        if (roll < litRatio) {
-          g.fillStyle = ['#ffd27a', '#ffca66', '#ffe9a8'][Math.floor(Math.random() * 3)];
-        } else if (roll < litRatio + 0.08) {
-          g.fillStyle = Math.random() < 0.5 ? '#00e5ff' : '#ff2d95';
-        } else {
-          g.fillStyle = '#04050a';
-        }
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 512;
+  const g = c.getContext('2d');
+  const e = document.createElement('canvas');
+  e.width = 128; e.height = 256;
+  const eg = e.getContext('2d');
+  eg.fillStyle = '#000000'; eg.fillRect(0, 0, 128, 256);
+  // Muted base: desaturate the flat colour a touch so no facade is a
+  // poster-bright flat. (Overlay of the base's own grey at low alpha.)
+  g.fillStyle = base; g.fillRect(0, 0, 256, 512);
+  g.fillStyle = 'rgba(128,128,128,0.10)'; g.fillRect(0, 0, 256, 512);
+  // Large-scale tonal mottling (weathered patches, never a flat wall).
+  for (let i = 0; i < 26; i++) {
+    const light = Math.random() < 0.5;
+    g.fillStyle = light ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.06)';
+    g.beginPath();
+    g.ellipse(Math.random() * 256, Math.random() * 448, 22 + Math.random() * 42, 14 + Math.random() * 30, Math.random() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Vertical gradient: sun-bleached top, dirtier base (ground grime).
+  const vgrad = g.createLinearGradient(0, 0, 0, 512);
+  vgrad.addColorStop(0, 'rgba(255,255,255,0.07)');
+  vgrad.addColorStop(0.55, 'rgba(0,0,0,0)');
+  vgrad.addColorStop(1, 'rgba(0,0,0,0.16)');
+  g.fillStyle = vgrad; g.fillRect(0, 0, 256, 512);
+  // Brick / concrete texture: faint horizontal courses + noise speckle.
+  g.fillStyle = 'rgba(0,0,0,0.08)';
+  for (let y = 12; y < 512; y += 18) g.fillRect(0, y, 256, 1);
+  for (let i = 0; i < 500; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.10)';
+    g.fillRect(Math.random() * 256, Math.random() * 512, 2, 2);
+  }
+  // Per-storey tint jitter: each floor band a slightly different tone,
+  // so the wall reads as built floor by floor, not one pour.
+  for (let y = 16; y < 448; y += 33) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
+    g.fillRect(0, y, 256, 33);
+  }
+  // Roof parapet (top band, darker).
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.fillRect(0, 0, 256, 10);
+  g.fillStyle = 'rgba(255,255,255,0.10)';
+  g.fillRect(0, 10, 256, 2);
+  // Windows: 6 cols x 14 rows, same grid as before (x: 8 + col*19, y: 16 + r*34).
+  const cols = 6, rows = 14, ww = 13, hh = 20, gx = 8, gy = 16;
+  // Varied window glass: most windows are NOT one flat gold. Bright
+  // warm (few, lived-in), muted warm curtain, pale daylight, cool
+  // sky-reflecting glass, dark blue-grey glass. Only ~1 in 25 is neon.
+  const LIT = ['#ffd27a', '#ffca66', '#ffe9a8', '#e8b96a', '#d9a75e', '#f5cf7d'];
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const x = gx + col * (ww + 6), y = gy + r * (hh + 14);
+      const roll = Math.random();
+      // Frame + sill (drawn for every window so the wall reads built).
+      g.fillStyle = 'rgba(0,0,0,0.45)';
+      g.fillRect(x - 2, y - 2, ww + 4, hh + 4);
+      g.fillStyle = 'rgba(255,255,255,0.18)';
+      g.fillRect(x - 2, y + hh + 2, ww + 4, 3); // sill
+      let glow = null; // emissive colour for this window, if it glows
+      if (roll < litRatio) {
+        // Warm, but varied brightness — a dim curtained window is not
+        // the same gold as a brightly lit room.
+        const shade = LIT[Math.floor(Math.random() * LIT.length)];
+        g.fillStyle = shade;
+        glow = shade;
+      } else if (roll < litRatio + 0.03) {
+        g.fillStyle = Math.random() < 0.5 ? '#00b8c9' : '#d12a7d'; // muted neon, rare
+      } else if (roll < litRatio + 0.30) {
+        // Daylight glass: sky reflection, pale blue-grey — reads as
+        // glass in the sun, not a black hole.
+        g.fillStyle = ['#7fa8c8', '#a8c4d8', '#8fb0c8'][Math.floor(Math.random() * 3)];
         g.fillRect(x, y, ww, hh);
-        // Window cross bars (mullions) on lit windows.
-        if (roll < litRatio) {
-          g.fillStyle = 'rgba(0,0,0,0.35)';
-          g.fillRect(x + ww / 2 - 1, y, 2, hh);
-          g.fillRect(x, y + hh / 2 - 1, ww, 2);
-        }
-        // Occasional curtain (top half lighter) / AC unit (small grey box).
-        if (roll < litRatio && Math.random() < 0.25) {
-          g.fillStyle = 'rgba(255,255,255,0.35)';
-          g.fillRect(x, y, ww, hh * 0.4);
-        } else if (Math.random() < 0.12) {
-          g.fillStyle = '#8a8f96';
-          g.fillRect(x + 2, y + hh - 2, 9, 6);
-        }
+        g.fillStyle = 'rgba(255,255,255,0.30)';
+        g.fillRect(x, y, ww, 4); // sky glint
+        // Rain/dirt streak under the sill.
+        g.fillStyle = 'rgba(0,0,0,0.10)';
+        g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
+        continue;
+      } else {
+        g.fillStyle = '#1a2436'; // dark glass, blue-grey — never black
+        g.fillRect(x, y, ww, hh);
+        g.fillStyle = 'rgba(180,210,255,0.28)';
+        g.fillRect(x, y, ww, 5); // sky glint on the glass
+        g.fillStyle = 'rgba(0,0,0,0.10)';
+        g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
+        continue;
+      }
+      g.fillRect(x, y, ww, hh);
+      // Window cross bars (mullions) on lit windows.
+      if (roll < litRatio) {
+        g.fillStyle = 'rgba(0,0,0,0.35)';
+        g.fillRect(x + ww / 2 - 1, y, 2, hh);
+        g.fillRect(x, y + hh / 2 - 1, ww, 2);
+      }
+      // Occasional curtain (top half lighter) / AC unit (small grey box)
+      // / blinds (horizontal slats) — windows are furnished differently.
+      const dress = Math.random();
+      if (roll < litRatio && dress < 0.25) {
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.fillRect(x, y, ww, hh * 0.4);
+      } else if (roll < litRatio && dress < 0.42) {
+        g.fillStyle = 'rgba(0,0,0,0.25)';
+        for (let by = y + 3; by < y + hh - 2; by += 4) g.fillRect(x, by, ww, 1);
+      } else if (Math.random() < 0.12) {
+        g.fillStyle = '#8a8f96';
+        g.fillRect(x + 2, y + hh - 2, 9, 6);
+      }
+      // Rain/dirt streak under the sill.
+      g.fillStyle = 'rgba(0,0,0,0.10)';
+      g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
+      // Emissive companion (half scale): only this lit window glows.
+      if (glow) {
+        eg.fillStyle = glow;
+        eg.fillRect(x / 2, y / 2, ww / 2, hh / 2);
       }
     }
-    // Ground floor: door (centre) + shopfront glass (left/right).
-    const gy2 = 512 - 64;
-    g.fillStyle = 'rgba(0,0,0,0.5)';
-    g.fillRect(0, gy2 - 4, 256, 4); // floor band
-    // Shopfront glass left + right.
+  }
+  // Ground grime band at the very base (splash dirt from the street).
+  g.fillStyle = 'rgba(0,0,0,0.14)';
+  g.fillRect(0, 496, 256, 16);
+  // Ground floor: door (centre) + shopfront glass (left/right).
+  const gy2 = 512 - 64;
+  g.fillStyle = 'rgba(0,0,0,0.5)';
+  g.fillRect(0, gy2 - 4, 256, 4); // floor band
+  // Shopfront glass left + right — varied panes with a sky glint,
+  // not one flat dark slab.
+  for (const sx of [12, 160]) {
     g.fillStyle = '#0e2233';
-    g.fillRect(12, gy2 + 6, 84, 52);
-    g.fillRect(160, gy2 + 6, 84, 52);
+    g.fillRect(sx, gy2 + 6, 84, 52);
     g.fillStyle = 'rgba(140,220,255,0.25)';
-    g.fillRect(12, gy2 + 6, 84, 10);
-    g.fillRect(160, gy2 + 6, 84, 10);
-    // Door centre.
-    g.fillStyle = '#3a2418';
-    g.fillRect(108, gy2 + 6, 40, 52);
-    g.fillStyle = '#ffd27a';
-    g.fillRect(142, gy2 + 30, 4, 4); // handle
-    g.strokeStyle = 'rgba(255,255,255,0.25)';
-    g.lineWidth = 2;
-    g.strokeRect(108, gy2 + 6, 40, 52);
-  });
+    g.fillRect(sx, gy2 + 6, 84, 10);
+    g.fillStyle = 'rgba(255,255,255,0.12)';
+    g.fillRect(sx + 8, gy2 + 18, 20, 30); // interior shelf hint
+    g.fillRect(sx + 56, gy2 + 18, 20, 30);
+  }
+  // Door centre: panelled (two recessed panels + fanlight above).
+  g.fillStyle = '#3a2418';
+  g.fillRect(108, gy2 + 6, 40, 52);
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.fillRect(112, gy2 + 12, 32, 16);
+  g.fillRect(112, gy2 + 32, 32, 16);
+  g.fillStyle = 'rgba(255,220,150,0.35)';
+  g.fillRect(112, gy2 + 8, 32, 4); // fanlight
+  g.fillStyle = '#ffd27a';
+  g.fillRect(142, gy2 + 30, 4, 4); // handle
+  g.strokeStyle = 'rgba(255,255,255,0.25)';
+  g.lineWidth = 2;
+  g.strokeRect(108, gy2 + 6, 40, 52);
+  return finishFacadeTexture(c, e);
+}
+
+// Helper: wrap two painted canvases as map + windows-only emissive map.
+// (Kept separate so both facade painters share it.)
+function finishFacadeTexture(mapCanvas, emissiveCanvas) {
+  const t = new THREE.CanvasTexture(mapCanvas);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8; // High tier: sharp facades at glancing angles
+  const et = new THREE.CanvasTexture(emissiveCanvas);
+  et.colorSpace = THREE.SRGBColorSpace;
+  t.userData.emissiveMap = et;
+  return t;
 }
 
 // Neon sign text (glowing outline + white core) on a dark backing plate,
@@ -227,14 +329,40 @@ export function rainStreakTexture() {
 }
 
 // Glass curtain wall: dark glass + sky-reflection gradient + mullion grid.
+// ROUND 3: panes vary (some reflect the sky bright, some show a dim
+// interior, one or two warm-lit) with a diagonal sun glint and faint
+// reflected building silhouettes at the base — a flat dark slab with a
+// grid reads as a cartoon window; varied panes read as real glass.
 export function glassTexture() {
   return canvasTexture(256, 128, (g) => {
     g.fillStyle = '#0a1420'; g.fillRect(0, 0, 256, 128);
+    // Per-pane tint variation (8 panes x 4 rows).
+    for (let px = 0; px < 8; px++) {
+      for (let py = 0; py < 4; py++) {
+        const roll = Math.random();
+        if (roll < 0.55) g.fillStyle = ['#12233a', '#0e1e30', '#16283e'][Math.floor(Math.random() * 3)];
+        else if (roll < 0.8) g.fillStyle = ['#1d3a52', '#24455e', '#2a4a5e'][Math.floor(Math.random() * 3)];
+        else if (roll < 0.9) g.fillStyle = '#3a2f22'; // dim interior
+        else g.fillStyle = '#4a3a1e'; // warm-lit interior pane
+        g.fillRect(px * 32 + 2, py * 32 + 2, 28, 28);
+      }
+    }
     const grad = g.createLinearGradient(0, 0, 0, 128);
     grad.addColorStop(0, 'rgba(140,200,255,0.35)');
     grad.addColorStop(0.5, 'rgba(140,200,255,0.08)');
     grad.addColorStop(1, 'rgba(0,0,0,0.25)');
     g.fillStyle = grad; g.fillRect(0, 0, 256, 128);
+    // Diagonal sun glint across the glass.
+    g.fillStyle = 'rgba(200,230,255,0.20)';
+    g.beginPath();
+    g.moveTo(60, 0); g.lineTo(110, 0); g.lineTo(30, 128); g.lineTo(-20, 128);
+    g.closePath(); g.fill();
+    // Faint reflected building silhouettes along the base.
+    g.fillStyle = 'rgba(0,0,0,0.30)';
+    for (let bx = 0; bx < 256; bx += 48) {
+      const bh = 18 + Math.random() * 26;
+      g.fillRect(bx, 128 - bh, 30, bh);
+    }
     // Mullion grid (frames).
     g.fillStyle = 'rgba(200,210,220,0.85)';
     for (let x = 0; x <= 256; x += 32) g.fillRect(x, 0, 3, 128);
@@ -349,6 +477,12 @@ export function oneWayTexture() {
 
 // Blob contact shadow (cheap, always-on): a dark radial disc that grounds
 // an object even where the real shadow map doesn't reach. One shared texture.
+// ROUND 3 (owner: shadows must be CLEARLY VISIBLE in day): the core is
+// much darker and denser than before (0.55 -> 0.78 centre, 0.28 -> 0.50
+// mid) with a tighter falloff, so the player / bike / car read as
+// standing ON the ground, not floating above a faint smudge. The real
+// shadow map (world.js) still does the long sun shadows; this is the
+// contact shadow under the object itself.
 let _blobTex = null;
 export function blobShadowTexture() {
   if (_blobTex) return _blobTex;
@@ -356,8 +490,9 @@ export function blobShadowTexture() {
   c.width = 128; c.height = 128;
   const g = c.getContext('2d');
   const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
-  grad.addColorStop(0.6, 'rgba(0,0,0,0.28)');
+  grad.addColorStop(0, 'rgba(0,0,0,0.78)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.50)');
+  grad.addColorStop(0.75, 'rgba(0,0,0,0.16)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
@@ -427,6 +562,94 @@ export function makeEnvironment(renderer, scene, night = false) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared surface-variation textures (ROUND 3, de-cartoon)             */
+/* One small texture each, shared by every material that uses them —   */
+/* no new materials, no new draw calls, ~0.2 MB total.                */
+/* ------------------------------------------------------------------ */
+
+// Per-pixel roughness variation: mid-grey noise with darker/lighter
+// blotches. As a roughnessMap it breaks the one-flat-roughness look
+// (real walls are patchily rough). Linear (no sRGB) — it is data, not colour.
+let _roughTex = null;
+export function roughnessNoiseTexture() {
+  if (_roughTex) return _roughTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)';
+    g.beginPath();
+    g.ellipse(Math.random() * 128, Math.random() * 128, 8 + Math.random() * 22, 6 + Math.random() * 14, Math.random() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (let i = 0; i < 600; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.20)';
+    g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+  }
+  _roughTex = new THREE.CanvasTexture(c);
+  _roughTex.wrapS = THREE.RepeatWrapping;
+  _roughTex.wrapT = THREE.RepeatWrapping;
+  return _roughTex;
+}
+
+// Plaster / stucco wall: near-white mottled texture. The material colour
+// multiplies it, so the 4 house tints stay, but the wall stops being a
+// flat colour fill — it reads as plaster with wear and a dirtier base.
+let _plasterTex = null;
+export function plasterTexture() {
+  if (_plasterTex) return _plasterTex;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f5f2ea'; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 30; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.10)' : 'rgba(120,100,70,0.08)';
+    g.beginPath();
+    g.ellipse(Math.random() * 256, Math.random() * 256, 18 + Math.random() * 36, 12 + Math.random() * 24, Math.random() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  // Dirtier base + a few damp streaks running down from the top.
+  g.fillStyle = 'rgba(90,70,50,0.12)';
+  g.fillRect(0, 232, 256, 24);
+  g.fillStyle = 'rgba(90,70,50,0.08)';
+  for (let i = 0; i < 5; i++) g.fillRect(Math.random() * 256, 0, 3, 60 + Math.random() * 90);
+  _plasterTex = new THREE.CanvasTexture(c);
+  _plasterTex.colorSpace = THREE.SRGBColorSpace;
+  return _plasterTex;
+}
+
+// Roof tiles: rows of overlapping tiles, varied lightness per tile.
+// Near-white so the roof material colour (red) stays; the tile shading
+// is what breaks the flat red slab.
+let _tileTex = null;
+export function roofTileTexture() {
+  if (_tileTex) return _tileTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e8e0d8'; g.fillRect(0, 0, 128, 128);
+  for (let row = 0; row < 8; row++) {
+    for (let col = -1; col < 8; col++) {
+      const v = 200 + Math.floor(Math.random() * 55);
+      g.fillStyle = `rgb(${v},${Math.floor(v * 0.94)},${Math.floor(v * 0.88)})`;
+      g.fillRect(col * 16 + (row % 2 ? 8 : 0), row * 16, 15, 15);
+      g.fillStyle = 'rgba(0,0,0,0.28)';
+      g.fillRect(col * 16 + (row % 2 ? 8 : 0), row * 16 + 14, 15, 2);
+    }
+  }
+  _tileTex = new THREE.CanvasTexture(c);
+  _tileTex.colorSpace = THREE.SRGBColorSpace;
+  _tileTex.wrapS = THREE.RepeatWrapping;
+  _tileTex.wrapT = THREE.RepeatWrapping;
+  return _tileTex;
+}
+
+/* ------------------------------------------------------------------ */
 /* Shared materials — ONE set for the whole city                       */
 /* ------------------------------------------------------------------ */
 
@@ -444,16 +667,28 @@ export function makeEnvironment(renderer, scene, night = false) {
 //   sidewalkTex, sidewalkMat,
 //   curbMat, poolTex, poolMat, poolGeo
 export function createCityMaterials() {
+  const roughTex = roughnessNoiseTexture();
+  const plasterTex = plasterTexture();
+  const tileTex = roofTileTexture();
   // HD DAY VIEW: lighter coloured facades so buildings read as coloured
   // buildings in daylight (GTA-5 day), not black towers — the HD facade
   // texture adds brick, frames, sills and a ground-floor shopfront.
+  // ROUND 3: litRatio raised (0.60-0.75, was 0.28-0.45) — the old
+  // boundary facades were mostly dark glass and averaged to black at
+  // distance; the windows-only emissive map now carries the night glow,
+  // so a high litRatio no longer means a glowing wall at noon.
+  // Roughness/bump variation + low envMapIntensity (0.45): the sun now
+  // makes a bright sunlit face vs a shaded face instead of the env map
+  // washing every face to the same flat brightness.
   const facadeMats = ['#2e3348', '#33344a', '#3a3040', '#46506e', '#6e5646', '#7a4a3a', '#8a7a5a'].map((base, i) => {
     // ONE texture instance shared as both map and emissiveMap, so the
     // gold-lit windows in the emissive map line up with the facade.
-    const tex = facadeTexture(base, [0.42, 0.38, 0.45, 0.30, 0.28, 0.35, 0.32][i]);
+    const tex = facadeTexture(base, [0.72, 0.68, 0.75, 0.62, 0.60, 0.68, 0.65][i]);
     return new THREE.MeshStandardMaterial({
-      map: tex, emissiveMap: tex,
-      emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.85,
+      map: tex, emissiveMap: tex.userData.emissiveMap || tex,
+      emissive: 0xffffff, emissiveIntensity: 0.85,
+      roughness: 1.0, roughnessMap: roughTex,
+      bumpMap: tex, bumpScale: 0.02, envMapIntensity: 0.45, metalness: 0,
     });
   });
 
@@ -465,12 +700,19 @@ export function createCityMaterials() {
   const lampHeadDim = new THREE.Color(0x3a3a44);
   const lampHeadLit = new THREE.Color(0xffd9a0);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x22222c, roughness: 0.7, metalness: 0.6 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9, roughnessMap: roughTex });
   const palmLeafMat = new THREE.MeshStandardMaterial({ color: 0x1e7d46, roughness: 0.8 });
   const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x2d6b34, roughness: 0.85 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x7a2e22, roughness: 0.9 });
+  // ROUND 3: roofs are tiled, not flat red; house walls are plastered.
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: 0x7a2e22, roughness: 0.9, map: tileTex, bumpMap: tileTex,
+    bumpScale: 0.02, roughnessMap: roughTex, envMapIntensity: 0.4,
+  });
   const houseWallMats = [0xe8dcc0, 0xdcc8a8, 0xcfe0d8, 0xe8c8b0].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+    (c) => new THREE.MeshStandardMaterial({
+      color: c, roughness: 0.95, map: plasterTex, bumpMap: plasterTex,
+      bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.4,
+    }));
   const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
   const darkWindowMat = new THREE.MeshStandardMaterial({ color: 0x0a0e1a, roughness: 0.2, metalness: 0.4 });
 

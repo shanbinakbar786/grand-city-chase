@@ -58,6 +58,8 @@ import { buildParkedVehicles } from './city-parked.js';
 import { buildPeople } from './city-people.js';
 import { createTraffic } from './city-traffic.js';
 import { buildHills } from './city-hills.js';
+// ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
+import { buildAirstrip, createPlane } from './city-plane.js';
 
 // Re-exported so existing importers keep working: characters.js and
 // vehicles.js import makeBlobShadow from './world.js'; the smoke test
@@ -69,7 +71,11 @@ export { blobShadowTexture, makeBlobShadow, makeEnvironment };
 /* ------------------------------------------------------------------ */
 
 // Playable bounds (whole connected map). Roads run to the map edge.
-const BOUNDS = { minX: -195, maxX: 195, minZ: -195, maxZ: 195, roadHalfWidth: 5 };
+// ROUND 3 (owner item 7, MAP BIGGER): playable bounds extended ±195 -> ±215
+// (avenues + boundary ring + lamps/trees extended in city-roads.js /
+// city-nature.js; traffic lanes to ±210; minimap/big-map rescaled in
+// index.html). Ground plane is already 1600x1600, so no void past the edge.
+const BOUNDS = { minX: -215, maxX: 215, minZ: -215, maxZ: 215, roadHalfWidth: 5 };
 
 // Daylight occupies t in [0.22, 0.85] of the cycle (~63% ≈ 17 min of 27 min);
 // the rest (~37% ≈ 10 min) is night. Sunset / sunrise transitions are the
@@ -87,9 +93,9 @@ const SKY_KEYS = [
   { t: 0.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
   { t: 0.20, sky: 0x0c0e26, sun: 0x9fb4ff, sunI: 0.60, hemi: 0.52, lamps: 1.0, windows: 1.20 },
   { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.50, hemi: 0.40, lamps: 0.7, windows: 0.80 },
-  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.30, hemi: 0.70, lamps: 0.15, windows: 0.25 },
-  { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 1.85, hemi: 0.85, lamps: 0.0, windows: 0.10 },
-  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.45, hemi: 0.80, lamps: 0.10, windows: 0.20 },
+  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.60, hemi: 0.70, lamps: 0.15, windows: 0.25 },
+  { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 2.30, hemi: 0.72, lamps: 0.0, windows: 0.10 },
+  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.80, hemi: 0.72, lamps: 0.10, windows: 0.20 },
   { t: 0.78, sky: 0xff9a3c, sun: 0xff7a30, sunI: 0.90, hemi: 0.50, lamps: 0.45, windows: 0.45 },
   { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.50, hemi: 0.40, lamps: 0.85, windows: 0.80 },
   { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
@@ -222,8 +228,11 @@ export function createWorld(scene, opts = {}) {
   group.add(hemi);
 
   // HD: faint cool fill light from the opposite side (no shadows) so
-  // shadowed faces are never pure black.
-  const fillLight = new THREE.DirectionalLight(0x8fb0ff, 0.25);
+  // shadowed faces are never pure black. ROUND 3 (owner item 9): fill
+  // 0.25 -> 0.15 — a weaker fill makes the sun's shadows read darker
+  // and more real in DAY (strong key light vs weak fill = visible
+  // character/bike/car/building shadows, not a flat wash).
+  const fillLight = new THREE.DirectionalLight(0x8fb0ff, 0.15);
   fillLight.position.set(-60, 40, -60);
   group.add(fillLight);
   group.add(fillLight.target);
@@ -513,6 +522,76 @@ export function createWorld(scene, opts = {}) {
   // STEP G (city round, GTA 5 mountain-highway reference): horizon hills + roadside dry grass.
   const hillsResult = buildHills(ctx);
 
+  // ROUND 3 (owner item 6): airstrip + flyable plane (worker E's module).
+  // The strip sits in the NE corner (runway x 100..190, z -156..-144);
+  // its colliders (hangar, windsock, edge lights) join the world list.
+  const planeResult = buildAirstrip(ctx);
+  const plane = createPlane(THREE, scene, {
+    parkSpot: planeResult.parkSpot,
+    runway: planeResult.runway,
+    bounds: BOUNDS,
+    resolveCollision,
+  });
+  allColliders.push(...planeResult.colliders);
+
+  // ROUND 3 (owner item 12): MALL COLLIDER SPLIT — worker C built a real
+  // door in the mall front wall, but the old collider was still the whole
+  // footprint (102..158, -45..-15), an invisible wall across the doorway.
+  // Replace it with the real wall pieces: front-left + front-right wall,
+  // back wall, side walls, and the interior clothes-shop room walls
+  // (x 124..136, z -25..-15). The doorway gap (x 128.5..131.5) stays
+  // open, and the rest of the mall hall is walkable empty space.
+  for (let i = allColliders.length - 1; i >= 0; i--) {
+    const c = allColliders[i];
+    if (c.minX === 102 && c.maxX === 158 && c.minZ === -45 && c.maxZ === -15) {
+      allColliders.splice(i, 1);
+      allColliders.push(
+        { minX: 102, maxX: 128.5, minZ: -15.3, maxZ: -14.7 }, // front-left wall
+        { minX: 131.5, maxX: 158, minZ: -15.3, maxZ: -14.7 }, // front-right wall
+        { minX: 102, maxX: 158, minZ: -45.3, maxZ: -44.7 },   // back wall
+        { minX: 101.7, maxX: 102.3, minZ: -45, maxZ: -15 },   // west wall
+        { minX: 157.7, maxX: 158.3, minZ: -45, maxZ: -15 },   // east wall
+        { minX: 124, maxX: 136, minZ: -25.15, maxZ: -24.85 }, // shop room back wall
+        { minX: 123.9, maxX: 124.1, minZ: -25, maxZ: -15 },   // shop room west wall
+        { minX: 135.9, maxX: 136.1, minZ: -25, maxZ: -15 },   // shop room east wall
+      );
+      break;
+    }
+  }
+
+  // ROUND 3 (owner item 7, MAP BIGGER): 6 gate houses on the NEW map
+  // ends (±215), so the extended avenues end in houses, not bare road.
+  // Built here with the frozen ctx (shared wall/roof materials, merged
+  // buckets — 0 new draw calls): walls + pyramid roof + chimney + door.
+  // Positions sit off the roads, clear of the boundary rows (inner face
+  // ±215) and of the avenue sidewalks (|coord| <= 8).
+  {
+    const gateHouses = [
+      { x: -25, z: -205, door: '+x' }, { x: 25, z: -205, door: '-x' }, // north end
+      { x: 205, z: -25, door: '+z' }, { x: 205, z: 25, door: '-z' },  // east end
+      { x: -205, z: -25, door: '+z' }, { x: -205, z: 25, door: '-z' }, // west end
+    ];
+    const roofGeo = new THREE.ConeGeometry(5.6, 2.4, 4);
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.8 });
+    for (const h of gateHouses) {
+      const wallMat = ctx.mats.houseWallMats[0];
+      bucketAdd(wallMat, boxGeo, xform(h.x, 2.5, h.z, 0, 8, 5, 6),
+        { castShadow: true, receiveShadow: true });
+      bucketAdd(ctx.mats.roofMat, roofGeo,
+        xform(h.x, 6.2, h.z, Math.PI / 4, 1, 1, 1), { castShadow: true });
+      bucketAdd(wallMat, boxGeo, xform(h.x + 2.4, 6.4, h.z - 1.5, 0, 0.8, 1.6, 0.8),
+        { castShadow: true });
+      const dx = h.door === '+x' ? 4.05 : h.door === '-x' ? -4.05 : 0;
+      const dz = h.door === '+z' ? 3.05 : h.door === '-z' ? -3.05 : 0;
+      const dRy = h.door === '+x' || h.door === '-x' ? Math.PI / 2 : 0;
+      bucketAdd(doorMat, boxGeo, xform(h.x + dx, 1.1, h.z + dz, dRy, 1.2, 2.2, 0.15),
+        { castShadow: true });
+      allColliders.push({
+        minX: h.x - 4, maxX: h.x + 4, minZ: h.z - 3, maxZ: h.z + 3,
+      });
+    }
+  }
+
 
 
   /* ----- Beach (south, unlocks after Mission 2) ----- */
@@ -797,6 +876,9 @@ export function createWorld(scene, opts = {}) {
     // STEP F: moving traffic advances with the world.
     trafficResult.update(step);
 
+    // ROUND 3 (owner item 6): windsock animation on the airstrip.
+    if (planeResult && planeResult.update) planeResult.update(step, elapsed);
+
     // --- Traffic lights cycle (Step B): green 6 s -> amber 1.5 s -> red 6 s ---
     if (tlMats) {
       tlTimer += step;
@@ -813,6 +895,33 @@ export function createWorld(scene, opts = {}) {
       const flicker = (0.92 + 0.08 * Math.sin(elapsed * 7.3)) * (0.25 + 0.75 * dayF);
       neonSignMats[Math.floor(elapsed * 0.5) % neonSignMats.length].opacity = flicker;
     }
+  }
+
+  // ROUND 3 (§1 mistake #6): NPCs are SOLID on foot. Walkers already
+  // pause/sidestep when the player is near (city-people.js), but the
+  // player could still walk straight through a paused pedestrian.
+  // Circle push-out per NPC (player r + NPC r 0.45) — same pattern as
+  // resolveCollision, but the NPC is never moved (it yields by pausing).
+  // On foot only: cars vs NPCs stay as they are (traffic braking covers
+  // cars; a car hitting a pedestrian needs its own design decision).
+  function checkNPCCollision(pos, r) {
+    let hit = false;
+    for (const n of npcs) {
+      if (!n.group) continue;
+      const dx = pos.x - n.group.position.x, dz = pos.z - n.group.position.z;
+      const minD = r + 0.45;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      hit = true;
+      const d = Math.sqrt(d2);
+      if (d < 0.001) { // exactly on top of the NPC (no push direction) — push east
+        pos.x = n.group.position.x + minD; pos.z = n.group.position.z;
+      } else {
+        pos.x = n.group.position.x + (dx / d) * minD;
+        pos.z = n.group.position.z + (dz / d) * minD;
+      }
+    }
+    return hit;
   }
 
   // Merge pass (HD/FPS): flush every static bucket into its merged mesh.
@@ -844,5 +953,8 @@ export function createWorld(scene, opts = {}) {
     setFocus,       // HD: move the shadow frustum to follow the player
     setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality
     setShadowsEnabled, // MOBILE FIRST (item 9): Low quality = no real shadows
+    plane,          // ROUND 3 (owner item 6): flyable plane (city-plane.js)
+    checkNPCCollision, // ROUND 3 (§1 #6): player-vs-NPC push-out on foot
+    npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
   };
 }

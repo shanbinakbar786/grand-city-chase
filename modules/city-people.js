@@ -28,6 +28,14 @@
 // ctx.makeBlobShadow. NPCs stay as separate animated meshes/groups —
 // NOTHING here goes in a merge bucket.
 //
+// ROUND 3 (owner 29 Nov 2026: face still not human, game still
+// cartoon-like): the NPC faces get the same painter rebuild as the
+// players (almond lid-cut eyes, tapered brows, curved hairline, soft
+// nose, shaped lips, mottled skin, jaw-hugging beard); the NPC HEADS
+// shrink to real proportions (1:5.6 -> ~1:7, scale only, 0 tris) and
+// the hair cap is shallowed (0.42π -> 0.30π) so the brows are visible
+// again. NPC count/variety/separation untouched.
+//
 // SEPARATION (the big fix) — two parts, both cheap and local:
 //   (a) LANES: every walker gets a lateral lane offset off its path
 //       centre (cycling -0.6 / 0 / +0.6 m), baked into `fixed` at build
@@ -187,47 +195,117 @@ function paintNpcFace(THREE, variant, skinHex) {
   const browTilt = (Math.random() - 0.5) * 4; // brow-angle jitter
   g.fillStyle = skin;
   g.fillRect(0, 0, 128, 128);
-  g.fillStyle = 'rgba(0,0,0,0.15)';
+  // ROUND 3: skin tone variation (same language as the player face) +
+  // a curved hairline. The old straight fringe + big pink blush discs
+  // were the crowd's cartoon tell at phone size.
+  const blotchCols = ['rgba(255,170,110,0.03)', 'rgba(140,90,60,0.025)',
+    'rgba(120,140,180,0.02)'];
+  for (let i = 0; i < 10; i++) {
+    g.fillStyle = blotchCols[Math.floor(Math.random() * blotchCols.length)];
+    g.beginPath();
+    g.ellipse(8 + Math.random() * 112, 14 + Math.random() * 108,
+      4 + Math.random() * 8, 3 + Math.random() * 6, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.08)';
   g.beginPath(); g.ellipse(64, 118, 16, 6, 0, 0, Math.PI * 2); g.fill();
-  // Hair fringe + side strands (female).
+  // Curved hairline (hair down furthest at the front centre, higher at
+  // the temples) + tapered side wedges for women.
   g.fillStyle = hairCol;
-  g.fillRect(0, 0, 128, female ? 20 : 14);
-  if (female) { g.fillRect(0, 0, 8, 60); g.fillRect(120, 0, 8, 60); }
+  g.beginPath();
+  g.moveTo(0, 0); g.lineTo(128, 0); g.lineTo(128, female ? 13 : 14);
+  g.bezierCurveTo(112, 9, 96, 15, 64, female ? 17 : 16);
+  g.bezierCurveTo(32, 15, 16, 9, 0, female ? 13 : 14);
+  g.closePath(); g.fill();
+  if (female) {
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(8, 0); g.lineTo(7, 55);
+    g.quadraticCurveTo(3.5, 62, 0, 56); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(128, 0); g.lineTo(120, 0); g.lineTo(121, 55);
+    g.quadraticCurveTo(124.5, 62, 128, 56); g.closePath(); g.fill();
+  }
   // Freckles (about a third of NPCs).
   if (Math.random() < 0.3) {
-    g.fillStyle = 'rgba(120,60,20,0.35)';
+    g.fillStyle = 'rgba(120,60,20,0.30)';
     for (let i = 0; i < 10; i++) {
       g.fillRect(38 + Math.random() * 16, 78 + Math.random() * 8, 1.6, 1.6);
       g.fillRect(74 + Math.random() * 16, 78 + Math.random() * 8, 1.6, 1.6);
     }
   }
-  // Blush (female, some males faintly).
-  g.fillStyle = female ? 'rgba(255,120,150,0.4)' : 'rgba(255,120,120,0.10)';
-  g.beginPath(); g.ellipse(30, 88, 11, 7, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(98, 88, 11, 7, 0, 0, Math.PI * 2); g.fill();
-  // Eyes — white, brown iris, pupil, glint; brows with jittered angle.
+  // Blush — faint and high on the cheekbone, never a pink disc.
+  g.fillStyle = female ? 'rgba(255,120,150,0.15)' : 'rgba(255,120,120,0.05)';
+  g.beginPath(); g.ellipse(30, 86, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(98, 86, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
+  // Eyes — ROUND 3: almond openings, lid-clipped irises, warm off-white
+  // sclera (never pure white); tapered hair-stroke brows close to the
+  // eye. The old white ovals with a brown dot were doll eyes.
   for (const s of [-1, 1]) {
     const ex = 64 + s * 23, ey = 54;
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.ellipse(ex, ey, eyeR + 1, eyeR - 1, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#5a3a1a';
-    g.beginPath(); g.arc(ex, ey, eyeR * 0.55, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#2a1a12';
-    g.beginPath(); g.arc(ex, ey, eyeR * 0.4, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(ex - 1.5, ey - 1.5, 1.2, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#1a1a1a';
-    g.lineWidth = female ? 2.5 : 3;
+    const rx = female ? 11 : 10;
+    // Socket shadow.
+    g.fillStyle = 'rgba(90,50,30,0.10)';
+    g.beginPath(); g.ellipse(ex, ey - 6, 12, 6, 0, 0, Math.PI * 2); g.fill();
+    // Almond clip -> off-white -> iris (rim/iris/pupil/catchlight).
     g.beginPath();
-    g.moveTo(ex - 9, ey - 12 + browTilt);
-    g.quadraticCurveTo(ex, ey - 16, ex + 9, ey - 11 - browTilt);
+    g.moveTo(ex - rx, ey);
+    g.quadraticCurveTo(ex, ey - 6, ex + rx, ey);
+    g.quadraticCurveTo(ex, ey + 6, ex - rx, ey);
+    g.closePath();
+    g.save();
+    g.clip();
+    g.fillStyle = '#ece5d8';
+    g.fillRect(ex - rx, ey - 6, rx * 2, 12);
+    const irisR = eyeR * 0.55;
+    g.fillStyle = '#241505';
+    g.beginPath(); g.arc(ex, ey + 1, irisR, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#5a3a1a';
+    g.beginPath(); g.arc(ex, ey + 1, irisR * 0.82, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#050202';
+    g.beginPath(); g.arc(ex, ey + 1, irisR * 0.5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ex - 1.5, ey - 0.8, 1.1, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.beginPath(); g.ellipse(ex, ey - irisR + 2, irisR, 2, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+    // Lower lid (faint) + upper lash line + crease.
+    g.strokeStyle = 'rgba(60,30,20,0.30)';
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(ex - rx + 1, ey + 1);
+    g.quadraticCurveTo(ex, ey + 5.5, ex + rx - 1, ey + 1);
     g.stroke();
-    if (female) { // lashes
-      g.lineWidth = 1.8;
-      for (let i = -1; i <= 1; i++) {
+    g.strokeStyle = '#17110c';
+    g.lineWidth = female ? 2.6 : 2.2;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ex - rx, ey - 0.5);
+    g.quadraticCurveTo(ex, ey - 6, ex + rx, ey - 0.5);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.15)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(ex - 8, ey - 8);
+    g.quadraticCurveTo(ex, ey - 11.5, ex + 8, ey - 8);
+    g.stroke();
+    // Brow: tapered strokes, thick inner, pointed outer, jittered angle.
+    const innerY = ey - 11 + browTilt;
+    const peakY = ey - (female ? 15 : 14);
+    const outerY = ey - 10 - browTilt;
+    const bx = [ex - 9, ex - 4.5, ex, ex + 4.5, ex + 9];
+    const by = [innerY, (innerY + peakY) / 2 - 1, peakY, (peakY + outerY) / 2, outerY];
+    const bw = female ? [2.8, 2.3, 1.7, 1.0] : [3.6, 3, 2.2, 1.3];
+    g.strokeStyle = '#1a1a1a';
+    g.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      g.lineWidth = bw[i];
+      g.beginPath(); g.moveTo(bx[i], by[i]); g.lineTo(bx[i + 1], by[i + 1]); g.stroke();
+    }
+    if (female) { // lashes on the outer upper edge
+      g.lineWidth = 1.5;
+      for (let i = 0; i < 3; i++) {
+        const lx = ex + 2 + i * 3;
         g.beginPath();
-        g.moveTo(ex + i * 5, ey - 7);
-        g.lineTo(ex + i * 6.5, ey - 12);
+        g.moveTo(lx, ey - 4);
+        g.lineTo(lx + 1.5, ey - 8.5);
         g.stroke();
       }
     }
@@ -246,30 +324,53 @@ function paintNpcFace(THREE, variant, skinHex) {
     g.beginPath(); g.moveTo(44, 26); g.lineTo(84, 26); g.stroke();
     g.beginPath(); g.moveTo(46, 32); g.lineTo(82, 32); g.stroke();
   }
-  // Nose.
-  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(64, 62); g.lineTo(62, 75); g.stroke();
-  // Beard: dark shape around the jaw and mouth (not over the lips).
+  // Nose — soft shadow + highlight, no drawn line.
+  g.fillStyle = 'rgba(255,255,255,0.12)';
+  g.beginPath(); g.ellipse(64, 70, 2, 6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.10)';
+  g.beginPath(); g.ellipse(60, 71, 1.8, 6, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.beginPath(); g.ellipse(64, 80, 4.5, 2, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.28)';
+  g.beginPath(); g.ellipse(61, 80, 1.5, 1, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(67, 80, 1.5, 1, 0, 0, Math.PI * 2); g.fill();
+  // Beard: a band hugging the jaw below the mouth (not a bib over it).
   if (beard) {
     g.fillStyle = 'rgba(26,26,26,0.85)';
-    g.beginPath(); g.ellipse(64, 104, 22, 14, 0, 0, Math.PI); g.fill();
-    g.fillRect(42, 92, 44, 6);
+    g.beginPath();
+    g.moveTo(44, 88);
+    g.quadraticCurveTo(42, 104, 52, 112);
+    g.quadraticCurveTo(64, 118, 76, 112);
+    g.quadraticCurveTo(86, 104, 84, 88);
+    g.quadraticCurveTo(78, 96, 64, 96);
+    g.quadraticCurveTo(50, 96, 44, 88);
+    g.closePath(); g.fill();
   }
   // Moustache.
   if (moustache) {
     g.fillStyle = elder ? '#dddddd' : '#1a1a1a';
-    g.beginPath(); g.ellipse(64, 92, 13, 4, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(64, 92, 11, 3.2, 0, 0, Math.PI * 2); g.fill();
   }
-  // Mouth.
+  // Mouth — shaped lips for women, a soft centre line for men.
   if (female) {
+    g.fillStyle = '#b8355f';
+    g.beginPath();
+    g.moveTo(56, 100);
+    g.quadraticCurveTo(60, 96.5, 64, 98.5);
+    g.quadraticCurveTo(68, 96.5, 72, 100);
+    g.quadraticCurveTo(64, 101.5, 56, 100);
+    g.closePath(); g.fill();
     g.fillStyle = '#e85f8a';
-    g.beginPath(); g.ellipse(64, 101, 10, 5, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#c23a68';
-    g.beginPath(); g.ellipse(64, 101, 8, 2, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(64, 102.5, 7.5, 3, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(64, 101.8, 3.5, 1.1, 0, 0, Math.PI * 2); g.fill();
   } else {
-    g.strokeStyle = '#7a2a20';
-    g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(56, 100); g.quadraticCurveTo(64, 103, 72, 100); g.stroke();
+    g.strokeStyle = 'rgba(96,42,32,0.75)';
+    g.lineWidth = 2;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(56, 100); g.quadraticCurveTo(64, 102.5, 72, 100); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.beginPath(); g.ellipse(64, 103, 5.5, 1.5, 0, 0, Math.PI * 2); g.fill();
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -304,7 +405,10 @@ export function buildPeople(ctx) {
   const npcHeadGeo = new THREE.SphereGeometry(0.14, 8, 6);
   const npcFaceGeo = new THREE.SphereGeometry(
     0.147, 8, 6, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
-  const npcHairCapGeo = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.42);
+  // ROUND 3: cap thetaLength 0.30π (was 0.42π) — the deep cap hid the
+  // painted brows behind the hair (measured: brow y 1.608, cap edge
+  // 1.591). Same segment counts, same tris.
+  const npcHairCapGeo = new THREE.SphereGeometry(0.15, 8, 5, 0, Math.PI * 2, 0, Math.PI * 0.30);
   const npcBunGeo = new THREE.SphereGeometry(0.07, 8, 6);
 
   const npcs = [];
@@ -330,8 +434,14 @@ export function buildPeople(ctx) {
       }
     }
     // Sphere head + curved face plate (painted face, same skin tone).
+    // ROUND 3 — real proportions: the old head (0.28 wide x 0.31 tall on
+    // a 1.70 m body = 1:5.6) is the crowd's cartoon tell; the players are
+    // 1:7.5. The head/face/cap are scaled to 0.78 x / 0.86 y (0.22 wide
+    // x 0.24 tall, ~1:7) and the head sits 4 cm lower so the chin still
+    // meets the torso. Scale only — 0 new meshes, 0 new tris, and
+    // world.js's head-look (rotation.y on n.head) is untouched.
     const head = new THREE.Mesh(npcHeadGeo, skinMat);
-    head.scale.y = 1.1; head.position.y = 1.55; head.castShadow = true;
+    head.scale.set(0.78, 0.86, 0.78); head.position.y = 1.51; head.castShadow = true;
     npc.add(head);
     // Per-NPC face material: each face texture is painted per NPC, so the
     // material cannot be shared — everything else on the NPC is shared.
@@ -341,7 +451,7 @@ export function buildPeople(ctx) {
       map: paintNpcFace(THREE, variant, npcSkinColors[skinIdx]), roughness: 0.8,
     });
     const face = new THREE.Mesh(npcFaceGeo, faceMat);
-    face.scale.y = 1.1; face.position.y = 1.55;
+    face.scale.set(0.78, 0.86, 0.78); face.position.y = 1.51;
     npc.add(face);
     // Hair variants: short cap / cap with brim / long / bun / side-part
     // sweep / curly bumps / bald (male/elder only — a bald female falls
@@ -351,36 +461,36 @@ export function buildPeople(ctx) {
     const hairMat = variant === 'elder' ? npcHairGreyMat : pick(npcHairMats);
     if (hairStyle !== 'bald') {
       const cap = new THREE.Mesh(npcHairCapGeo, hairMat);
-      cap.scale.y = 1.1; cap.position.y = 1.55;
+      cap.scale.set(0.78, 0.86, 0.78); cap.position.y = 1.51;
       npc.add(cap);
     }
     if (hairStyle === 'cap') {
       const brim = new THREE.Mesh(boxGeo, hairMat);
-      brim.scale.set(0.3, 0.04, 0.18); brim.position.set(0, 1.68, 0.14);
+      brim.scale.set(0.24, 0.04, 0.16); brim.position.set(0, 1.63, 0.12);
       npc.add(brim);
     } else if (hairStyle === 'long') {
       const back = new THREE.Mesh(boxGeo, hairMat);
-      back.scale.set(0.3, 0.5, 0.08); back.position.set(0, 1.3, -0.15);
+      back.scale.set(0.24, 0.5, 0.08); back.position.set(0, 1.3, -0.14);
       npc.add(back);
     } else if (hairStyle === 'bun') {
       const bun = new THREE.Mesh(npcBunGeo, hairMat);
-      bun.position.set(0, 1.74, -0.1);
+      bun.position.set(0, 1.64, -0.09);
       npc.add(bun);
     } else if (hairStyle === 'sidepart') {
       const sweep = new THREE.Mesh(boxGeo, hairMat);
-      sweep.scale.set(0.2, 0.05, 0.16); sweep.position.set(0.06, 1.7, 0.06);
+      sweep.scale.set(0.17, 0.05, 0.14); sweep.position.set(0.05, 1.64, 0.05);
       npc.add(sweep);
     } else if (hairStyle === 'curly') {
       for (const s of [-1, 1]) {
         const curl = new THREE.Mesh(boxGeo, hairMat);
-        curl.scale.set(0.12, 0.08, 0.12); curl.position.set(s * 0.07, 1.72, 0.02);
+        curl.scale.set(0.12, 0.08, 0.12); curl.position.set(s * 0.06, 1.65, 0.02);
         npc.add(curl);
       }
     } else if (hairStyle === 'bald') {
       // Side hair only, above the ears.
       for (const s of [-1, 1]) {
         const side = new THREE.Mesh(boxGeo, hairMat);
-        side.scale.set(0.04, 0.1, 0.12); side.position.set(s * 0.14, 1.56, 0);
+        side.scale.set(0.04, 0.09, 0.11); side.position.set(s * 0.11, 1.53, 0);
         npc.add(side);
       }
     }

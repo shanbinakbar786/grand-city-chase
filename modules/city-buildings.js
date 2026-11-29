@@ -1,6 +1,30 @@
 /**
  * Grand City Chase — CITY BUILDINGS (Worker A)
  * =====================================================
+ * ROUND 3 (29 Nov 2026, owner: "still CARTOON-like", "design MORE
+ * CAREFULLY", shadows must be VISIBLE in day, mall ENTERABLE, HIGHEST
+ * graphic-design quality the phone can hold at 30+ FPS):
+ *  - MATERIALS (no new geometry, no new materials): windows-only
+ *    emissive maps (walls stop glowing at night); per-pixel roughness
+ *    + bump variation on every facade; envMapIntensity cut (0.45) so
+ *    sunlit faces read bright vs shaded faces; weathered facades
+ *    (mottling, sun-bleach, ground grime, rain streaks, brick vs
+ *    stucco, varied window glow, attic top floor, panelled doors);
+ *    glass less chrome (roughness 0.15, metalness 0.55, varied panes);
+ *    plaster house walls, tiled roofs, panelled house doors, louvre
+ *    shutters, mottled mall/beach/kiosk walls.
+ *  - CAREFUL DESIGN (small geometry, OFFSET): protruding cornices
+ *    (0 tris), string courses + stone plinths on street faces,
+ *    paid for by removing duplicated roof AC boxes + plant vents.
+ *  - ENTERABLE MALL: solid box -> hollow shell with a real 3 m door
+ *    opening + open glass leaves, and a clothes-shop room inside
+ *    (floor, walls, ceiling, rack + 4 garments, shelf, counter +
+ *    till, glowing ceiling light). Colliders UNCHANGED (119) — the
+ *    coordinator must split the mall collider at the doorway.
+ *  - SHADOWS (city-shared.js): blob shadows much darker/denser so
+ *    the player/bike/car cast a clearly visible contact shadow.
+ *  - Street shops (4 kiosks) stay NON-enterable: too small for a
+ *    room. Only the mall is enterable after this change.
  * Every building in the city, hand-made, no copied assets.
  * Static geometry only, merged per material via ctx.bucketAdd.
  *
@@ -152,14 +176,53 @@ export function buildBuildings(ctx) {
   // black. Ground floor has a fascia band + glass shopfront + door,
   // so the street face reads as shops even from a distance.
   // litRatio 0.80 -> dark-window share ~12% (was ~26%).
+  // ROUND 3 (de-cartoon + careful design): the wall is weathered, not
+  // flat — large tonal mottling, sun-bleach at the top, ground grime
+  // at the base, per-storey tint, rain streaks under every sill;
+  // brick bases get per-brick tint jitter, stucco bases stay smooth;
+  // windows vary (bright warm / muted curtain / pale daylight /
+  // cool sky-glass / blinds) and the top floor gets shorter attic
+  // windows; the door is panelled with a fanlight; the shopfront
+  // shows shelf hints. A windows-only emissive companion
+  // (128x256, black except lit windows) is attached as
+  // `tex.userData.emissiveMap`, so at night only windows glow.
   function realFacadeTexture(base, litRatio, variant) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 512;
     const g = c.getContext('2d');
+    const e = document.createElement('canvas');
+    e.width = 128; e.height = 256;
+    const eg = e.getContext('2d');
+    eg.fillStyle = '#000000'; eg.fillRect(0, 0, 128, 256);
+    const isBrick = base === '#c08a68' || base === '#b0704f';
     g.fillStyle = base; g.fillRect(0, 0, 256, 512);
+    // Muted base: a touch of grey so no facade is poster-flat.
+    g.fillStyle = 'rgba(128,128,128,0.10)'; g.fillRect(0, 0, 256, 512);
+    // Large-scale tonal mottling (weathered patches).
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.06)';
+      g.beginPath();
+      g.ellipse(Math.random() * 256, Math.random() * 448, 22 + Math.random() * 42, 14 + Math.random() * 30, Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    // Vertical gradient: sun-bleached top, dirtier base.
+    const vgrad = g.createLinearGradient(0, 0, 0, 512);
+    vgrad.addColorStop(0, 'rgba(255,255,255,0.07)');
+    vgrad.addColorStop(0.55, 'rgba(0,0,0,0)');
+    vgrad.addColorStop(1, 'rgba(0,0,0,0.16)');
+    g.fillStyle = vgrad; g.fillRect(0, 0, 256, 512);
     // Faint brick / concrete courses + speckle.
-    g.fillStyle = 'rgba(0,0,0,0.07)';
+    g.fillStyle = isBrick ? 'rgba(0,0,0,0.10)' : 'rgba(0,0,0,0.07)';
     for (let y = 12; y < 448; y += 18) g.fillRect(0, y, 256, 1);
+    if (isBrick) {
+      // Per-brick tint jitter: each brick its own slightly different tone.
+      for (let y = 12; y < 448; y += 18) {
+        for (let x = 0; x < 256; x += 32) {
+          g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)';
+          g.fillRect(x + (y % 36 ? 16 : 0), y, 30, 16);
+        }
+      }
+    }
     for (let i = 0; i < 420; i++) {
       g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.09)';
       g.fillRect(Math.random() * 256, Math.random() * 448, 2, 2);
@@ -173,6 +236,11 @@ export function buildBuildings(ctx) {
     for (let y = 16; y < 448; y += 33) g.fillRect(0, y + 24, 256, 2);
     g.fillStyle = 'rgba(255,255,255,0.08)';
     for (let y = 16; y < 448; y += 33) g.fillRect(0, y + 26, 256, 1);
+    // Per-storey tint jitter.
+    for (let y = 16; y < 448; y += 33) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
+      g.fillRect(0, y, 256, 33);
+    }
     // Roof parapet (top band, darker) + cap highlight.
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.fillRect(0, 0, 256, 10);
@@ -180,6 +248,7 @@ export function buildBuildings(ctx) {
     g.fillRect(0, 10, 256, 2);
     // Windows: 13 rows; columns depend on the variant.
     const rows = 13;
+    const LIT = ['#ffd27a', '#ffca66', '#ffe9a8', '#e8b96a', '#d9a75e', '#f5cf7d'];
     for (let r = 0; r < rows; r++) {
       const y = 16 + r * 33;
       const wins = [];
@@ -192,22 +261,37 @@ export function buildBuildings(ctx) {
       } else { // standard
         for (let col = 0; col < 5; col++) wins.push([10 + col * 48, 30, 22]);
       }
-      for (const [x, ww, hh] of wins) {
+      for (const [x, ww, hh0] of wins) {
+        // Top floor: shorter attic windows, like a real top storey.
+        const hh = r === rows - 1 ? Math.round(hh0 * 0.75) : hh0;
         const roll = Math.random();
         // Frame + sill (every window, so the wall reads built).
         g.fillStyle = 'rgba(0,0,0,0.50)';
         g.fillRect(x - 3, y - 3, ww + 6, hh + 6);
         g.fillStyle = 'rgba(255,255,255,0.20)';
         g.fillRect(x - 3, y + hh + 3, ww + 6, 3);
+        let glow = null;
         if (roll < litRatio) {
-          g.fillStyle = ['#ffd27a', '#ffca66', '#ffe9a8'][Math.floor(Math.random() * 3)];
-        } else if (roll < litRatio + 0.08) {
-          g.fillStyle = Math.random() < 0.5 ? '#00e5ff' : '#ff2d95';
+          const shade = LIT[Math.floor(Math.random() * LIT.length)];
+          g.fillStyle = shade;
+          glow = shade;
+        } else if (roll < litRatio + 0.03) {
+          g.fillStyle = Math.random() < 0.5 ? '#00b8c9' : '#d12a7d'; // muted neon, rare
+        } else if (roll < litRatio + 0.10) {
+          g.fillStyle = ['#7fa8c8', '#a8c4d8', '#8fb0c8'][Math.floor(Math.random() * 3)];
+          g.fillRect(x, y, ww, hh);
+          g.fillStyle = 'rgba(255,255,255,0.30)';
+          g.fillRect(x, y, ww, 4);
+          g.fillStyle = 'rgba(0,0,0,0.10)';
+          g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
+          continue;
         } else {
           g.fillStyle = '#1a2436'; // dark glass, blue-grey — never black
           g.fillRect(x, y, ww, hh);
           g.fillStyle = 'rgba(180,210,255,0.28)';
           g.fillRect(x, y, ww, 5); // sky glint on the glass
+          g.fillStyle = 'rgba(0,0,0,0.10)';
+          g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
           continue;
         }
         g.fillRect(x, y, ww, hh);
@@ -215,9 +299,13 @@ export function buildBuildings(ctx) {
         g.fillStyle = 'rgba(0,0,0,0.35)';
         g.fillRect(x + ww / 2 - 1, y, 2, hh);
         g.fillRect(x, y + hh / 2 - 1, ww, 2);
-        if (Math.random() < 0.25) { // curtain, top half lighter
+        const dress = Math.random();
+        if (dress < 0.25) { // curtain, top half lighter
           g.fillStyle = 'rgba(255,255,255,0.35)';
           g.fillRect(x, y, ww, hh * 0.4);
+        } else if (dress < 0.42) { // blinds, horizontal slats
+          g.fillStyle = 'rgba(0,0,0,0.25)';
+          for (let by = y + 3; by < y + hh - 2; by += 4) g.fillRect(x, by, ww, 1);
         } else if (Math.random() < 0.12) { // AC unit under the window
           g.fillStyle = '#8a8f96';
           g.fillRect(x + 2, y + hh + 6, 9, 6);
@@ -228,39 +316,134 @@ export function buildBuildings(ctx) {
           g.fillRect(x - 9, y, 6, hh);
           g.fillRect(x + ww + 3, y, 6, hh);
         }
+        // Rain/dirt streak under the sill.
+        g.fillStyle = 'rgba(0,0,0,0.10)';
+        g.fillRect(x + 2, y + hh + 5, 3, 12 + Math.random() * 10);
+        if (glow) {
+          eg.fillStyle = glow;
+          eg.fillRect(x / 2, y / 2, ww / 2, hh / 2);
+        }
       }
     }
+    // Ground grime band at the very base.
+    g.fillStyle = 'rgba(0,0,0,0.14)';
+    g.fillRect(0, 496, 256, 16);
     // Ground floor: fascia band + shopfront glass + framed door.
     g.fillStyle = 'rgba(0,0,0,0.45)';
     g.fillRect(0, 448, 256, 18);
     g.fillStyle = 'rgba(255,255,255,0.12)';
     g.fillRect(0, 466, 256, 2);
-    g.fillStyle = '#0e2233';
-    g.fillRect(12, 474, 88, 34);
-    g.fillRect(156, 474, 88, 34);
-    g.fillStyle = 'rgba(140,220,255,0.28)';
-    g.fillRect(12, 474, 88, 9);
-    g.fillRect(156, 474, 88, 9);
-    g.strokeStyle = 'rgba(255,255,255,0.30)';
-    g.lineWidth = 2;
-    g.strokeRect(12, 474, 88, 34);
-    g.strokeRect(156, 474, 88, 34);
+    for (const sx of [12, 156]) {
+      g.fillStyle = '#0e2233';
+      g.fillRect(sx, 474, 88, 34);
+      g.fillStyle = 'rgba(140,220,255,0.28)';
+      g.fillRect(sx, 474, 88, 9);
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(sx + 8, 486, 18, 16); // shelf hint
+      g.fillRect(sx + 62, 486, 18, 16);
+      g.strokeStyle = 'rgba(255,255,255,0.30)';
+      g.lineWidth = 2;
+      g.strokeRect(sx, 474, 88, 34);
+    }
+    // Panelled door with fanlight.
     g.fillStyle = '#3a2418';
     g.fillRect(108, 472, 40, 36);
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(112, 478, 32, 12);
+    g.fillRect(112, 492, 32, 12);
+    g.fillStyle = 'rgba(255,220,150,0.35)';
+    g.fillRect(112, 474, 32, 3); // fanlight
     g.strokeStyle = 'rgba(255,255,255,0.25)';
     g.strokeRect(108, 472, 40, 36);
     g.fillStyle = '#ffd27a';
     g.fillRect(142, 496, 4, 4); // handle
     const t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace;
-    t.anisotropy = 4;
+    t.anisotropy = 8; // High tier: sharp facades at glancing angles
+    const et = new T.CanvasTexture(e);
+    et.colorSpace = T.SRGBColorSpace;
+    t.userData.emissiveMap = et;
     return t;
   }
+  // ROUND 3 shared variation textures (one small texture each, reused
+  // by every material below — no new materials, no new draw calls):
+  // - roughTex: per-pixel roughness noise (walls are patchily rough).
+  // - mottleTex: near-white mottling, as a map it keeps the material
+  //   colour but stops it being a flat fill.
+  // - doorTex: panelled house door (panels + fanlight + handle).
+  // - louvreTex: shutter slats.
+  const roughTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 40; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)';
+      g.beginPath();
+      g.ellipse(Math.random() * 128, Math.random() * 128, 8 + Math.random() * 22, 6 + Math.random() * 14, Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 600; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.20)' : 'rgba(0,0,0,0.20)';
+      g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+    }
+    const t = new T.CanvasTexture(c);
+    t.wrapS = T.RepeatWrapping; t.wrapT = T.RepeatWrapping;
+    return t;
+  })();
+  const mottleTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f2efe8'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 24; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(120,100,70,0.10)';
+      g.beginPath();
+      g.ellipse(Math.random() * 128, Math.random() * 128, 10 + Math.random() * 22, 8 + Math.random() * 16, Math.random() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 400; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+      g.fillRect(Math.random() * 128, Math.random() * 128, 2, 2);
+    }
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+  })();
+  const doorTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#4a2c18'; g.fillRect(0, 0, 64, 128);
+    g.fillStyle = 'rgba(255,220,150,0.30)'; g.fillRect(6, 6, 52, 10); // fanlight
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(10, 24, 44, 36); g.fillRect(10, 68, 44, 36); // panels
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fillRect(12, 26, 40, 4); g.fillRect(12, 70, 40, 4);
+    g.fillStyle = '#ffd27a'; g.fillRect(52, 66, 5, 5); // handle
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+  })();
+  const louvreTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2c4a2c'; g.fillRect(0, 0, 32, 64);
+    for (let y = 2; y < 64; y += 6) {
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, y, 32, 2);
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, y + 2, 32, 1);
+    }
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+  })();
   const facadeMats = FACADE_BASES.map((base, i) => {
     const t = realFacadeTexture(base, 0.80, i % 3);
     return new T.MeshStandardMaterial({
-      map: t, emissiveMap: t, emissive: 0xffffff,
-      emissiveIntensity: 0.85, roughness: 0.85,
+      map: t, emissiveMap: t.userData.emissiveMap || t, emissive: 0xffffff,
+      emissiveIntensity: 0.85, roughness: 1.0, roughnessMap: roughTex,
+      bumpMap: t, bumpScale: 0.02, envMapIntensity: 0.45, metalness: 0,
     });
   });
   let facadeIdx = 0;
@@ -272,9 +455,9 @@ export function buildBuildings(ctx) {
     return m;
   }
 
-  const capMat = new T.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
-  const acMat = new T.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.8 });
-  const balcMat = new T.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.9 });
+  const capMat = new T.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9, roughnessMap: roughTex, envMapIntensity: 0.3 });
+  const acMat = new T.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.8, roughnessMap: roughTex });
+  const balcMat = new T.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.9, roughnessMap: roughTex });
   const awningPinkMat = new T.MeshStandardMaterial({
     map: tex.awningTexture('#ff2d95', '#ffffff'), roughness: 0.8, side: T.DoubleSide,
   });
@@ -284,29 +467,33 @@ export function buildBuildings(ctx) {
   const stallCounterMat = new T.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
   const stallGoodsMats = [0xff5b6e, 0x7dff5e, 0xffa94d, 0x00e5ff, 0xc77dff].map(
     (c) => new T.MeshStandardMaterial({ color: c, roughness: 0.7 }));
-  const houseDoorMat = new T.MeshStandardMaterial({ color: 0x4a2c18, roughness: 0.9 });
-  const houseChimneyMat = new T.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.95 });
-  const housePorchMat = new T.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9 });
-  const houseShutterMat = new T.MeshStandardMaterial({ color: 0x2c4a2c, roughness: 0.9 });
-  const houseStepMat = new T.MeshStandardMaterial({ color: 0x77777f, roughness: 0.95 });
-  const fenceMat = new T.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9 });
-  const beachMat = new T.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.9 });
-  const mallMat = new T.MeshStandardMaterial({ color: 0x3a4058, roughness: 0.4, metalness: 0.4 });
+  const houseDoorMat = new T.MeshStandardMaterial({ color: 0xffffff, map: doorTex, roughness: 0.85, roughnessMap: roughTex });
+  const houseChimneyMat = new T.MeshStandardMaterial({ color: 0x7a4a3a, roughness: 0.95, roughnessMap: roughTex });
+  const housePorchMat = new T.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9, roughnessMap: roughTex });
+  const houseShutterMat = new T.MeshStandardMaterial({ color: 0xffffff, map: louvreTex, roughness: 0.9, roughnessMap: roughTex });
+  const houseStepMat = new T.MeshStandardMaterial({ color: 0x77777f, roughness: 0.95, roughnessMap: roughTex });
+  const fenceMat = new T.MeshStandardMaterial({ color: 0x6b4a2f, roughness: 0.9, roughnessMap: roughTex });
+  const beachMat = new T.MeshStandardMaterial({ color: 0xe8ddc8, roughness: 0.9, map: mottleTex, bumpMap: mottleTex, bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.4 });
+  // ROUND 3: the mall box was a flat dark slab — mottled panels, less
+  // chrome (metalness 0.4 -> 0.25), softer reflections.
+  const mallMat = new T.MeshStandardMaterial({ color: 0x3a4058, roughness: 0.55, metalness: 0.25, map: mottleTex, bumpMap: mottleTex, bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.7 });
+  // ROUND 3 glass: less mirror-perfect chrome (roughness 0.08 -> 0.15,
+  // metalness 0.85 -> 0.55) so glass reads as glass in daylight, not chrome.
   const mallGlassMat = new T.MeshStandardMaterial({
-    map: tex.glassTexture(), roughness: 0.08, metalness: 0.85, envMapIntensity: 1.5,
+    map: tex.glassTexture(), roughness: 0.15, metalness: 0.55, envMapIntensity: 1.0,
   });
   const mallDoorMat = new T.MeshStandardMaterial({ color: 0x0e2233, roughness: 0.05, metalness: 0.9 });
-  const mallCanopyMat = new T.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.7 });
-  const mallServiceMat = new T.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.8 });
-  const shopKioskMat = new T.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.85 });
+  const mallCanopyMat = new T.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.7, roughnessMap: roughTex });
+  const mallServiceMat = new T.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.8, roughnessMap: roughTex });
+  const shopKioskMat = new T.MeshStandardMaterial({ color: 0x4a4038, roughness: 0.85, map: mottleTex, roughnessMap: roughTex });
   const shopGlassMat = new T.MeshStandardMaterial({
-    map: tex.glassTexture(), roughness: 0.08, metalness: 0.85,
+    map: tex.glassTexture(), roughness: 0.15, metalness: 0.55, envMapIntensity: 1.0,
   });
   const shopAwningMat = new T.MeshStandardMaterial({
     map: tex.awningTexture('#ff2d95', '#ffffff'), roughness: 0.8, side: T.DoubleSide,
   });
   // Gutter + downpipe metal (houses, round 2).
-  const gutterMat = new T.MeshStandardMaterial({ color: 0x3f4448, roughness: 0.7, metalness: 0.4 });
+  const gutterMat = new T.MeshStandardMaterial({ color: 0x3f4448, roughness: 0.7, metalness: 0.4, roughnessMap: roughTex });
   // Balcony railing: painted vertical bars + top rail, so the
   // railing reads as rails + balusters, not a solid slab (0 tris).
   const railMat = (() => {
@@ -402,7 +589,9 @@ export function buildBuildings(ctx) {
         { castShadow: true });
     } else {
       // Parapet cap on EVERY non-gabled building (breaks the rocket silhouette).
-      bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 0.6, 0.5, d + 0.6),
+      // ROUND 3: the cap protrudes further (a real cornice overhang, not a
+      // flush lid) — 0 extra tris, just a wider slab.
+      bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 1.0, 0.5, d + 1.0),
         { castShadow: true });
       if (roof === 'setback') {
         // Smaller top box, set back from the parapet — stepped skyline.
@@ -412,14 +601,33 @@ export function buildBuildings(ctx) {
         // Rooftop plant room + vent box so tall towers read built.
         bucketAdd(acMat, boxGeo, xform(x - w / 4, h + 1, z, 0, 2.2, 1.4, 1.8),
           { castShadow: true });
-        bucketAdd(acMat, boxGeo, xform(x + w / 4, h + 0.8, z + d / 4, 0, 0.7, 0.8, 0.7),
-          { castShadow: true });
       }
     }
     const face = opts.face || (x > 0 ? '-x' : '+x');
     const fx = face === '-x' ? x - w / 2 : face === '+x' ? x + w / 2 : x;
     const fz = face === '-z' ? z - d / 2 : face === '+z' ? z + d / 2 : z;
     const alongX = face === '-x' || face === '+x';
+    // ROUND 3 careful design (12 tris each, only on street faces):
+    // - string course: a thin band across the face at the top of the
+    //   ground floor, the floor division every real building has.
+    // - plinth: a stone base band at the foot of the wall.
+    if (opts.stringCourse || opts.plinth) {
+      const faceW = alongX ? d : w;
+      if (opts.stringCourse) {
+        bucketAdd(capMat, boxGeo,
+          xform(fx + (face === '-x' ? -0.08 : face === '+x' ? 0.08 : 0), 3.55,
+            fz + (face === '-z' ? -0.08 : face === '+z' ? 0.08 : 0), 0,
+            alongX ? 0.3 : faceW * 0.9, 0.22, alongX ? faceW * 0.9 : 0.3),
+          { castShadow: true });
+      }
+      if (opts.plinth) {
+        bucketAdd(houseStepMat, boxGeo,
+          xform(fx + (face === '-x' ? -0.1 : face === '+x' ? 0.1 : 0), 0.35,
+            fz + (face === '-z' ? -0.1 : face === '+z' ? 0.1 : 0), 0,
+            alongX ? 0.35 : faceW * 0.95, 0.7, alongX ? faceW * 0.95 : 0.35),
+          { receiveShadow: true });
+      }
+    }
     if (opts.awning) {
       // Sloping awning slab over the ground-floor shopfront.
       const awnMat = opts.awningMat || (Math.abs(x + z) % 2 < 1 ? awningPinkMat : awningGoldMat);
@@ -497,24 +705,18 @@ export function buildBuildings(ctx) {
           alongX ? 0.08 : 3.6, 0.7, alongX ? 3.6 : 0.08));
     }
     if (opts.ac) {
-      // AC boxes on the street face (1-2) + on the roof.
+      // AC boxes on the street face (1-2).
       const ay = h * 0.45;
       const ax = alongX ? fx + (face === '-x' ? -0.35 : 0.35) : fx - w / 4;
       const az = alongX ? fz - d / 4 : fz + (face === '-z' ? -0.35 : 0.35);
       bucketAdd(acMat, boxGeo, xform(ax, ay, az, 0, 0.9, 0.7, 0.5),
         { castShadow: true });
-      if (h >= 14) {
-        bucketAdd(acMat, boxGeo,
-          xform(x - w / 4, h + 1, z - d / 4, 0, 1.6, 1, 1.2), { castShadow: true });
-        bucketAdd(acMat, boxGeo,
-          xform(x + w / 4, h + 1, z + d / 4, 0, 1.6, 1, 1.2), { castShadow: true });
-      }
+      // ROUND 3 offset: the two roof AC boxes for h>=14 are REMOVED —
+      // they duplicated the rooftop plant room on the same towers.
+      // The h>=20 water tank stays (distinct silhouette).
       if (h >= 20) {
         // Rooftop water tank — roof clutter so tall towers read built.
         bucketAdd(acMat, tankGeo, xform(x + w / 4, h + 1.3, z - d / 4),
-          { castShadow: true });
-        // Small roof vent beside the tank.
-        bucketAdd(acMat, boxGeo, xform(x - w / 4, h + 0.8, z + d / 4, 0, 0.7, 0.8, 0.7),
           { castShadow: true });
       }
     }
@@ -553,6 +755,7 @@ export function buildBuildings(ctx) {
           ac: true,
           shopfront: 'full',
           roof: roofFor(towerIdx, h),
+          stringCourse: true, plinth: true,
           sign: { text: shop.t, color: shop.c, y: 4.8 },
         });
         counts.downtownFront++;
@@ -587,11 +790,11 @@ export function buildBuildings(ctx) {
   }
   // Landmark towers (kept from the baseline, same spots/sizes).
   addBuilding(-24, -24, 16, 32, 16, facadeMats[1], {
-    face: '+x', balconies: true, ac: true, roof: 'plant',
+    face: '+x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
     sign: { text: 'GRAND', color: '#ffd27a', y: 12, w: 5 },
   });
   addBuilding(24, 24, 14, 28, 14, facadeMats[2], {
-    face: '-x', balconies: true, ac: true, roof: 'plant',
+    face: '-x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
     sign: { text: 'CITY', color: '#00e5ff', y: 10, w: 4 },
   });
   counts.landmarks = 2;
@@ -622,6 +825,7 @@ export function buildBuildings(ctx) {
         addBuilding(x, z, w, h, d, nextFacade(), {
           face: zs > 0 ? '-z' : '+z', awning: true, ac: true,
           shopfront: 'full', roof: roofFor(ewIdx, h),
+          stringCourse: true, plinth: true,
           sign: { text: shop.t, color: shop.c, y: 4.2 },
         });
         counts.ewFrontage++;
@@ -745,15 +949,102 @@ export function buildBuildings(ctx) {
   mySign('BEACH', '#00e5ff', 0, 8, 108, 0, 8);
 
   /* ================= SHOPPING MALL ================= */
-  bucketAdd(mallMat, boxGeo, xform(130, 7, -30, 0, 56, 14, 30),
+  // ROUND 3 — ENTERABLE MALL (owner feedback #12): the mall is no
+  // longer a solid box. It is a HOLLOW SHELL (front wall with a real
+  // 3 m door opening, back + side walls, roof slab, floor slab) with
+  // a small clothes-shop room just inside the door (floor, walls,
+  // ceiling, clothes rack, shelf of folded clothes, counter + till,
+  // glowing ceiling light, SHOP sign). The player walks in through
+  // the door — no teleport. Reuses only shared/existing materials
+  // (mallMat, houseWallMats, sidewalkMat, poleMat, stallGoodsMats,
+  // warmWindowMat); the door leaves are open glass panels swung
+  // inward. Shell 8 boxes (96 tris) + door frame/leaves (60) + split
+  // glass (6) + room (60) + furnishings (168) = ~390 tris; the solid
+  // box + door plane it replaces were 14 tris.
+  // COLLIDER NOTE (coordinator): the mall collider below is still the
+  // whole footprint (102..158, -45..-15) — colliders are UNCHANGED in
+  // this file (119 total). Before the door can be walked through,
+  // world.js must split that collider with a doorway gap at
+  // x 128.5..131.5, z -15 (the door zone) and add the interior room
+  // walls (x 124..136, z -25..-15) as colliders, or the player will
+  // stop at the (invisible) old wall. The shop-UI / clothes-buying
+  // wiring inside is also the coordinator's job.
+  // Shell: front wall in 3 segments around the door (x 128.5..131.5,
+  // y 0..3.5), back + side walls, roof + floor slabs.
+  bucketAdd(mallMat, boxGeo, xform(115.25, 7, -15, 0, 26.5, 14, 0.6),
     { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(144.75, 7, -15, 0, 26.5, 14, 0.6),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(130, 8.75, -15, 0, 3, 10.5, 0.6),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(130, 7, -45, 0, 56, 14, 0.6),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(102, 7, -30, 0, 0.6, 14, 30),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(158, 7, -30, 0, 0.6, 14, 30),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(mallMat, boxGeo, xform(130, 14.3, -30, 0, 56, 0.6, 30),
+    { castShadow: true, receiveShadow: true });
+  bucketAdd(houseStepMat, boxGeo, xform(130, 0.05, -30, 0, 56, 0.1, 30),
+    { receiveShadow: true });
   addCollider(102, 158, -45, -15);
   counts.mall = 1;
-  // Glass curtain wall + gold window strip above it.
-  bucketAdd(mallGlassMat, new T.PlaneGeometry(50, 9), xform(130, 6, -14.8));
-  bucketAdd(M.warmWindowMat, new T.PlaneGeometry(50, 2), xform(130, 11.5, -14.8));
-  // Main entrance: double glass doors + canopy slab + 2 columns.
-  bucketAdd(mallDoorMat, new T.PlaneGeometry(5, 4.5), xform(130, 2.4, -14.75));
+  // Glass curtain wall, split around the door opening (left / right /
+  // above-door) + gold window strip above it. z=-14.6: 0.1 proud of
+  // the shell front face (-14.7), so no z-fighting.
+  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 9), xform(116.75, 6, -14.6));
+  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 9), xform(143.25, 6, -14.6));
+  bucketAdd(mallGlassMat, new T.PlaneGeometry(3, 7), xform(130, 7, -14.6));
+  bucketAdd(M.warmWindowMat, new T.PlaneGeometry(50, 2), xform(130, 11.5, -14.6));
+  // Main entrance: door frame (jambs + lintel) + two open glass door
+  // leaves swung inward, so the doorway reads open, not boarded.
+  for (const jx of [128.55, 131.45]) {
+    bucketAdd(mallServiceMat, boxGeo, xform(jx, 1.75, -15, 0, 0.25, 3.5, 0.5),
+      { castShadow: true });
+  }
+  bucketAdd(mallServiceMat, boxGeo, xform(130, 3.6, -15, 0, 3.3, 0.25, 0.5),
+    { castShadow: true });
+  bucketAdd(shopGlassMat, boxGeo, xform(129.2, 1.6, -15.9, 1.2, 1.4, 3.2, 0.08),
+    { castShadow: true });
+  bucketAdd(shopGlassMat, boxGeo, xform(130.8, 1.6, -15.9, -1.2, 1.4, 3.2, 0.08),
+    { castShadow: true });
+  // --- Interior clothes-shop room: x 124..136, z -25..-15, h 4. ---
+  const roomWallMat = M.houseWallMats[0];
+  bucketAdd(roomWallMat, boxGeo, xform(130, 2, -25, 0, 12, 4, 0.15),
+    { receiveShadow: true });
+  bucketAdd(roomWallMat, boxGeo, xform(124, 2, -20, 0, 0.15, 4, 10),
+    { receiveShadow: true });
+  bucketAdd(roomWallMat, boxGeo, xform(136, 2, -20, 0, 0.15, 4, 10),
+    { receiveShadow: true });
+  bucketAdd(roomWallMat, boxGeo, xform(130, 4.05, -20, 0, 12, 0.15, 10),
+    { receiveShadow: true });
+  bucketAdd(houseStepMat, boxGeo, xform(130, 0.12, -20, 0, 12, 0.12, 10),
+    { receiveShadow: true });
+  // SHOP sign on the back wall (reuses the existing 'SHOP' sign
+  // material — no new draw call).
+  bucketSign('SHOP', '#ffd27a', 130, 3.0, -24.9, 0, 3.0);
+  // Clothes rack (left): rail + legs + 4 hanging garments.
+  bucketAdd(M.poleMat, boxGeo, xform(127, 1.7, -22, 0, 2.4, 0.06, 0.06));
+  for (const lx of [125.9, 128.1]) {
+    bucketAdd(M.poleMat, boxGeo, xform(lx, 0.85, -22, 0, 0.06, 1.7, 0.06));
+  }
+  for (let k = 0; k < 4; k++) {
+    bucketAdd(stallGoodsMats[k % stallGoodsMats.length], boxGeo,
+      xform(126.2 + k * 0.6, 1.2, -22, 0, 0.5, 0.9, 0.06));
+  }
+  // Shelf of folded clothes on the back wall (right).
+  bucketAdd(housePorchMat, boxGeo, xform(133, 1.2, -24.7, 0, 2.4, 0.08, 0.5));
+  for (let k = 0; k < 3; k++) {
+    bucketAdd(stallGoodsMats[(k + 2) % stallGoodsMats.length], boxGeo,
+      xform(132.2 + k * 0.8, 1.38, -24.7, 0, 0.7, 0.28, 0.4));
+  }
+  // Counter + till (right of the entry lane — the doorway stays clear).
+  bucketAdd(stallCounterMat, boxGeo, xform(134.3, 0.6, -17, 0, 1.6, 1.2, 0.7),
+    { castShadow: true });
+  bucketAdd(acMat, boxGeo, xform(134.3, 1.35, -17, 0, 0.5, 0.3, 0.4));
+  // Glowing ceiling light panel (MeshBasic warm — reads lit with no
+  // extra light in the scene).
+  bucketAdd(M.warmWindowMat, boxGeo, xform(130, 3.95, -20, 0, 2.5, 0.08, 1.2));
   bucketAdd(mallCanopyMat, boxGeo, xform(130, 5.2, -13.6, 0, 9, 0.4, 3),
     { castShadow: true });
   for (const s of [-1, 1]) {

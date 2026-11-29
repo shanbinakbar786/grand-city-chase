@@ -29,6 +29,15 @@
 // LEATHER jackets (as in the final logo) and keep the same face/outfit
 // every time. No killing / blood: punch & push only scare / knock out.
 // No multiplayer, no stock market, no sign-in, no copied content.
+//
+// ROUND 3 (owner 29 Nov 2026: "face STILL not like a real human"):
+// the face is rebuilt as TEXTURE (0 new tris — Arslan had 132 and Sara
+// 72 tris of headroom): almond lid-cut eyes, tapered brows, curved
+// hairline, nose of soft shadow, shaped lips, mottled skin, 3 expression
+// textures (neutral/stern/smile) swapped by action, idle head glance,
+// ponytail sway, hair-cap shadow, and setOutfit now re-trims the whole
+// outfit. 512px kept on purpose (smoothness order: the face is ~28px at
+// phone size; 1024 would cost 4x GPU memory for nothing visible).
 // ============================================================================
 import * as THREE from 'three';
 import { makeBlobShadow } from './world.js';
@@ -126,147 +135,343 @@ function at(mesh, x, y, z) {
 
 function cssHex(hex) { return '#' + hex.toString(16).padStart(6, '0'); }
 
-// Painted human face for the head (512x512 canvas, HD).
-// Drawn in 128-space and scaled up: bigger eyes with iris + highlight,
-// shaped brows, nose shading with highlight, fuller lips, ears hint, hair
-// fringe, soft skin shading — so the face reads clearly at gameplay
-// distance, where the old tiny 3D eye boxes vanished.
-export function faceTexture(def) {
+// Deterministic RNG (mulberry32) from a string seed — the three face
+// expressions share identical skin/stubble, so swapping expression never
+// changes the face itself, only the brows/mouth/eyes.
+function rngFor(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return function () {
+    h |= 0; h = (h + 0x6D2B79F5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Painted human face for the head (512x512 canvas).
+// ROUND 3 (owner: "face still not like a real human"): the round-2 face
+// was measured on pixels — its eyes were 42-57% pure white in the eye
+// band (doll eyes), brows were thick black sausages, the fringe was a
+// straight black band, the nose was a bent brown line and the skin was
+// one flat tone. At phone size (the whole face is ~28 px tall in play)
+// only the big masses read, so this painter fixes the MASSES: almond
+// eyes with the iris cut by the upper lid and almost no visible white,
+// tapered hair-stroke brows sitting close to the eye, a curved hairline,
+// a nose made of soft shadow + highlight (no drawn line), shaped lips,
+// and skin with large-scale tone variation instead of a flat fill.
+// faceTexture(def, expression): expression 'neutral' | 'stern' |
+// 'smile' — the research "swap 3-4 face textures" lesson: the player
+// swaps map between the three pre-painted textures (punch/aim -> stern,
+// eat/change -> smile), 0 new meshes, 0 new draw calls. The default is
+// 'neutral', so the rider's faceTexture(def) call in vehicles.js is
+// unchanged. 512px is kept on purpose: at phone size the face is ~28px,
+// so 512 is already 18x oversampled; 1024 would cost 4x the GPU memory
+// and a longer first upload (a hitch risk) for nothing visible — the
+// smoothness order wins over the size order here.
+export function faceTexture(def, expression = 'neutral') {
   const S = 512;
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const g = c.getContext('2d');
   const female = def.name === 'sara';
+  const stern = expression === 'stern';
+  const smile = expression === 'smile';
   const u = S / 128; // all drawing coordinates are in 128-space, scaled up
   g.scale(u, u);
+  const rng = rngFor(def.name + ':' + def.skin.toString(16));
+  const hairCol = cssHex(def.hair);
+  // Small helper: soft filled ellipse in 128-space.
+  function soft(x, y, rx, ry, fill, rot = 0) {
+    g.fillStyle = fill;
+    g.beginPath(); g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); g.fill();
+  }
+  // --- Skin: flat base + LARGE-SCALE tone variation (mottling), so the
+  // skin reads as skin, not a plastic doll face. Seeded: identical in
+  // every expression variant.
   g.fillStyle = cssHex(def.skin);
   g.fillRect(0, 0, 128, 128);
-  // Soft cheek shading at the edges + warm cheek tint.
+  const blotchCols = ['rgba(255,170,110,0.03)', 'rgba(140,90,60,0.025)',
+    'rgba(120,140,180,0.02)', 'rgba(255,200,150,0.03)'];
+  for (let i = 0; i < 22; i++) {
+    soft(8 + rng() * 112, 14 + rng() * 108, 4 + rng() * 8, 3 + rng() * 6,
+      blotchCols[Math.floor(rng() * blotchCols.length)]);
+  }
+  // Forehead sheen + temple shade + a very soft edge shade (the old
+  // 0.20 vignette darkened the face edges like a mask).
+  soft(64, 32, 8, 10, 'rgba(255,255,255,0.03)');
+  soft(8, 42, 6, 12, 'rgba(0,0,0,0.06)');
+  soft(120, 42, 6, 12, 'rgba(0,0,0,0.06)');
   let shade = g.createRadialGradient(64, 64, 28, 64, 64, 92);
   shade.addColorStop(0, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(0,0,0,0.20)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.07)');
   g.fillStyle = shade;
   g.fillRect(0, 0, 128, 128);
-  // Hair fringe along the top (under the 3D hair cap).
-  g.fillStyle = cssHex(def.hair);
-  g.fillRect(0, 0, 128, female ? 17 : 13);
-  // Hair side strands (frame the face).
-  g.fillRect(0, 0, 7, 52);
-  g.fillRect(121, 0, 7, 52);
-  // Blush (Sara only) + subtle blush for Arslan too, much fainter.
-  g.fillStyle = female ? 'rgba(255,120,150,0.45)' : 'rgba(255,120,120,0.12)';
-  g.beginPath(); g.ellipse(27, 90, 13, 8, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(101, 90, 13, 8, 0, 0, Math.PI * 2); g.fill();
-  // Eyes — white, iris (brown), pupil, glint, upper lid line, lashes (Sara).
-  for (const s of [-1, 1]) {
-    const ex = 64 + s * 24, ey = 52;
-    // Upper lid shadow line above the eye.
-    g.strokeStyle = 'rgba(0,0,0,0.35)';
-    g.lineWidth = 2;
-    g.beginPath(); g.ellipse(ex, ey - 1, 12, 8, 0, Math.PI, 0); g.stroke();
-    // White.
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.ellipse(ex, ey, female ? 11.5 : 9.5, female ? 8.5 : 6.5, 0, 0, Math.PI * 2); g.fill();
-    // Iris — brown ring + darker rim.
-    g.fillStyle = '#5a3a1a';
-    g.beginPath(); g.arc(ex, ey, female ? 5.5 : 4.5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#2a1a12';
-    g.beginPath(); g.arc(ex, ey, female ? 4 : 3.2, 0, Math.PI * 2); g.fill();
-    // Pupil + glint.
-    g.fillStyle = '#000000';
-    g.beginPath(); g.arc(ex, ey, 2.4, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.arc(ex - 1.8, ey - 1.8, 1.4, 0, Math.PI * 2); g.fill();
-    // Brows — thicker, shaped.
-    g.strokeStyle = cssHex(def.hair);
-    g.lineWidth = female ? 3.5 : 5;
-    g.lineCap = 'round';
-    g.beginPath();
-    g.moveTo(ex - 11, ey - 14);
-    g.quadraticCurveTo(ex, ey - (female ? 21 : 18), ex + 11, ey - 13);
-    g.stroke();
-    // Lashes (Sara only).
-    if (female) {
-      g.strokeStyle = '#1a0d08';
-      g.lineWidth = 2;
-      for (let i = -1; i <= 1; i++) {
-        g.beginPath();
-        g.moveTo(ex + i * 6, ey - 7);
-        g.lineTo(ex + i * 7.5, ey - 13);
-        g.stroke();
-      }
-    }
-  }
-  // Eyelid crease — a soft arc above each eye, so the eye reads as set
-  // into the face, not painted flat on it.
-  for (const s of [-1, 1]) {
-    const ex = 64 + s * 24, ey = 52;
-    g.strokeStyle = 'rgba(0,0,0,0.18)';
-    g.lineWidth = 1.6;
-    g.beginPath();
-    g.moveTo(ex - 10, ey - 9);
-    g.quadraticCurveTo(ex, ey - 13, ex + 10, ey - 9);
-    g.stroke();
-  }
-  // Nose — shadow down the centre + bright highlight + nostril hint.
-  g.strokeStyle = 'rgba(0,0,0,0.35)';
-  g.lineWidth = 2.5;
-  g.beginPath(); g.moveTo(64, 60); g.lineTo(61.5, 76); g.lineTo(66, 79); g.stroke();
-  g.fillStyle = 'rgba(255,255,255,0.30)';
-  g.beginPath(); g.ellipse(64, 69, 2.2, 5.5, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = 'rgba(0,0,0,0.25)';
-  g.beginPath(); g.ellipse(60, 79, 2, 1.4, 0, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(68, 79, 2, 1.4, 0, 0, Math.PI * 2); g.fill();
-  // Mouth — Arslan: firm straight line with a lower-lip shadow;
-  // Sara: fuller pink lips with a centre line + highlight.
+  // --- Hairline: a CURVED hairline, not a straight band. Arslan: the
+  // hair comes down furthest at the front centre and sits higher at the
+  // temples; Sara: a centre-part dip. A few strand strokes hang over
+  // the forehead; tapered side wedges frame the face (the old 7-unit
+  // rectangles read as a helmet).
+  g.fillStyle = hairCol;
+  g.beginPath();
+  g.moveTo(0, 0); g.lineTo(128, 0); g.lineTo(128, 22);
   if (female) {
-    g.fillStyle = '#e85f8a';
-    g.beginPath(); g.ellipse(64, 99, 12, 6, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#c23a68';
-    g.beginPath(); g.ellipse(64, 99, 10, 2.4, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.35)';
-    g.beginPath(); g.ellipse(64, 96.5, 5, 1.6, 0, 0, Math.PI * 2); g.fill();
+    g.bezierCurveTo(112, 14, 92, 22, 72, 20);
+    g.bezierCurveTo(68, 21, 60, 21, 56, 20);
+    g.bezierCurveTo(36, 22, 16, 14, 0, 22);
   } else {
-    g.strokeStyle = '#7a2a20';
-    g.lineWidth = 3.2;
-    g.lineCap = 'round';
-    g.beginPath(); g.moveTo(53, 99); g.quadraticCurveTo(64, 102, 75, 99); g.stroke();
-    g.fillStyle = 'rgba(0,0,0,0.18)';
-    g.beginPath(); g.ellipse(64, 104, 8, 2.4, 0, 0, Math.PI * 2); g.fill();
+    g.bezierCurveTo(112, 14, 96, 22, 64, 24);
+    g.bezierCurveTo(32, 22, 16, 14, 0, 22);
   }
-  // Jaw shading + (Arslan) light stubble on the jaw and upper lip, so
-  // the man reads as a grown man, not a smooth doll face. Sara gets a
-  // softer jaw shadow and no stubble.
-  g.fillStyle = 'rgba(0,0,0,0.08)';
-  g.beginPath(); g.ellipse(64, 112, 20, 8, 0, 0, Math.PI * 2); g.fill();
-  if (!female) {
-    g.fillStyle = 'rgba(20,12,8,0.16)';
-    for (let i = 0; i < 90; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = 6 + Math.random() * 14;
-      g.fillRect(64 + Math.cos(a) * r * 1.15, 108 + Math.sin(a) * r * 0.55, 1.6, 1.6);
+  g.closePath(); g.fill();
+  g.strokeStyle = hairCol;
+  g.lineCap = 'round';
+  // (No strand ticks hanging off the hairline — the first version's
+  // short vertical strokes read as stray black marks on the forehead.)
+  if (female) { // centre part line (kept inside the hair, not on skin)
+    g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(64, 17); g.lineTo(64, 20.5); g.stroke();
+  }
+  // Side wedges, tapering to a point (longer for Sara).
+  g.fillStyle = hairCol;
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(8, 0); g.lineTo(7, female ? 60 : 50);
+  g.quadraticCurveTo(3.5, female ? 68 : 58, 0, female ? 60 : 52); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(128, 0); g.lineTo(120, 0); g.lineTo(121, female ? 60 : 50);
+  g.quadraticCurveTo(124.5, female ? 68 : 58, 128, female ? 60 : 52); g.closePath(); g.fill();
+  // Soft shadow just under the hairline, so hair meets skin.
+  const hl = g.createLinearGradient(0, 18, 0, 26);
+  hl.addColorStop(0, 'rgba(0,0,0,0.08)');
+  hl.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = hl;
+  g.fillRect(0, 18, 128, 8);
+  // --- Eyes — the battle (research: "realistic eyes are 90% of it").
+  // Almond opening, iris clipped by the lids, sclera a warm off-white
+  // (never pure white), lash line on the upper edge, crease above.
+  // The old round white ovals (42-57% white in the eye band) are gone.
+  for (const s of [-1, 1]) {
+    const ex = 64 + s * 24, ey = 52;
+    const rx = female ? 12 : 11;
+    const lidDrop = stern ? 1.6 : (smile ? 0.8 : 0);
+    // Eye-socket shadow under the brow.
+    soft(ex, ey - 7, 13, 6.5, 'rgba(90,50,30,0.10)');
+    // Almond opening, used as a clip so the iris is cut by the lids.
+    g.beginPath();
+    g.moveTo(ex - rx, ey);
+    g.quadraticCurveTo(ex, ey - 6.5, ex + rx, ey);
+    g.quadraticCurveTo(ex, ey + 6.5, ex - rx, ey);
+    g.closePath();
+    g.save();
+    g.clip();
+    g.fillStyle = '#ece5d8'; // warm off-white sclera
+    g.fillRect(ex - rx, ey - 7, rx * 2, 14);
+    // Iris: dark rim, brown iris, pupil, catchlight (looking at you).
+    const irisR = female ? 5.8 : 5.4;
+    const iy = ey + 1.2 + (stern ? 0.5 : 0);
+    g.fillStyle = '#241505';
+    g.beginPath(); g.arc(ex, iy, irisR, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#5a3a1a';
+    g.beginPath(); g.arc(ex, iy, irisR * 0.82, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#050202';
+    g.beginPath(); g.arc(ex, iy, 2.6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ex - 1.9, iy - 1.9, 1.3, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.5)';
+    g.beginPath(); g.arc(ex + 1.6, iy + 2.8, 0.6, 0, Math.PI * 2); g.fill();
+    // Upper-lid shadow falling across the top of the iris.
+    soft(ex, iy - irisR + 1, irisR, 2.2, 'rgba(0,0,0,0.25)');
+    g.restore();
+    // Lower lid line (faint) + upper lash line (the line that reads).
+    g.strokeStyle = 'rgba(60,30,20,0.30)';
+    g.lineWidth = 1.1;
+    g.beginPath();
+    g.moveTo(ex - rx + 1, ey + 1);
+    g.quadraticCurveTo(ex, ey + 6, ex + rx - 1, ey + 1);
+    g.stroke();
+    g.strokeStyle = '#17110c';
+    g.lineWidth = female ? 3 : 2.6;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ex - rx, ey - 0.5 + lidDrop);
+    g.quadraticCurveTo(ex, ey - 6.8 + lidDrop, ex + rx, ey - 0.5 + lidDrop);
+    g.stroke();
+    // Eyelid crease above the eye.
+    g.strokeStyle = 'rgba(0,0,0,0.15)';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(ex - 9, ey - 8.5 + lidDrop);
+    g.quadraticCurveTo(ex, ey - 12.5 + lidDrop, ex + 9, ey - 8.5 + lidDrop);
+    g.stroke();
+    // Inner-corner tear dot + (Sara) a thicker outer lash line instead
+    // of drawn lash strokes — the first version's three vertical ticks
+    // read as matchsticks standing on the eye.
+    soft(ex - rx + 0.5, ey + 0.5, 1.2, 0.8, 'rgba(200,120,110,0.5)');
+    if (female) {
+      g.strokeStyle = '#17110c';
+      g.lineWidth = 3.4;
+      g.beginPath();
+      g.moveTo(ex + 2, ey - 5.5);
+      g.quadraticCurveTo(ex + 7, ey - 6.2, ex + rx, ey - 0.5);
+      g.stroke();
+    }
+    if (smile) { // smile crinkle at the outer corner
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.lineWidth = 1.1;
+      g.beginPath();
+      g.moveTo(ex + rx + 1, ey - 2);
+      g.quadraticCurveTo(ex + rx + 4, ey, ex + rx + 1, ey + 2);
+      g.stroke();
+    }
+    // --- Brow: tapered hair strokes, thick at the inner end, a point
+    // at the outer end, sitting close to the eye. Stern slants the
+    // inner end down toward the nose; smile lifts the arch a little.
+    const innerY = ey - (stern ? 9.5 : (female ? 14 : 13));
+    const peakY = ey - (stern ? 14 : (female ? 19 : 17)) + (smile ? -1 : 0);
+    const outerY = ey - (female ? 12.5 : 12);
+    const bx = [ex - 10, ex - 5, ex, ex + 5, ex + 10.5];
+    const by = [innerY, (innerY + peakY) / 2 - 1, peakY, (peakY + outerY) / 2, outerY];
+    const bw = female ? [3.4, 2.8, 2.0, 1.2] : [4.2, 3.6, 2.6, 1.6];
+    g.strokeStyle = 'rgba(0,0,0,0.08)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(bx[0], by[0] + 2.5);
+    g.quadraticCurveTo(ex, peakY + 2.5, bx[4], by[4] + 2.5);
+    g.stroke();
+    g.strokeStyle = hairCol;
+    g.lineCap = 'round';
+    for (let i = 0; i < 4; i++) {
+      g.lineWidth = bw[i];
+      g.beginPath();
+      g.moveTo(bx[i], by[i]);
+      g.lineTo(bx[i + 1], by[i + 1]);
+      g.stroke();
     }
   }
-  // Forehead shading under the fringe + cheekbone highlight.
-  g.fillStyle = 'rgba(0,0,0,0.07)';
-  g.fillRect(0, 14, 128, 5);
-  g.fillStyle = 'rgba(255,255,255,0.14)';
-  g.beginPath(); g.ellipse(30, 78, 7, 3, -0.4, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(98, 78, 7, 3, 0.4, 0, Math.PI * 2); g.fill();
-  // Chin shading.
-  g.fillStyle = 'rgba(0,0,0,0.10)';
-  g.beginPath(); g.ellipse(64, 120, 14, 5, 0, 0, Math.PI * 2); g.fill();
+  // --- Nose: soft shadow + highlight, NO drawn line. The old bent
+  // brown stroke is what made the nose read as a cartoon pipe.
+  soft(64, 68, 2, 7, 'rgba(255,255,255,0.12)'); // bridge highlight
+  soft(59.5, 70, 2, 8, 'rgba(0,0,0,0.12)');       // side shade
+  soft(64, 80, 5, 2.5, 'rgba(0,0,0,0.14)');       // tip shadow
+  soft(60.5, 80, 1.8, 1.2, 'rgba(0,0,0,0.30)');   // nostrils
+  soft(67.5, 80, 1.8, 1.2, 'rgba(0,0,0,0.30)');
+  // --- Cheeks: blush faint and high on the cheekbone (the old big pink
+  // discs were clown blush), cheekbone highlight small, shadow under it.
+  g.fillStyle = female ? 'rgba(255,120,150,0.16)' : 'rgba(255,120,120,0.05)';
+  g.beginPath(); g.ellipse(28, 86, 9, 5, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(100, 86, 9, 5, 0, 0, Math.PI * 2); g.fill();
+  soft(30, 79, 6, 2.2, 'rgba(255,255,255,0.06)', -0.35);
+  soft(98, 79, 6, 2.2, 'rgba(255,255,255,0.06)', 0.35);
+  soft(28, 97, 11, 4.5, 'rgba(90,50,30,0.05)', -0.25);
+  soft(100, 97, 11, 4.5, 'rgba(90,50,30,0.05)', 0.25);
+  // --- Jaw + chin shading.
+  soft(64, 112, 18, 5, 'rgba(0,0,0,0.05)');
+  // --- Stubble (Arslan): a soft radial wash + fine short strokes, not
+  // the old scattered squares (they read as dirt at phone size) and not
+  // a flat oval (the first version's wash had a visible edge). Sara gets
+  // no stubble, just the soft jaw above.
+  if (!female) {
+    const st = g.createRadialGradient(64, 110, 4, 64, 110, 22);
+    st.addColorStop(0, 'rgba(20,12,8,0.10)');
+    st.addColorStop(1, 'rgba(20,12,8,0)');
+    g.fillStyle = st;
+    g.fillRect(42, 88, 44, 44);
+    g.fillStyle = 'rgba(20,12,8,0.08)';
+    g.beginPath(); g.ellipse(64, 94.5, 9, 2.2, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(20,12,8,0.06)';
+    g.lineWidth = 0.7;
+    for (let i = 0; i < 80; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = 5 + rng() * 13;
+      const sx = 64 + Math.cos(a) * r * 1.15;
+      const sy = 109 + Math.sin(a) * r * 0.55;
+      // Keep the strokes off the lips themselves.
+      if (((sx - 64) * (sx - 64)) / 81 + ((sy - 101) * (sy - 101)) / 9 < 1) continue;
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx, sy + 1.0); g.stroke();
+    }
+  }
+  // --- Mouth: shaped lips, never a flat ellipse or a red worm.
+  if (female) {
+    const lipTop = stern ? '#a82e52' : '#b8355f';
+    const lipBot = stern ? '#d14e74' : (smile ? '#ec6a94' : '#e85f8a');
+    const lipRx = smile ? 9 : 8.5;
+    const lipRy = stern ? 2.6 : 3.6;
+    // Upper lip with a Cupid's-bow dip in the middle.
+    g.fillStyle = lipTop;
+    g.beginPath();
+    g.moveTo(64 - lipRx, stern ? 99.5 : 99);
+    g.quadraticCurveTo(64 - 7, stern ? 97 : 94.5, 64, stern ? 99 : 97.8);
+    g.quadraticCurveTo(64 + 7, stern ? 97 : 94.5, 64 + lipRx, stern ? 99.5 : 99);
+    g.quadraticCurveTo(64, stern ? 101 : 101.2, 64 - lipRx, stern ? 99.5 : 99);
+    g.closePath(); g.fill();
+    // Fuller lower lip + centre highlight.
+    soft(64, stern ? 102.5 : 103, lipRx, lipRy, lipBot);
+    soft(64, stern ? 102 : 102.2, 4.5, 1.4, 'rgba(255,255,255,0.35)');
+    g.strokeStyle = 'rgba(90,20,40,0.55)';
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(64 - lipRx + 1, stern ? 100.5 : 100.2);
+    g.quadraticCurveTo(64, stern ? 101 : 101.4, 64 + lipRx - 1, stern ? 100.5 : 100.2);
+    g.stroke();
+    if (stern) { // pressed corners point down
+      g.strokeStyle = 'rgba(90,20,40,0.6)';
+      g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(64 - lipRx, 99.5); g.lineTo(64 - lipRx - 1.5, 101); g.stroke();
+      g.beginPath(); g.moveTo(64 + lipRx, 99.5); g.lineTo(64 + lipRx + 1.5, 101); g.stroke();
+    }
+    if (smile) { // cheek creases at the upturned corners
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(64 - lipRx - 3, 95); g.quadraticCurveTo(64 - lipRx - 1, 98, 64 - lipRx + 1, 99); g.stroke();
+      g.beginPath(); g.moveTo(64 + lipRx + 3, 95); g.quadraticCurveTo(64 + lipRx + 1, 98, 64 + lipRx - 1, 99); g.stroke();
+    }
+  } else {
+    // Arslan: lips barely darker than skin — a soft centre line, a
+    // lower-lip highlight and a shadow under it. No red worm.
+    soft(64, 97.5, 8, 2, 'rgba(120,60,45,0.10)');
+    const my = stern ? 100 : 99;
+    const myMid = stern ? 100.5 : 101.5;
+    g.strokeStyle = stern ? 'rgba(80,30,25,0.85)' : 'rgba(96,42,32,0.8)';
+    g.lineWidth = stern ? 2.4 : 2.2;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(54, my);
+    g.quadraticCurveTo(64, myMid, 74, my);
+    g.stroke();
+    soft(64, 103.5, 6.5, 1.8, smile ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.08)');
+    soft(64, 106.5, 6, 1.6, 'rgba(0,0,0,0.08)');
+    soft(53.5, my, 1, 1, 'rgba(60,25,20,0.4)');
+    soft(74.5, my, 1, 1, 'rgba(60,25,20,0.4)');
+    if (stern) {
+      g.strokeStyle = 'rgba(80,30,25,0.7)';
+      g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(54, my); g.lineTo(52.5, my + 1.5); g.stroke();
+      g.beginPath(); g.moveTo(74, my); g.lineTo(75.5, my + 1.5); g.stroke();
+    }
+    if (smile) {
+      g.strokeStyle = 'rgba(0,0,0,0.12)';
+      g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(51, 97); g.quadraticCurveTo(53, 99.5, 54.5, 100); g.stroke();
+      g.beginPath(); g.moveTo(77, 97); g.quadraticCurveTo(75, 99.5, 73.5, 100); g.stroke();
+    }
+  }
+  // Chin highlight.
+  soft(64, 117, 5, 2, 'rgba(255,255,255,0.05)');
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
-// Painted portrait for the character-select cards (160x200 canvas).
-// Same face as in-game, bigger — so boy vs girl is obvious at a glance.
+// Painted portrait for the character-select cards (320x400 canvas,
+// shown ~110-138 px — drawn 2x so it stays sharp on the owner's phone).
+// ROUND 3: same face language as the in-game faceTexture — almond eyes
+// with lid-cut irises (no white doll ovals), tapered brows, a nose of
+// soft shadow (no hard line), shaped lips, a curved hairline — so the
+// boy vs girl read is a real face, not a cartoon. Layout, colours and
+// card structure are unchanged.
 function portraitDataURL(def) {
   const c = document.createElement('canvas');
-  c.width = 160; c.height = 200;
+  c.width = 320; c.height = 400;
   const g = c.getContext('2d');
+  g.scale(2, 2); // draw in the old 160x200 space, at 2x sharpness
   const female = def.name === 'sara';
   const grad = g.createLinearGradient(0, 0, 0, 200);
   grad.addColorStop(0, '#141428');
@@ -288,42 +493,104 @@ function portraitDataURL(def) {
   g.fillStyle = cssHex(def.skin);
   g.fillRect(71, 128, 18, 24);
   g.beginPath(); g.ellipse(80, 82, 42, 50, 0, 0, Math.PI * 2); g.fill();
-  // Hair — Arslan short cap; Sara long down both sides + ponytail.
+  // Soft skin tone: forehead sheen + cheek shading (no flat face).
+  g.fillStyle = 'rgba(255,255,255,0.05)';
+  g.beginPath(); g.ellipse(80, 58, 14, 12, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = female ? 'rgba(255,120,150,0.14)' : 'rgba(255,120,120,0.05)';
+  g.beginPath(); g.ellipse(58, 100, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(102, 100, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
+  // Hair — a curved hairline, not a straight cap edge. Arslan: short
+  // cap, hair down furthest at the front centre; Sara: centre part,
+  // long tapered side hair + ponytail.
   g.fillStyle = cssHex(def.hair);
+  g.beginPath();
+  g.moveTo(38, 80);
+  g.bezierCurveTo(36, 42, 56, 30, 80, 30);
+  g.bezierCurveTo(104, 30, 124, 42, 122, 80);
+  g.lineTo(113, 80);
+  g.bezierCurveTo(115, 56, 102, 47, 80, 47);
+  g.bezierCurveTo(58, 47, 45, 56, 47, 80);
+  g.closePath(); g.fill();
   if (female) {
-    g.beginPath(); g.ellipse(80, 62, 44, 26, 0, Math.PI, 0); g.fill();
-    g.fillRect(34, 55, 12, 95);
-    g.fillRect(114, 55, 12, 95);
-    g.beginPath(); g.ellipse(128, 110, 10, 34, 0.15, 0, Math.PI * 2); g.fill();
-  } else {
-    g.beginPath(); g.ellipse(80, 58, 43, 24, 0, Math.PI, 0); g.fill();
-    g.fillRect(38, 55, 8, 22);
-    g.fillRect(114, 55, 8, 22);
+    g.beginPath(); g.moveTo(38, 58); g.lineTo(48, 58); g.lineTo(46, 148);
+    g.quadraticCurveTo(42, 156, 38, 148); g.closePath(); g.fill();
+    g.beginPath(); g.moveTo(122, 58); g.lineTo(112, 58); g.lineTo(114, 148);
+    g.quadraticCurveTo(118, 156, 122, 148); g.closePath(); g.fill();
+    g.beginPath(); g.ellipse(125, 112, 9, 30, 0.15, 0, Math.PI * 2); g.fill();
   }
-  // Eyes.
+  // Eyes — almond, lid-cut iris, warm off-white (never a white oval).
   for (const s of [-1, 1]) {
     const ex = 80 + s * 17, ey = 80;
-    g.fillStyle = '#ffffff';
-    g.beginPath(); g.ellipse(ex, ey, 8, 6, 0, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#2a1a12';
-    g.beginPath(); g.arc(ex, ey, 3.6, 0, Math.PI * 2); g.fill();
+    g.beginPath();
+    g.moveTo(ex - 8, ey);
+    g.quadraticCurveTo(ex, ey - 5, ex + 8, ey);
+    g.quadraticCurveTo(ex, ey + 5, ex - 8, ey);
+    g.closePath();
+    g.save();
+    g.clip();
+    g.fillStyle = '#ece5d8';
+    g.fillRect(ex - 8, ey - 5, 16, 10);
+    g.fillStyle = '#241505';
+    g.beginPath(); g.arc(ex, ey + 0.8, 3.8, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#5a3a1a';
+    g.beginPath(); g.arc(ex, ey + 0.8, 3.1, 0, Math.PI * 2); g.fill();
     g.fillStyle = '#000';
-    g.beginPath(); g.arc(ex, ey, 1.8, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(ex, ey + 0.8, 1.9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ex - 1.5, ey - 0.8, 1, 0, Math.PI * 2); g.fill();
+    g.restore();
+    // Lash line + crease.
+    g.strokeStyle = '#17110c';
+    g.lineWidth = 2.2;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ex - 8, ey - 0.5);
+    g.quadraticCurveTo(ex, ey - 5, ex + 8, ey - 0.5);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.15)';
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(ex - 7, ey - 7);
+    g.quadraticCurveTo(ex, ey - 10, ex + 7, ey - 7);
+    g.stroke();
+    // Tapered brow, thick inner, pointed outer.
+    const bx = [ex - 9, ex - 4, ex, ex + 4, ex + 9];
+    const by = [ey - 11, ey - 13.5, ey - 15, ey - 13, ey - 10.5];
+    const bw = [3, 2.4, 1.8, 1.2];
     g.strokeStyle = cssHex(def.hair);
-    g.lineWidth = 3;
-    g.beginPath(); g.moveTo(ex - 9, ey - 11); g.quadraticCurveTo(ex, ey - 15, ex + 9, ey - 10); g.stroke();
+    for (let i = 0; i < 4; i++) {
+      g.lineWidth = bw[i];
+      g.beginPath(); g.moveTo(bx[i], by[i]); g.lineTo(bx[i + 1], by[i + 1]); g.stroke();
+    }
   }
-  // Nose + mouth.
-  g.strokeStyle = 'rgba(0,0,0,0.35)';
-  g.lineWidth = 2;
-  g.beginPath(); g.moveTo(80, 86); g.lineTo(78, 98); g.lineTo(82, 100); g.stroke();
+  // Nose — soft highlight + tip shadow + nostrils, no hard line.
+  g.fillStyle = 'rgba(255,255,255,0.12)';
+  g.beginPath(); g.ellipse(80, 92, 2, 5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.beginPath(); g.ellipse(80, 99, 4, 2, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.30)';
+  g.beginPath(); g.ellipse(77, 99, 1.2, 0.9, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(83, 99, 1.2, 0.9, 0, 0, Math.PI * 2); g.fill();
+  // Mouth.
   if (female) {
+    g.fillStyle = '#b8355f';
+    g.beginPath();
+    g.moveTo(72, 114);
+    g.quadraticCurveTo(76, 110, 80, 112.5);
+    g.quadraticCurveTo(84, 110, 88, 114);
+    g.quadraticCurveTo(80, 116, 72, 114);
+    g.closePath(); g.fill();
     g.fillStyle = '#e85f8a';
-    g.beginPath(); g.ellipse(80, 114, 9, 4.5, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(80, 116.5, 8, 3.2, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)';
+    g.beginPath(); g.ellipse(80, 115.5, 4, 1.3, 0, 0, Math.PI * 2); g.fill();
   } else {
-    g.strokeStyle = '#7a2a20';
-    g.lineWidth = 2.5;
+    g.strokeStyle = 'rgba(96,42,32,0.8)';
+    g.lineWidth = 2.2;
+    g.lineCap = 'round';
     g.beginPath(); g.moveTo(72, 114); g.quadraticCurveTo(80, 116, 88, 114); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.beginPath(); g.ellipse(80, 117, 6, 1.6, 0, 0, Math.PI * 2); g.fill();
   }
   return c.toDataURL('image/png');
 }
@@ -442,7 +709,15 @@ function buildCharacter(def) {
   // is what made the player read as a cartoon/robot.
   // The face plate hugs the sphere on a curved front segment, so the
   // face reads from the front and the head reads round from every side.
-  const faceMat = new THREE.MeshStandardMaterial({ map: faceTexture(def), roughness: 0.7 });
+  // ROUND 3: three pre-painted expressions (research: face-texture swap).
+  // The map swaps with the action in update() — 0 new meshes, 0 new
+  // draw calls, ~3 MB of 512px textures for the one built player.
+  const faceTextures = {
+    neutral: faceTexture(def, 'neutral'),
+    stern: faceTexture(def, 'stern'),
+    smile: faceTexture(def, 'smile'),
+  };
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTextures.neutral, roughness: 0.6 });
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skin);
   head.scale.y = 1.12;
   head.castShadow = true;
@@ -470,8 +745,11 @@ function buildCharacter(def) {
     new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM);
   hairCap.scale.y = 1.12;
   hairCap.position.set(0, 0.14, 0);
+  hairCap.castShadow = true; // ROUND 3 (shadows): the hairline silhouette casts
   headPivot.add(hairCap);
-  const hairBack = at(box(0.34, def.name === 'sara' ? 0.58 : 0.32, 0.09, hairM, 1), 0, def.name === 'sara' ? 0.0 : 0.12, -0.16);
+  // ROUND 3: the back-hair box used to poke 6-16 mm above the skull
+  // silhouette (Sara's top was the tallest point of the whole character).
+  const hairBack = at(box(0.34, def.name === 'sara' ? 0.58 : 0.32, 0.09, hairM, 1), 0, def.name === 'sara' ? -0.02 : 0.10, -0.16);
   headPivot.add(hairBack);
   // Side strands frame the face (both characters) — hair that reads as
   // hair from the front, not just a cap from above.
@@ -546,7 +824,8 @@ function buildCharacter(def) {
     group,
     parts: {
       torsoPivot, headPivot, legs, arms, ponytail, phone, blob,
-      jacketMat: jacket, pantsMat: pants,
+      jacketMat: jacket, pantsMat: pants, trimMat: jacketTrim,
+      faceMat, faceTextures,
     },
   };
 }
@@ -584,6 +863,7 @@ export function createPlayer(scene, options = {}) {
   const state = {
     action: 'idle',
     actionTime: 0,
+    expr: 'neutral', // current face expression (neutral/stern/smile)
     walkPhase: 0,
     vy: 0,
     py: 0, // jump height above ground
@@ -630,9 +910,18 @@ export function createPlayer(scene, options = {}) {
   }
 
   // Change clothes: swap the jacket colour (shop "New Outfit", 300 coins).
+  // ROUND 3 (clothes buying, owner #12): the outfit must VISIBLY change
+  // the character, not just a variable. The jacket material is shared by
+  // the torso + both arms (13 meshes), so the whole jacket changes; the
+  // trim (collar, zipper, pockets, pads, cuffs) follows as a darker shade
+  // of the same colour, so the bought outfit reads as one designed outfit
+  // instead of a gold jacket with the old trim. The shirt stays the
+  // character's own (Sara keeps her pink top). Verified in the harness:
+  // jacket 0x0d0d12 -> 0xffd27a on buy, trim follows.
   function setOutfit(color) {
     const c = new THREE.Color(color);
     parts.jacketMat.color.copy(c);
+    parts.trimMat.color.copy(c).multiplyScalar(0.42);
     state.outfitColor = c.getHex();
     return state.outfitColor;
   }
@@ -668,6 +957,17 @@ export function createPlayer(scene, options = {}) {
       state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
     }
     if (input.jump) playAction('jump');
+
+    // ROUND 3 — face expression: punch/push/aim read determined (stern),
+    // eat/change read pleased (smile); everything else neutral. The swap
+    // is one material.map assignment between pre-painted textures.
+    const wantExpr = (state.action === 'punch' || state.action === 'push' || state.action === 'aim')
+      ? 'stern' : ((state.action === 'eat' || state.action === 'change') ? 'smile' : 'neutral');
+    if (wantExpr !== state.expr) {
+      state.expr = wantExpr;
+      parts.faceMat.map = parts.faceTextures[wantExpr];
+      parts.faceMat.needsUpdate = true;
+    }
 
     // --- Movement (world-space direction, Test 1 convention) ---
     // Responsive but not twitchy: speed eases toward its target with a
@@ -734,6 +1034,9 @@ export function createPlayer(scene, options = {}) {
         // HD: torso bob + head look while walking/running.
         p.torsoPivot.position.y = 0.92 + Math.abs(c) * 0.02;
         p.headPivot.rotation.y = Math.sin(state.walkPhase * 0.5) * 0.08;
+        // ROUND 3: cheap hair sway (research: hair caps + sway, NO strand
+        // sim) — the ponytail swings side to side as well as fore-aft.
+        if (p.ponytail) p.ponytail.rotation.z = Math.sin(state.walkPhase * 0.5) * 0.10;
         if (p.ponytail) p.ponytail.rotation.x = s * 0.25;
         break;
       }
@@ -870,6 +1173,11 @@ export function createPlayer(scene, options = {}) {
       default: { // idle — gentle breathing + slight arm sway
         const b = Math.sin(t * 2) * 0.02;
         p.torsoPivot.rotation.x = b;
+        // ROUND 3: a slow glance around while idle, so the face is alive
+        // at rest and the eyes (painted looking at the viewer) meet the
+        // camera as the head turns. No new geometry — headPivot only.
+        p.headPivot.rotation.y = Math.sin(t * 0.5) * 0.14;
+        if (p.ponytail) p.ponytail.rotation.x = Math.sin(t * 1.2) * 0.05;
         p.arms.L.shoulder.rotation.x = b * 2;
         p.arms.R.shoulder.rotation.x = -b * 2;
         p.arms.L.elbow.rotation.x = -0.15;

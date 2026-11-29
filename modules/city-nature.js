@@ -16,6 +16,23 @@
  * cloud bank, sea foam + 2 distant boats, and more district props
  * (planters, bins, bollards, crates, village garden beds).
  *
+ * Round 3 (29 Nov 2026, owner: design MORE CAREFULLY, highest quality,
+ *   size cap lifted, smoothness #1): a careful-design pass on trees +
+ *   street props, texture/material + shape-variation work first, zero
+ *   new geometry. Every street/village tree gets its own lean, canopy
+ *   squash/stretch, second-canopy size/offset and trunk oval; canopies
+ *   now pick from FIVE greens (two new leaf materials: yellow-green +
+ *   deep teal-green); palm fronds get their own length + droop;
+ *   shrubs/planter/garden shrubs vary individually — so no two trees in
+ *   a row are clones. Cost: ZERO new tris (same geometries, new
+ *   transforms), +1 net draw call for this file (two new leaf materials,
+ *   offset by de-duplicating the cart umbrella, which was identical to
+ *   the beach umbrella material) — more than repaid by the roads file's
+ *   -2, so the two files together are -1 draw call. No collider, position, return-contract or
+ *   lamp-light change; nothing moves onto a road/crossing/path or into
+ *   the spawn sightline. Nothing here runs per frame, so no smoothness
+ *   risk.
+ *
  * Owns: palms, street trees, village trees, shrubs, planters, gardens,
  * skyline ring, beach water (+ umbrellas / loungers), street lamps
  * (76 poles/heads/pools + exactly 4 REAL PointLights), benches, bus
@@ -35,7 +52,7 @@
  *   for things no other worker uses (extra leaf colours, skyline,
  *   bench wood, shelter, cart, umbrella, lounger) — one instance each,
  *   never one per object.
- * - All positions inside ±195, except the skyline ring which sits
+ * - All positions inside ±215, except the skyline ring which sits
  *   deliberately BEYOND the map edge (radius 202–245) as backdrop.
  * - Nothing on a road, crossing, dirt path or the spawn sightline
  *   (spawn (0,-8) looking down the NS avenue to the gantry at z=-52).
@@ -82,9 +99,17 @@ export function buildNature(ctx) {
   /* ---------- Own materials (one instance each, shared) ---------- */
   // Leaf colour variants — ICOSAHEDRONS ONLY (same bucket rule as
   // ctx.mats.treeLeafMat: never mix indexed geometry into these).
+  // ROUND 3: two new greens (yellow-green + deep teal-green) join the
+  // pick, so canopies read in five greens instead of three — still one
+  // bucket per colour. NOTE: M.palmLeafMat must NOT join this pick: its
+  // bucket holds the palm fronds, which are indexed CONES — mixing
+  // non-indexed icosahedrons into it would make mergeGeometries fail
+  // and the whole bucket (fronds + canopies) silently vanish.
   const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85 });
   const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85 });
-  const leafMats = [M.treeLeafMat, leafMat2, leafMat3];
+  const leafMat4 = new THREE.MeshStandardMaterial({ color: 0x6a9a3f, roughness: 0.85 });
+  const leafMat5 = new THREE.MeshStandardMaterial({ color: 0x35794e, roughness: 0.85 });
+  const leafMats = [M.treeLeafMat, leafMat2, leafMat3, leafMat4, leafMat5];
   // Skyline — BOXES ONLY (flat dark silhouette, fog does the work).
   const skyMat = new THREE.MeshStandardMaterial({ color: 0x11131f, roughness: 1 });
   const skyMat2 = new THREE.MeshStandardMaterial({ color: 0x181a28, roughness: 1 });
@@ -93,8 +118,9 @@ export function buildNature(ctx) {
   const shelterMat = new THREE.MeshStandardMaterial({ color: 0x2e2e38, roughness: 0.8 });
   const cartBodyMat = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
   const loungerMat = new THREE.MeshStandardMaterial({ color: 0x2e6f8e, roughness: 0.8 });
-  // Umbrellas — CONES ONLY.
-  const cartUmbrellaMat = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
+  // Umbrellas — CONES ONLY. (ROUND 3: the cart umbrella was an exact
+  // duplicate of umbrellaMatA — same colour, same roughness — so the
+  // carts now use umbrellaMatA directly; one less bucket / draw call.)
   const umbrellaMatA = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
   const umbrellaMatB = new THREE.MeshStandardMaterial({ color: 0x00b8d9, roughness: 0.8 });
   // Fruit piles — BOXES ONLY.
@@ -126,15 +152,27 @@ export function buildNature(ctx) {
   function addStreetTree(x, z) {
     const gs = rand(0.85, 1.0);
     const gry = rand(0, Math.PI * 2);
+    // ROUND 3 — careful trees, no two alike: each tree gets its own
+    // lean (trunk + both canopies lean together about the ground point,
+    // so the canopy stays seated on the trunk), its own canopy
+    // squash/stretch, its own second-canopy size/offset and its own
+    // trunk oval — all inside the old clearance envelope (canopy edge
+    // max 8.2 + 1.7 + lean 0.17 = 10.07 < building face 10.2; the trunk
+    // base never moves, so the trunk collider stays exact).
+    const leanRx = rand(-0.05, 0.05), leanRz = rand(-0.05, 0.05);
+    const cSx = rand(0.85, 1.0), cSy = rand(0.8, 1.25), cSz = rand(0.85, 1.0);
+    const c2s = rand(0.5, 0.72), c2Sy = rand(0.9, 1.2);
+    const c2d = rand(0.45, 0.7); // second-canopy offset toward the road
+    const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
     // Second-canopy offset toward the road (inward).
-    const ix = Math.abs(x) > Math.abs(z) ? -Math.sign(x) * 0.55 : 0;
-    const iz = Math.abs(z) >= Math.abs(x) ? -Math.sign(z) * 0.55 : 0;
-    bucketAdd(M.trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2, 0),
+    const ix = Math.abs(x) > Math.abs(z) ? -Math.sign(x) * c2d : 0;
+    const iz = Math.abs(z) >= Math.abs(x) ? -Math.sign(z) * c2d : 0;
+    bucketAdd(M.trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
       { castShadow: true });
-    bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0),
+    bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMats), streetLeafGeo,
-      place(x, z, gry, gs, ix, 4.3, iz, 0, 0.62, 0.62, 0.62),
+      place(x, z, gry, gs, ix, 4.3, iz, 0, c2s, c2s * c2Sy, c2s, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk — bike stops at the tree
   }
@@ -145,12 +183,13 @@ export function buildNature(ctx) {
   // z = -150 (village EW dirt path runs z -148..-142 — a tree there
   // would overhang the path), z = 0 is not on this grid (junction
   // stays clear).
-  for (let z = -170; z <= 170; z += 20) {
+  // ROUND 3 (owner item 7, MAP BIGGER): NS trees run to ±190 now.
+  for (let z = -190; z <= 190; z += 20) {
     if (Math.abs(z) === 70 || z === 110 || z === -150) continue;
     addStreetTree(-8.2, z);
     addStreetTree(8.2, z);
   }
-  // EW avenue, both sides, full length (x -180..180, step 20).
+  // EW avenue, both sides, full length (x -200..200, step 20).
   // Skipped: x = 0 (centre junction) and |x| < 48 — the downtown tower
   // rows (faces out to |x| 10.2, second row to ~41) occupy the strip
   // beside the EW avenue there, so a tree at (±20/±40, ±8.2) would sit
@@ -160,7 +199,7 @@ export function buildNature(ctx) {
   // there, so an avenue tree canopy would clip a shop face. The
   // bazaar is greened instead by its corner trees + side-street
   // trees below.
-  for (let x = -180; x <= 180; x += 20) {
+  for (let x = -200; x <= 200; x += 20) {
     if (x === 0 || Math.abs(x) < 48) continue;
     if (x >= -170 && x <= -80) continue;
     addStreetTree(x, -8.2);
@@ -189,12 +228,19 @@ export function buildNature(ctx) {
   function addVillageTree(x, z) {
     const gs = rand(0.9, 1.2);
     const gry = rand(0, Math.PI * 2);
-    bucketAdd(M.trunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1, 0),
+    // ROUND 3 — same careful-tree treatment as the avenue trees (own
+    // lean / canopy squash / trunk oval); lean is capped tighter here
+    // so the tallest canopy stays clear of the EW dirt path.
+    const leanRx = rand(-0.04, 0.04), leanRz = rand(-0.04, 0.04);
+    const cSx = rand(0.85, 1.0), cSy = rand(0.8, 1.25), cSz = rand(0.85, 1.0);
+    const c2s = rand(0.5, 0.7);
+    const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
+    bucketAdd(M.trunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
       { castShadow: true });
-    bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.2, 0),
+    bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.2, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMats), villageLeafGeo,
-      place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, 0.6, 0.6, 0.6),
+      place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, c2s, c2s * rand(0.9, 1.2), c2s, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk
   }
@@ -220,9 +266,12 @@ export function buildNature(ctx) {
       { castShadow: true });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
+      // ROUND 3 — no two fronds alike: own length + droop per frond.
+      const fs = rand(0.9, 1.15);
+      const tilt = rand(0.95, 1.25);
       bucketAdd(M.palmLeafMat, palmFrondGeo,
         xform(x + Math.cos(a) * 0.9 * s, 4.6 * s, z + Math.sin(a) * 0.9 * s,
-          0, 1, 1, 1, Math.sin(a) * 1.1, -Math.cos(a) * 1.1),
+          0, fs, fs, fs, Math.sin(a) * tilt, -Math.cos(a) * tilt),
         { castShadow: true });
     }
     addCollider(x, z, 0.4, 0.4); // palm trunk
@@ -240,15 +289,22 @@ export function buildNature(ctx) {
 
   /* ---------- Shrubs, planters, gardens (foreground layer) ---------- */
   function addShrub(x, z, s = 1) {
+    // ROUND 3 — shrubs are squashed/stretched individually (own height
+    // + footprint); the centre sits at 0.87*sy so the base stays sunk
+    // just under the ground, never floating.
+    const sx = s * rand(0.85, 1.15), sy = s * rand(0.6, 0.9), sz = s * rand(0.85, 1.15);
     bucketAdd(pick(leafMats), shrubGeo,
-      xform(x, 0.65 * s, z, rand(0, Math.PI * 2), s, s * 0.75, s),
+      xform(x, 0.87 * sy, z, rand(0, Math.PI * 2), sx, sy, sz),
       { castShadow: true });
   }
   function addPlanter(x, z) {
     // Concrete box (curbMat — boxes only, shared with the curbs) + shrub.
     bucketAdd(M.curbMat, boxGeo, xform(x, 0.35, z, 0, 2.2, 0.7, 1.2),
       { castShadow: true });
-    bucketAdd(pick(leafMats), shrubGeo, xform(x, 1.2, z, 0, 1, 0.75, 1),
+    // ROUND 3: the planter shrub varies like the standalone shrubs; its
+    // base stays inside the concrete box (0..0.7) at every scale.
+    const psy = rand(0.65, 0.9);
+    bucketAdd(pick(leafMats), shrubGeo, xform(x, 1.2, z, 0, rand(0.85, 1.1), psy, rand(0.85, 1.1)),
       { castShadow: true });
     addCollider(x, z, 1.1, 0.6); // concrete planter box
   }
@@ -279,10 +335,13 @@ export function buildNature(ctx) {
     // Village garden bed: low concrete rim + a shrub at each end.
     bucketAdd(M.curbMat, boxGeo, xform(x, 0.2, z, 0, 2.4, 0.4, 1.4),
       { castShadow: true });
-    bucketAdd(pick(leafMats), shrubGeo, xform(x - 0.7, 0.8, z, 0, 1, 0.75, 1),
-      { castShadow: true });
-    bucketAdd(pick(leafMats), shrubGeo, xform(x + 0.7, 0.8, z, 0, 1, 0.75, 1),
-      { castShadow: true });
+    // ROUND 3: bed shrubs vary (own height/footprint); bases stay
+    // inside the rim (rim top 0.4) at every scale.
+    for (const s of [-0.7, 0.7]) {
+      const gsy = rand(0.6, 0.85);
+      bucketAdd(pick(leafMats), shrubGeo, xform(x + s, 0.8, z, 0, rand(0.85, 1.1), gsy, rand(0.85, 1.1)),
+        { castShadow: true });
+    }
     addCollider(x, z, 1.2, 0.7);
   }
   // Mall front planters, whole front (z -11.5, clear of the entrance
@@ -325,8 +384,10 @@ export function buildNature(ctx) {
 
   /* ---------- Skyline ring (background layer — beyond the edge) ----------
      14 tall towers (radius 215–245, heights 30–68) + 8 nearer mid
-     towers (radius 202–214, heights 15–30) for depth: the city reads
-     as continuing, not ending at a void. Flat dark colour, fog works. */
+     towers (radius 222–234, heights 15–30) for depth: the city reads
+     as continuing, not ending at a void. Flat dark colour, fog works.
+     (ROUND 3: mid ring moved 202–214 -> 222–234 with the ±215 edge, so
+     it stays behind the boundary row along the avenues.) */
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
     const r = rand(215, 245);
@@ -337,7 +398,7 @@ export function buildNature(ctx) {
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
-    const r = rand(202, 214);
+    const r = rand(222, 234);
     const h = rand(15, 30);
     const w = rand(12, 22);
     bucketAdd(skyMat2, boxGeo,
@@ -494,7 +555,7 @@ export function buildNature(ctx) {
         place(x, z, rotY, 1, wx, 0.22, wz, 0, 1, 1, 1, 0, Math.PI / 2));
     }
     bucketAdd(M.poleMat, cartPoleGeo, place(x, z, rotY, 1, 0, 1.9, 0));
-    bucketAdd(cartUmbrellaMat, cartUmbrellaGeo, place(x, z, rotY, 1, 0, 2.9, 0),
+    bucketAdd(umbrellaMatA, cartUmbrellaGeo, place(x, z, rotY, 1, 0, 2.9, 0),
       { castShadow: true });
     for (let i = 0; i < 3; i++) {
       bucketAdd(cartFruitMats[i], boxGeo,
@@ -514,12 +575,13 @@ export function buildNature(ctx) {
   addSignpost(-58, 108, 0.3);  // beach boardwalk west end
   addSignpost(6.5, -102, 0);   // village path entrance
 
-  /* ---------- Street lamps: 76 total, 4 REAL lights ----------
-     NS avenue x = ±5.4, z -190..190 step 20 (40 lamps);
-     EW avenue z = ±5.4, x -180..180 step 20, x ≠ 0 (36 lamps).
+  /* ---------- Street lamps: 84 total, 4 REAL lights ----------
+     NS avenue x = ±5.4, z -210..210 step 20 (44 lamps);
+     EW avenue z = ±5.4, x -200..200 step 20, x ≠ 0 (40 lamps).
+     (ROUND 3: extended with the ±215 edge.)
      The 4 real PointLights sit on the downtown street, alternating
      sides, z -50..50 — every other lamp is pole + head + light-pool
-     disc only (76 real lights would kill FPS). */
+     disc only (84 real lights would kill FPS). */
   const realLights = new Set(['-5.4,-50', '5.4,-10', '-5.4,10', '5.4,50']);
   function addLamp(x, z) {
     bucketAdd(M.lampPoleMat, M.lampPoleGeo, xform(x, 2.6, z), { castShadow: true });
@@ -533,11 +595,11 @@ export function buildNature(ctx) {
       ctx.lampLights.push(pl);
     }
   }
-  for (let z = -190; z <= 190; z += 20) {
+  for (let z = -210; z <= 210; z += 20) {
     addLamp(-5.4, z);
     addLamp(5.4, z);
   }
-  for (let x = -180; x <= 180; x += 20) {
+  for (let x = -200; x <= 200; x += 20) {
     if (x === 0) continue; // centre junction — NS lamps cover it
     addLamp(x, -5.4);
     addLamp(x, 5.4);

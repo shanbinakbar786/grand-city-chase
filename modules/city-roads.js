@@ -63,14 +63,14 @@
  *
  * ROUND 2 (29 Nov 2026, owner playtest fix — MAP BOUNDARY BUG, top
  * priority): driving forward, the map ENDED — the ground plane was only
- * 460x460 (+/-230), just 35 m past the +/-195 clamp, and beyond it there
+ * 460x460 (+/-230), just 15 m past the +/-215 clamp, and beyond it there
  * was nothing but the flat scene background colour (white/black void).
  *   1. EXTENDED GROUND: one big 1600x1600 plane at y=-0.05 (muted
  *      grass/urban green-grey) under everything, so ground exists to
  *      +/-800 and fog-fades to the horizon from any edge, any angle.
  *      The 460x460 base + district pads stay as-is on top of it.
- *   2. BOUNDARY RING at +/-195: continuous low building frontage
- *      (facadeMats + parapet caps, inner face exactly at 195, 195..201)
+ *   2. BOUNDARY RING at +/-215: continuous low building frontage
+ *      (facadeMats + parapet caps, inner face exactly at 215, 215..221)
  *      along the north, east and west sides, so the edge reads as the
  *      city continuing (frontage -> skyline ring -> hills). Gaps ONLY
  *      where the two avenues meet the edge; every avenue end gets a
@@ -93,12 +93,29 @@
  *   Tri delta for round 2: ~2,200 (budget +3,000) — the ground
  *   extension is 1 big plane (2 tris), the rest is merged boxes.
  *
+ * ROUND 3 (29 Nov 2026, owner: design MORE CAREFULLY, highest quality,
+ *   size cap lifted, smoothness #1): a careful-design pass, texture /
+ *   material work first, minimal geometry second. Roads: real worn
+ *   asphalt (wheel-track bands, repair patches, cracks, oil stains in
+ *   the road texture, now 1024x1024), per-slab sidewalk tones + cracks
+ *   (512x512), mottled canvas textures on every ground pad / dirt path /
+ *   boardwalk (planks) / base + far ground instead of flat colours, and
+ *   wider/brighter geometry markings (edge 0.45, centre 0.42, crosswalk
+ *   stripes 0.85, stop lines 0.8) that read at phone size. Cost: ZERO
+ *   new tris (same boxes, new sizes), ZERO new draw calls — the old
+ *   0xbbbbbb stripe bucket and 0xdddddd bay-line bucket are merged into
+ *   the white marking bucket (-2 draw calls). No collider, position,
+ *   return-contract or traffic-light change. Textures are painted once
+ *   at load (no per-frame work, no smoothness risk); higher resolution
+ *   costs a few MB of texture memory only, which the lifted size cap
+ *   allows.
+ *
  * Rules kept: STATIC geometry only in buckets; one material per bucket;
  * shared ctx.mats materials wherever another worker also uses them
  * (poleMat, curbMat); own materials only for roads-only things (road /
  * sidewalk textures + materials, crosswalk stripes, bay lines, marking
  * strips, sign red/white, light head, one-way plate). All positions
- * inside +/-195. Nothing above ground level stands on a road, a
+ * inside +/-215. Nothing above ground level stands on a road, a
  * crossing, a dirt path, or the downtown spawn sightline (x ~ 0,
  * z -8..-52).
  *
@@ -117,18 +134,21 @@ export const ROAD_CENTRE_FILL = '#ffd21f';
 export const SIDEWALK_BASE_FILL = '#8a8a92';
 
 /**
- * Own lighter road texture (512x512 tile, same layout as the shared
- * roadTexture but lighter + bigger/brighter markings). One texture is
- * painted; each road clones it and sets its own repeat.
+ * Own lighter road texture (ROUND 3: 1024x1024 — the size cap is lifted,
+ * and the road is the surface the player stares at most, so it gets the
+ * sharpest canvas; all drawing stays in 512-space under a 2x scale, so
+ * every marking coordinate is unchanged). One texture is painted; each
+ * road clones it and sets its own repeat.
  */
 export function makeRoadTexture(THREE) {
   const c = document.createElement('canvas');
-  c.width = 512; c.height = 512;
+  c.width = 1024; c.height = 1024;
   const g = c.getContext('2d');
+  g.scale(2, 2); // draw in 512-space; the canvas stores it at 1024
   g.fillStyle = ROAD_BASE_FILL; g.fillRect(0, 0, 512, 512);
   // Light asphalt noise (faint light speckle + a little dark grain —
   // NO big dark patches, so the tile never averages to black).
-  for (let i = 0; i < 1800; i++) {
+  for (let i = 0; i < 3200; i++) {
     g.fillStyle = Math.random() < 0.6 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
     g.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
   }
@@ -136,6 +156,46 @@ export function makeRoadTexture(THREE) {
     g.fillStyle = 'rgba(255,255,255,0.05)';
     g.beginPath();
     g.ellipse(Math.random() * 512, Math.random() * 512, 30 + Math.random() * 50, 14 + Math.random() * 22, Math.random() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  // ROUND 3 — careful road surface: wheel-track wear (tyres polish and
+  // darken two bands per lane), repair patches, hairline cracks, oil
+  // stains. Canvas x maps across the 10 m road (centre 256); lane
+  // centres sit at +/-2.5 m (+/-128 px), tyres at lane centre +/-0.8 m
+  // (+/-41 px). Drawn BEFORE the lines below, so the painted markings
+  // stay on top of the wear, as on a real repainted road.
+  for (const tx of [87, 169, 343, 425]) { // tyre bands
+    g.fillStyle = 'rgba(0,0,0,0.07)';
+    g.fillRect(tx - 13, 0, 26, 512);
+    g.fillStyle = 'rgba(0,0,0,0.05)';
+    g.fillRect(tx - 6, 0, 12, 512);
+  }
+  // Repair patches: one darker + one lighter asphalt patch, tar seam.
+  g.fillStyle = '#4e4e58'; g.fillRect(60, 300, 150, 90);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+  g.strokeRect(60, 300, 150, 90);
+  g.fillStyle = '#5e5e68'; g.fillRect(330, 80, 120, 70);
+  g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 2;
+  g.strokeRect(330, 80, 120, 70);
+  // Hairline cracks: jagged dark polylines, one per lane.
+  function crack(x0, y0, steps, dx, dy) {
+    g.strokeStyle = 'rgba(0,0,0,0.30)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x0, y0);
+    let x = x0, y = y0;
+    for (let i = 0; i < steps; i++) {
+      x += dx + (Math.random() * 16 - 8);
+      y += dy;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  crack(120, 40, 6, 4, 24);
+  crack(400, 300, 6, -5, 26);
+  // Oil stains: small dark ellipses near the lane centres.
+  for (const [ox, oy, orx, ory] of [[384, 200, 18, 10], [128, 420, 14, 8]]) {
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    g.beginPath();
+    g.ellipse(ox, oy, orx, ory, 0, 0, Math.PI * 2);
     g.fill();
   }
   // Edge lines: thick bright white (was 7 px #c8c8c8).
@@ -160,18 +220,114 @@ export function makeRoadTexture(THREE) {
   return t;
 }
 
-/** Own lighter sidewalk texture (256x256): light concrete + joints. */
+/** Own lighter sidewalk texture (ROUND 3: 512x512, drawn in 256-space under a 2x scale): light concrete + joints. */
 export function makeSidewalkTexture(THREE) {
   const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
+  c.width = 512; c.height = 512;
   const g = c.getContext('2d');
+  g.scale(2, 2);
   g.fillStyle = SIDEWALK_BASE_FILL; g.fillRect(0, 0, 256, 256);
+  // ROUND 3 — careful pavement: every slab its own slight tone, so the
+  // pavement reads as laid slabs, not one flat sheet.
+  for (let cy = 0; cy < 4; cy++) {
+    for (let cx = 0; cx < 4; cx++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+      g.fillRect(cx * 64, cy * 64, 64, 64);
+    }
+  }
   g.fillStyle = 'rgba(0,0,0,0.25)';
   for (let y = 0; y <= 256; y += 64) g.fillRect(0, y, 256, 2);
   for (let x = 0; x <= 256; x += 64) g.fillRect(x, 0, 2, 256);
   for (let i = 0; i < 300; i++) {
     g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.15)';
     g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  // ROUND 3 — hairline cracks across slabs + a few stains.
+  g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1.5;
+  g.beginPath(); g.moveTo(30, 20); g.lineTo(44, 70); g.lineTo(38, 120); g.lineTo(52, 180); g.stroke();
+  g.beginPath(); g.moveTo(200, 150); g.lineTo(190, 200); g.lineTo(205, 250); g.stroke();
+  for (const [sx, sy, sr] of [[90, 200, 12], [180, 60, 9]]) {
+    g.fillStyle = 'rgba(0,0,0,0.08)';
+    g.beginPath(); g.ellipse(sx, sy, sr, sr * 0.6, 0, 0, Math.PI * 2); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/**
+ * ROUND 3 — mottled ground texture for the district pads / dirt paths /
+ * boardwalk / base + far ground (one shared painter, per-kind detail).
+ * kind: 'sand' | 'grass' | 'earth' | 'lot' | 'dirt' | 'boardwalk' |
+ * 'base' | 'far'. `horizontal` turns along-path bands sideways (EW dirt
+ * paths, whose canvas x runs along the path). The base colour is baked
+ * into the canvas, so a material using it keeps the default white
+ * colour — setting colour AND map would darken it twice. 256x256.
+ */
+export function makePadTexture(THREE, base, kind, horizontal = false, size = 256) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const g = c.getContext('2d');
+  if (size !== 256) g.scale(size / 256, size / 256); // draw in 256-space
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  // Large soft blotches: slightly lighter/darker patches of the same
+  // ground, so it reads as real earth / grass / sand, not a flat sheet.
+  const tones = {
+    sand: ['#b59a6a', '#cdb287', '#a8895c'],
+    grass: ['#243320', '#35492c', '#3d5230'],
+    earth: ['#1d1610', '#2e241a', '#33291d'],
+    lot: ['#20202a', '#14141c', '#232330'],
+    dirt: ['#5d4527', '#7a5e3a', '#54401f'],
+    boardwalk: ['#7a5e3a', '#9a7a52', '#86684a'],
+    base: ['#14141e', '#1c1c26', '#101018'],
+    far: ['#46543f', '#35402f', '#4a5240'],
+  }[kind] || [];
+  for (let i = 0; i < 14; i++) {
+    g.fillStyle = tones[i % tones.length];
+    g.globalAlpha = 0.10 + Math.random() * 0.08;
+    g.beginPath();
+    g.ellipse(Math.random() * 256, Math.random() * 256,
+      24 + Math.random() * 46, 14 + Math.random() * 26, Math.random() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < 400; i++) { // speckle
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.10)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  // Along-path bands: vertical in canvas by default (NS paths / the
+  // bazaar street run along the canvas vertical), horizontal for EW paths.
+  function vBand(x, w, style) { // vertical band (along the path)
+    if (horizontal) { g.fillStyle = style; g.fillRect(0, x, 256, w); }
+    else { g.fillStyle = style; g.fillRect(x, 0, w, 256); }
+  }
+  if (kind === 'earth') {
+    // Worn path down the middle of the bazaar pad, ruts either side.
+    vBand(108, 40, 'rgba(255,255,255,0.05)');
+    vBand(104, 8, 'rgba(0,0,0,0.12)');
+    vBand(144, 8, 'rgba(0,0,0,0.12)');
+  }
+  if (kind === 'dirt') {
+    // Twin ruts along the dirt path + a lighter worn centre.
+    vBand(84, 10, 'rgba(0,0,0,0.12)');
+    vBand(162, 10, 'rgba(0,0,0,0.12)');
+    vBand(118, 20, 'rgba(255,255,255,0.05)');
+  }
+  if (kind === 'boardwalk') {
+    // Planks run along the boardwalk (canvas horizontal): 8 rows, each
+    // its own tone, dark seams between rows, staggered end joints.
+    for (let r = 0; r < 8; r++) {
+      const y = r * 32;
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.07)';
+      g.fillRect(0, y, 256, 32);
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(0, y, 256, 2);
+      const jx = (r * 97) % 256; // staggered joint
+      g.fillRect(jx, y, 2, 32);
+      g.fillRect((jx + 128) % 256, y, 2, 32);
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
@@ -248,9 +404,13 @@ export function buildRoads(ctx) {
   /* Ground base + district ground pads (individual meshes, as before:  */
   /* each pad has its own colour/texture so they cannot share a bucket) */
   /* ------------------------------------------------------------------ */
+  // ROUND 3: the dark base is no longer a flat sheet — a very subtle
+  // mottled texture, so the ground under the city reads as real land.
+  const baseGroundTex = makePadTexture(THREE, '#181822', 'base');
+  baseGroundTex.repeat.set(24, 24);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(460, 460),
-    new THREE.MeshStandardMaterial({ color: 0x181822, roughness: 0.95 })
+    new THREE.MeshStandardMaterial({ map: baseGroundTex, roughness: 0.95 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
@@ -262,19 +422,35 @@ export function buildRoads(ctx) {
   // there is ground under the horizon instead of void. Muted
   // grass/urban colour; the day fog (density ~0.0045) washes it to the
   // horizon long before its edge at +/-800 is ever visible.
+  // ROUND 3: mottled field tones (same muted family) so the outskirts
+  // read as real fields, not a flat green sheet.
+  const farGroundTex = makePadTexture(THREE, '#3d4a38', 'far');
+  farGroundTex.repeat.set(28, 28);
   const farGround = new THREE.Mesh(
     new THREE.PlaneGeometry(EXTENDED_GROUND_SIZE, EXTENDED_GROUND_SIZE),
-    new THREE.MeshStandardMaterial({ color: 0x3d4a38, roughness: 1.0 })
+    new THREE.MeshStandardMaterial({ map: farGroundTex, roughness: 1.0 })
   );
   farGround.rotation.x = -Math.PI / 2;
   farGround.position.y = -0.05;
   farGround.receiveShadow = true;
   group.add(farGround);
 
-  function groundPad(x, z, w, d, color, y = 0.01) {
+  // texKind: optional makePadTexture kind ('sand'/'grass'/...); the base
+  // colour is baked into the texture, so a textured pad uses the default
+  // white material colour. repX/repZ tile the texture across the pad;
+  // horizontal turns along-path bands sideways (EW dirt paths).
+  function groundPad(x, z, w, d, color, y = 0.01, texKind = null, repX = 1, repZ = 1, horizontal = false) {
+    let mat;
+    if (texKind) {
+      const t = makePadTexture(THREE, '#' + color.toString(16).padStart(6, '0'), texKind, horizontal);
+      t.repeat.set(repX, repZ);
+      mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 });
+    } else {
+      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
+    }
     const p = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      new THREE.MeshStandardMaterial({ color, roughness: 0.95 })
+      mat
     );
     p.rotation.x = -Math.PI / 2;
     p.position.set(x, y, z);
@@ -282,10 +458,10 @@ export function buildRoads(ctx) {
     group.add(p);
     return p;
   }
-  groundPad(0, 145, 200, 90, 0xc2a878, 0.012);   // beach sand (z 100..190)
-  groundPad(0, -145, 190, 90, 0x2c3a24, 0.012);  // village grass (z -190..-100)
-  groundPad(-125, 0, 90, 80, 0x241d18, 0.012);   // bazaar packed earth
-  groundPad(130, 28, 110, 46, 0x181820, 0.012);  // mall parking lot
+  groundPad(0, 155, 200, 110, 0xc2a878, 0.012, 'sand', 6, 3);   // beach sand (z 100..210)
+  groundPad(0, -155, 190, 110, 0x2c3a24, 0.012, 'grass', 6, 3);  // village grass (z -210..-100)
+  groundPad(-125, 0, 90, 80, 0x241d18, 0.012, 'earth', 3, 3);   // bazaar packed earth
+  groundPad(130, 28, 110, 46, 0x181820, 0.012, 'lot', 4, 2);  // mall parking lot
 
   /* ------------------------------------------------------------------ */
   /* Roads (one connected network). Each road gets its own material     */
@@ -310,9 +486,9 @@ export function buildRoads(ctx) {
     group.add(road);
     return road;
   }
-  addRoad(0, 0, 10, 400, true, 0.02);     // NS avenue (x=0, z -200..200)
-  addRoad(0, 0, 10, 400, false, 0.022);   // EW avenue (z=0, x -200..200)
-  addRoad(0, -100, 8, 400, false, 0.021); // northern ring road (z=-100, village approach)
+  addRoad(0, 0, 10, 440, true, 0.02);     // NS avenue (x=0, z -220..220)
+  addRoad(0, 0, 10, 440, false, 0.022);   // EW avenue (z=0, x -220..220)
+  addRoad(0, -100, 8, 440, false, 0.021); // northern ring road (z=-100, village approach)
   addRoad(130, 0, 10, 60, true, 0.021);   // mall link road (x=130, z -30..30)
   addRoad(-125, 0, 8, 60, true, 0.021);   // bazaar side street (x=-125, z -30..30)
 
@@ -342,32 +518,34 @@ export function buildRoads(ctx) {
       if (end > start) {
         const len = end - start, mid = (start + end) / 2;
         for (const s of [-1, 1]) {
-          if (vertical) hStrip(mat, fixed + s * halfOffset, mid, 0.3, len, true);
-          else hStrip(mat, mid, fixed + s * halfOffset, 0.3, len, false);
+          if (vertical) hStrip(mat, fixed + s * halfOffset, mid, 0.42, len, true);
+          else hStrip(mat, mid, fixed + s * halfOffset, 0.42, len, false);
         }
       }
       start = j === to ? to : j + 7;
     }
   }
   // NS avenue (10 m): edges +/-4.63, centre +/-0.20; junctions z=0,+/-100.
-  hStrip(markWhiteMat, -4.63, 0, 0.35, 390, true);
-  hStrip(markWhiteMat, 4.63, 0, 0.35, 390, true);
-  centreStrips(markYellowMat, 0, 0.20, true, -195, 195, [-100, 0, 100]);
+  // ROUND 3: strips are wider (edge 0.45, centre 0.42) so the markings
+  // read at phone size and driving distance — same boxes, same tri count.
+  hStrip(markWhiteMat, -4.63, 0, 0.45, 430, true);
+  hStrip(markWhiteMat, 4.63, 0, 0.45, 430, true);
+  centreStrips(markYellowMat, 0, 0.20, true, -215, 215, [-100, 0, 100]);
   // EW avenue (10 m): edges +/-4.63, centre +/-0.20; junctions x=0,+/-100.
-  hStrip(markWhiteMat, 0, -4.63, 0.35, 390, false);
-  hStrip(markWhiteMat, 0, 4.63, 0.35, 390, false);
-  centreStrips(markYellowMat, 0, 0.20, false, -195, 195, [-100, 0, 100]);
+  hStrip(markWhiteMat, 0, -4.63, 0.45, 430, false);
+  hStrip(markWhiteMat, 0, 4.63, 0.45, 430, false);
+  centreStrips(markYellowMat, 0, 0.20, false, -215, 215, [-100, 0, 100]);
   // Northern ring road (8 m): edges +/-3.70, centre +/-0.16; junction x=0.
-  hStrip(markWhiteMat, 0, -103.7, 0.35, 390, false);
-  hStrip(markWhiteMat, 0, -96.3, 0.35, 390, false);
-  centreStrips(markYellowMat, -100, 0.16, false, -195, 195, [0]);
+  hStrip(markWhiteMat, 0, -103.7, 0.45, 430, false);
+  hStrip(markWhiteMat, 0, -96.3, 0.45, 430, false);
+  centreStrips(markYellowMat, -100, 0.16, false, -215, 215, [0]);
   // Mall link road (10 m, x=130): edges + centre, no junctions.
-  hStrip(markWhiteMat, 125.37, 0, 0.35, 56, true);
-  hStrip(markWhiteMat, 134.63, 0, 0.35, 56, true);
+  hStrip(markWhiteMat, 125.37, 0, 0.45, 56, true);
+  hStrip(markWhiteMat, 134.63, 0, 0.45, 56, true);
   centreStrips(markYellowMat, 130, 0.20, true, -28, 28, []);
   // Bazaar side street (8 m, x=-125): edges + centre, no junctions.
-  hStrip(markWhiteMat, -128.7, 0, 0.35, 56, true);
-  hStrip(markWhiteMat, -121.3, 0, 0.35, 56, true);
+  hStrip(markWhiteMat, -128.7, 0, 0.45, 56, true);
+  hStrip(markWhiteMat, -121.3, 0, 0.45, 56, true);
   centreStrips(markYellowMat, -125, 0.16, true, -28, 28, []);
 
   /* ------------------------------------------------------------------ */
@@ -389,50 +567,52 @@ export function buildRoads(ctx) {
   }
   // NS avenue sidewalks + curbs (x=+/-6.5 / +/-5.1, full length; the EW
   // avenue and ring road surfaces cover the crossing patches).
-  addSidewalkRun(-6.5, 0, 400, true); addSidewalkRun(6.5, 0, 400, true);
+  addSidewalkRun(-6.5, 0, 440, true); addSidewalkRun(6.5, 0, 440, true);
   for (const sx of [-5.1, 5.1]) {
-    for (const [cz, len] of [[-150, 90], [-50, 90], [50, 90], [150, 90]]) {
+    for (const [cz, len] of [[-160, 110], [-50, 90], [50, 90], [160, 110]]) {
       addCurbRun(sx, cz, len, true); // skips EW ave (z -5..5) + ring (z -104..-96)
     }
   }
   // EW avenue sidewalks + curbs (z=+/-6.5 / +/-5.1), skipping the NS
   // avenue (x -8..8), mall link (x 125..135), bazaar street (x -129..-121).
   for (const sz of [-6.5, 6.5]) {
-    addSidewalkRun(-165, sz, 70, false); addSidewalkRun(-64, sz, 112, false);
-    addSidewalkRun(64, sz, 112, false); addSidewalkRun(170, sz, 60, false);
+    addSidewalkRun(-180, sz, 80, false); addSidewalkRun(-64, sz, 112, false);
+    addSidewalkRun(64, sz, 112, false); addSidewalkRun(180, sz, 80, false);
   }
   for (const sz of [-5.1, 5.1]) {
-    for (const [cx, len] of [[-162.5, 65], [-62.5, 115], [62.5, 115], [165.5, 59]]) {
+    for (const [cx, len] of [[-172.5, 85], [-62.5, 115], [62.5, 115], [175.5, 79]]) {
       addCurbRun(cx, sz, len, false);
     }
   }
   // Northern ring road sidewalks + curbs (z=-100 +/-6.5 / +/-5.1),
   // skipping the NS avenue (x -8..8).
   for (const sz of [-106.5, -93.5]) {
-    addSidewalkRun(-104, sz, 192, false); addSidewalkRun(104, sz, 192, false);
+    addSidewalkRun(-114, sz, 212, false); addSidewalkRun(114, sz, 212, false);
   }
   for (const sz of [-105.1, -94.9]) {
-    addCurbRun(-100, sz, 190, false); addCurbRun(100, sz, 190, false);
+    addCurbRun(-110, sz, 210, false); addCurbRun(110, sz, 210, false);
   }
 
   /* ------------------------------------------------------------------ */
   /* Crosswalks + stop lines at all 8 junction crossings: (0,0) both    */
   /* directions, (0,100), (0,-100), (-100,0), (100,0), and the two new  */
-  /* T-junctions (130,0) mall link + (-125,0) bazaar street. Merged    */
-  /* into the one stripeMat bucket (stripes + stop lines).              */
+  /* T-junctions (130,0) mall link + (-125,0) bazaar street. ROUND 3:   */
+  /* stripes + stop lines share the pure-white marking bucket (they     */
+  /* were a separate 0xbbbbbb bucket — one less draw call, and the      */
+  /* crossings now read brighter); stripes are wider (0.85) and stop    */
+  /* lines deeper (0.8), same boxes, same tri count.                    */
   /* ------------------------------------------------------------------ */
-  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xbbbbbb });
-  const stripeGeo = new THREE.BoxGeometry(0.65, 0.02, 3.2);
-  const stopLineXGeo = new THREE.BoxGeometry(9, 0.02, 0.6);
-  const stopLineZGeo = new THREE.BoxGeometry(0.6, 0.02, 9);
+  const stripeGeo = new THREE.BoxGeometry(0.85, 0.02, 3.2);
+  const stopLineXGeo = new THREE.BoxGeometry(9, 0.02, 0.8);
+  const stopLineZGeo = new THREE.BoxGeometry(0.8, 0.02, 9);
   function crosswalk(cx, cz, alongX) {
     for (let i = -4; i <= 4; i++) {
-      bucketAdd(stripeMat, stripeGeo,
+      bucketAdd(markWhiteMat, stripeGeo,
         xform(cx + (alongX ? i * 1.1 : 0), 0.03, cz + (alongX ? 0 : i * 1.1),
           alongX ? 0 : Math.PI / 2));
     }
     // Stop line (white bar) just before the crossing, on the approach.
-    bucketAdd(stripeMat, alongX ? stopLineXGeo : stopLineZGeo,
+    bucketAdd(markWhiteMat, alongX ? stopLineXGeo : stopLineZGeo,
       xform(cx + (alongX ? 0 : 6.5), 0.03, cz + (alongX ? 6.5 : 0)));
   }
   crosswalk(0, 0, true); crosswalk(0, 0, false);
@@ -541,15 +721,16 @@ export function buildRoads(ctx) {
   /* ------------------------------------------------------------------ */
   /* Parking-lot markings (mall lot). Row 1 keeps the baseline 8 bays   */
   /* (x 102..158, z=28); row 2 is new (same x, z=38) so the lot reads  */
-  /* full once worker D fills it. Merged into one parkLineMat bucket.  */
+  /* full once worker D fills it. ROUND 3: bay lines share the white   */
+  /* marking bucket (their own 0xdddddd bucket is gone — one less draw  */
+  /* call, and the bays read brighter).                                */
   /* ------------------------------------------------------------------ */
-  const parkLineMat = new THREE.MeshBasicMaterial({ color: 0xdddddd });
   const parkLineGeo = new THREE.BoxGeometry(0.15, 0.02, 5);
   for (let i = 0; i < 8; i++) {
     // No z=28 line at x=126/134 (i=3,4): those bounded the 130 bay, which
     // is now the link-road aisle gap — a line there would sit in the lane.
-    if (i !== 3 && i !== 4) bucketAdd(parkLineMat, parkLineGeo, xform(102 + i * 8, 0.03, 28));
-    bucketAdd(parkLineMat, parkLineGeo, xform(102 + i * 8, 0.03, 38));
+    if (i !== 3 && i !== 4) bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.03, 28));
+    bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.03, 38));
   }
 
   /* ------------------------------------------------------------------ */
@@ -557,11 +738,15 @@ export function buildRoads(ctx) {
   /* boardwalk sits at y=0.03, above the NS avenue (0.02) where they    */
   /* overlap, so it no longer z-fights the road (baseline: both 0.02).  */
   /* ------------------------------------------------------------------ */
-  groundPad(0, -145, 8, 80, 0x6b5232, 0.014);   // NS village path
-  groundPad(-24, -145, 44, 6, 0x6b5232, 0.014); // EW village path (west)
-  groundPad(24, -145, 44, 6, 0x6b5232, 0.014);  // EW village path (east)
+  groundPad(0, -145, 8, 80, 0x6b5232, 0.014, 'dirt', 1, 6);   // NS village path
+  groundPad(-24, -145, 44, 6, 0x6b5232, 0.014, 'dirt', 4, 1, true); // EW village path (west)
+  groundPad(24, -145, 44, 6, 0x6b5232, 0.014, 'dirt', 4, 1, true);  // EW village path (east)
+  // ROUND 3: the boardwalk is real planks now (canvas plank texture at
+  // 512, the close-up surface), not a flat brown sheet.
+  const boardwalkTex = makePadTexture(THREE, '#8a6b45', 'boardwalk', false, 512);
+  boardwalkTex.repeat.set(8, 1);
   const boardwalk = new THREE.Mesh(new THREE.PlaneGeometry(120, 6),
-    new THREE.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.9 }));
+    new THREE.MeshStandardMaterial({ map: boardwalkTex, roughness: 0.9 }));
   boardwalk.rotation.x = -Math.PI / 2;
   boardwalk.position.set(0, 0.03, 112);
   boardwalk.receiveShadow = true;
@@ -569,26 +754,30 @@ export function buildRoads(ctx) {
 
   /* ------------------------------------------------------------------ */
   /* ROUND 2 — MAP BOUNDARY (owner bug: map ENDS in white/black void).  */
-  /* A continuous edge treatment at +/-195 that reads as the city      */
+  /* A continuous edge treatment at +/-215 that reads as the city      */
   /* continuing (frontage -> skyline ring -> hills), with gaps ONLY    */
   /* where the two avenues meet the edge. All blocks are STATIC        */
-  /* merged boxes; the only things beyond +/-195 are these boundary    */
+  /* merged boxes; the only things beyond +/-215 are these boundary    */
   /* visuals + the extended ground (the rule in the task).             */
   /*                                                                    */
   /* Clearances checked against the other workers (29 Nov):            */
   /*  - village houses reach z -190 max (row -186, half-size <= 4) —   */
-  /*    5 m clear of the north row's inner face (-195).                */
-  /*  - avenue trees stop at |coord| 180, lamps at |coord| 190 — the   */
-  /*    road-end furniture at |191.5| is 1.5 m clear of the last lamp. */
+  /*    25 m clear of the north row's inner face (-215).               */
+  /*  - avenue trees stop at |coord| 200, lamps at |coord| 210 — the   */
+  /*    road-end furniture at |211.5| is 1.5 m clear of the last lamp. */
   /*  - bazaar buildings end |x| 163.5, mall box faces x 102/158 —    */
   /*    clear of the west/east rows.                                   */
   /*  - skyline mid towers sit at radius 202-214 BEHIND the row, so   */
   /*    the layering reads: frontage (4-9 m) -> mid towers (15-30 m)   */
   /*    -> tall towers (30-68 m) -> hills (radius 300+).               */
   /* ------------------------------------------------------------------ */
-  const EDGE = 195;          // playable edge (clamp in index.html)
-  const EDGE_C = 198;        // boundary row centreline (blocks 195..201)
-  const END_D = 191.5;       // road-end treatment line (barrier/gantry)
+  // ROUND 3 (owner item 7, MAP BIGGER): the boundary moved out with the
+  // playable edge, ±195 -> ±215. Same treatment, same pattern — the
+  // constants below are the only thing that moved (plus corner towers,
+  // stubs and flanks, all +20 m out).
+  const EDGE = 215;          // playable edge (clamp in index.html)
+  const EDGE_C = 218;        // boundary row centreline (blocks 215..221)
+  const END_D = 211.5;       // road-end treatment line (barrier/gantry)
   // Own parapet-cap material (ctx.mats has no capMat — same colour as
   // worker A's parapets, 0x2a2a33; one bucket for all caps).
   const boundCapMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
@@ -618,7 +807,7 @@ export function buildRoads(ctx) {
         bucketAdd(mat, boxGeo, xform(c, h / 2 - 0.1, -EDGE_C, 0, w, h, 6),
           { castShadow: true, receiveShadow: true });
         bucketAdd(boundCapMat, boxGeo, xform(c, top + 0.15, -EDGE_C, 0, w + 0.4, 0.3, 6.4));
-        addCollider(c - w / 2, c + w / 2, -201, -EDGE);
+        addCollider(c - w / 2, c + w / 2, -221, -EDGE);
       } else {
         const x = side === 'E' ? EDGE_C : -EDGE_C;
         bucketAdd(mat, boxGeo, xform(x, h / 2 - 0.1, c, 0, 6, h, w),
@@ -633,15 +822,15 @@ export function buildRoads(ctx) {
   const boundSegments = addBoundaryRow('N') + addBoundaryRow('E') + addBoundaryRow('W');
 
   // Corner towers: the two NORTH corners get a taller anchor block so
-  // the corner reads as a building, not a seam. Centred at (+/-202,
-  // -202), footprint 195..209 — fully outside the clamp, inner faces
+  // the corner reads as a building, not a seam. Centred at (+/-222,
+  // -222), footprint 215..229 — fully outside the clamp, inner faces
   // exactly on the edge, so the playable corner is not cut off.
   for (const sx of [-1, 1]) {
-    const cx = sx * 202;
-    bucketAdd(mats.facadeMats[6], boxGeo, xform(cx, 7 - 0.1, -202, 0, 14, 14, 14),
+    const cx = sx * 222;
+    bucketAdd(mats.facadeMats[6], boxGeo, xform(cx, 7 - 0.1, -222, 0, 14, 14, 14),
       { castShadow: true, receiveShadow: true });
-    bucketAdd(boundCapMat, boxGeo, xform(cx, 14.05, -202, 0, 14.6, 0.4, 14.6));
-    addCollider(Math.min(cx - 7, cx + 7), Math.max(cx - 7, cx + 7), -209, -EDGE);
+    bucketAdd(boundCapMat, boxGeo, xform(cx, 14.05, -222, 0, 14.6, 0.4, 14.6));
+    addCollider(Math.min(cx - 7, cx + 7), Math.max(cx - 7, cx + 7), -229, -EDGE);
   }
 
   // SOUTH — far-shore town strip across the bay (z ~242, just past the
@@ -678,14 +867,14 @@ export function buildRoads(ctx) {
     s.receiveShadow = true;
     group.add(s);
   }
-  addStub(0, -218, true);    // north stub (z -200..-236)
-  addStub(218, 0, false);    // east stub (x 200..236)
-  addStub(-218, 0, false);   // west stub (x -236..-200)
+  addStub(0, -238, true);    // north stub (z -220..-256)
+  addStub(238, 0, false);    // east stub (x 220..256)
+  addStub(-238, 0, false);   // west stub (x -256..-220)
   // Flanking blocks beside the stubs (unreachable — no colliders).
   const flankSpots = [
-    [-14, -212, 6], [14, -212, 7], [-14, -230, 5], [14, -230, 6],
-    [212, -14, 6], [212, 14, 5], [230, -14, 7], [230, 14, 6],
-    [-212, -14, 5], [-212, 14, 6], [-230, -14, 6], [-230, 14, 7],
+    [-14, -232, 6], [14, -232, 7], [-14, -250, 5], [14, -250, 6],
+    [232, -14, 6], [232, 14, 5], [250, -14, 7], [250, 14, 6],
+    [-232, -14, 5], [-232, 14, 6], [-250, -14, 6], [-250, 14, 7],
   ];
   flankSpots.forEach(([fx, fz, fh], i) => {
     bucketAdd(mats.facadeMats[i % mats.facadeMats.length], boxGeo,

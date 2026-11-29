@@ -76,6 +76,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeBlobShadow } from './world.js';
 import { CHARACTER_DEFS, faceTexture } from './characters.js';
 
@@ -329,6 +330,15 @@ function buildBikeRider(lean) {
     faceMat.needsUpdate = true;
     ponytail.visible = def.name === 'sara';
   };
+  // ROUND 3 (owner item 12, Worker B flag): the bought outfit must
+  // carry onto the rider — applyCharacter() above resets the jacket to
+  // the character default on every enterVehicle(), so the gold outfit
+  // bought in the shop vanished on the bike. The coordinator calls
+  // applyOutfit(0xffd27a) after applyCharacter() when the outfit is
+  // owned; it re-tints the rider jacket (torso + arms share jacketMat).
+  rider.userData.applyOutfit = (hex) => {
+    jacketMat.color.set(hex);
+  };
   rider.userData.applyCharacter('arslan');
   return rider;
 }
@@ -338,17 +348,30 @@ function buildBikeRider(lean) {
    press sent it the wrong way. The old update() eased raw steer at rate 7
    with no dead-zone and no curve, and the turn rate grew with speed, so
    full steer at 120 km/h turned at ~124 deg/s (a swerve). The fix:
-     (a) dead-zone — |steer| < 0.08 is ignored;
+     (a) dead-zone — |steer| < 0.10 is ignored;
      (b) graded response — sign-preserving square curve, so small inputs
          turn gently and full inputs turn fully;
-     (c) speed-sensitive damping — above ~60 km/h the curved input is
-         damped (down to x0.35 at the top end);
-     (d) slower steer easing at high speed (rate 7 -> ~4);
+     (c) speed-sensitive damping — above ~50 km/h the curved input is
+         damped (down to x0.30 at the top end);
+     (d) slower steer easing at high speed (rate 6 -> ~3);
      (e) low-speed floor — see update(): the old (speed/top) factor made
          full steer at 20 km/h only ~21 deg/s (a 15 m turning circle);
          the factor is floored at 0.25 so parking-lot turns still work;
      (f) a hard cap on turn rate that FALLS with speed (see
          maxTurnRateRad) — the bike can never swerve at speed.
+   ROUND 3 (29 Nov 2026, owner: "still too sensitive — a press moves it
+   too much"): the round-2 caps were the swerve — full steer at 60 km/h
+   still turned ~50 deg/s and at 20 km/h ~60 deg/s, because the caps
+   (0.90 @60, 1.10 @20) sat ABOVE the uncapped turn rate. The curve
+   itself was already gentle (steer 0.2 turned ~1.5 deg/s). So round 3
+   cuts the CAPS (0.50 @60, 0.60 @20, 0.25 @120, 0.15 @170 — turning
+   radii ~33 m @60, ~133 m @120, ~315 m @170), starts damping earlier
+   (50 km/h, floor x0.30), widens the dead-zone to 0.10 and slows steer
+   easing (6 -> 3). Full steer still reaches the cap — authority is
+   kept — but the cap itself is now a sane turn, not a swerve. NO sign
+   was flipped: steer +1 still turns screen-right from the chase camera
+   (see the harness proof); the touch reversal lives in index.html
+   (`-smInp.x`), which the coordinator fixes, not here.
    applySteerCurve() is exported for index.html: the coordinator calls it
    ONCE on the joystick/keyboard input and passes the result with
    steerCurved: true, OR passes raw steer and update() curves it here.
@@ -356,8 +379,8 @@ function buildBikeRider(lean) {
    update() checks the flag. Either path uses this same curve, so
    keyboard and touch behave identically. */
 
-export const STEER_DEAD_ZONE = 0.08;
-export const STEER_HIGH_SPEED_KMH = 60;
+export const STEER_DEAD_ZONE = 0.10;
+export const STEER_HIGH_SPEED_KMH = 50;
 
 /**
  * Grade a raw steering input (-1..1) for the current speed.
@@ -372,11 +395,11 @@ export function applySteerCurve(rawSteer, speedMs, topSpeedMs) {
   // (b) graded: remap past the dead-zone, then square (sign-preserving).
   const t = (Math.abs(s) - STEER_DEAD_ZONE) / (1 - STEER_DEAD_ZONE);
   let curved = Math.sign(s) * t * t;
-  // (c) speed-sensitive damping above ~60 km/h: x0.70 at 120 km/h,
-  // x0.45 at 170 km/h, floored at x0.35.
+  // (c) speed-sensitive damping above ~50 km/h (round 3: earlier + stronger):
+  // x0.95 at 60 km/h, x0.62 at 120 km/h, x0.35 at 170 km/h, floored at x0.30.
   const kmh = Math.abs(speedMs || 0) * 3.6;
   if (kmh > STEER_HIGH_SPEED_KMH) {
-    const damp = Math.max(0.35, 1 - 0.55 * ((kmh - STEER_HIGH_SPEED_KMH) / 110));
+    const damp = Math.max(0.30, 1 - 0.65 * ((kmh - STEER_HIGH_SPEED_KMH) / 120));
     curved *= damp;
   }
   return curved;
@@ -384,8 +407,14 @@ export function applySteerCurve(rawSteer, speedMs, topSpeedMs) {
 
 // (f) Max turn rate (rad/s) by speed — falls as speed rises, so a hard
 // push at 120+ km/h can never swerve the bike. Linear between anchors.
+// ROUND 3: cut hard — the round-2 caps (1.10 @20, 0.90 @60) were ABOVE
+// the uncapped turn rate, so they never bound anything and full steer
+// turned ~50-60 deg/s at city speed. New caps bind at full steer:
+// ~34 deg/s @20 (9 m turning radius), ~29 @60 (33 m), ~14 @120 (133 m),
+// ~9 @170 (315 m). Small/mid steer stays below the caps, so the graded
+// curve still governs normal driving.
 function maxTurnRateRad(speedKmh) {
-  const pts = [[0, 1.20], [20, 1.10], [60, 0.90], [120, 0.45], [170, 0.35]];
+  const pts = [[0, 0.65], [20, 0.60], [60, 0.50], [120, 0.25], [170, 0.15]];
   if (speedKmh <= pts[0][0]) return pts[0][1];
   for (let i = 1; i < pts.length; i++) {
     if (speedKmh <= pts[i][0]) {
@@ -558,106 +587,181 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   }
 
   if (model === 'bike') {
-    // Two-wheeler: both wheels in line, built inside a leanGroup so the
-    // bike can lean into turns while riding (see update()).
-    // HD (owner: "the bike design is wrong") — a proper motorcycle: two
-    // round wheels WITH rims, front fender, bigger rounded fuel tank,
-    // exhaust pipe + muffler, mirrors, grips, round headlight, long seat,
-    // and a RIDER sitting on it properly (not floating), leaning with it.
+    // ROUND 3 — CG125-STYLE REBUILD (29 Nov 2026, owner: "the bike is a
+    // very light/weak design — rebuild it like a REAL motorcycle").
+    // Reference: the Honda CG 125 ("One Two Five", the iconic Pakistani
+    // bike) and big Honda bikes — long black seat, red/dark fuel tank,
+    // round headlight, chrome fenders, spoked wheels, proper handlebar,
+    // exhaust, rider seated properly. OUR OWN model: no Honda logos,
+    // badges, trademarks or name anywhere, no copied parts — same
+    // hand-made shapes, same proportions as a real 125.
+    // MODEL ONLY: VEHICLE_STATS (top 170, accel 22, handling 0.95),
+    // update() physics, lean, enter/exit distance and rider are all
+    // UNCHANGED. Wheelbase (wheels z ±0.85, r 0.36), wheel spin
+    // (wheels[]), front steer pivots and the headlight beam are kept
+    // exactly, so nothing that drives the bike can tell it changed.
+    // QUALITY BAR (owner, round 3): best materials the phone can hold
+    // at 30+ FPS — clearcoat red tank (MeshPhysicalMaterial, as the
+    // cars already use), polished chrome (metalness 0.9, roughness
+    // 0.15), cast shadows on every part. Mesh budget held by merging
+    // same-material small parts (spokes, handlebar assembly, engine
+    // fins, shocks, side panels) into single meshes.
     const lean = new THREE.Group();
     group.add(lean);
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
+    const tankMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8f0f0f, roughness: 0.30, metalness: 0.55,
+      clearcoat: 1.0, clearcoatRoughness: 0.12, envMapIntensity: 1.2,
+    }); // deep red tank, lacquered like the cars
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd8d8de, roughness: 0.15, metalness: 0.9 });
-    function bikeBox(w, h, d, mat, x, y, z, castShadow = true) {
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.9 });
+    const engineMat = new THREE.MeshStandardMaterial({ color: 0x6a6a72, roughness: 0.4, metalness: 0.8 });
+    function bikeBox(w, h, d, mat, x, y, z, castShadow = true, name = '') {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       m.castShadow = castShadow;
+      if (name) m.name = name;
       lean.add(m);
       return m;
+    }
+    // Merge several same-material parts into ONE mesh (one draw call):
+    // each entry { geo, x, y, z, rx, ry, rz }.
+    function mergedMesh(parts, mat, name = '') {
+      const geos = parts.map((p) => {
+        const g = p.geo;
+        const m = new THREE.Matrix4().compose(
+          new THREE.Vector3(p.x || 0, p.y || 0, p.z || 0),
+          new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx || 0, p.ry || 0, p.rz || 0)),
+          new THREE.Vector3(1, 1, 1));
+        g.applyMatrix4(m);
+        return g;
+      });
+      const mesh = new THREE.Mesh(mergeGeometries(geos), mat);
+      mesh.castShadow = true;
+      if (name) mesh.name = name;
+      return mesh;
     }
     function bikeWheel(z, front) {
       const pivot = new THREE.Group();
       pivot.position.set(0, 0.36, z);
+      // Spinner — this is what update() spins (wheels[]). The tyre,
+      // spokes and hub are its children, so they all spin together
+      // about the axle (world X).
+      const spinner = new THREE.Group();
+      pivot.add(spinner);
+      // TORUS tyre (not a solid cylinder): the ring leaves the wheel
+      // centre open, so the spokes + hub show through from the side —
+      // a solid tyre would hide them completely. Torus axis is Z, so
+      // rotate Y by 90° to put the axle across the bike (world X).
       const tyre = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.36, 0.16, 16), darkMat,
+        new THREE.TorusGeometry(0.27, 0.09, 6, 12), darkMat,
       );
-      tyre.rotation.z = Math.PI / 2; // cylinder axis → across the bike
+      tyre.rotation.y = Math.PI / 2;
       tyre.castShadow = true;
-      pivot.add(tyre);
-      // Rim disc — a CHILD of the tyre, so it spins with the wheel.
-      const rim = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.22, 0.22, 0.18, 12), rimMat,
+      spinner.add(tyre);
+      // SPOKED wheel: 3 thin chrome spokes merged into one mesh, in the
+      // wheel plane (local YZ), spinning with the wheel — the CG125 read.
+      const spokeGeos = [];
+      for (let i = 0; i < 3; i++) {
+        const g = new THREE.BoxGeometry(0.03, 0.60, 0.05);
+        g.rotateX(i * Math.PI / 3);
+        spokeGeos.push(g);
+      }
+      const spokes = new THREE.Mesh(mergeGeometries(spokeGeos), chromeMat);
+      spokes.name = front ? 'spoke-wheel-front' : 'spoke-wheel-rear';
+      spokes.castShadow = true;
+      spinner.add(spokes);
+      // Small chrome hub (the spokes meet here, not a solid disc).
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.07, 0.07, 0.16, 8), chromeMat,
       );
-      rim.castShadow = true;
-      tyre.add(rim);
+      hub.rotation.z = Math.PI / 2;
+      spinner.add(hub);
       lean.add(pivot);
-      wheels.push(tyre);
+      wheels.push(spinner);
       if (front) frontPivots.push(pivot);
       return pivot;
     }
     bikeWheel(0.85, true);   // front wheel (steers)
     bikeWheel(-0.85, false); // rear wheel
-    // Front fender — half-torus arc over the front wheel.
-    const fender = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 6, 12, Math.PI), bodyMat);
-    fender.rotation.y = Math.PI / 2;
-    fender.position.set(0, 0.36, 0.85);
-    fender.castShadow = true;
-    lean.add(fender);
+    // CHROME FENDERS — polished arcs over both wheels (CG125 chrome).
+    const fenderF = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 3, 8, Math.PI), chromeMat);
+    fenderF.name = 'fender-front-chrome';
+    fenderF.rotation.y = Math.PI / 2;
+    fenderF.position.set(0, 0.36, 0.85);
+    fenderF.castShadow = true;
+    lean.add(fenderF);
+    const fenderR = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 3, 8, Math.PI), chromeMat);
+    fenderR.name = 'fender-rear-chrome';
+    fenderR.rotation.y = Math.PI / 2;
+    fenderR.position.set(0, 0.36, -0.85);
+    fenderR.castShadow = true;
+    lean.add(fenderR);
     bikeBox(0.14, 0.14, 1.6, bodyMat, 0, 0.62, 0);          // frame
-    bikeBox(0.46, 0.3, 0.68, bodyMat, 0, 0.78, 0.15);       // fuel tank (bigger)
-    // Rounded tank cap — a cylinder lying along the tank top.
-    const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.55, 10), bodyMat);
-    tankCap.rotation.x = Math.PI / 2;
-    tankCap.position.set(0, 0.92, 0.15);
+    // RED FUEL TANK — deep red, lacquered, with a chrome filler cap.
+    bikeBox(0.46, 0.30, 0.62, tankMat, 0, 0.78, 0.18, true, 'tank');
+    const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 6), chromeMat);
+    tankCap.position.set(0, 0.94, 0.18);
     tankCap.castShadow = true;
     lean.add(tankCap);
-    bikeBox(0.34, 0.09, 0.9, darkMat, 0, 0.82, -0.55);      // seat (longer)
-    bikeBox(0.12, 0.5, 0.12, darkMat, 0, 0.68, 0.82);       // front fork
-    // Rear fender — half-torus arc over the rear wheel (front fender
-    // above uses 6x12 segments; the rear uses 4x8 to stay in budget).
-    const rearFender = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 4, 8, Math.PI), bodyMat);
-    rearFender.rotation.y = Math.PI / 2;
-    rearFender.position.set(0, 0.36, -0.85);
-    rearFender.castShadow = true;
-    lean.add(rearFender);
-    // Rear fender — small sloped tail over the rear wheel.
-    const tail = bikeBox(0.3, 0.05, 0.4, bodyMat, 0, 0.62, -0.98);
-    tail.rotation.x = 0.3;
-    // Handlebar + grips + mirrors.
-    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 6), darkMat);
-    bars.rotation.z = Math.PI / 2;
-    bars.position.set(0, 0.98, 0.82);
-    lean.add(bars);
-    for (const s of [-1, 1]) {
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), darkMat);
-      grip.rotation.z = Math.PI / 2;
-      grip.position.set(s * 0.3, 0.98, 0.82);
-      lean.add(grip);
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), darkMat);
-      stalk.position.set(s * 0.3, 1.08, 0.82);
-      stalk.rotation.z = s * -0.3;
-      lean.add(stalk);
-      const mirror = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.12, 0.03), chromeMat);
-      mirror.position.set(s * 0.35, 1.17, 0.82);
-      lean.add(mirror);
+    // LONG BLACK SEAT — the CG125 flat seat, rider + pillion length.
+    bikeBox(0.36, 0.09, 1.05, seatMat, 0, 0.82, -0.48, true, 'seat-long');
+    // Side panels under the seat (plain black — no badges, no logos).
+    lean.add(mergedMesh([
+      { geo: new THREE.BoxGeometry(0.05, 0.22, 0.5), x: -0.20, y: 0.68, z: -0.35 },
+      { geo: new THREE.BoxGeometry(0.05, 0.22, 0.5), x: 0.20, y: 0.68, z: -0.35 },
+    ], bodyMat, 'side-panels'));
+    // ENGINE — single-cylinder block with cooling fins, low between
+    // the wheels, as on a real 125.
+    const engineGeos = [{ geo: new THREE.BoxGeometry(0.30, 0.32, 0.42), x: 0, y: 0.55, z: 0.05 }];
+    for (let i = 0; i < 2; i++) {
+      engineGeos.push({ geo: new THREE.BoxGeometry(0.32, 0.03, 0.44), x: 0, y: 0.48 + i * 0.10, z: 0.05 });
     }
-    // Exhaust pipe (right side) + muffler.
-    const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 8), chromeMat);
-    exhaust.rotation.x = Math.PI / 2;
-    exhaust.position.set(0.22, 0.35, -0.1);
-    exhaust.castShadow = true;
-    lean.add(exhaust);
-    const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.35, 8), chromeMat);
-    muffler.rotation.x = Math.PI / 2;
-    muffler.position.set(0.22, 0.35, -0.62);
-    muffler.castShadow = true;
-    lean.add(muffler);
-    // Round headlight (bigger) + tail light.
-    const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8),
+    lean.add(mergedMesh(engineGeos, engineMat, 'engine'));
+    // TWIN FRONT FORKS — two chrome tubes (a 125 has two, not one post).
+    for (const s of [-1, 1]) {
+      const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 8), chromeMat);
+      fork.name = s < 0 ? 'fork-left' : 'fork-right';
+      fork.position.set(s * 0.09, 0.68, 0.82);
+      fork.castShadow = true;
+      lean.add(fork);
+    }
+    // REAR SHOCKS — chrome, one each side, slightly raked.
+    lean.add(mergedMesh([
+      { geo: new THREE.CylinderGeometry(0.03, 0.03, 0.40, 5), x: -0.14, y: 0.62, z: -0.78, rx: -0.25 },
+      { geo: new THREE.CylinderGeometry(0.03, 0.03, 0.40, 5), x: 0.14, y: 0.62, z: -0.78, rx: -0.25 },
+    ], chromeMat, 'rear-shocks'));
+    // REAR CARRIER RACK — chrome, behind the long seat (pillion luggage).
+    bikeBox(0.30, 0.03, 0.35, chromeMat, 0, 0.90, -0.98, true, 'rear-rack');
+    // ROUND HEADLIGHT — chrome bucket + round glass lens, dead centre.
+    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.12, 8), chromeMat);
+    bucket.rotation.x = Math.PI / 2;
+    bucket.position.set(0, 0.80, 0.98);
+    bucket.castShadow = true;
+    lean.add(bucket);
+    const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xfff6c8 }));
-    headlight.position.set(0, 0.78, 1.02);
+    headlight.name = 'headlight-round';
+    headlight.position.set(0, 0.80, 1.04);
     lean.add(headlight);
     bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 0.72, -1.02, false); // tail light
+    // HANDLEBAR — one merged dark assembly (bar + grips + stalks) so it
+    // costs one draw call, plus one merged chrome mirror pair.
+    lean.add(mergedMesh([
+      { geo: new THREE.CylinderGeometry(0.04, 0.04, 0.66, 6), x: 0, y: 0.98, z: 0.82, rz: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: -0.31, y: 0.98, z: 0.82, rz: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: 0.31, y: 0.98, z: 0.82, rz: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: -0.30, y: 1.08, z: 0.82, rz: 0.3 },
+      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: 0.30, y: 1.08, z: 0.82, rz: -0.3 },
+    ], darkMat, 'handlebar'));
+    lean.add(mergedMesh([
+      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: -0.35, y: 1.17, z: 0.82 },
+      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: 0.35, y: 1.17, z: 0.82 },
+    ], chromeMat, 'mirrors'));
+    // EXHAUST — chrome pipe + muffler, merged (one draw call).
+    lean.add(mergedMesh([
+      { geo: new THREE.CylinderGeometry(0.06, 0.06, 1.0, 8), x: 0.22, y: 0.35, z: -0.1, rx: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.10, 0.10, 0.35, 8), x: 0.22, y: 0.35, z: -0.62, rx: Math.PI / 2 },
+    ], chromeMat, 'exhaust'));
     // ---- Rider: sits ON the bike, leans with it (child of leanGroup). ----
     const rider = buildBikeRider(lean);
     return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
@@ -833,9 +937,9 @@ export function createVehicle(scene, options = {}) {
       const steerTarget = input.steerCurved
         ? THREE.MathUtils.clamp(steerIn, -1, 1)
         : applySteerCurve(steerIn, speed, topSpeedMs);
-      // Slower steer easing at high speed: rate 7 at standstill -> ~4
-      // at top speed, so there is no sudden swerve.
-      const steerEaseRate = 7 - 3 * Math.min(1, Math.abs(speed) / topSpeedMs);
+      // Slower steer easing at high speed (round 3: rate 6 at standstill
+      // -> ~3 at top speed, was 7 -> ~4), so there is no sudden swerve.
+      const steerEaseRate = 6 - 3 * Math.min(1, Math.abs(speed) / topSpeedMs);
       steerS += (steerTarget - steerS) * easeK(steerEaseRate);
 
       // --- Accelerate / brake / reverse (smooth curves) ---
@@ -874,9 +978,12 @@ export function createVehicle(scene, options = {}) {
         let turn = -steerS * Math.sign(speed) * speedFactor * turnRate; // rad/s
         // Speed-sensitive cap: above ~60 km/h the max turn rate falls,
         // so the bike/car can never swerve at speed however hard the
-        // stick is pushed (full steer at 120 km/h: ~26 deg/s, not ~124).
+        // stick is pushed. SOFT limit (tanh): the turn approaches the
+        // cap asymptotically instead of clipping flat — so half steer
+        // and full steer still feel different at speed (a hard clamp
+        // made steer 0.5 and 1.0 turn identically at 120+ km/h).
         const cap = maxTurnRateRad(Math.abs(speed) * 3.6);
-        turn = THREE.MathUtils.clamp(turn, -cap, cap);
+        turn = cap * Math.tanh(turn / cap);
         group.rotation.y += turn * dt;
       }
       // Handbrake drift: rear slides sideways in a controlled way — the

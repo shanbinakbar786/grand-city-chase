@@ -33,7 +33,7 @@
 //     link road at x = 130, x = +/-6 / +/-30 on the village lane edges);
 //   - bikes sit on the boardwalk / lot aisle / path edge / street edge,
 //     never in the middle of a path or road.
-// All positions are inside ±195.
+// All positions are inside ±215 (ROUND 3: bounds extended).
 //
 // Exports: buildParkedVehicles(ctx) → { colliders } — one AABB
 // { minX, maxX, minZ, maxZ } per parked car (48) + per parked bike (4),

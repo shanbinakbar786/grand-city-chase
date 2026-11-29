@@ -17,7 +17,7 @@
 //     westbound lane z = -2.5 (toward -x, the Bazaar).
 //     2 NS northbound + 2 NS southbound + 1 EW eastbound + 1 EW westbound.
 //   - Speed 30-45 km/h, steady, slight per-car variation.
-//   - Loop: a car reaching the map edge (+/-190) teleports back to the
+//   - Loop: a car reaching the map edge (+/-210) teleports back to the
 //     far start of its lane. Start positions are staggered so cars in
 //     the same lane never overlap; cars do NOT avoid each other (lanes
 //     are separate).
@@ -58,7 +58,7 @@
 //     village lanes, all off the avenues), while traffic lanes run at
 //     x/z = +/-2.5 with a car half-width of 0.9 m — a ~6.6 m gap, so no
 //     lane point ever meets a parked car. No lane offset was needed.
-//   - All cars stay inside +/-195 (lanes run to +/-190, car half-length
+//   - All cars stay inside +/-215 (lanes run to +/-210, car half-length
 //     2.0 m => +/-192 max). Lanes cross crosswalks along their length —
 //     that is correct, as real traffic does.
 //
@@ -187,7 +187,7 @@ export function createTraffic(ctx) {
   // lane: 'NS' | 'EW'. dir: unit driving direction. rotY: nose heading
   // (local +z rotated to the driving direction). cruiseKmh: 30-45.
   // Start positions staggered per lane so same-lane cars never overlap.
-  const EDGE = 190;
+  const EDGE = 210; // ROUND 3: traffic lanes run to the new 00b1215 edge (was 190);
   const specs = [
     // NS northbound (x = +2.5, toward -z / Village), nose -z => rotY PI.
     { lane: 'NS-north', x: 2.5, z: 120, dx: 0, dz: -1, rotY: Math.PI, paint: 0xc40000, cruiseKmh: 41 },
