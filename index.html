@@ -18,14 +18,30 @@
   .panel { background:rgba(8,8,16,.62); border:1px solid rgba(255,210,122,.45);
     border-radius:14px; box-shadow:0 4px 16px rgba(0,0,0,.5); }
 
-  /* Top-left: health */
-  #hpPanel { top:10px; left:12px; padding:8px 14px 10px; min-width:210px; }
-  #hpPanel .hpLine { font-size:19px; font-weight:bold; letter-spacing:1px; }
-  #hpPanel .hpLine .heart { color:#ff5b6e; }
-  #hpPanel .bar { margin-top:6px; width:100%; height:10px; background:rgba(255,255,255,.15);
-    border-radius:5px; overflow:hidden; }
+  /* GTA-style top-left cluster: big red/orange clock (or mission timer),
+     thin health bar under it, wanted stars under the bar. No gold panel. */
+  #topLeft { top:8px; left:12px; }
+  #gtaTimer { font-family:'Arial Black', Arial, Helvetica, sans-serif;
+    font-size:36px; font-weight:900; letter-spacing:2px; line-height:1;
+    color:#ff5340;
+    text-shadow:2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000,
+      0 3px 10px rgba(0,0,0,.85); }
+  #gtaTimer.low { animation:blink 0.7s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.3; } }
+  #hpRow { display:flex; align-items:center; gap:6px; margin-top:5px; }
+  #hpBarThin { width:190px; height:8px; background:rgba(0,0,0,.55);
+    border:1px solid rgba(0,0,0,.7); border-radius:4px; overflow:hidden; }
   #healthFill { height:100%; width:100%;
-    background:linear-gradient(90deg,#21e04c,#7dff5e); border-radius:5px; }
+    background:linear-gradient(90deg,#21e04c,#7dff5e); border-radius:4px; }
+  #healthText { font-size:11px; font-weight:bold; color:#fff;
+    text-shadow:0 1px 3px rgba(0,0,0,.9); }
+  #wantedPanel { margin-top:5px; background:transparent; border:none;
+    box-shadow:none; text-align:left; }
+  #wantedPanel .wTitle { font-size:11px; font-weight:bold; letter-spacing:3px; color:#fff;
+    text-shadow:0 1px 3px rgba(0,0,0,.9); }
+  #wantedPanel .stars { font-size:17px; letter-spacing:3px; color:#ffd27a; line-height:1.2;
+    text-shadow:0 1px 3px rgba(0,0,0,.9); }
+  #wantedPanel .stars .off { color:rgba(255,255,255,.3); }
 
   /* Top-centre: mission banner */
   #mission { top:10px; left:50%; transform:translateX(-50%); text-align:center;
@@ -34,14 +50,13 @@
     box-shadow:0 4px 16px rgba(0,0,0,.5); max-width:44vw; line-height:1.25; }
   #mission .mIcon { color:#ffd27a; }
 
-  /* Top-right: money + wanted + shop/menu */
-  #rightCol { top:10px; right:12px; display:flex; flex-direction:column; gap:8px; }
-  #moneyPanel { padding:7px 16px; font-size:22px; font-weight:bold; color:#ffd27a; text-align:right; }
-  #wantedPanel { padding:6px 14px 8px; text-align:center; background:rgba(120,10,10,.62);
-    border:1px solid rgba(255,90,90,.5); }
-  #wantedPanel .wTitle { font-size:15px; font-weight:bold; letter-spacing:2px; color:#fff; }
-  #wantedPanel .stars { font-size:18px; letter-spacing:3px; color:#ffd27a; line-height:1.2; }
-  #wantedPanel .stars .off { color:rgba(255,255,255,.25); }
+  /* Top-right: big green GTA-style money + buttons (no gold panel) */
+  #rightCol { top:8px; right:12px; display:flex; flex-direction:column; gap:8px;
+    align-items:flex-end; }
+  #moneyPanel { padding:0; font-family:'Arial Black', Arial, Helvetica, sans-serif;
+    font-size:30px; font-weight:900; color:#46e05a; text-align:right; line-height:1;
+    text-shadow:2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000,
+      0 3px 10px rgba(0,0,0,.85); }
   #rightCol .miniBtn { pointer-events:auto; padding:7px 12px; border-radius:12px;
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:14px; font-weight:bold; letter-spacing:1px; cursor:pointer; text-align:center;
@@ -59,8 +74,9 @@
   #optBar.open { display:flex; }
   #optBar .actBtn { min-width:0; }
 
-  /* Bottom-left: mini-map */
-  #mapWrap { left:12px; bottom:12px; text-align:center; }
+  /* Bottom-left: mini-map (tap it to open the full Grand City map) */
+  #mapWrap { left:12px; bottom:12px; text-align:center; cursor:pointer;
+    pointer-events:auto; }
   #minimap { border:3px solid rgba(255,210,122,.8); border-radius:50%;
     background:#070812; box-shadow:0 0 16px rgba(0,229,255,.3); display:block; }
   #mapWrap .mapLabel { font-size:10px; letter-spacing:3px; color:#ddd; margin-top:3px; }
@@ -147,6 +163,71 @@
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:17px; font-weight:bold; letter-spacing:2px; cursor:pointer; }
 
+  /* ---------- GTA-style radial weapon wheel ---------- */
+  #wheelPanel { position:fixed; inset:0; z-index:50; display:none;
+    align-items:center; justify-content:center; background:rgba(4,5,12,.6); }
+  .wheelBox { text-align:center; color:#fff; }
+  .wheelTitle { font-size:20px; font-weight:bold; letter-spacing:6px; color:#ffd27a;
+    text-shadow:0 2px 6px rgba(0,0,0,.9); margin-bottom:10px; }
+  .wheelWrap { display:flex; align-items:center; justify-content:center; gap:18px; }
+  #wheel { position:relative; width:340px; height:340px; flex:0 0 auto; }
+  .wheelSeg { position:absolute; width:72px; height:72px; margin:-36px 0 0 -36px;
+    border-radius:14px; border:2px solid rgba(255,210,122,.55);
+    background:rgba(8,8,16,.82); color:#fff; cursor:pointer;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-size:10px; font-weight:bold; line-height:1.25; padding:4px;
+    box-shadow:0 4px 14px rgba(0,0,0,.6); -webkit-tap-highlight-color:transparent; }
+  .wheelSeg .wIco { font-size:22px; line-height:1.1; }
+  .wheelSeg.hl { border-color:#ffd27a; background:rgba(255,210,122,.35);
+    box-shadow:0 0 18px rgba(255,210,122,.6); transform:scale(1.08); }
+  .wheelSeg.sel { border-color:#7dff5e; background:rgba(33,224,76,.3); }
+  .wheelSeg.locked { opacity:.45; }
+  .wheelSeg .wPrice { font-size:9px; color:#ffd27a; }
+  #wheelCenter { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:110px; height:110px; border-radius:50%; pointer-events:none;
+    background:rgba(8,8,16,.85); border:2px solid rgba(255,210,122,.6);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    box-shadow:0 4px 18px rgba(0,0,0,.7); }
+  #wheelSelName { font-size:14px; font-weight:bold; color:#ffd27a; padding:0 8px;
+    line-height:1.2; }
+  #wheelSelType { font-size:10px; letter-spacing:2px; color:#9fb3c8; margin-top:4px; }
+  #wheelStats { width:210px; flex:0 0 auto; text-align:left;
+    background:rgba(8,8,16,.85); border:1px solid rgba(255,210,122,.5);
+    border-radius:14px; padding:14px 16px; box-shadow:0 4px 18px rgba(0,0,0,.6); }
+  #wheelStatName { font-size:17px; font-weight:bold; color:#fff; margin-bottom:10px; }
+  .wStat { display:flex; align-items:center; gap:8px; margin:7px 0;
+    font-size:11px; letter-spacing:1px; color:#ccc; }
+  .wStat span { width:74px; flex:0 0 auto; }
+  .wBar { flex:1; height:8px; background:rgba(255,255,255,.14); border-radius:4px;
+    overflow:hidden; }
+  .wBar div { height:100%; background:linear-gradient(90deg,#ffd27a,#ff9d00);
+    border-radius:4px; }
+  #wheelStatPrice { font-size:13px; color:#ffd27a; font-weight:bold; margin-top:10px; }
+  #wheelUse { width:100%; margin-top:12px; padding:10px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.6); background:rgba(255,210,122,.9);
+    color:#201400; font-size:15px; font-weight:bold; letter-spacing:2px; cursor:pointer; }
+  .wheelHint { margin-top:12px; font-size:12px; color:#bbb; letter-spacing:1px; }
+
+  /* ---------- GTA-style full-screen map ---------- */
+  #mapPanel { position:fixed; inset:0; z-index:50; display:none;
+    flex-direction:column; align-items:center; background:rgba(4,5,12,.88); }
+  .mapTop { width:min(940px,94vw); display:flex; align-items:center; gap:14px;
+    padding:12px 4px 8px; color:#fff; }
+  .mapTitle { font-family:'Arial Black', Arial, Helvetica, sans-serif;
+    font-size:24px; font-weight:900; letter-spacing:4px; color:#fff;
+    text-shadow:2px 2px 0 #000; flex:1; }
+  .mapMoney { font-family:'Arial Black', Arial, Helvetica, sans-serif;
+    font-size:22px; font-weight:900; color:#46e05a;
+    text-shadow:2px 2px 0 #000; }
+  #mapClose { pointer-events:auto; padding:8px 14px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.8); color:#fff;
+    font-size:16px; font-weight:bold; cursor:pointer; }
+  #bigMap { width:min(940px,94vw); height:min(66vh,620px); border-radius:12px;
+    border:2px solid rgba(255,210,122,.5); box-shadow:0 8px 32px rgba(0,0,0,.7);
+    background:#1b6ca8; }
+  .mapLegend { margin-top:10px; font-size:13px; color:#ddd; letter-spacing:1px;
+    text-align:center; padding:0 12px; line-height:1.6; }
+
   /* ---------- Rotate-device overlay (landscape only on phones) ---------- */
   #rotateOverlay { position:fixed; inset:0; z-index:100; display:none;
     background:rgba(4,5,12,.97); align-items:center; justify-content:center; text-align:center; }
@@ -162,12 +243,20 @@
 
   /* Short landscape screens (small phones): shrink the HUD */
   @media (max-height: 420px) {
-    #hpPanel { min-width:170px; padding:6px 10px 8px; }
-    #hpPanel .hpLine { font-size:16px; }
+    #gtaTimer { font-size:26px; }
+    #hpBarThin { width:140px; height:7px; }
     #mission { font-size:14px; padding:7px 14px; }
-    #moneyPanel { font-size:18px; padding:5px 12px; }
-    #wantedPanel .wTitle { font-size:12px; }
+    #moneyPanel { font-size:22px; }
+    #wantedPanel .wTitle { font-size:10px; }
     #wantedPanel .stars { font-size:14px; }
+    #wheel { width:260px; height:260px; }
+    .wheelSeg { width:58px; height:58px; margin:-29px 0 0 -29px; font-size:9px; }
+    .wheelSeg .wIco { font-size:17px; }
+    #wheelCenter { width:86px; height:86px; }
+    #wheelSelName { font-size:11px; }
+    #wheelStats { width:170px; padding:10px 12px; }
+    .mapTitle { font-size:18px; }
+    .mapMoney { font-size:17px; }
     #minimap { width:104px; height:104px; }
     #joy { left:140px; bottom:18px; width:100px; height:100px; }
     #stick { left:29px; top:29px; width:42px; height:42px; }
@@ -183,19 +272,20 @@
 <div id="game"></div>
 <div id="screens"></div>
 
-<div class="hud panel" id="hpPanel">
-  <div class="hpLine"><span class="heart">♥</span> HP <span id="healthText">100/100</span></div>
-  <div class="bar"><div id="healthFill"></div></div>
+<div class="hud" id="topLeft">
+  <div id="gtaTimer">21:36</div>
+  <div id="hpRow"><div id="hpBarThin"><div id="healthFill"></div></div><span id="healthText">100/100</span></div>
+  <div id="wantedPanel">
+    <div class="wTitle">WANTED 0</div>
+    <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
+  </div>
 </div>
 
 <div class="hud" id="mission"><span class="mIcon">➤</span> <span id="missionText">Grand City Chase</span></div>
 
 <div class="hud" id="rightCol">
-  <div class="panel" id="moneyPanel">◉ $0</div>
-  <div class="panel" id="wantedPanel">
-    <div class="wTitle">WANTED 0</div>
-    <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
-  </div>
+  <div id="moneyPanel">$0</div>
+  <button class="miniBtn" id="mapBtn">🗺 MAP</button>
   <button id="optToggle">☰ OPTIONS</button>
   <div id="optBar">
     <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
@@ -212,7 +302,7 @@
 
 <div class="hud" id="prompt">TAP to enter car</div>
 <div class="hud" id="toast"></div>
-<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; Q — change weapon &nbsp;•&nbsp; M — missions</div>
+<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — use weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; Q — weapon wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; Esc — menu</div>
 <div class="hud" id="fps">FPS --</div>
 
 <div id="bigMsg"><div class="bigInner"><div class="bigTitle" id="bigTitle"></div><div class="bigSub" id="bigSub"></div></div></div>
@@ -223,6 +313,34 @@
   <div id="shopItems"></div>
   <button id="shopClose">CLOSE</button>
 </div></div>
+
+<div id="wheelPanel"><div class="wheelBox">
+  <div class="wheelTitle">WEAPONS</div>
+  <div class="wheelWrap">
+    <div id="wheel">
+      <div id="wheelCenter"><div id="wheelSelName">Water Blaster</div><div id="wheelSelType">FUN</div></div>
+    </div>
+    <div id="wheelStats">
+      <div id="wheelStatName">Water Blaster</div>
+      <div class="wStat"><span>DAMAGE</span><div class="wBar"><div id="wDmg"></div></div></div>
+      <div class="wStat"><span>ACCURACY</span><div class="wBar"><div id="wAcc"></div></div></div>
+      <div class="wStat"><span>RANGE</span><div class="wBar"><div id="wRng"></div></div></div>
+      <div id="wheelStatPrice"></div>
+      <button id="wheelUse">USE</button>
+    </div>
+  </div>
+  <div class="wheelHint">Click a weapon to select • Release Q / tap outside to close</div>
+</div></div>
+
+<div id="mapPanel">
+  <div class="mapTop">
+    <span class="mapTitle">GRAND CITY</span>
+    <span class="mapMoney" id="mapMoney">$0</span>
+    <button id="mapClose">✕ CLOSE</button>
+  </div>
+  <canvas id="bigMap" width="900" height="620"></canvas>
+  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; ● Police &nbsp;&nbsp; ● Cars &nbsp;&nbsp; 🔒 Locked district</div>
+</div>
 
 <div id="joy"><div id="stick"></div></div>
 
@@ -642,13 +760,16 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') jumpQueued = true;
   if (e.code === 'KeyF' || e.code === 'KeyG') useCurrentWeapon();
   if (e.code === 'KeyC') doPunch(); // desktop punch (touch uses the PUNCH button)
-  if (e.code === 'KeyQ') cycleWeapon();
+  if (e.code === 'KeyQ') openWheel(true); // hold Q: radial weapon wheel
   if (e.code === 'KeyH') { try { audio.horn(); } catch (err) {} }
-  if (e.code === 'KeyM') openMenu();
+  if (e.code === 'KeyM') toggleMap(); // M: full-screen Grand City map
   if (e.code === 'Escape') openMenu();
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
 });
-window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+  if (e.code === 'KeyQ') closeWheel(true); // releasing Q closes the wheel
+});
 
 let dragging = false, lastX = 0, lastY = 0;
 renderer.domElement.addEventListener('pointerdown', (e) => {
@@ -679,7 +800,7 @@ window.addEventListener('touchstart', (e) => {
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar'))) {
+               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -927,7 +1048,7 @@ holdButton(document.getElementById('accelBtn'), () => { accelHeld.v = true; }, (
 holdButton(document.getElementById('brakeBtn'), () => { brakeHeld.v = true; }, () => { brakeHeld.v = false; });
 document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
 document.getElementById('punchBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPunch(); });
-document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); useCurrentWeapon(); });
+document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
 
 /* ================= Missions ================= */
 let activeMissionId = null;
@@ -1126,6 +1247,233 @@ optToggle.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!e.target.closest || !e.target.closest('#rightCol')) closeOptions();
 });
+
+/* ================= GTA-style helpers ================= */
+function fmtMMSS(s) {
+  s = Math.max(0, Math.ceil(s));
+  return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+/* ================= Radial weapon wheel (GTA-style) =================
+   Hold Q (desktop) or tap the 🔫 button (mobile) to open. Hover / tap a
+   segment to see its stats; click / tap to select it. Releasing Q or
+   tapping outside closes it. Display stats only — the real scare power
+   lives in police.js (WEAPONS[].scarePower) and is unchanged. */
+const WHEEL_STATS = {
+  pistol:        { dmg: 80, acc: 85, rng: 40, ico: '🔫' },
+  rifle:         { dmg: 90, acc: 90, rng: 90, ico: '🎯' },
+  shotgun:       { dmg: 85, acc: 60, rng: 25, ico: '💥' },
+  sniper:        { dmg: 95, acc: 98, rng: 100, ico: '🔭' },
+  smg:           { dmg: 88, acc: 75, rng: 55, ico: '🔫' },
+  'water-blaster': { dmg: 45, acc: 70, rng: 30, ico: '💦' },
+  'paintball-gun': { dmg: 55, acc: 65, rng: 45, ico: '🎨' },
+  'toy-blaster':   { dmg: 35, acc: 55, rng: 25, ico: '🫧' },
+  'stun-gun':      { dmg: 75, acc: 80, rng: 10, ico: '⚡' },
+  slingshot:     { dmg: 30, acc: 50, rng: 35, ico: '🪃' },
+  'smoke-bomb':    { dmg: 60, acc: 40, rng: 20, ico: '💨' },
+  'baseball-bat':  { dmg: 70, acc: 90, rng: 5, ico: '🏏' },
+};
+const WHEEL_SHORT = {
+  pistol: 'Pistol', rifle: 'Rifle', shotgun: 'Shotgun', sniper: 'Sniper', smg: 'SMG',
+  'water-blaster': 'Water', 'paintball-gun': 'Paintball', 'toy-blaster': 'Toy',
+  'stun-gun': 'Stun', slingshot: 'Sling', 'smoke-bomb': 'Smoke', 'baseball-bat': 'Bat',
+};
+const wheelPanel = document.getElementById('wheelPanel');
+const wheelEl = document.getElementById('wheel');
+let wheelOpen = false, wheelHoldMode = false, wheelHighlighted = null;
+(function buildWheel() {
+  const n = WEAPONS.length;
+  WEAPONS.forEach((w, i) => {
+    const a = (-90 + i * (360 / n)) * Math.PI / 180;
+    const btn = document.createElement('button');
+    btn.className = 'wheelSeg';
+    btn.dataset.wid = w.id;
+    btn.style.left = (50 + 38 * Math.cos(a)) + '%';
+    btn.style.top = (50 + 38 * Math.sin(a)) + '%';
+    const st = WHEEL_STATS[w.id] || { ico: '🔫' };
+    btn.innerHTML = '<span class="wIco">' + st.ico + '</span>' +
+      '<span>' + (WHEEL_SHORT[w.id] || w.name) + '</span>';
+    btn.addEventListener('pointerenter', () => highlightWeapon(w.id));
+    btn.addEventListener('click', (e) => { e.stopPropagation(); selectWeapon(w.id); });
+    wheelEl.appendChild(btn);
+  });
+})();
+function wheelSegEls() { return wheelEl.querySelectorAll('.wheelSeg'); }
+function highlightWeapon(id) {
+  const w = getWeapon(id);
+  if (!w) return;
+  wheelHighlighted = id;
+  const st = WHEEL_STATS[id] || { dmg: 50, acc: 50, rng: 50 };
+  document.getElementById('wheelSelName').textContent = w.name;
+  document.getElementById('wheelSelType').textContent = (w.type || '').toUpperCase();
+  document.getElementById('wheelStatName').textContent = w.name;
+  document.getElementById('wDmg').style.width = st.dmg + '%';
+  document.getElementById('wAcc').style.width = st.acc + '%';
+  document.getElementById('wRng').style.width = st.rng + '%';
+  document.getElementById('wheelStatPrice').textContent =
+    ownedWeapons.includes(id) ? 'OWNED ✓' : 'Price: $' + w.price + ' (buy in SHOP)';
+  wheelSegEls().forEach((el) => {
+    el.classList.toggle('hl', el.dataset.wid === id);
+    el.classList.toggle('sel', el.dataset.wid === currentWeapon);
+    el.classList.toggle('locked', !ownedWeapons.includes(el.dataset.wid));
+  });
+}
+function refreshWheelLocks() {
+  wheelSegEls().forEach((el) => {
+    el.classList.toggle('locked', !ownedWeapons.includes(el.dataset.wid));
+    el.classList.toggle('sel', el.dataset.wid === currentWeapon);
+  });
+}
+function openWheel(hold) {
+  if (screenPhase !== 'play' || shopOpen || wheelOpen) return;
+  closeMap();
+  closeOptions();
+  wheelOpen = true;
+  wheelHoldMode = !!hold;
+  refreshWheelLocks();
+  highlightWeapon(currentWeapon);
+  wheelPanel.style.display = 'flex';
+}
+function closeWheel(fromKeyup) {
+  if (!wheelOpen) return;
+  if (fromKeyup && !wheelHoldMode) return; // button-opened wheel ignores Q release
+  wheelOpen = false;
+  wheelHoldMode = false;
+  wheelPanel.style.display = 'none';
+}
+function toggleWheel() { wheelOpen ? closeWheel(false) : openWheel(false); }
+function selectWeapon(id) {
+  const w = getWeapon(id);
+  if (!w) return;
+  if (!ownedWeapons.includes(id)) {
+    showToast(w.name + ' not owned — buy it in the SHOP ($' + w.price + ')', 2400);
+    return;
+  }
+  currentWeapon = id;
+  persistGear();
+  weaponLabel();
+  showToast('Weapon: ' + w.name, 1800);
+  closeWheel(false);
+}
+wheelPanel.addEventListener('click', (e) => {
+  if (e.target === wheelPanel) closeWheel(false);
+});
+document.getElementById('wheelUse').addEventListener('click', () => {
+  closeWheel(false);
+  useCurrentWeapon();
+});
+
+/* ================= Full-screen Grand City map (GTA-style) =================
+   M (desktop), the 🗺 MAP button, or tapping the minimap opens it.
+   Drawn from OUR world data (districts, roads, beach, zones) — never the
+   GTA map image. M / ✕ closes it. */
+const mapPanel = document.getElementById('mapPanel');
+const bigMap = document.getElementById('bigMap');
+const bigCtx = bigMap.getContext('2d');
+let mapOpen = false;
+const MAP_FULL_DISTRICTS = [
+  { key: 'downtown', x: 0, z: 0, r: 70, name: 'Downtown' },
+  { key: 'bazaar', x: -125, z: 0, r: 45, name: 'Bazaar' },
+  { key: 'beach', x: 0, z: 145, r: 50, name: 'Beach' },
+  { key: 'mall', x: 130, z: 0, r: 45, name: 'Shopping Mall' },
+  { key: 'village', x: 0, z: -145, r: 50, name: 'Village' },
+];
+function openMap() {
+  if (screenPhase !== 'play' || shopOpen || mapOpen) return;
+  closeWheel(false);
+  closeOptions();
+  mapOpen = true;
+  document.getElementById('mapMoney').textContent =
+    '$' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+  mapPanel.style.display = 'flex';
+  drawBigMap();
+}
+function closeMap() {
+  if (!mapOpen) return;
+  mapOpen = false;
+  mapPanel.style.display = 'none';
+}
+function toggleMap() { mapOpen ? closeMap() : openMap(); }
+document.getElementById('mapBtn').addEventListener('click', toggleMap);
+document.getElementById('mapClose').addEventListener('click', closeMap);
+document.getElementById('mapWrap').addEventListener('click', toggleMap);
+function drawBigMap() {
+  const W = 900, H = 620, R = 205; // world ±205
+  const k = Math.min(W, H) / (R * 2);
+  const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
+  const mx = (x) => ox + (x + R) * k;
+  const mz = (z) => oy + (z + R) * k;
+  const g = bigCtx;
+  // Ocean (blue) — the whole canvas, then land on top.
+  g.fillStyle = '#1b6ca8'; g.fillRect(0, 0, W, H);
+  // Land (green) down to the beach.
+  g.fillStyle = '#6fbf4a'; g.fillRect(0, 0, W, mz(150));
+  // Beach sand (tan) + water below it.
+  g.fillStyle = '#c2a878'; g.fillRect(0, mz(150), W, mz(185) - mz(150));
+  // Roads: NS + EW avenues, then connectors to each district.
+  g.strokeStyle = '#e8e8e8'; g.lineWidth = 7; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(mx(0), 0); g.lineTo(mx(0), mz(150)); g.stroke();
+  g.beginPath(); g.moveTo(0, mz(0)); g.lineTo(W, mz(0)); g.stroke();
+  g.strokeStyle = '#d0d0d0'; g.lineWidth = 4;
+  for (const d of MAP_FULL_DISTRICTS) {
+    if (d.key === 'downtown') continue;
+    g.beginPath(); g.moveTo(mx(0), mz(0)); g.lineTo(mx(d.x), mz(d.z)); g.stroke();
+  }
+  // District circles + names (locked districts dimmed with a lock).
+  const unlocked = missionSystem.getUnlockedLocations();
+  for (const d of MAP_FULL_DISTRICTS) {
+    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
+    g.fillStyle = isOpen ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.28)';
+    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = isOpen ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.25)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff';
+    g.font = 'bold 16px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 4;
+    g.fillText(d.name + (isOpen ? '' : ' 🔒'), mx(d.x), mz(d.z));
+    g.shadowBlur = 0;
+  }
+  // Zones: safehouse (gold house), shops (cyan).
+  const dot = (x, z, r, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.arc(mx(x), mz(z), r, 0, Math.PI * 2); g.fill();
+  };
+  g.font = 'bold 18px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ffd27a';
+  g.fillText('⌂', mx(ZONES.safehouse.x), mz(ZONES.safehouse.z));
+  dot(ZONES.storeMall.x, ZONES.storeMall.z, 5, '#00e5ff');
+  dot(ZONES.storeBazaar.x, ZONES.storeBazaar.z, 5, '#00e5ff');
+  dot(ZONES.spray.x, ZONES.spray.z, 5, '#ff2d95');
+  dot(ZONES.garage.x, ZONES.garage.z, 5, '#7dff5e');
+  // Guards (navy), police cars (blue), foot police (red), owned cars (red).
+  for (const { guard } of guards) dot(guard.position.x, guard.position.z, 4, '#5a7bff');
+  for (const p of police.policeCars) if (p.active) dot(p.position.x, p.position.z, 5, '#2060ff');
+  for (const fp of police.footPolice) if (fp.active) dot(fp.position.x, fp.position.z, 4, '#ff4040');
+  for (const model of ownedCars) {
+    const v = cars[model];
+    if (v) dot(v.group.position.x, v.group.position.z, 4, '#ff2020');
+  }
+  // Mission target (pulsing yellow star).
+  if (missionTargetPos) {
+    const tx = mx(missionTargetPos.x), tz = mz(missionTargetPos.z);
+    g.fillStyle = '#ffd700';
+    g.beginPath(); g.arc(tx, tz, 7, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffd700'; g.lineWidth = 2;
+    g.beginPath(); g.arc(tx, tz, 11 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
+  }
+  // Player (white arrow, rotated by facing).
+  const track = mode === 'drive' && activeCar ? activeCar.group.position : player.group.position;
+  const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y : player.group.rotation.y;
+  const px = mx(track.x), pz = mz(track.z);
+  g.save();
+  g.translate(px, pz);
+  g.rotate(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
+  g.fillStyle = '#fff';
+  g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(-7, 8); g.closePath(); g.fill();
+  g.strokeStyle = '#000'; g.lineWidth = 1.5; g.stroke();
+  g.restore();
+}
 
 /* ================= Mini-map (full city) ================= */
 const mapCtx = document.getElementById('minimap').getContext('2d');
@@ -1331,6 +1679,12 @@ function animate() {
     renderer.render(scene, camera);
     return;
   }
+  // Weapon wheel / full map open: freeze gameplay (GTA-style pause).
+  if (wheelOpen || mapOpen) {
+    if (mapOpen) drawBigMap();
+    renderer.render(scene, camera);
+    return;
+  }
 
   const inp = inputVector();
   const focusUnlocked = characterName === 'arslan' &&
@@ -1396,15 +1750,15 @@ function animate() {
     const handbrake = !!(keys['Space']);
     jumpQueued = false;
     activeCar.update(dt, { accel, brake, steer: -inp.x, handbrake });
-    // Camera: chase behind car
-    const back = 9.5, ch = 3.6 + camPitch * 3;
+    // Camera: low, close chase behind the car (GTA-style third person)
+    const back = 6.8, ch = 2.7 + camPitch * 2.2;
     tmpV.set(
       activeCar.group.position.x - Math.sin(activeCar.group.rotation.y) * back,
       ch,
       activeCar.group.position.z - Math.cos(activeCar.group.rotation.y) * back
     );
-    camera.position.lerp(tmpV, 1 - Math.exp(-5 * dt));
-    camTarget.set(activeCar.group.position.x, 1.2, activeCar.group.position.z);
+    camera.position.lerp(tmpV, 1 - Math.exp(-6 * dt));
+    camTarget.set(activeCar.group.position.x, 1.5, activeCar.group.position.z);
     camera.lookAt(camTarget);
     // Prompt: spray / garage / exit
     const cp = activeCar.group.position;
@@ -1570,6 +1924,21 @@ function animate() {
   }
 
   // ---- HUD ----
+  // GTA-style clock / mission timer (top-left, big red digits):
+  // mission countdown while a mission runs, in-game clock otherwise.
+  const timerEl = document.getElementById('gtaTimer');
+  if (timerEl) {
+    if (activeMissionId && missionTimeLeft > 0) {
+      timerEl.textContent = fmtMMSS(missionTimeLeft);
+      timerEl.classList.toggle('low', missionTimeLeft < 30);
+    } else {
+      const tod = world.getTimeOfDay() * 24;
+      timerEl.textContent =
+        String(Math.floor(tod)).padStart(2, '0') + ':' +
+        String(Math.floor((tod % 1) * 60)).padStart(2, '0');
+      timerEl.classList.remove('low');
+    }
+  }
   updateHUD({
     health, maxHealth,
     coins: missionSystem.coins,
