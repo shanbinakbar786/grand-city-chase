@@ -12,72 +12,181 @@
   #game { position:fixed; inset:0; }
   canvas { display:block; }
 
-  /* ---------- HUD ---------- */
+  /* ---------- Premium HUD: dark translucent panels, gold accents ---------- */
   .hud { position:fixed; z-index:10; color:#fff; pointer-events:none;
     text-shadow:0 1px 3px rgba(0,0,0,.9); }
-  #title { top:8px; left:50%; transform:translateX(-50%); text-align:center;
-    font-size:15px; font-weight:bold; letter-spacing:2px; color:#ffd27a; }
-  #title small { display:block; font-size:10px; letter-spacing:4px; color:#00e5ff; }
-  #stats { top:10px; left:12px; font-size:14px; line-height:1.5; }
-  #stats .bar { width:150px; height:10px; background:rgba(255,255,255,.18);
-    border:1px solid rgba(255,255,255,.4); border-radius:5px; overflow:hidden; }
-  #healthFill { height:100%; width:100%; background:#e33; }
-  #money { font-size:16px; font-weight:bold; color:#7dff8a; }
-  #speed { font-size:14px; color:#ffd27a; display:none; }
-  #mapWrap { top:10px; right:12px; text-align:center; }
-  #minimap { border:2px solid rgba(255,210,122,.7); border-radius:50%;
-    background:#070812; box-shadow:0 0 12px rgba(0,229,255,.35); }
-  #mapWrap div { font-size:10px; letter-spacing:2px; color:#ccc; margin-top:2px; }
-  #mission { bottom:14px; left:50%; transform:translateX(-50%); text-align:center;
-    font-size:16px; font-weight:bold; color:#fff; background:rgba(0,0,0,.45);
-    padding:6px 16px; border-radius:20px; border:1px solid rgba(255,210,122,.5); }
+  .panel { background:rgba(8,8,16,.62); border:1px solid rgba(255,210,122,.45);
+    border-radius:14px; box-shadow:0 4px 16px rgba(0,0,0,.5); }
+
+  /* Top-left: health */
+  #hpPanel { top:10px; left:12px; padding:8px 14px 10px; min-width:210px; }
+  #hpPanel .hpLine { font-size:19px; font-weight:bold; letter-spacing:1px; }
+  #hpPanel .hpLine .heart { color:#ff5b6e; }
+  #hpPanel .bar { margin-top:6px; width:100%; height:10px; background:rgba(255,255,255,.15);
+    border-radius:5px; overflow:hidden; }
+  #healthFill { height:100%; width:100%;
+    background:linear-gradient(90deg,#21e04c,#7dff5e); border-radius:5px; }
+
+  /* Top-centre: mission banner */
+  #mission { top:10px; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:17px; font-weight:bold; color:#fff; padding:9px 20px; border-radius:22px;
+    background:rgba(8,8,16,.62); border:1px solid rgba(255,210,122,.45);
+    box-shadow:0 4px 16px rgba(0,0,0,.5); max-width:44vw; line-height:1.25; }
+  #mission .mIcon { color:#ffd27a; }
+
+  /* Top-right: money + wanted */
+  #rightCol { top:10px; right:12px; display:flex; flex-direction:column; gap:8px; }
+  #moneyPanel { padding:7px 16px; font-size:22px; font-weight:bold; color:#ffd27a; text-align:right; }
+  #wantedPanel { padding:6px 14px 8px; text-align:center; background:rgba(120,10,10,.62);
+    border:1px solid rgba(255,90,90,.5); }
+  #wantedPanel .wTitle { font-size:15px; font-weight:bold; letter-spacing:2px; color:#fff; }
+  #wantedPanel .stars { font-size:18px; letter-spacing:3px; color:#ffd27a; line-height:1.2; }
+  #wantedPanel .stars .off { color:rgba(255,255,255,.25); }
+
+  /* Bottom-left: mini-map */
+  #mapWrap { left:12px; bottom:12px; text-align:center; }
+  #minimap { border:3px solid rgba(255,210,122,.8); border-radius:50%;
+    background:#070812; box-shadow:0 0 16px rgba(0,229,255,.3); display:block; }
+  #mapWrap .mapLabel { font-size:10px; letter-spacing:3px; color:#ddd; margin-top:3px; }
+
+  /* Bottom-left-centre: joystick */
+  #joy { position:fixed; left:180px; bottom:26px; width:124px; height:124px; z-index:11;
+    border-radius:50%; background:rgba(10,10,20,.45);
+    border:2px solid rgba(255,255,255,.4); display:none; }
+  #stick { position:absolute; left:36px; top:36px; width:52px; height:52px; border-radius:50%;
+    background:rgba(40,40,55,.85); border:2px solid rgba(255,255,255,.7);
+    box-shadow:0 2px 8px rgba(0,0,0,.6); }
+
+  /* Bottom-right: action buttons (on foot) */
+  .btnCol { position:fixed; right:14px; bottom:14px; z-index:11; display:none;
+    flex-direction:column; gap:10px; align-items:flex-end; }
+  .actBtn { pointer-events:auto; min-width:118px; padding:12px 18px; border-radius:14px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:17px; font-weight:bold; letter-spacing:1px; cursor:pointer;
+    box-shadow:0 4px 14px rgba(0,0,0,.55); text-align:center;
+    -webkit-tap-highlight-color:transparent; }
+  .actBtn:active { background:rgba(255,210,122,.35); }
+
+  /* Bottom-right: driving cluster */
+  #driveCol { position:fixed; right:14px; bottom:14px; z-index:11; display:none;
+    flex-direction:column; align-items:flex-end; gap:10px; }
+  #speedo { width:112px; height:112px; border-radius:50%; text-align:center;
+    background:rgba(8,8,16,.7); border:3px solid rgba(255,210,122,.6);
+    box-shadow:0 4px 16px rgba(0,0,0,.55); color:#fff;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  #speedo .spdLabel { font-size:11px; letter-spacing:2px; color:#ccc; }
+  #speedNum { font-size:36px; font-weight:bold; line-height:1; }
+  #speedo .spdUnit { font-size:12px; color:#ffd27a; margin-top:2px; }
+  #driveCol .btnRow { display:none; gap:10px; }
+  body.touch #driveCol .btnRow { display:flex; }
+  .brakeBtn { border-color:rgba(255,90,90,.7); color:#ff9a9a; }
+  .accelBtn { border-color:rgba(90,255,140,.7); color:#8aff9d; }
+
+  #enterBtn { position:fixed; right:150px; bottom:24px; z-index:11; width:86px; height:86px;
+    border-radius:50%; border:3px solid #ffd27a; background:rgba(255,210,122,.85); color:#201400;
+    font-size:15px; font-weight:bold; display:none; cursor:pointer;
+    box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
+
   #prompt { top:38%; left:50%; transform:translateX(-50%); text-align:center;
     font-size:18px; font-weight:bold; color:#fff; background:rgba(0,0,0,.6);
     padding:10px 22px; border-radius:12px; border:2px solid #00e5ff;
     display:none; pointer-events:auto; cursor:pointer;
     animation:pulse 1.2s infinite; }
   @keyframes pulse { 0%,100%{ box-shadow:0 0 0 0 rgba(0,229,255,.6);} 50%{ box-shadow:0 0 18px 4px rgba(0,229,255,.6);} }
-  #hint { bottom:14px; left:12px; font-size:12px; color:#bbb; line-height:1.6; }
-  #fps { bottom:14px; right:12px; font-size:12px; color:#8f8; }
+  #hint { bottom:34px; left:50%; transform:translateX(-50%); font-size:12px; color:#bbb;
+    line-height:1.5; text-align:center; white-space:nowrap; }
+  #fps { bottom:12px; left:50%; transform:translateX(-50%); font-size:11px; color:#8f8; }
+
+  /* ---------- Rotate-device overlay (landscape only on phones) ---------- */
+  #rotateOverlay { position:fixed; inset:0; z-index:100; display:none;
+    background:rgba(4,5,12,.97); align-items:center; justify-content:center; text-align:center; }
+  #rotateOverlay .rotUrdu { font-size:30px; font-weight:bold; color:#ffd27a; margin-top:10px; }
+  #rotateOverlay .rotEn { font-size:19px; font-weight:bold; color:#fff; margin-top:6px; letter-spacing:1px; }
+  #rotateOverlay .rotSub { font-size:14px; color:#9fb3c8; margin-top:10px; }
+  #rotateOverlay svg .phone { transform-origin:60px 54px; animation:tilt 1.8s ease-in-out infinite; }
+  @keyframes tilt { 0%,100% { transform:rotate(0deg); } 50% { transform:rotate(90deg); } }
 
   /* ---------- Touch controls ---------- */
-  #joy { position:fixed; left:18px; bottom:56px; width:124px; height:124px; z-index:11;
-    border-radius:50%; background:rgba(255,255,255,.08);
-    border:2px solid rgba(255,255,255,.35); display:none; }
-  #stick { position:absolute; left:36px; top:36px; width:52px; height:52px; border-radius:50%;
-    background:rgba(255,210,122,.85); border:2px solid #fff; }
-  #enterBtn { position:fixed; right:20px; bottom:64px; z-index:11; width:86px; height:86px;
-    border-radius:50%; border:3px solid #fff; background:rgba(0,229,255,.75); color:#001;
-    font-size:15px; font-weight:bold; display:none; }
   body.touch #joy { display:block; }
   body.touch #hint { display:none; }
-  body.touch #mission { bottom:190px; }
+
+  /* Short landscape screens (small phones): shrink the HUD */
+  @media (max-height: 420px) {
+    #hpPanel { min-width:170px; padding:6px 10px 8px; }
+    #hpPanel .hpLine { font-size:16px; }
+    #mission { font-size:14px; padding:7px 14px; }
+    #moneyPanel { font-size:18px; padding:5px 12px; }
+    #wantedPanel .wTitle { font-size:12px; }
+    #wantedPanel .stars { font-size:14px; }
+    #minimap { width:104px; height:104px; }
+    #joy { left:140px; bottom:18px; width:100px; height:100px; }
+    #stick { left:29px; top:29px; width:42px; height:42px; }
+    .actBtn { min-width:96px; padding:9px 12px; font-size:14px; }
+    #speedo { width:92px; height:92px; }
+    #speedNum { font-size:28px; }
+    #enterBtn { width:70px; height:70px; right:122px; font-size:13px; }
+  }
 </style>
 </head>
 <body>
 <div id="game"></div>
 
-<div class="hud" id="title">GRAND CITY CHASE<small>TEST 1</small></div>
-
-<div class="hud" id="stats">
-  HEALTH <span id="healthText">100/100</span>
+<div class="hud panel" id="hpPanel">
+  <div class="hpLine"><span class="heart">♥</span> HP <span id="healthText">100/100</span></div>
   <div class="bar"><div id="healthFill"></div></div>
-  <div id="money">$12,540</div>
-  <div id="speed">SPEED 0 km/h</div>
+</div>
+
+<div class="hud" id="mission"><span class="mIcon">➤</span> <span id="missionText">Walk to the red car</span></div>
+
+<div class="hud" id="rightCol">
+  <div class="panel" id="moneyPanel">◉ $12,540</div>
+  <div class="panel" id="wantedPanel">
+    <div class="wTitle">WANTED 0</div>
+    <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
+  </div>
 </div>
 
 <div class="hud" id="mapWrap">
   <canvas id="minimap" width="140" height="140"></canvas>
-  <div>MAP</div>
+  <div class="mapLabel">MAP</div>
 </div>
 
-<div class="hud" id="mission">Walk to the red car</div>
 <div class="hud" id="prompt">Press E &nbsp;/&nbsp; TAP to enter car</div>
 <div class="hud" id="hint">WASD / Arrows — walk &nbsp;|&nbsp; Drag mouse — look<br>E — enter / exit car</div>
 <div class="hud" id="fps">FPS --</div>
 
 <div id="joy"><div id="stick"></div></div>
+
+<div class="btnCol" id="footCol">
+  <button class="actBtn" id="runBtn">» RUN</button>
+  <button class="actBtn" id="jumpBtn">▲ JUMP</button>
+</div>
+
+<div id="driveCol">
+  <div id="speedo"><div class="spdLabel">SPEED</div><div id="speedNum">0</div><div class="spdUnit">km/h</div></div>
+  <div class="btnRow">
+    <button class="actBtn brakeBtn" id="brakeBtn">BRAKE</button>
+    <button class="actBtn accelBtn" id="accelBtn">ACCEL</button>
+  </div>
+</div>
+
 <button id="enterBtn">ENTER</button>
+
+<div id="rotateOverlay">
+  <div class="rotBox">
+    <svg viewBox="0 0 120 100" width="110" height="92" aria-hidden="true">
+      <g class="phone" fill="none" stroke="#ffd27a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="26" y="34" width="68" height="40" rx="7"/>
+        <line x1="84" y1="50" x2="84" y2="58"/>
+      </g>
+      <path d="M60 8 A 34 30 0 0 1 96 26" fill="none" stroke="#00e5ff" stroke-width="5" stroke-linecap="round"/>
+      <path d="M96 16 L98 28 L86 26" fill="none" stroke="#00e5ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="rotUrdu">فون کو آڑا کریں</div>
+    <div class="rotEn">Rotate your device</div>
+    <div class="rotSub">Landscape only &nbsp;•&nbsp; صرف لینڈ اسکیپ</div>
+  </div>
+</div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -364,9 +473,32 @@ let enterCooldown = 0;
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 if (isTouch) document.body.classList.add('touch');
 
+/* ---------- Landscape only (phones) ---------- */
+const rotateOverlay = document.getElementById('rotateOverlay');
+function checkOrientation() {
+  if (!isTouch) { rotateOverlay.style.display = 'none'; return; }
+  const portrait = window.innerHeight > window.innerWidth;
+  rotateOverlay.style.display = portrait ? 'flex' : 'none';
+}
+let orientationLocked = false;
+function tryLockLandscape() {
+  if (orientationLocked || !isTouch) return;
+  orientationLocked = true;
+  try {
+    const p = (screen.orientation && screen.orientation.lock)
+      ? screen.orientation.lock('landscape') : null;
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) { /* not supported — the overlay is the fallback */ }
+}
+window.addEventListener('pointerdown', tryLockLandscape, { once: true });
+window.addEventListener('touchstart', tryLockLandscape, { once: true });
+window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 120));
+checkOrientation();
+
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (e.code === 'KeyE') tryToggleVehicle();
+  if (e.code === 'Space') jumpQueued = true;
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
 });
 window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -395,6 +527,9 @@ function joyCenter() {
   const r = joy.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
+function stickCenter() {
+  return (joy.clientWidth - stick.clientWidth) / 2;
+}
 window.addEventListener('touchstart', (e) => {
   for (const t of e.changedTouches) {
     const r = joy.getBoundingClientRect();
@@ -402,7 +537,7 @@ window.addEventListener('touchstart', (e) => {
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#enterBtn, #prompt'))) {
+               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -412,10 +547,11 @@ window.addEventListener('touchmove', (e) => {
     if (t.identifier === joyId) {
       const c = joyCenter();
       let dx = t.clientX - c.x, dy = t.clientY - c.y;
-      const len = Math.hypot(dx, dy), max = 42;
+      const len = Math.hypot(dx, dy), max = joy.clientWidth / 2 - 20;
       if (len > max) { dx = dx / len * max; dy = dy / len * max; }
-      stick.style.left = (36 + dx) + 'px';
-      stick.style.top = (36 + dy) + 'px';
+      const sc = stickCenter();
+      stick.style.left = (sc + dx) + 'px';
+      stick.style.top = (sc + dy) + 'px';
       joyVec.x = dx / max; joyVec.y = dy / max;
       e.preventDefault();
     } else if (t.identifier === lookId) {
@@ -430,7 +566,8 @@ function endTouch(e) {
   for (const t of e.changedTouches) {
     if (t.identifier === joyId) {
       joyId = null; joyVec.x = 0; joyVec.y = 0;
-      stick.style.left = '36px'; stick.style.top = '36px';
+      const sc = stickCenter();
+      stick.style.left = sc + 'px'; stick.style.top = sc + 'px';
     }
     if (t.identifier === lookId) lookId = null;
   }
@@ -438,11 +575,18 @@ function endTouch(e) {
 window.addEventListener('touchend', endTouch);
 window.addEventListener('touchcancel', endTouch);
 
-// Enter / exit car
+// Enter / exit car + HUD buttons
 const promptEl = document.getElementById('prompt');
 const enterBtn = document.getElementById('enterBtn');
-const missionEl = document.getElementById('mission');
-const speedEl = document.getElementById('speed');
+const missionEl = document.getElementById('missionText');
+const footCol = document.getElementById('footCol');
+const driveCol = document.getElementById('driveCol');
+const speedNum = document.getElementById('speedNum');
+
+// Held-button state (touch buttons + desktop keys)
+const runHeld = { v: false }, accelHeld = { v: false }, brakeHeld = { v: false };
+let jumpQueued = false;
+let vy = 0, py = 0; // jump physics (walk mode only)
 
 function nearCar() {
   return arslan.position.distanceTo(car.position) < 4.2;
@@ -455,7 +599,6 @@ function tryToggleVehicle() {
     carSpeed = 0;
     beam.intensity = 60;
     missionEl.textContent = 'Drive the car! Press E / TAP to exit';
-    speedEl.style.display = 'block';
     enterBtn.textContent = 'EXIT';
   } else if (mode === 'drive') {
     mode = 'walk';
@@ -467,13 +610,27 @@ function tryToggleVehicle() {
     arslan.position.z = THREE.MathUtils.clamp(arslan.position.z, -BOUND_Z, BOUND_Z);
     beam.intensity = 0;
     missionEl.textContent = 'Walk to the red car';
-    speedEl.style.display = 'none';
     enterBtn.textContent = 'ENTER';
   }
   enterCooldown = 0.4;
 }
 promptEl.addEventListener('click', tryToggleVehicle);
 enterBtn.addEventListener('click', tryToggleVehicle);
+
+// Hold-to-run / hold-to-drive buttons (touch; Shift/Space do the same on desktop)
+function holdButton(el, on, off) {
+  const start = (e) => { e.preventDefault(); on(); };
+  const end = (e) => { e.preventDefault(); off(); };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointerleave', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+holdButton(document.getElementById('runBtn'), () => { runHeld.v = true; }, () => { runHeld.v = false; });
+holdButton(document.getElementById('accelBtn'), () => { accelHeld.v = true; }, () => { accelHeld.v = false; });
+holdButton(document.getElementById('brakeBtn'), () => { brakeHeld.v = true; }, () => { brakeHeld.v = false; });
+document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
 
 /* ================= Mini-map ================= */
 const mapCtx = document.getElementById('minimap').getContext('2d');
@@ -508,7 +665,7 @@ function drawMinimap() {
 const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
-let walkPhase = 0, fpsFrames = 0, fpsTime = 0;
+let walkPhase = 0, fpsFrames = 0, fpsTime = 0, lastModeShown = '';
 const fpsEl = document.getElementById('fps');
 
 function inputVector() {
@@ -530,13 +687,21 @@ function animate() {
   enterCooldown = Math.max(0, enterCooldown - dt);
   const inp = inputVector();
 
+  // Show the right button set for the current mode
+  if (mode !== lastModeShown) {
+    lastModeShown = mode;
+    footCol.style.display = (mode === 'walk' && isTouch) ? 'flex' : 'none';
+    driveCol.style.display = mode === 'drive' ? 'flex' : 'none';
+  }
+
   if (mode === 'walk') {
     // Move relative to camera yaw
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
     const mx = (-sin * inp.y) + (cos * inp.x);
     const mz = (-cos * inp.y) + (-sin * inp.x);
     const moving = Math.hypot(mx, mz) > 0.01;
-    const speed = 5.5;
+    const sprint = runHeld.v || keys['ShiftLeft'] || keys['ShiftRight'];
+    const speed = sprint ? 9.5 : 5.5;
     if (moving) {
       arslan.position.x = THREE.MathUtils.clamp(arslan.position.x + mx * speed * dt, -BOUND_X, BOUND_X);
       arslan.position.z = THREE.MathUtils.clamp(arslan.position.z + mz * speed * dt, -BOUND_Z, BOUND_Z);
@@ -552,6 +717,13 @@ function animate() {
       legL.rotation.x *= 0.8; legR.rotation.x *= 0.8;
       armL.rotation.x *= 0.8; armR.rotation.x *= 0.8;
     }
+    // Jump (JUMP button / Space): small hop, lands back on the road
+    if (jumpQueued && py === 0) { vy = 7.5; jumpQueued = false; }
+    if (py > 0 || vy !== 0) {
+      vy -= 22 * dt; py += vy * dt;
+      if (py <= 0) { py = 0; vy = 0; }
+    }
+    arslan.position.y = py;
     // Camera: behind player, orbit by camYaw
     const co = 7.2, ch = 2.4 + camPitch * 4.5;
     tmpV.set(
@@ -568,8 +740,8 @@ function animate() {
     enterBtn.style.display = (show && isTouch) ? 'block' : 'none';
   } else {
     // ---- Driving ----
-    const accel = inp.y > 0 ? 12 : 0;
-    const brake = inp.y < 0 ? 22 : 0;
+    const accel = (inp.y > 0 || accelHeld.v) ? 12 : 0;
+    const brake = (inp.y < 0 || brakeHeld.v) ? 22 : 0;
     if (accel) carSpeed += accel * dt;
     if (brake) carSpeed -= brake * dt;
     if (!accel && !brake) carSpeed -= Math.sign(carSpeed) * 6 * dt;
@@ -605,7 +777,7 @@ function animate() {
     camera.lookAt(camTarget);
     promptEl.style.display = 'none';
     enterBtn.style.display = isTouch ? 'block' : 'none';
-    speedEl.textContent = 'SPEED ' + Math.round(Math.abs(carSpeed) * 3.6) + ' km/h';
+    speedNum.textContent = Math.round(Math.abs(carSpeed) * 3.6);
   }
 
   drawMinimap();
@@ -626,6 +798,7 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  checkOrientation();
 });
 </script>
 </body>
