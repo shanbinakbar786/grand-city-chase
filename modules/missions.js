@@ -726,7 +726,7 @@ export function updateHUD(state) {
   const coins = typeof state.coins === 'number' ? state.coins
     : (typeof state.money === 'number' ? state.money : 0);
   const moneyPanel = $('moneyPanel') || $('money');
-  if (moneyPanel) moneyPanel.textContent = '◉ $' + Math.floor(coins).toLocaleString('en-US');
+  if (moneyPanel) moneyPanel.textContent = '$' + Math.floor(coins).toLocaleString('en-US');
 
   const wanted = typeof state.wanted === 'number' ? clamp(Math.round(state.wanted), 0, 5) : 0;
   const wantedPanel = $('wantedPanel') || $('wanted');
