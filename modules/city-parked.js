@@ -62,12 +62,64 @@ export function buildParkedVehicles(ctx) {
   const parkedCarTopGeo = new THREE.BoxGeometry(1.5, 0.45, 1.9);
   const parkedWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.3, 12);
   const parkedHoodGeo = new THREE.BoxGeometry(1.6, 0.08, 0.9);
+  // ROUND 4 (Worker C): parked-car detail, all cheap planes/boxes in
+  // shared buckets — spokes (2 tris/wheel), headlights + plate + door
+  // lines (2 tris each), one front bumper box (12 tris). Own plate
+  // texts, 3 shared variants; spoke texture painted once here.
+  const _parkedPlateCache = new Map();
+  function parkedPlateTexture(text) {
+    let t = _parkedPlateCache.get(text);
+    if (t) return t;
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 128, 32);
+    g.strokeStyle = '#1a1a1a'; g.lineWidth = 3; g.strokeRect(2, 2, 124, 28);
+    g.fillStyle = '#111111'; g.font = 'bold 20px Arial';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 64, 17);
+    t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    _parkedPlateCache.set(text, t);
+    return t;
+  }
+  const PARKED_PLATES = ['GCC 123', 'GCC 247', 'GCC 365'];
+  const parkedPlateMats = PARKED_PLATES.map((t) => {
+    const m = new THREE.MeshBasicMaterial({ map: parkedPlateTexture(t) });
+    m.userData.isPlate = true; // harness: plate material present
+    return m;
+  });
+  const parkedPlateGeo = new THREE.PlaneGeometry(0.55, 0.14);
+  const parkedHeadGeo = new THREE.PlaneGeometry(0.42, 0.14);
+  // Headlights: unlit warm-white (MeshBasic) so parked cars' lights read
+  // at night exactly like the drivable cars' headlight lenses.
+  const parkedHeadMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
+  const parkedDoorLineGeo = new THREE.PlaneGeometry(1.7, 0.06);
+  const parkedSpokeGeo = new THREE.PlaneGeometry(0.55, 0.55);
+  const parkedSpokeMat = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 64, 64);
+    g.strokeStyle = '#c8c8d0'; g.lineWidth = 5; g.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      g.beginPath(); g.moveTo(32, 32);
+      g.lineTo(32 + Math.cos(a) * 29, 32 + Math.sin(a) * 29); g.stroke();
+    }
+    g.fillStyle = '#9a9aa2';
+    g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide });
+  })();
 
   // { x, z, rotY, color } — rotY 0 = nose (+z, hood) pointing south,
   // rotY ~PI = reversed, nose pointing north. Angles vary a little per
   // car, as in a real lot — never all facing exactly one way.
   const parkedCarSpecs = []; // { x, z, rotY, color } — bodies/hoods instanced below
   function addParkedCar(x, z, color, rotY = 0) {
+    const carIdx = parkedCarSpecs.length;
     parkedCarSpecs.push({ x, z, rotY, color });
     // Roof top (dark glass, shared material) + 4 wheels merge into buckets.
     bucketAdd(darkWindowMat, parkedCarTopGeo, place(x, z, rotY, 1, 0, 0.95, -0.2),
@@ -76,6 +128,10 @@ export function buildParkedVehicles(ctx) {
       bucketAdd(parkedTyreMat, parkedWheelGeo,
         place(x, z, rotY, 1, wx, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2),
         { castShadow: true });
+      // Round-4: spoked-wheel face on the OUTER side of each wheel
+      // (plane just proud of the tyre cap, facing sideways).
+      bucketAdd(parkedSpokeMat, parkedSpokeGeo,
+        place(x, z, rotY, 1, wx + Math.sign(wx) * 0.17, 0.34, wz, Math.PI / 2, 1, 1, 1));
     }
     // Round-2 detail: side mirrors (both sides, at the cabin front) —
     // small dark boxes on the shared tyre-material bucket, 12 tris each.
@@ -85,7 +141,18 @@ export function buildParkedVehicles(ctx) {
       bucketAdd(parkedTyreMat, ctx.boxGeo,
         place(x, z, rotY, 1, s * 0.98, 0.98, 0.85, 0, 0.1, 0.14, 0.2),
         { castShadow: true });
+      // Round-4: headlight lens (warm, unlit — reads at night) at the
+      // nose, door shut-line plane down each side, front bumper box.
+      bucketAdd(parkedHeadMat, parkedHeadGeo,
+        place(x, z, rotY, 1, s * 0.6, 0.52, 2.02));
+      bucketAdd(parkedTyreMat, parkedDoorLineGeo,
+        place(x, z, rotY, 1, s * 0.92, 0.55, -0.1, s > 0 ? Math.PI / 2 : -Math.PI / 2));
     }
+    bucketAdd(parkedPlateMats[carIdx % parkedPlateMats.length], parkedPlateGeo,
+      place(x, z, rotY, 1, 0, 0.45, -2.02, Math.PI));
+    bucketAdd(parkedTyreMat, ctx.boxGeo,
+      place(x, z, rotY, 1, 0, 0.42, 2.05, 0, 1.75, 0.16, 0.2),
+      { castShadow: true });
   }
 
   // --- Mall lot, row 1 (z = 28, nose south) — 5 cars; the 130 bay is
