@@ -95,6 +95,22 @@
   #minimap { border:3px solid rgba(255,210,122,.8); border-radius:50%;
     background:#070812; box-shadow:0 0 16px rgba(0,229,255,.3); display:block; }
   #mapWrap .mapLabel { font-size:10px; letter-spacing:3px; color:#ddd; margin-top:3px; }
+  /* ROUND 4 (reference-game HUD): health bar lives with the minimap now
+     (one cluster, bottom-left) — bar above the map, sized to the map. */
+  #mapWrap #hpRow { margin:0 0 6px; justify-content:center; }
+  #mapWrap #hpBarThin { width:140px; }
+  /* ROUND 4: SHOP + PHONE shortcuts under the minimap. */
+  #mapWrap .mapRow { display:flex; gap:6px; margin-top:6px; justify-content:center; }
+  #mapWrap .mapRow .miniBtn { padding:5px 8px; font-size:12px; min-width:0; }
+  /* ROUND 4 (reference-game HUD): big round PUNCH button, bottom-right,
+     shown only on foot. Hidden by default; the mode block toggles it. */
+  #punchBtn.punchRound { position:fixed; right:14px; bottom:110px; z-index:11;
+    width:88px; height:88px; border-radius:50%; font-size:38px; line-height:1;
+    display:none; align-items:center; justify-content:center;
+    background:rgba(20,8,8,.72); color:#fff; border:3px solid rgba(255,210,122,.8);
+    box-shadow:0 0 0 2px rgba(8,8,16,.9), 0 0 18px rgba(255,210,122,.35);
+    cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #punchBtn.punchRound:active { background:rgba(255,210,122,.5); transform:scale(.94); }
 
   /* Bottom-left-centre: joystick */
   #joy { position:fixed; left:180px; bottom:26px; width:124px; height:124px; z-index:11;
@@ -325,7 +341,6 @@
 
 <div class="hud" id="topLeft">
   <div id="gtaTimer">21:36</div>
-  <div id="hpRow"><div id="hpBarThin"><div id="healthFill"></div></div><span id="healthText">100/100</span></div>
   <div id="wantedPanel">
     <div class="wTitle">WANTED 0</div>
     <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
@@ -342,16 +357,31 @@
   <div id="optBar">
     <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
     <button class="miniBtn" id="menuBtn">☰ MENU</button>
-    <button class="actBtn" id="punchBtn">✊ PUNCH</button>
     <button class="actBtn" id="pushBtn">🤜 PUSH</button>
     <button class="actBtn" id="phoneBtn">📱 PHONE</button>
     <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
   </div>
 </div>
 
+<!-- ROUND 4 (reference-game HUD): big round PUNCH button, bottom-right,
+     shown only on foot — like the reference game's fist button. Same id +
+     handler as before; moved out of the OPTIONS bar so it is always
+     reachable while walking. -->
+<button id="punchBtn" class="punchRound" title="Punch (C)">✊</button>
+
 <div class="hud" id="mapWrap">
+  <!-- ROUND 4 (reference-game HUD): minimap + health form ONE cluster,
+       bottom-left — health bar above the map, like the reference game's
+       minimap + bars stack. -->
+  <div id="hpRow"><div id="hpBarThin"><div id="healthFill"></div></div><span id="healthText">100/100</span></div>
   <canvas id="minimap" width="140" height="140"></canvas>
   <div class="mapLabel">MAP</div>
+  <!-- ROUND 4: SHOP + PHONE shortcuts under the minimap (reference game
+       has PHONE + SHOP buttons under its minimap). -->
+  <div class="mapRow">
+    <button class="miniBtn" id="mapShopBtn">🛒 SHOP</button>
+    <button class="miniBtn" id="mapPhoneBtn">📱 PHONE</button>
+  </div>
 </div>
 
 <div class="hud" id="prompt">TAP to enter vehicle</div>
@@ -466,6 +496,14 @@ import {
   setLanguage, getLanguage, t,
 } from './modules/missions.js';
 import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from './modules/police.js';
+// ROUND 4 (Worker D — Mixamo pipeline): clip player + clip manifest.
+// No clips exist yet (assets/animations/ is empty until the owner signs
+// in to Mixamo with his Adobe ID) — every load fails quietly and the
+// procedural animation plays exactly as before.
+import { MixamoClipPlayer, MIXAMO_MANIFEST } from './modules/mixamo.js';
+// ROUND 4 (Worker E — HD lighting): neon pulse, called after
+// world.update() in both animate branches.
+import { updateNeon } from './modules/hd-lighting.js';
 
 /* ================= Renderer / Scene / Camera ================= */
 // GTA research §6: on phones MSAA is expensive — turn it OFF and let the
@@ -615,11 +653,30 @@ for (const loc of missionSystem.getUnlockedLocations()) world.unlockDistrict(loc
 
 /* ================= Player ================= */
 let player = null;
+// ROUND 4 (Worker D — Mixamo pipeline): one clip player per player rig.
+// Clips live in assets/animations/ (none yet — the owner signs in to
+// Mixamo with his Adobe ID first). Until they land, every load fails
+// quietly and the procedural animation plays exactly as before.
+let animPlayer = null;
+let mixamoLoadAttempted = false;
 function buildPlayer(name) {
   if (player) { scene.remove(player.group); }
   player = createPlayer(scene, { name });
   const spawn = world.getSpawnPoint('downtown');
   player.setPosition(spawn.x, spawn.z);
+  try {
+    // (Re)create the clip player for this rig, keeping any clips already
+    // loaded (both characters share the same pivot names).
+    const prevClips = animPlayer ? animPlayer.clips : null;
+    animPlayer = new MixamoClipPlayer(player);
+    if (prevClips) animPlayer.clips = prevClips;
+    if (!mixamoLoadAttempted) {
+      mixamoLoadAttempted = true;
+      for (const entry of MIXAMO_MANIFEST) {
+        animPlayer.loadClip(entry.file, entry.name).catch(() => {});
+      }
+    }
+  } catch (e) { animPlayer = null; /* Mixamo is optional — procedural keeps working */ }
   return player;
 }
 buildPlayer(characterName);
@@ -1320,6 +1377,11 @@ holdButton(document.getElementById('handbrakeBtn'), () => { handbrakeHeld.v = tr
 document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
 holdButton(document.getElementById('crouchBtn'), () => { crouchTouch.v = true; }, () => { crouchTouch.v = false; });
 document.getElementById('punchBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPunch(); });
+// ROUND 4 (reference-game HUD): SHOP + PHONE shortcuts under the minimap.
+// 'click' + stopPropagation so the tap does NOT also hit #mapWrap's own
+// click handler (which would open the big map on top of the shop/phone).
+document.getElementById('mapShopBtn').addEventListener('click', (e) => { e.stopPropagation(); openShop(); });
+document.getElementById('mapPhoneBtn').addEventListener('click', (e) => { e.stopPropagation(); togglePhone(); });
 document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPush(); });
 document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); togglePhone(); });
 document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
@@ -1986,9 +2048,26 @@ function enterPlay(fromSave) {
     }
   } catch (e) {}
 }
+// ROUND 4 (owner: daily-login reward, like the reference menu): first
+// open of a new day grants +100 coins (a free reward, NOT a purchase —
+// our game stays free with no gem offers or purchase screens).
+// Own key gcc_daily_v1 — no missions.js change; the coins go through
+// the normal save so they survive reloads.
+function grantDailyReward() {
+  try {
+    const today = new Date().toDateString();
+    if (localStorage.getItem('gcc_daily_v1') === today) return false;
+    localStorage.setItem('gcc_daily_v1', today);
+    missionSystem.saveData.coins = (missionSystem.saveData.coins || 0) + 100;
+    missionSystem.save();
+    return true;
+  } catch (e) { return false; }
+}
 function showMenu() {
   screenPhase = 'menu';
   clearScreens();
+  // Grant BEFORE the menu renders, so the coin counter shows the +100.
+  const dailyGranted = grantDailyReward();
   destroyScreen = createMainMenu(screensEl, {
     save: missionSystem.toSaveState({ playerPos: player.getPosition() }),
     onPlay: () => { clearScreens(); enterPlay(false); },
@@ -2030,6 +2109,15 @@ function showMenu() {
       } catch (e) {}
     },
   });
+  // ROUND 4: daily-reward card over the menu (pointer-events:none so it
+  // never blocks a tap; clearScreens() removes it on the next screen).
+  if (dailyGranted) {
+    const card = document.createElement('div');
+    card.className = 'gcc-daily';
+    card.textContent = '🎁 DAILY REWARD  +100 COINS';
+    card.style.cssText = 'position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;padding:12px 22px;border-radius:14px;border:2px solid rgba(255,210,122,.9);background:rgba(8,8,16,.88);color:#ffd27a;font:700 18px Arial,sans-serif;letter-spacing:2px;box-shadow:0 0 24px rgba(255,210,122,.45);text-align:center;pointer-events:none;white-space:nowrap';
+    screensEl.appendChild(card);
+  }
 }
 // MOBILE FIRST (item 8): a visible "Saved \u2713" toast when progress is
 // saved (throttled — at most once every 30 s, so it never spams).
@@ -2154,12 +2242,15 @@ function animate() {
   // ---- Screens (splash / select / menu): ambient world behind the overlay ----
   if (screenPhase !== 'play') {
     world.update(dt);
+    updateNeon(dt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
     applyExposure();
     playerLight.position.set(player.group.position.x, 2.8, player.group.position.z);
     menuOrbitT += dt;
     const a = menuOrbitT * 0.05;
-    camera.position.set(Math.sin(a) * 36, 15, Math.cos(a) * 36);
-    camera.lookAt(0, 2, 0);
+    // ROUND 4 (reference-game menu): tighter orbit so the player + red
+    // car read bigger behind the menu — the live city IS the backdrop.
+    camera.position.set(Math.sin(a) * 30, 11, Math.cos(a) * 30);
+    camera.lookAt(0, 1.5, -4);
     markerGroup.visible = false;
     drawMinimap();
     renderer.render(scene, camera);
@@ -2208,6 +2299,17 @@ function animate() {
     // ROUND 3 (driving layout): entering a vehicle closes the OPTIONS
     // panel — its buttons hang down the right side and can cover BRAKE.
     if (mode === 'drive' || mode === 'fly') closeOptions();
+    // ROUND 4 (reference-game HUD): the big round PUNCH button shows only
+    // on foot (any device — desktop has the C key too, the button is the
+    // touch affordance); hidden while driving/flying.
+    document.getElementById('punchBtn').style.display = (mode === 'walk') ? 'flex' : 'none';
+    // ROUND 4 (D): drive pose while driving/flying, walk pose on foot.
+    // play() returns false (procedural keeps playing) until the clips
+    // are downloaded — safe to call unconditionally.
+    if (animPlayer) {
+      if (mode === 'drive' || mode === 'fly') animPlayer.play('drive');
+      else if (mode === 'walk') animPlayer.play('walk');
+    }
   }
 
   // Player / car / plane position as a Vector3 for missions + police + guards.
@@ -2239,6 +2341,9 @@ function animate() {
     wasCrouching = crouchHeld;
     crouchHidden = crouchHeld && !moving;
     player.update(dt, { moveX: mx, moveZ: mz, run: sprint, jump: jumpQueued });
+    // ROUND 4 (D): Mixamo clip pose overwrites the procedural pose —
+    // call AFTER player.update(); no-op while no clip is playing.
+    if (animPlayer) animPlayer.update(dt);
     jumpQueued = false;
     // Clamp to the full city bounds (the module does not clamp).
     player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
@@ -2536,6 +2641,7 @@ function animate() {
 
   // ---- World, marker pulse, collectibles bob ----
   world.update(gdt);
+  updateNeon(gdt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
   applyExposure();
   if (markerGroup.visible) {
     const pulse = 1 + Math.sin(performance.now() / 300) * 0.12;

@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v3'; // ROUND 3: city-plane.js joined CORE, so the cache name bumps
+const CACHE = 'gcc-v4'; // ROUND 4: photo textures + HDRI + mixamo.js + hd-lighting.js joined CORE
 const CORE = [
   './',
   './index.html',
@@ -25,7 +25,29 @@ const CORE = [
   './modules/city-traffic.js',
   './modules/city-hills.js',
   './modules/city-plane.js', // ROUND 3: flyable plane (offline/APK)
+  './modules/mixamo.js', // ROUND 4 (D): Mixamo animation pipeline
+  './modules/hd-lighting.js', // ROUND 4 (E): HDRI env + neon pulse
   './assets/logo.webp',
+  // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
+  // first and repaints with the photo when it arrives, so offline play
+  // never breaks even before these are cached.
+  './assets/textures/asphalt-1024.jpg',
+  './assets/textures/brick-red-512.jpg',
+  './assets/textures/brick-yellow-512.jpg',
+  './assets/textures/plaster-clay-512.jpg',
+  './assets/textures/plaster-yellow-512.jpg',
+  './assets/textures/plaster-cream-512.jpg',
+  './assets/textures/concrete-wall-512.jpg',
+  './assets/textures/stucco-white-512.jpg',
+  './assets/textures/pavement-512.jpg',
+  './assets/textures/grass-512.jpg',
+  './assets/textures/sand-512.jpg',
+  './assets/textures/dirt-512.jpg',
+  './assets/textures/planks-512.jpg',
+  './assets/textures/roof-tiles-512.jpg',
+  './assets/textures/marble-tiles-512.jpg',
+  // ROUND 4 (E): 1K CC0 HDRI (Poly Haven, Kloppenheim 06 Pure Sky).
+  './assets/textures/kloppenheim_06_puresky_1k.hdr',
 ];
 
 self.addEventListener('install', (e) => {
