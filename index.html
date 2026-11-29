@@ -349,7 +349,7 @@
   <div class="mapLabel">MAP</div>
 </div>
 
-<div class="hud" id="prompt">TAP to enter car</div>
+<div class="hud" id="prompt">TAP to enter vehicle</div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
 <div class="hud" id="fps">FPS --</div>
@@ -1686,16 +1686,20 @@ function drawMinimap() {
   const mx = (x) => S / 2 + x * k;
   const mz = (z) => S / 2 + z * k;
   mapCtx.clearRect(0, 0, S, S);
-  mapCtx.fillStyle = '#070812'; mapCtx.fillRect(0, 0, S, S);
+  // Bright like the full Grand City map (was near-black #070812 bg +
+  // #1c1c28 roads — unreadable): blue sea base, green land, sand beach.
+  mapCtx.fillStyle = '#1b6ca8'; mapCtx.fillRect(0, 0, S, S);
+  mapCtx.fillStyle = '#6fbf4a'; mapCtx.fillRect(0, 0, S, mz(150));
+  mapCtx.fillStyle = '#c2a878'; mapCtx.fillRect(0, mz(150), S, mz(185) - mz(150));
   for (const d of MAP_DISTRICTS) {
     mapCtx.fillStyle = d.c;
     mapCtx.beginPath(); mapCtx.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); mapCtx.fill();
-    mapCtx.fillStyle = 'rgba(255,255,255,.55)';
+    mapCtx.fillStyle = 'rgba(255,255,255,.9)';
     mapCtx.font = 'bold 9px Arial'; mapCtx.textAlign = 'center'; mapCtx.textBaseline = 'middle';
     mapCtx.fillText(d.l, mx(d.x), mz(d.z));
   }
-  // Avenues: NS x=0, EW z=0
-  mapCtx.fillStyle = '#1c1c28';
+  // Avenues: NS x=0, EW z=0 (light grey so they read on the green land)
+  mapCtx.fillStyle = '#7d838d';
   mapCtx.fillRect(mx(-5), 0, 10 * k, S);
   mapCtx.fillRect(0, mz(-5), S, 10 * k);
   mapCtx.fillStyle = '#ffd27a';
@@ -1902,7 +1906,7 @@ function afterSplash() {
 const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
-let fpsFrames = 0, fpsTime = 0, lastModeShown = '';
+let fpsFrames = 0, fpsWallLast = performance.now(), lastModeShown = '';
 let saveTimer = 0, stepTimer = 0, menuOrbitT = 0;
 const fpsEl = document.getElementById('fps');
 const playerPosVec = new THREE.Vector3();
@@ -1987,6 +1991,7 @@ function animate() {
   // Shadow camera follows the player (HD round: ±60 m shadow frustum stays
   // centred on the player, so shadows are present even at the map edge).
   if (world && world.setFocus) world.setFocus(playerPosVec.x, playerPosVec.z);
+  if (world && world.setPlayerPosition) world.setPlayerPosition(playerPosVec.x, playerPosVec.z);
 
   if (!driving) {
     // ---- On foot ----
@@ -2007,6 +2012,8 @@ function animate() {
     // Clamp to the full city bounds (the module does not clamp).
     player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
     player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
+    // STEP A/D collision: stop at building / parked-car walls, never pass through.
+    if (world && world.resolveCollision) world.resolveCollision(player.group.position, 0.45);
     // Footsteps
     if (moving) {
       stepTimer += dt;
@@ -2022,10 +2029,12 @@ function animate() {
     camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
     camTarget.set(player.group.position.x, 1.6, player.group.position.z);
     camera.lookAt(camTarget);
-    // Prompt: enter car? (FIX 3: laptop shows the key, mobile shows TAP)
+    // Prompt: enter vehicle? (FIX: bike says "bike", cars say "car" —
+    // the old text always said "car" even for the bike.)
     const car = nearestCar();
     promptEl.style.display = car ? 'block' : 'none';
-    promptEl.textContent = isTouch ? 'TAP to enter car' : 'Press E to enter car';
+    const enterLabel = (car && car.model === 'bike') ? 'bike' : 'car';
+    promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
     enterBtn.style.display = (car && isTouch) ? 'block' : 'none';
   } else {
     // ---- Driving ----
@@ -2037,6 +2046,11 @@ function animate() {
     const handbrake = !!(keys['Space'] || handbrakeHeld.v);
     jumpQueued = false;
     activeCar.update(dt, { accel, brake, steer: -smInp.x, handbrake });
+    // STEP A/D collision: the car/bike stops at walls (never drives through a house).
+    if (world && world.resolveCollision) {
+      const hitWall = world.resolveCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
+      if (hitWall && activeCar.stop) activeCar.stop();
+    }
     // Camera: low, close chase behind the car (GTA-style third person) —
     // softer follow + a look-ahead point in front of the car, so turns
     // feel steady like the video instead of whipping around.
@@ -2273,11 +2287,16 @@ function animate() {
   // FPS meter + Auto quality: hold 60 FPS on a capable phone — step down a
   // level if the average stays under 50 for 5 s, step back up after 10 s
   // over 58 (never below Low, which holds 30 on weak phones).
-  fpsFrames++; fpsTime += dt;
-  if (fpsTime >= 0.5) {
-    const fps = fpsFrames / fpsTime;
+  // WALL-CLOCK sampling, NOT clamped dt: dt is clamped to 0.05, so during
+  // slow first frames the old counter sat on "--" for ~a minute before 10
+  // frames accumulated 0.5 s. Wall time shows a real (honest, low during
+  // load) number within 0.5 s of the game starting.
+  fpsFrames++;
+  const fpsNow = performance.now();
+  if (fpsNow - fpsWallLast >= 500) {
+    const fps = fpsFrames * 1000 / (fpsNow - fpsWallLast);
     fpsEl.textContent = 'FPS ' + Math.round(fps);
-    fpsFrames = 0; fpsTime = 0;
+    fpsFrames = 0; fpsWallLast = fpsNow;
     if (qualityMode === 'auto') {
       fpsAvg = fpsAvg * 0.5 + fps * 0.5; // smooth the half-second samples
       if (fpsAvg < 50) {
