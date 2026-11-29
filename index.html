@@ -48,6 +48,17 @@
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
   #rightCol .miniBtn:active { background:rgba(255,210,122,.35); }
 
+  /* Options toggle + collapsible panel (FIX 2: clean sides during play).
+     ☰ opens the panel; tapping ☰ again or anywhere outside closes it. */
+  #optToggle { pointer-events:auto; padding:8px 12px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:15px; font-weight:bold; letter-spacing:1px; cursor:pointer; text-align:center;
+    box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
+  #optToggle:active { background:rgba(255,210,122,.35); }
+  #optBar { display:none; flex-direction:column; gap:8px; }
+  #optBar.open { display:flex; }
+  #optBar .actBtn { min-width:0; }
+
   /* Bottom-left: mini-map */
   #mapWrap { left:12px; bottom:12px; text-align:center; }
   #minimap { border:3px solid rgba(255,210,122,.8); border-radius:50%;
@@ -185,8 +196,13 @@
     <div class="wTitle">WANTED 0</div>
     <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
   </div>
-  <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
-  <button class="miniBtn" id="menuBtn">☰ MENU</button>
+  <button id="optToggle">☰ OPTIONS</button>
+  <div id="optBar">
+    <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
+    <button class="miniBtn" id="menuBtn">☰ MENU</button>
+    <button class="actBtn" id="punchBtn">✊ PUNCH</button>
+    <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
+  </div>
 </div>
 
 <div class="hud" id="mapWrap">
@@ -194,9 +210,9 @@
   <div class="mapLabel">MAP</div>
 </div>
 
-<div class="hud" id="prompt">Press E &nbsp;/&nbsp; TAP to enter car</div>
+<div class="hud" id="prompt">TAP to enter car</div>
 <div class="hud" id="toast"></div>
-<div class="hud" id="hint">WASD / Arrows — walk &nbsp;|&nbsp; Drag mouse — look<br>E — enter / exit car &nbsp;•&nbsp; F — use weapon &nbsp;•&nbsp; M — missions</div>
+<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; Q — change weapon &nbsp;•&nbsp; M — missions</div>
 <div class="hud" id="fps">FPS --</div>
 
 <div id="bigMsg"><div class="bigInner"><div class="bigTitle" id="bigTitle"></div><div class="bigSub" id="bigSub"></div></div></div>
@@ -213,8 +229,6 @@
 <div class="btnCol" id="footCol">
   <button class="actBtn" id="runBtn">» RUN</button>
   <button class="actBtn" id="jumpBtn">▲ JUMP</button>
-  <button class="actBtn" id="punchBtn">✊ PUNCH</button>
-  <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
 </div>
 
 <div id="driveCol">
@@ -285,6 +299,18 @@ camera.position.set(0, 4, 12);
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
 const world = createWorld(scene, { startTimeOfDay: 0.90 }); // start at night, premium neon
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±195
+
+/* Player fill / rim light (FIX 1): a soft warm light that follows the player
+   so Arslan / Sara are never a black silhouette at night. */
+const playerLight = new THREE.PointLight(0xffe0b0, 16, 15, 1.8);
+playerLight.position.set(0, 2.8, -8);
+scene.add(playerLight);
+
+// Night readability (FIX 1): lift tone-mapping exposure as it gets dark
+// (world.getDarkness() = 0 by day, 1 at night).
+function applyExposure() {
+  renderer.toneMappingExposure = 1.15 + world.getDarkness() * 0.3;
+}
 
 /* ================= Save / character ================= */
 let save = loadGame(); // null on first run
@@ -581,7 +607,11 @@ let screenPhase = 'splash';      // 'splash' | 'select' | 'menu' | 'play'
 let shopOpen = false;
 let enterCooldown = 0;
 let jumpQueued = false;
-const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+// FIX 3 — device-adaptive UI: touch devices (coarse pointer) get the joystick
+// + touch buttons and no keyboard hints; laptops/desktops get keyboard hints
+// and no touch buttons. body.touch gates all touch-only CSS/JS below.
 if (isTouch) document.body.classList.add('touch');
 
 const rotateOverlay = document.getElementById('rotateOverlay');
@@ -611,6 +641,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') { if (!tryZoneAction()) tryToggleVehicle(); }
   if (e.code === 'Space') jumpQueued = true;
   if (e.code === 'KeyF' || e.code === 'KeyG') useCurrentWeapon();
+  if (e.code === 'KeyC') doPunch(); // desktop punch (touch uses the PUNCH button)
   if (e.code === 'KeyQ') cycleWeapon();
   if (e.code === 'KeyH') { try { audio.horn(); } catch (err) {} }
   if (e.code === 'KeyM') openMenu();
@@ -648,7 +679,7 @@ window.addEventListener('touchstart', (e) => {
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel'))) {
+               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -1068,6 +1099,7 @@ function grantCar(model) {
 }
 function openShop() {
   if (screenPhase !== 'play') return;
+  closeOptions();
   shopOpen = true;
   renderShop();
   shopPanel.style.display = 'flex';
@@ -1079,6 +1111,21 @@ function closeShop() {
 document.getElementById('shopBtn').addEventListener('click', openShop);
 document.getElementById('shopClose').addEventListener('click', closeShop);
 document.getElementById('menuBtn').addEventListener('click', openMenu);
+
+/* ================= Options panel (FIX 2: collapsible, clean sides) =================
+   ☰ opens the panel (SHOP / MENU / PUNCH / weapon); tapping ☰ again or
+   anywhere outside the top-right column closes it. During gameplay the
+   sides stay clean — only joystick, RUN/JUMP, minimap, health/money show. */
+const optBar = document.getElementById('optBar');
+const optToggle = document.getElementById('optToggle');
+function closeOptions() { optBar.classList.remove('open'); }
+optToggle.addEventListener('click', (e) => {
+  e.stopPropagation();
+  optBar.classList.toggle('open');
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest || !e.target.closest('#rightCol')) closeOptions();
+});
 
 /* ================= Mini-map (full city) ================= */
 const mapCtx = document.getElementById('minimap').getContext('2d');
@@ -1200,6 +1247,7 @@ function showMenu() {
 }
 function openMenu() {
   if (screenPhase !== 'play') return;
+  closeOptions();
   closeShop();
   missionSystem.save({ playerPos: player.getPosition() });
   save = missionSystem.saveData;
@@ -1268,6 +1316,8 @@ function animate() {
   // ---- Screens (splash / select / menu): ambient world behind the overlay ----
   if (screenPhase !== 'play') {
     world.update(dt);
+    applyExposure();
+    playerLight.position.set(player.group.position.x, 2.8, player.group.position.z);
     menuOrbitT += dt;
     const a = menuOrbitT * 0.05;
     camera.position.set(Math.sin(a) * 36, 15, Math.cos(a) * 36);
@@ -1304,6 +1354,9 @@ function animate() {
   else playerPosVec.copy(player.group.position);
   playerPosVec.y = 0;
 
+  // Rim / fill light follows the player (FIX 1: never a black silhouette).
+  playerLight.position.set(playerPosVec.x, 2.8, playerPosVec.z);
+
   if (!driving) {
     // ---- On foot ----
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
@@ -1331,10 +1384,10 @@ function animate() {
     camera.position.lerp(tmpV, 1 - Math.exp(-8 * dt));
     camTarget.set(player.group.position.x, 1.6, player.group.position.z);
     camera.lookAt(camTarget);
-    // Prompt: enter car?
+    // Prompt: enter car? (FIX 3: laptop shows the key, mobile shows TAP)
     const car = nearestCar();
     promptEl.style.display = car ? 'block' : 'none';
-    promptEl.textContent = 'Press E  /  TAP to enter car';
+    promptEl.textContent = isTouch ? 'TAP to enter car' : 'Press E to enter car';
     enterBtn.style.display = (car && isTouch) ? 'block' : 'none';
   } else {
     // ---- Driving ----
@@ -1357,11 +1410,11 @@ function animate() {
     const cp = activeCar.group.position;
     if (inZone(ZONES.spray, cp)) {
       promptEl.style.display = 'block';
-      promptEl.textContent = 'Press E — Repaint $' + REPAINT_COST + ' (police lose you)';
+      promptEl.textContent = (isTouch ? 'TAP — Repaint $' : 'Press E — Repaint $') + REPAINT_COST + ' (police lose you)';
     } else if (inZone(ZONES.garage, cp) && activeCar.damage > 0) {
       const cost = Math.ceil(activeCar.damage * REPAIR_COST_PER_DAMAGE);
       promptEl.style.display = 'block';
-      promptEl.textContent = 'Press E — Repair car $' + cost;
+      promptEl.textContent = (isTouch ? 'TAP — Repair car $' : 'Press E — Repair car $') + cost;
     } else {
       promptEl.style.display = 'none';
     }
@@ -1492,6 +1545,7 @@ function animate() {
 
   // ---- World, marker pulse, collectibles bob ----
   world.update(gdt);
+  applyExposure();
   if (markerGroup.visible) {
     const pulse = 1 + Math.sin(performance.now() / 300) * 0.12;
     markerRing.scale.set(pulse, pulse, 1);
