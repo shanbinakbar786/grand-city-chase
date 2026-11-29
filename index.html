@@ -4,11 +4,25 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Grand City Chase</title>
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#05060f">
+<!-- MOBILE FIRST (item 11): Urdu font that shapes Nastaliq correctly. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html, body { width:100%; height:100%; overflow:hidden; background:#05060f;
     font-family: Arial, Helvetica, sans-serif; -webkit-user-select:none; user-select:none;
-    touch-action:none; }
+    /* LANDSCAPE FIX (owner, 29 Nov 2026): touch-action:none on html/body
+       BLOCKED all touch scrolling everywhere — the character-select
+       overlay could never scroll, so its SELECT button stayed unreachable.
+       pan-y restores vertical panning on overlays (the value intersects
+       down the tree, so an overlay's pan-y only works if the body allows
+       it). Gameplay is unaffected: the body has overflow:hidden so the
+       page itself cannot scroll, and joystick / camera-look drags still
+       call preventDefault on touchmove. */
+    touch-action:pan-y; }
   #game { position:fixed; inset:0; }
   canvas { display:block; }
 
@@ -58,7 +72,7 @@
     font-size:30px; font-weight:900; color:#46e05a; text-align:right; line-height:1;
     text-shadow:2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000,
       0 3px 10px rgba(0,0,0,.85); }
-  #rightCol .miniBtn { pointer-events:auto; padding:7px 12px; border-radius:12px;
+  #rightCol .miniBtn { pointer-events:auto; padding:11px 15px; border-radius:12px; /* MOBILE FIRST (owner, 29 Nov 2026): big clear touch targets — was 7px 12px (~32 px tall) */
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:14px; font-weight:bold; letter-spacing:1px; cursor:pointer; text-align:center;
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
@@ -66,7 +80,7 @@
 
   /* Options toggle + collapsible panel (FIX 2: clean sides during play).
      ☰ opens the panel; tapping ☰ again or anywhere outside closes it. */
-  #optToggle { pointer-events:auto; padding:8px 12px; border-radius:12px;
+  #optToggle { pointer-events:auto; padding:11px 15px; border-radius:12px; /* MOBILE FIRST: big tap target — was 8px 12px */
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:15px; font-weight:bold; letter-spacing:1px; cursor:pointer; text-align:center;
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
@@ -286,6 +300,18 @@
     #enterBtn { width:70px; height:70px; right:122px; font-size:13px; }
     #toast { font-size:13px; top:56px; }
   }
+  /* MOBILE FIRST (item 3): safe-area — keep HUD + controls out of notches
+     and the home-indicator bar. */
+  #topLeft { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); }
+  #rightCol { top: calc(8px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); }
+  #mission { top: calc(10px + env(safe-area-inset-top, 0px)); }
+  .btnCol, #driveCol { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  #joy { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
+  #enterBtn { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  /* MOBILE FIRST (item 11): real RTL for Urdu menus. letter-spacing must
+     be 0 for Urdu — it breaks the joining of Arabic-script letters. */
+  #screens[dir="rtl"] .gcc-screen, #screens[dir="rtl"] .gcc-btn { font-family:'Noto Nastaliq Urdu','Noto Naskh Arabic',system-ui,sans-serif; }
+  #screens[dir="rtl"] .gcc-btn { letter-spacing:0; line-height:2; }
 </style>
 </head>
 <body>
@@ -386,6 +412,9 @@
 <div id="driveCol">
   <div id="speedo"><div class="spdLabel">SPEED</div><div id="speedNum">0</div><div class="spdUnit">km/h</div></div>
   <div class="btnRow">
+    <button class="actBtn" id="handbrakeBtn" style="border-color:rgba(255,210,122,.7);color:#ffd27a">HANDBRAKE</button>
+  </div>
+  <div class="btnRow">
     <button class="actBtn brakeBtn" id="brakeBtn">BRAKE</button>
     <button class="actBtn accelBtn" id="accelBtn">ACCEL</button>
   </div>
@@ -431,8 +460,14 @@ import {
 import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from './modules/police.js';
 
 /* ================= Renderer / Scene / Camera ================= */
-const renderer = new THREE.WebGLRenderer({ antialias:true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// GTA research §6: on phones MSAA is expensive — turn it OFF and let the
+// capped pixel ratio (up to 3 on High) do the smoothing; desktops keep MSAA.
+const _isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 ||
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+const renderer = new THREE.WebGLRenderer({ antialias: !_isTouchDevice });
+// FULL HD (owner, 29 Nov 2026): High/Auto renders at the device's real
+// pixel ratio (up to 3) — a full-HD phone gets a full-HD canvas.
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -445,11 +480,11 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05060f);
 scene.fog = new THREE.FogExp2(0x05060f, 0.007);
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 600);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 500); // GTA research §6: short far plane — fog hides everything beyond ~300 m anyway
 camera.position.set(0, 4, 12);
 
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
-const world = createWorld(scene, { startTimeOfDay: 0.4375 }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
+const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±195
 
 /* Player fill / rim light (FIX 1): a soft warm light that follows the player
@@ -459,9 +494,10 @@ playerLight.position.set(0, 2.8, -8);
 scene.add(playerLight);
 
 // Night readability (FIX 1): lift tone-mapping exposure as it gets dark
-// (world.getDarkness() = 0 by day, 1 at night).
+// (world.getDarkness() = 0 by day, 1 at night). Day 1.05 now that the
+// procedural env map adds ambient light (was 1.15 before the env map).
 function applyExposure() {
-  renderer.toneMappingExposure = 1.15 + world.getDarkness() * 0.3;
+  renderer.toneMappingExposure = 1.05 + world.getDarkness() * 0.35;
 }
 
 /* ================= Save / character ================= */
@@ -717,13 +753,19 @@ function addZoneLabel(text, x, z, color) {
   scene.add(sign);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(3.4, 4.2, 28),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false })
   );
   ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.05, z);
   scene.add(ring);
 }
 const ZONES = {
-  safehouse: { x: -6, z: -14, r: 9 },
+  // SAFEHOUSE moved (HD round, owner screenshot): it was at (-6,-14), on the
+  // exact sightline from the spawn camera to the GRAND CITY gantry (z=-52),
+  // so the two signs overlapped. It is now south-west of Downtown (-9, 72),
+  // off the road by the safehouse house — behind the spawn view, so it can
+  // never overlap the gantry sign again. Minimap + police + missions all
+  // read ZONES.safehouse, so they follow automatically.
+  safehouse: { x: -9, z: 72, r: 8 },
   storeMall: { x: 124, z: 6, r: 8 },
   storeBazaar: { x: -119, z: 6, r: 8 },
   spray: { x: 12, z: 34, r: 7 },
@@ -763,6 +805,13 @@ function hideCollectibles() {
 /* ================= Input (Test 1 scheme, kept) ================= */
 const keys = {};
 let camYaw = 0, camPitch = 0.25;
+// MOBILE FIRST (items 4, 13, 14): settings-driven gameplay switches.
+let aimAssist = true;    // ON = weapon auto-targets the nearest person in range
+let autoAccel = false;   // ON = the car drives itself, brake to slow down
+let lookSensitivity = 1; // 0.5-2, from the Settings slider
+// MOBILE FIRST (item 14): the remembered settings (defaults; the saved
+// ones are loaded at boot below).
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 };
 let mode = 'walk';               // 'walk' | 'drive'
 let screenPhase = 'splash';      // 'splash' | 'select' | 'story' | 'menu' | 'play'
 let shopOpen = false;
@@ -823,8 +872,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 });
 window.addEventListener('pointermove', (e) => {
   if (!dragging || e.pointerType === 'touch') return;
-  camYaw -= (e.clientX - lastX) * 0.005;
-  camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004, 0.02, 0.9);
+  camYaw -= (e.clientX - lastX) * 0.005 * lookSensitivity;
+  camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004 * lookSensitivity, 0.02, 0.9);
   lastX = e.clientX; lastY = e.clientY;
 });
 window.addEventListener('pointerup', () => { dragging = false; });
@@ -839,13 +888,28 @@ function joyCenter() {
 }
 function stickCenter() { return (joy.clientWidth - stick.clientWidth) / 2; }
 window.addEventListener('touchstart', (e) => {
+  // LANDSCAPE FIX: menu / select / story screens are not gameplay — a
+  // touch starting on an overlay must never become a joystick grab or a
+  // camera-look drag (those call preventDefault on touchmove, which kills
+  // the overlay's scroll). Only grab touches while actually playing.
+  if (screenPhase !== 'play') return;
   for (const t of e.changedTouches) {
     const r = joy.getBoundingClientRect();
     if (t.clientX >= r.left - 20 && t.clientX <= r.right + 20 &&
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
+    } else if (joyId === null && t.clientX < window.innerWidth * 0.45 && t.clientY > window.innerHeight * 0.4 &&
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, #miniBtn, #minimap, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
+      // MOBILE FIRST (item 2): floating joystick — the stick appears where
+      // the thumb lands (left half, lower part), instead of only working
+      // on its fixed home spot.
+      joy.style.left = (t.clientX - joy.clientWidth / 2) + 'px';
+      joy.style.top = (t.clientY - joy.clientHeight / 2) + 'px';
+      joy.style.bottom = 'auto';
+      joyId = t.identifier;
+      buzz();
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -863,8 +927,8 @@ window.addEventListener('touchmove', (e) => {
       joyVec.x = dx / max; joyVec.y = dy / max;
       e.preventDefault();
     } else if (t.identifier === lookId) {
-      camYaw -= (t.clientX - lookX) * 0.006;
-      camPitch = THREE.MathUtils.clamp(camPitch + (t.clientY - lookY) * 0.005, 0.02, 0.9);
+      camYaw -= (t.clientX - lookX) * 0.006 * lookSensitivity;
+      camPitch = THREE.MathUtils.clamp(camPitch + (t.clientY - lookY) * 0.005 * lookSensitivity, 0.02, 0.9);
       lookX = t.clientX; lookY = t.clientY;
       e.preventDefault();
     }
@@ -943,18 +1007,29 @@ function cycleWeapon() {
   weaponLabel();
   showToast('Weapon: ' + (getWeapon(currentWeapon) || {}).name, 1800);
 }
-function nearestTarget(maxDist) {
+function nearestTarget(maxDist, requireFacing = false) {
   // Nearest guard or foot policeman within maxDist of the player.
+  // requireFacing (aim assist OFF): only someone in front of the player,
+  // so the player must walk up and face them to scare them.
   const pp = player.getPosition();
+  const fx = Math.sin(player.group.rotation.y), fz = Math.cos(player.group.rotation.y);
   let best = null, bestD = maxDist;
   for (const { guard } of guards) {
     if (guard.isDown()) continue;
     const d = Math.hypot(guard.position.x - pp.x, guard.position.z - pp.z);
+    if (requireFacing && d > 0.01) {
+      const dot = ((guard.position.x - pp.x) * fx + (guard.position.z - pp.z) * fz) / d;
+      if (dot < 0.5) continue; // not in front (within ~60 deg)
+    }
     if (d < bestD) { bestD = d; best = guard; }
   }
   for (const fp of police.footPolice) {
     if (!fp.active) continue;
     const d = Math.hypot(fp.position.x - pp.x, fp.position.z - pp.z);
+    if (requireFacing && d > 0.01) {
+      const dot = ((fp.position.x - pp.x) * fx + (fp.position.z - pp.z) * fz) / d;
+      if (dot < 0.5) continue;
+    }
     if (d < bestD) { bestD = d; best = fp; }
   }
   return best;
@@ -963,7 +1038,9 @@ function useCurrentWeapon() {
   if (screenPhase !== 'play' || shopOpen || mode !== 'walk') return;
   ensureAudio();
   player.playAction('aim');
-  const target = nearestTarget(4.5);
+  // MOBILE FIRST (item 4): aim assist ON (default) = nearest person within
+  // 4.5 m; OFF = only someone close and in front of the player.
+  const target = aimAssist ? nearestTarget(4.5) : nearestTarget(2, true);
   const result = useWeapon(currentWeapon, target);
   if (result === 'knocked-out') showToast('Knocked out! (bayhosh — not hurt, just down)', 2200);
   else if (result === 'scared') showToast('Scared them off!', 1800);
@@ -1010,7 +1087,7 @@ function doPush() {
    module's exitVehicle(): that helper clamps the player to the old
    Test 1 street bounds (±8 / ±61) and would teleport the player
    back to Downtown when exiting anywhere else in the city. */
-const runHeld = { v: false }, accelHeld = { v: false }, brakeHeld = { v: false };
+const runHeld = { v: false }, accelHeld = { v: false }, brakeHeld = { v: false }, handbrakeHeld = { v: false };
 const crouchTouch = { v: false }; // CROUCH touch button held (mobile stealth)
 function nearestCar() {
   const pp = player.getPosition();
@@ -1095,11 +1172,15 @@ promptEl.addEventListener('click', () => {
   else if (!tryZoneAction()) tryToggleVehicle();
 });
 enterBtn.addEventListener('click', () => {
+  buzz();
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
+// MOBILE FIRST (item 6): tiny vibration on touch-button presses, when the
+// device supports it.
+function buzz() { try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} }
 function holdButton(el, on, off) {
-  const start = (e) => { e.preventDefault(); on(); };
+  const start = (e) => { e.preventDefault(); buzz(); on(); };
   const end = (e) => { e.preventDefault(); off(); };
   el.addEventListener('pointerdown', start);
   el.addEventListener('pointerup', end);
@@ -1110,6 +1191,7 @@ function holdButton(el, on, off) {
 holdButton(document.getElementById('runBtn'), () => { runHeld.v = true; }, () => { runHeld.v = false; });
 holdButton(document.getElementById('accelBtn'), () => { accelHeld.v = true; }, () => { accelHeld.v = false; });
 holdButton(document.getElementById('brakeBtn'), () => { brakeHeld.v = true; }, () => { brakeHeld.v = false; });
+holdButton(document.getElementById('handbrakeBtn'), () => { handbrakeHeld.v = true; }, () => { handbrakeHeld.v = false; });
 document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
 holdButton(document.getElementById('crouchBtn'), () => { crouchTouch.v = true; }, () => { crouchTouch.v = false; });
 document.getElementById('punchBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPunch(); });
@@ -1701,12 +1783,43 @@ function showMenu() {
     onPlay: () => { clearScreens(); enterPlay(false); },
     onContinue: () => { clearScreens(); enterPlay(true); },
     onSettings: (s) => {
-      if (s && s.quality) applyGraphics(s.quality);
-      if (s && s.language) missionSystem.saveData.language = s.language;
+      // MOBILE FIRST (item 14): one settings object — apply + remember it.
+      if (!s) return;
+      currentSettings = { ...currentSettings, ...s };
+      const st = currentSettings;
+      if (s.quality !== undefined) applyGraphics(st.quality);
+      if (s.language !== undefined) missionSystem.saveData.language = s.language;
+      if (s.muted !== undefined) { try { audio.setMuted(st.muted); } catch (e) {} }
+      if (s.musicVol !== undefined) { try { audio.setMusicVolume(st.musicVol); } catch (e) {} }
+      if (s.sfxVol !== undefined) { try { audio.setSfxVolume(st.sfxVol); } catch (e) {} }
+      if (s.aimAssist !== undefined) aimAssist = st.aimAssist;
+      if (s.autoAccel !== undefined) autoAccel = st.autoAccel;
+      if (s.sensitivity !== undefined) lookSensitivity = st.sensitivity;
+      missionSystem.saveData.settings = {
+        quality: st.quality, muted: st.muted, musicVol: st.musicVol, sfxVol: st.sfxVol,
+        aimAssist: st.aimAssist, autoAccel: st.autoAccel, sensitivity: st.sensitivity,
+      };
+      missionSystem.save();
     },
     onSelectMission: (id) => { clearScreens(); enterPlay(false); startMission(id); },
-    onLanguage: (lang) => { try { setLanguage(lang); } catch (e) {} },
+    onLanguage: (lang) => {
+      try { setLanguage(lang); } catch (e) {}
+      // MOBILE FIRST (item 11): real RTL layout for Urdu menus.
+      try {
+        screensEl.dir = lang === 'ur' ? 'rtl' : 'ltr';
+        document.documentElement.lang = lang;
+      } catch (e) {}
+    },
   });
+}
+// MOBILE FIRST (item 8): a visible "Saved \u2713" toast when progress is
+// saved (throttled — at most once every 30 s, so it never spams).
+let lastSavedToast = 0;
+function showSavedToast() {
+  const now = Date.now();
+  if (now - lastSavedToast < 30000) return;
+  lastSavedToast = now;
+  try { showToast(t('saved'), 1800); } catch (e) {}
 }
 function openMenu() {
   if (screenPhase !== 'play') return;
@@ -1715,14 +1828,35 @@ function openMenu() {
   closePhone();
   missionSystem.save({ playerPos: player.getPosition() });
   save = missionSystem.saveData;
+  showSavedToast();
   showMenu();
 }
-function applyGraphics(q) {
+// Graphics quality (missions.js settings buttons) — applied live.
+// 'auto' (default) targets 60 FPS on a capable phone: it starts at High
+// (FULL HD, pixel ratio up to 3, 2048 shadows) and steps down one level if
+// the average FPS stays under 50 for 5 s, and steps back up after 10 s over
+// 58. On a weak phone it ends at Low, which holds 30. Manual low/medium/
+// high are fixed and never auto-step.
+let qualityMode = 'auto';
+let qualityLevel = 1; // 0 low, 1 medium, 2 high (auto starts at Medium)
+let fpsAvg = 60, fpsAvgTime = 0, fpsUpTime = 0;
+function applyQualityLevel(level) {
+  qualityLevel = level;
   const dpr = window.devicePixelRatio || 1;
-  if (q === 'low') renderer.setPixelRatio(1);
-  else if (q === 'medium') renderer.setPixelRatio(Math.min(dpr, 1.5));
-  else renderer.setPixelRatio(Math.min(dpr, 2));
+  if (level === 0) renderer.setPixelRatio(1);
+  else if (level === 1) renderer.setPixelRatio(Math.min(dpr, 1.5));
+  else renderer.setPixelRatio(Math.min(dpr, 3)); // FULL HD on a capable phone
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (world && world.setShadowSize) world.setShadowSize(level === 0 ? 512 : level === 1 ? 1024 : 2048);
+  // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
+  // the biggest single GPU saving on a cheap phone.
+  if (world && world.setShadowsEnabled) world.setShadowsEnabled(level > 0);
+}
+function applyGraphics(q) {
+  if (q === 'low') { qualityMode = 'manual'; applyQualityLevel(0); }
+  else if (q === 'medium') { qualityMode = 'manual'; applyQualityLevel(1); }
+  else if (q === 'high') { qualityMode = 'manual'; applyQualityLevel(2); }
+  else { qualityMode = 'auto'; applyQualityLevel(1); } // auto starts at Medium (mobile-first safe default); steps up to High after 10 s over 58 fps
 }
 function showCharacterSelect() {
   screenPhase = 'select';
@@ -1850,6 +1984,10 @@ function animate() {
   // Rim / fill light follows the player (FIX 1: never a black silhouette).
   playerLight.position.set(playerPosVec.x, 2.8, playerPosVec.z);
 
+  // Shadow camera follows the player (HD round: ±60 m shadow frustum stays
+  // centred on the player, so shadows are present even at the map edge).
+  if (world && world.setFocus) world.setFocus(playerPosVec.x, playerPosVec.z);
+
   if (!driving) {
     // ---- On foot ----
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
@@ -1875,7 +2013,7 @@ function animate() {
       if (stepTimer > 0.38) { stepTimer = 0; try { audio.footstep(); } catch (err) {} }
     }
     // Camera: behind player, orbit by camYaw (softer follow, no jitter)
-    const co = 7.2, ch = 2.4 + camPitch * 4.5;
+    const co = 7.0, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
@@ -1892,9 +2030,11 @@ function animate() {
   } else {
     // ---- Driving ----
     crouchHeld = false; // no crouching in a car
-    const accel = (smInp.y > 0.5 || accelHeld.v) ? 1 : 0;
+    // MOBILE FIRST (item 13): auto-accelerate (Settings) drives without
+    // holding GAS; the handbrake also works from a touch button.
     const brake = (smInp.y < -0.5 || brakeHeld.v) ? 1 : 0;
-    const handbrake = !!(keys['Space']);
+    const accel = autoAccel ? (brake ? 0 : 1) : ((smInp.y > 0.5 || accelHeld.v) ? 1 : 0);
+    const handbrake = !!(keys['Space'] || handbrakeHeld.v);
     jumpQueued = false;
     activeCar.update(dt, { accel, brake, steer: -smInp.x, handbrake });
     // Camera: low, close chase behind the car (GTA-style third person) —
@@ -2130,11 +2270,29 @@ function animate() {
 
   spottedPulse = false; // pulse lasts one frame (mission latches it)
 
-  // FPS meter
+  // FPS meter + Auto quality: hold 60 FPS on a capable phone — step down a
+  // level if the average stays under 50 for 5 s, step back up after 10 s
+  // over 58 (never below Low, which holds 30 on weak phones).
   fpsFrames++; fpsTime += dt;
   if (fpsTime >= 0.5) {
-    fpsEl.textContent = 'FPS ' + Math.round(fpsFrames / fpsTime);
+    const fps = fpsFrames / fpsTime;
+    fpsEl.textContent = 'FPS ' + Math.round(fps);
     fpsFrames = 0; fpsTime = 0;
+    if (qualityMode === 'auto') {
+      fpsAvg = fpsAvg * 0.5 + fps * 0.5; // smooth the half-second samples
+      if (fpsAvg < 50) {
+        fpsAvgTime += 0.5; fpsUpTime = 0;
+        if (fpsAvgTime >= 5 && qualityLevel > 0) {
+          applyQualityLevel(qualityLevel - 1); fpsAvgTime = 0;
+          // MOBILE FIRST (item 9): tell the player the game lowered the
+          // graphics itself to hold the frame rate.
+          try { showToast(qualityLevel === 0 ? 'Graphics set to Low to keep the game smooth' : 'Graphics set to Medium to keep the game smooth', 2600); } catch (e) {}
+        }
+      } else if (fpsAvg > 58) {
+        fpsUpTime += 0.5; fpsAvgTime = 0;
+        if (fpsUpTime >= 10 && qualityLevel < 2) { applyQualityLevel(qualityLevel + 1); fpsUpTime = 0; }
+      } else { fpsAvgTime = 0; fpsUpTime = 0; }
+    }
   }
 
   renderer.render(scene, camera);
@@ -2151,6 +2309,33 @@ window.addEventListener('resize', () => {
 /* ================= Boot ================= */
 if (save && save.language) {
   try { setLanguage(save.language === 'ur' ? 'ur' : 'en'); } catch (e) {}
+}
+// MOBILE FIRST (items 9, 11, 14): apply the remembered settings at boot —
+// graphics quality (Auto starts at Medium), sound volumes, aim assist,
+// auto-accelerate, look sensitivity, and the Urdu RTL layout.
+if (save && save.settings) {
+  currentSettings = { ...currentSettings, ...save.settings };
+  const st = currentSettings;
+  aimAssist = st.aimAssist !== false;
+  autoAccel = !!st.autoAccel;
+  lookSensitivity = st.sensitivity || 1;
+  try { audio.setMuted(!!st.muted); } catch (e) {}
+  try { audio.setMusicVolume(st.musicVol); } catch (e) {}
+  try { audio.setSfxVolume(st.sfxVol); } catch (e) {}
+  applyGraphics(st.quality || 'auto');
+} else {
+  applyGraphics('auto');
+}
+if (save && save.language === 'ur') {
+  try { screensEl.dir = 'rtl'; document.documentElement.lang = 'ur'; } catch (e) {}
+}
+// MOBILE FIRST (item 12): PWA — after the first load the game plays fully
+// offline. Network-first, so a redeploy always reaches the player; the
+// cache is only the offline fallback.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
 }
 hideCollectibles();
 destroyScreen = createSplash(screensEl, afterSplash);
