@@ -64,11 +64,11 @@ export const CHARACTER_DEFS = {
     tagline: 'Arslan’s partner — joins him on the jobs around Grand City.',
     skin: 0xd9a077,
     hair: 0x1a0d08,
-    jacket: 0x0d0d12, // black leather jacket (final logo)
-    jacketTrim: 0x33222a,
+    jacket: 0x4a1626, // dark wine-red leather jacket (clearly different from Arslan's black)
+    jacketTrim: 0x7a2a40,
     pants: 0x23202e,
     shoes: 0x1a1216,
-    shirt: 0x7a1e4d,
+    shirt: 0xd95f8e, // pink top under the jacket
     hairStyle: 'long black hair in a ponytail',
     triangleEstimate: 1104,
     ability: {
@@ -123,6 +123,154 @@ function at(mesh, x, y, z) {
   return mesh;
 }
 
+function cssHex(hex) { return '#' + hex.toString(16).padStart(6, '0'); }
+
+// Painted human face for the FRONT of the head box (128x128 canvas).
+// Drawn features — big eyes, brows, nose, lips — so the face reads clearly
+// at gameplay distance, where the old tiny 3D eye boxes vanished.
+function faceTexture(def) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const female = def.name === 'sara';
+  g.fillStyle = cssHex(def.skin);
+  g.fillRect(0, 0, 128, 128);
+  // Soft cheek shading at the edges.
+  const shade = g.createRadialGradient(64, 64, 30, 64, 64, 90);
+  shade.addColorStop(0, 'rgba(0,0,0,0)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.18)');
+  g.fillStyle = shade;
+  g.fillRect(0, 0, 128, 128);
+  // Hair fringe along the top (under the 3D hair cap).
+  g.fillStyle = cssHex(def.hair);
+  g.fillRect(0, 0, 128, female ? 16 : 12);
+  // Blush (Sara only).
+  if (female) {
+    g.fillStyle = 'rgba(255,120,150,0.45)';
+    g.beginPath(); g.ellipse(28, 88, 12, 7, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(100, 88, 12, 7, 0, 0, Math.PI * 2); g.fill();
+  }
+  // Eyes — white, iris, pupil, lashes (Sara) / plain (Arslan).
+  for (const s of [-1, 1]) {
+    const ex = 64 + s * 24, ey = 52;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(ex, ey, female ? 11 : 9, female ? 8 : 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2a1a12';
+    g.beginPath(); g.arc(ex, ey, female ? 5 : 4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#000000';
+    g.beginPath(); g.arc(ex, ey, 2.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ex - 1.5, ey - 1.5, 1.2, 0, Math.PI * 2); g.fill();
+    // Brows.
+    g.strokeStyle = cssHex(def.hair);
+    g.lineWidth = female ? 3.5 : 4.5;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(ex - 10, ey - 14);
+    g.quadraticCurveTo(ex, ey - (female ? 20 : 17), ex + 10, ey - 13);
+    g.stroke();
+    // Lashes (Sara only).
+    if (female) {
+      g.strokeStyle = '#1a0d08';
+      g.lineWidth = 2;
+      for (let i = -1; i <= 1; i++) {
+        g.beginPath();
+        g.moveTo(ex + i * 6, ey - 7);
+        g.lineTo(ex + i * 7, ey - 12);
+        g.stroke();
+      }
+    }
+  }
+  // Nose — small shadow + highlight down the centre.
+  g.strokeStyle = 'rgba(0,0,0,0.35)';
+  g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(64, 62); g.lineTo(62, 76); g.lineTo(66, 78); g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.25)';
+  g.beginPath(); g.ellipse(64, 70, 2, 5, 0, 0, Math.PI * 2); g.fill();
+  // Mouth — Arslan: firm straight line; Sara: fuller pink lips.
+  if (female) {
+    g.fillStyle = '#e85f8a';
+    g.beginPath(); g.ellipse(64, 98, 11, 5.5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c23a68';
+    g.beginPath(); g.ellipse(64, 98, 9, 2.2, 0, 0, Math.PI * 2); g.fill();
+  } else {
+    g.strokeStyle = '#7a2a20';
+    g.lineWidth = 3;
+    g.lineCap = 'round';
+    g.beginPath(); g.moveTo(54, 98); g.quadraticCurveTo(64, 101, 74, 98); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Painted portrait for the character-select cards (160x200 canvas).
+// Same face as in-game, bigger — so boy vs girl is obvious at a glance.
+function portraitDataURL(def) {
+  const c = document.createElement('canvas');
+  c.width = 160; c.height = 200;
+  const g = c.getContext('2d');
+  const female = def.name === 'sara';
+  const grad = g.createLinearGradient(0, 0, 0, 200);
+  grad.addColorStop(0, '#141428');
+  grad.addColorStop(1, female ? '#3a1024' : '#0a2038');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 160, 200);
+  g.strokeStyle = female ? '#ff2d95' : '#00e5ff';
+  g.lineWidth = 3;
+  g.strokeRect(4, 4, 152, 192);
+  // Shoulders / jacket.
+  g.fillStyle = cssHex(def.jacket);
+  g.beginPath();
+  g.moveTo(10, 200); g.quadraticCurveTo(20, 150, 55, 148);
+  g.lineTo(105, 148); g.quadraticCurveTo(140, 150, 150, 200);
+  g.closePath(); g.fill();
+  g.fillStyle = cssHex(def.shirt);
+  g.beginPath(); g.moveTo(70, 148); g.lineTo(90, 148); g.lineTo(80, 185); g.closePath(); g.fill();
+  // Neck + head.
+  g.fillStyle = cssHex(def.skin);
+  g.fillRect(71, 128, 18, 24);
+  g.beginPath(); g.ellipse(80, 82, 42, 50, 0, 0, Math.PI * 2); g.fill();
+  // Hair — Arslan short cap; Sara long down both sides + ponytail.
+  g.fillStyle = cssHex(def.hair);
+  if (female) {
+    g.beginPath(); g.ellipse(80, 62, 44, 26, 0, Math.PI, 0); g.fill();
+    g.fillRect(34, 55, 12, 95);
+    g.fillRect(114, 55, 12, 95);
+    g.beginPath(); g.ellipse(128, 110, 10, 34, 0.15, 0, Math.PI * 2); g.fill();
+  } else {
+    g.beginPath(); g.ellipse(80, 58, 43, 24, 0, Math.PI, 0); g.fill();
+    g.fillRect(38, 55, 8, 22);
+    g.fillRect(114, 55, 8, 22);
+  }
+  // Eyes.
+  for (const s of [-1, 1]) {
+    const ex = 80 + s * 17, ey = 80;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(ex, ey, 8, 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2a1a12';
+    g.beginPath(); g.arc(ex, ey, 3.6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#000';
+    g.beginPath(); g.arc(ex, ey, 1.8, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = cssHex(def.hair);
+    g.lineWidth = 3;
+    g.beginPath(); g.moveTo(ex - 9, ey - 11); g.quadraticCurveTo(ex, ey - 15, ex + 9, ey - 10); g.stroke();
+  }
+  // Nose + mouth.
+  g.strokeStyle = 'rgba(0,0,0,0.35)';
+  g.lineWidth = 2;
+  g.beginPath(); g.moveTo(80, 86); g.lineTo(78, 98); g.lineTo(82, 100); g.stroke();
+  if (female) {
+    g.fillStyle = '#e85f8a';
+    g.beginPath(); g.ellipse(80, 114, 9, 4.5, 0, 0, Math.PI * 2); g.fill();
+  } else {
+    g.strokeStyle = '#7a2a20';
+    g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(72, 114); g.quadraticCurveTo(80, 116, 88, 114); g.stroke();
+  }
+  return c.toDataURL('image/png');
+}
+
 // A limb segment hung from a pivot at its top, mesh extending downwards.
 function limb(parent, material, w, h, d, px, py, seg = 2) {
   const pivot = new THREE.Group();
@@ -153,9 +301,11 @@ function buildCharacter(def) {
   group.name = `player-${def.name}`;
 
   // --- Legs: thigh pivot at hip (y 0.78, Test 1) -> knee pivot -> shin + shoe
+  // Sara stands slightly narrower than Arslan (female build).
+  const hipX = def.name === 'sara' ? 0.13 : 0.15;
   const legs = {};
   for (const side of ['L', 'R']) {
-    const sx = side === 'L' ? -0.15 : 0.15;
+    const sx = side === 'L' ? -hipX : hipX;
     const thigh = limb(group, pants, 0.22, 0.39, 0.24, sx, 0.78, 2);
     const knee = new THREE.Group();
     knee.position.y = -0.39;
@@ -177,30 +327,34 @@ function buildCharacter(def) {
   }
 
   // --- Torso pivot (lets the whole upper body lean / crouch) ---
+  // Sara has a slimmer torso + narrower shoulders (female build);
+  // Arslan is broader (male build).
+  const chestW = def.name === 'sara' ? 0.54 : 0.62;
+  const shoulderX = def.name === 'sara' ? 0.36 : 0.41;
   const torsoPivot = new THREE.Group();
   torsoPivot.position.y = 0.78;
   group.add(torsoPivot);
 
-  const torso = at(box(0.62, 0.72, 0.34, jacket, 2), 0, 0.36, 0);
+  const torso = at(box(chestW, 0.72, 0.34, jacket, 2), 0, 0.36, 0);
   torsoPivot.add(torso);
   // Jacket details: shirt V, zipper, collar, pockets, shoulder pads, cuffs
   const shirt = at(box(0.2, 0.5, 0.02, shirtM, 1), 0, 0.42, 0.18);
   torsoPivot.add(shirt);
   const zipper = at(box(0.04, 0.62, 0.02, jacketTrim, 1), 0, 0.36, 0.18);
   torsoPivot.add(zipper);
-  const collar = at(box(0.5, 0.1, 0.36, jacketTrim, 1), 0, 0.74, 0);
+  const collar = at(box(chestW * 0.8, 0.1, 0.36, jacketTrim, 1), 0, 0.74, 0);
   torsoPivot.add(collar);
   for (const s of [-1, 1]) {
-    const pocket = at(box(0.16, 0.14, 0.02, jacketTrim, 1), s * 0.18, 0.22, 0.18);
+    const pocket = at(box(0.16, 0.14, 0.02, jacketTrim, 1), s * chestW * 0.29, 0.22, 0.18);
     torsoPivot.add(pocket);
-    const pad = at(box(0.16, 0.08, 0.3, jacketTrim, 1), s * 0.36, 0.68, 0);
+    const pad = at(box(0.16, 0.08, 0.3, jacketTrim, 1), s * (chestW / 2 + 0.05), 0.68, 0);
     torsoPivot.add(pad);
     const button = at(box(0.05, 0.05, 0.02, whiteM, 1), s * 0.12, 0.55, 0.18);
     torsoPivot.add(button);
   }
   const backPanel = at(box(0.5, 0.6, 0.02, jacketTrim, 1), 0, 0.36, -0.18);
   torsoPivot.add(backPanel);
-  const belt = at(box(0.6, 0.08, 0.36, darkM, 1), 0, 0.02, 0);
+  const belt = at(box(chestW, 0.08, 0.36, darkM, 1), 0, 0.02, 0);
   torsoPivot.add(belt);
   const buckle = at(box(0.08, 0.06, 0.02, whiteM, 1), 0, 0.02, 0.19);
   torsoPivot.add(buckle);
@@ -211,26 +365,27 @@ function buildCharacter(def) {
   const headPivot = new THREE.Group();
   headPivot.position.y = 0.78;
   torsoPivot.add(headPivot);
-  const head = at(box(0.36, 0.38, 0.34, skin, 2), 0, 0.16, 0);
+  // Human face: the FRONT (+z) face of the head box carries a painted face
+  // texture (eyes, brows, nose, lips) — clearly visible in gameplay,
+  // unlike the old tiny 3D eye boxes. Box material order: +x, -x, +y, -y, +z, -z.
+  const faceMat = new THREE.MeshStandardMaterial({ map: faceTexture(def), roughness: 0.7 });
+  const head = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.38, 0.34, 2, 2, 2),
+    [skin, skin, hairM, skin, faceMat, hairM]
+  );
+  head.castShadow = true;
+  head.position.set(0, 0.16, 0);
   headPivot.add(head);
-  // Face — same every time: eyes, brows, nose, mouth, ears
+  // Ears only — eyes / brows / nose / mouth now live in the face texture.
   for (const s of [-1, 1]) {
-    const eye = at(box(0.05, 0.07, 0.02, darkM, 1), s * 0.09, 0.18, 0.18);
-    headPivot.add(eye);
-    const brow = at(box(0.09, 0.02, 0.02, hairM, 1), s * 0.09, 0.26, 0.18);
-    headPivot.add(brow);
     const ear = at(box(0.04, 0.1, 0.08, skin, 1), s * 0.2, 0.16, 0);
     headPivot.add(ear);
   }
-  const nose = at(box(0.05, 0.09, 0.04, skin, 1), 0, 0.13, 0.19);
-  headPivot.add(nose);
-  const mouth = at(box(0.1, 0.02, 0.02, darkM, 1), 0, 0.03, 0.18);
-  headPivot.add(mouth);
 
-  // --- Hair: Arslan short black; Sara long + ponytail ---
+  // --- Hair: Arslan short black; Sara LONG black (down to the shoulders) ---
   const hairTop = at(box(0.4, 0.14, 0.38, hairM, 2), 0, 0.38, 0);
   headPivot.add(hairTop);
-  const hairBack = at(box(0.4, 0.3, 0.1, hairM, 1), 0, 0.24, -0.19);
+  const hairBack = at(box(0.4, def.name === 'sara' ? 0.55 : 0.3, 0.1, hairM, 1), 0, def.name === 'sara' ? 0.1 : 0.24, -0.19);
   headPivot.add(hairBack);
   for (const s of [-1, 1]) {
     const side = at(box(0.06, 0.24, 0.3, hairM, 1), s * 0.19, 0.28, 0);
@@ -261,7 +416,7 @@ function buildCharacter(def) {
   // --- Arms: shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand
   const arms = {};
   for (const side of ['L', 'R']) {
-    const sx = side === 'L' ? -0.41 : 0.41;
+    const sx = side === 'L' ? -shoulderX : shoulderX;
     const upper = limb(torsoPivot, jacket, 0.18, 0.33, 0.2, sx, 0.66, 2);
     const elbow = new THREE.Group();
     elbow.position.y = -0.33;
@@ -640,7 +795,7 @@ export function createCharacterSelect(container, onSelect) {
     const ability = def.ability;
     return `
       <div style="${cardStyle};border-top:5px solid ${accent}">
-        <div style="font-size:44px;line-height:1">${def.name === 'sara' ? '👩' : '👨'}</div>
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:120px;height:150px;border-radius:14px;border:2px solid ${accent}">
         <div style="font-size:26px;font-weight:bold;margin-top:8px">${def.displayName}</div>
         <div style="font-size:13px;color:#9fb3c8;margin-top:6px;line-height:1.5">${def.tagline}</div>
         <div style="font-size:13px;color:#ddd;margin-top:10px">🧥 Black leather jacket<br>💇 ${def.hairStyle}</div>

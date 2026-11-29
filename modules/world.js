@@ -29,6 +29,7 @@
  *   world.getTimeOfDay()         current t in [0, 1)
  *   world.setWeather(w)          'clear' | 'rain' (also pauses auto-weather for 2 min)
  *   world.getWeather()           'clear' | 'rain'
+ *   world.getDarkness()          0 = full day, 1 = full night (for exposure)
  *   world.unlockDistrict(name)   mark a district unlocked (returns true/false)
  *   world.getSpawnPoint(name)    THREE.Vector3 spawn for a district ('downtown' default)
  *   world.getStreetBounds()      { minX, maxX, minZ, maxZ, roadHalfWidth }
@@ -64,16 +65,16 @@ const DEFAULT_CYCLE_SECONDS = 1620; // 27 min total: day ~17 min, night ~10 min
 // lamps: 0 = lamps off (day), 1 = lamps fully on (night). windows: building
 // emissive (gold window) intensity.
 const SKY_KEYS = [
-  { t: 0.00, sky: 0x05060f, sun: 0x8fa8ff, sunI: 0.35, hemi: 0.25, lamps: 1.0, windows: 0.85 },
-  { t: 0.20, sky: 0x070818, sun: 0x8fa8ff, sunI: 0.30, hemi: 0.22, lamps: 1.0, windows: 0.85 },
-  { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.45, hemi: 0.35, lamps: 0.7, windows: 0.70 },
+  { t: 0.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
+  { t: 0.20, sky: 0x0c0e26, sun: 0x9fb4ff, sunI: 0.60, hemi: 0.52, lamps: 1.0, windows: 1.20 },
+  { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.50, hemi: 0.40, lamps: 0.7, windows: 0.80 },
   { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.10, hemi: 0.60, lamps: 0.15, windows: 0.25 },
   { t: 0.50, sky: 0x8ec4ee, sun: 0xfff2d0, sunI: 1.60, hemi: 0.85, lamps: 0.0, windows: 0.10 },
   { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.25, hemi: 0.70, lamps: 0.10, windows: 0.20 },
   { t: 0.78, sky: 0xff9a3c, sun: 0xff7a30, sunI: 0.90, hemi: 0.50, lamps: 0.45, windows: 0.45 },
-  { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.45, hemi: 0.35, lamps: 0.85, windows: 0.70 },
-  { t: 0.88, sky: 0x0a0a1e, sun: 0x8fa8ff, sunI: 0.35, hemi: 0.25, lamps: 1.0, windows: 0.85 },
-  { t: 1.00, sky: 0x05060f, sun: 0x8fa8ff, sunI: 0.35, hemi: 0.25, lamps: 1.0, windows: 0.85 },
+  { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.50, hemi: 0.40, lamps: 0.85, windows: 0.80 },
+  { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
+  { t: 1.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -119,7 +120,7 @@ function signTexture(text, color) {
     g.clearRect(0, 0, 256, 96);
     g.font = 'bold 52px Arial';
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = color; g.shadowBlur = 22;
+    g.shadowColor = color; g.shadowBlur = 30;
     g.strokeStyle = color; g.lineWidth = 5;
     g.strokeText(text, 128, 50);
     g.shadowBlur = 10;
@@ -266,14 +267,15 @@ export function createWorld(scene, opts = {}) {
   function accentLight(color, x, y, z, intensity, distance) {
     const p = new THREE.PointLight(color, intensity, distance, 2);
     p.position.set(x, y, z);
+    p.userData.base = intensity; // night-time base; scaled by lamp level
     group.add(p);
     accentLights.push(p);
     return p;
   }
-  accentLight(0xff2d95, -7, 5, -18, 25, 34);   // downtown pink
-  accentLight(0x00e5ff, 7, 5, 22, 25, 34);     // downtown cyan
-  accentLight(0xffd27a, -125, 6, 0, 18, 30);   // bazaar warm gold
-  accentLight(0x00e5ff, 130, 6, -14, 18, 32);  // mall cyan
+  accentLight(0xff2d95, -7, 5, -18, 34, 38);   // downtown pink
+  accentLight(0x00e5ff, 7, 5, 22, 34, 38);     // downtown cyan
+  accentLight(0xffd27a, -125, 6, 0, 26, 34);   // bazaar warm gold
+  accentLight(0x00e5ff, 130, 6, -14, 26, 36);  // mall cyan
 
   /* ---------- Shared materials / geometries ---------- */
   const facadeMats = ['#0b0b16', '#101024', '#14101c'].map((base, i) => {
@@ -679,8 +681,29 @@ export function createWorld(scene, opts = {}) {
   groundPad(-24, -145, 44, 6, 0x6b5232, 0.014);
   groundPad(24, -145, 44, 6, 0x6b5232, 0.014);
 
-  /* ---------- Street lamps (emissive heads — no extra lights) ---------- */
-  function addLamp(x, z) {
+  /* ---------- Street lamps (emissive heads + visible light pools + a few real lights) ----------
+     Real lamps: ONE PointLight per lamp would be ~78 lights and kill the
+     frame rate, so only 4 real lights sit on the main downtown street;
+     every lamp ALSO gets a warm additive light-pool disc on the ground,
+     so the street reads as lit even where no real light reaches. */
+  function poolTexture() {
+    return canvasTexture(128, 128, (g) => {
+      const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(255,217,160,0.85)');
+      grad.addColorStop(0.45, 'rgba(255,200,120,0.32)');
+      grad.addColorStop(1, 'rgba(255,200,120,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+    });
+  }
+  const poolTex = poolTexture();
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: poolTex, transparent: true, opacity: 0.55,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const poolGeo = new THREE.PlaneGeometry(9, 9);
+  const lampLights = []; // the few REAL point lights (downtown street only)
+  function addLamp(x, z, realLight) {
     const pole = new THREE.Mesh(lampPoleGeo, lampPoleMat);
     pole.position.set(x, 2.6, z);
     pole.castShadow = true;
@@ -688,13 +711,25 @@ export function createWorld(scene, opts = {}) {
     const head = new THREE.Mesh(lampHeadGeo, lampHeadMat);
     head.position.set(x, 5.3, z);
     group.add(head);
+    const pool = new THREE.Mesh(poolGeo, poolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(x, 0.04, z);
+    group.add(pool);
+    if (realLight) {
+      const pl = new THREE.PointLight(0xffd9a0, 22, 30, 2);
+      pl.position.set(x, 5, z);
+      group.add(pl);
+      lampLights.push(pl);
+    }
   }
+  // Downtown main street gets the real lights (alternating sides, every 20).
   for (let z = -190; z <= 190; z += 20) {
-    addLamp(-5.4, z); addLamp(5.4, z);
+    addLamp(-5.4, z, z >= -50 && z <= 50 && z % 40 === -10);
+    addLamp(5.4, z, z >= -50 && z <= 50 && z % 40 === 10);
   }
   for (let x = -190; x <= 190; x += 20) {
     if (Math.abs(x) < 8) continue; // NS avenue lamps already cover the crossing
-    addLamp(x, -5.4); addLamp(x, 5.4);
+    addLamp(x, -5.4, false); addLamp(x, 5.4, false);
   }
 
   /* ---------- Rain (simple particle streaks) ---------- */
@@ -757,8 +792,10 @@ export function createWorld(scene, opts = {}) {
 
   /* ---------- Day / night application ---------- */
   const skyColor = new THREE.Color();
+  let lastK = null; // last applied keyframe blend (drives getDarkness())
   function applyTimeOfDay() {
     const k = lerpKeyframes(timeOfDay, SKY_KEYS);
+    lastK = k;
     skyColor.copy(k.sky);
     if (scene.background && scene.background.isColor) scene.background.copy(skyColor);
     if (scene.fog) {
@@ -784,10 +821,10 @@ export function createWorld(scene, opts = {}) {
 
     // Lamps + windows follow the darkness; accent neon dims slightly by day.
     lampHeadMat.color.copy(lampHeadDim).lerp(lampHeadLit, k.lamps);
+    poolMat.opacity = 0.55 * k.lamps; // light pools fade out by day
+    for (const pl of lampLights) pl.intensity = 22 * k.lamps;
     for (const m of facadeMats) m.emissiveIntensity = k.windows;
-    for (const p of accentLights) p.intensity = p === accentLights[2]
-      ? 18 * (0.25 + 0.75 * k.lamps)
-      : 25 * (0.25 + 0.75 * k.lamps);
+    for (const p of accentLights) p.intensity = (p.userData.base || 25) * (0.3 + 0.7 * k.lamps);
   }
 
   function applyWeather(dt) {
@@ -822,6 +859,10 @@ export function createWorld(scene, opts = {}) {
   }
 
   function getWeather() { return weather; }
+
+  // 0 = full day, 1 = full night (follows the lamp level). Lets the caller
+  // brighten the render (tone-mapping exposure) so night stays readable.
+  function getDarkness() { return lastK ? lastK.lamps : 1; }
 
   function unlockDistrict(name) {
     const key = String(name || '').toLowerCase();
@@ -912,6 +953,7 @@ export function createWorld(scene, opts = {}) {
     getTimeOfDay,
     setWeather,
     getWeather,
+    getDarkness,
     unlockDistrict,
     getSpawnPoint,
     getStreetBounds,
