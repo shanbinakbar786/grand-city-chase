@@ -150,6 +150,11 @@ export class PoliceSystem {
     // can draw them with any low-poly mesh it likes (no mesh owned here).
     this.policeCars = [];         // { position, heading, speed, active }
     this.footPolice = [];         // { position, speed, active }
+    // SMOOTHNESS: track the player's velocity so police can aim at where
+    // the player is GOING (intercept), not where they were — the chase
+    // follows a smooth curve instead of jerking after every turn.
+    this._prevPlayerPos = null;
+    this._playerVel = new THREE.Vector3();
   }
 
   setCharacter(name) {
@@ -263,11 +268,24 @@ export class PoliceSystem {
    * @param {THREE.Vector3} playerPos player position
    * @param {Object} [gameState]
    *   { hidden, inVehicle, speed, inStore, inSafehouse, inSprayShop,
-   *     bigJobEscape, character }
+   *     bigJobEscape, character, crouched }
+   *   crouched: player is crouched / sneaking — harder to spot, so stars
+   *   fade faster (shorter "far away" range, faster escape progress).
    */
   update(dt, playerPos, gameState = {}) {
     if (!playerPos) return;
     if (gameState.character) this.setCharacter(gameState.character);
+
+    // Estimate the player's velocity (for smooth intercept chasing).
+    if (this._prevPlayerPos) {
+      this._playerVel.set(
+        (playerPos.x - this._prevPlayerPos.x) / Math.max(dt, 0.001),
+        0,
+        (playerPos.z - this._prevPlayerPos.z) / Math.max(dt, 0.001),
+      );
+      if (this._playerVel.length() > 14) this._playerVel.setLength(14);
+    }
+    this._prevPlayerPos = playerPos.clone();
 
     // Spray shop repaint clears wanted the moment the car is repainted.
     if (gameState.inSprayShop && this.wanted > 0) {
@@ -292,6 +310,9 @@ export class PoliceSystem {
     }
 
     // --- Stars fall while escaping ---
+    // Crouched / sneaking: the player is harder to spot, so the "far
+    // away" range is shorter and stars fade faster while crouched.
+    const crouched = Boolean(gameState.crouched);
     if (isHidden) {
       // Hidden in a store / safehouse: police lose the trail over time.
       this.hiddenTime += dt;
@@ -304,11 +325,12 @@ export class PoliceSystem {
       this.escapeProgress = 0;
     } else {
       // Outrunning: far from every pursuer, or fast in a car and pulling away.
+      // (Crouched players count as "far" sooner and bank escape faster.)
       const nearest = this._nearestPursuerDistance(playerPos);
-      const farAway = nearest === null || nearest > 55;
+      const farAway = nearest === null || nearest > (crouched ? 30 : 55);
       const fastGetaway = inVehicle && speed > 55 && nearest !== null && nearest > 25;
       if (farAway || fastGetaway) {
-        this.escapeProgress += dt * (fastGetaway ? 1.5 : 1);
+        this.escapeProgress += dt * (fastGetaway ? 1.5 : 1) * (crouched ? 1.6 : 1);
         if (this.escapeProgress >= this._escapeSecondsPerStar()) {
           this.escapeProgress = 0;
           this.wanted = clampWanted(this.wanted - 1);
@@ -434,20 +456,26 @@ export class PoliceSystem {
         continue;
       }
 
-      // Simple pursuit steering: turn toward the player, drive forward.
-      const targetHeading = Math.atan2(
-        playerPos.x - car.position.x,
-        playerPos.z - car.position.z
-      );
+      // SMOOTH pursuit: aim at where the player is GOING (intercept point
+      // ahead of them), and ease the steering toward it — the car follows
+      // a smooth curve instead of snapping its nose at every turn.
+      const lead = Math.min(0.8, dist / 20);
+      const aimX = playerPos.x + this._playerVel.x * lead;
+      const aimZ = playerPos.z + this._playerVel.z * lead;
+      const targetHeading = Math.atan2(aimX - car.position.x, aimZ - car.position.z);
       let turn = targetHeading - car.heading;
       turn = ((turn + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
-      const maxTurn = 2.2 * dt;
-      car.heading += Math.max(-maxTurn, Math.min(maxTurn, turn));
+      car._turnS = (car._turnS || 0) +
+        (THREE.MathUtils.clamp(turn, -1, 1) - (car._turnS || 0)) * (1 - Math.exp(-4 * dt));
+      car.heading += car._turnS * 2.2 * dt;
 
       // Police cars are fast but a touch slower than a good getaway car,
-      // so escaping by driving (way 4) stays possible.
+      // so escaping by driving (way 4) stays possible. Speed now eases
+      // up/down with an acceleration limit — no instant speed jumps.
       const targetSpeed = dist > 12 ? 16 : 11;
-      car.speed += (targetSpeed - car.speed) * Math.min(1, dt * 1.5);
+      const policeAccel = 6;
+      car.speed += THREE.MathUtils.clamp(
+        targetSpeed - car.speed, -policeAccel * 1.5 * dt, policeAccel * dt);
       car.position.x += Math.sin(car.heading) * car.speed * dt;
       car.position.z += Math.cos(car.heading) * car.speed * dt;
       car.position.y = 0;
@@ -484,13 +512,19 @@ export class PoliceSystem {
       cop.active = true;
 
       // Run toward the player — slower than a sprinting player, so
-      // running away on foot (way 1) stays possible.
+      // running away on foot (way 1) stays possible. Heading and speed
+      // both ease in, so foot police turn and speed up smoothly instead
+      // of snapping direction every frame.
       const dirX = playerPos.x - cop.position.x;
       const dirZ = playerPos.z - cop.position.z;
       const len = Math.hypot(dirX, dirZ) || 1;
-      cop.speed = 5.2;
-      cop.position.x += (dirX / len) * cop.speed * dt;
-      cop.position.z += (dirZ / len) * cop.speed * dt;
+      const targetHeading = Math.atan2(dirX, dirZ);
+      let dh = targetHeading - (cop.heading ?? targetHeading);
+      dh = ((dh + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      cop.heading = (cop.heading ?? targetHeading) + dh * (1 - Math.exp(-5 * dt));
+      cop.speed += (5.2 - cop.speed) * (1 - Math.exp(-3 * dt));
+      cop.position.x += Math.sin(cop.heading) * cop.speed * dt;
+      cop.position.z += Math.cos(cop.heading) * cop.speed * dt;
       cop.position.y = 0;
     }
     this.footPolice = this.footPolice.filter((p) => p.active || p._placed);

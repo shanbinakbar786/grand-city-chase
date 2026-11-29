@@ -111,6 +111,11 @@ export const VEHICLE_STATS = {
     color: 0x2e8b57, // green
     topSpeed: 115, accel: 7, handling: 0.4, price: 1200,
   },
+  bike: {
+    name: 'City Bike', model: 'bike',
+    color: 0x1a1a1a, // black
+    topSpeed: 170, accel: 22, handling: 0.95, price: 0, // free — parked at the start
+  },
 };
 
 /* ================= Car shop ================= */
@@ -297,6 +302,47 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
   }
 
+  if (model === 'bike') {
+    // Two-wheeler: both wheels in line, built inside a leanGroup so the
+    // bike can lean into turns while riding (see update()).
+    const lean = new THREE.Group();
+    group.add(lean);
+    function bikeBox(w, h, d, mat, x, y, z, castShadow = true) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = castShadow;
+      lean.add(m);
+      return m;
+    }
+    function bikeWheel(z, front) {
+      const pivot = new THREE.Group();
+      pivot.position.set(0, 0.34, z);
+      const tyre = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.34, 0.34, 0.14, 14), darkMat,
+      );
+      tyre.rotation.z = Math.PI / 2; // cylinder axis → across the bike
+      tyre.castShadow = true;
+      pivot.add(tyre);
+      lean.add(pivot);
+      wheels.push(tyre);
+      if (front) frontPivots.push(pivot);
+      return pivot;
+    }
+    bikeWheel(0.85, true);   // front wheel (steers)
+    bikeWheel(-0.85, false); // rear wheel
+    bikeBox(0.14, 0.14, 1.6, bodyMat, 0, 0.62, 0);          // frame
+    bikeBox(0.36, 0.24, 0.55, bodyMat, 0, 0.78, 0.15);      // fuel tank
+    bikeBox(0.3, 0.1, 0.6, darkMat, 0, 0.8, -0.45);         // seat
+    bikeBox(0.1, 0.5, 0.1, darkMat, 0, 0.68, 0.82);         // front fork
+    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 6), darkMat);
+    bars.rotation.z = Math.PI / 2;
+    bars.position.set(0, 0.98, 0.82);
+    lean.add(bars);
+    bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xfff6c8 }), 0, 0.72, 1.02, false); // headlight
+    bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 0.72, -1.02, false); // tail light
+    return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(1.0), leanGroup: lean };
+  }
+
   // 'sports' — the Test 1 red sports car, rebuilt 1:1.
   addBox(1.9, 0.55, 4.4, bodyMat, 0, 0.5, 0);
   addBox(1.7, 0.32, 0.7, bodyMat, 0, 0.42, 2.35); // nose
@@ -337,7 +383,7 @@ export function createVehicle(scene, options = {}) {
     color: 0x0c0c10, roughness: 0.8,
   });
 
-  const { group, wheels, frontPivots, wheelRadius, beam } =
+  const { group, wheels, frontPivots, wheelRadius, beam, leanGroup } =
     buildCarMeshes(model, bodyMat, glassMat, darkMat);
   scene.add(group);
 
@@ -345,6 +391,10 @@ export function createVehicle(scene, options = {}) {
   let speed = 0;          // m/s, negative = reversing
   let slide = 0;          // lateral slide velocity while handbrake drifting (m/s)
   let drifting = false;
+  // SMOOTHNESS (video feel: no jerky starts/stops, no snapping steering):
+  // inputs are eased toward their targets every frame, so a key/button
+  // press ramps the car up instead of kicking it.
+  let accelS = 0, brakeS = 0, steerS = 0; // smoothed accel / brake / steer (-1..1)
 
   const stats = {
     topSpeed: def.topSpeed, accel: def.accel,
@@ -369,8 +419,10 @@ export function createVehicle(scene, options = {}) {
       group.rotation.y = rotY;
       speed = 0;
       slide = 0;
+      accelS = 0; brakeS = 0; steerS = 0; // smoothed inputs reset too
       drifting = false;
       vehicle.drifting = false;
+      if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
     },
 
     getPosition() {
@@ -421,13 +473,27 @@ export function createVehicle(scene, options = {}) {
       const perf = 1 - vehicle.damage / 200;
       const top = topSpeedMs * perf;
 
-      // --- Accelerate / brake / reverse ---
-      if (accelIn > 0) speed += def.accel * accelIn * dt;
-      if (brakeIn > 0) {
-        if (speed > 0.5) speed -= 22 * brakeIn * dt;       // braking
-        else speed -= def.accel * 0.6 * brakeIn * dt;      // reversing
+      // --- Smoothed inputs: ease toward the raw inputs (no snap) ---
+      const easeK = (rate) => 1 - Math.exp(-rate * dt);
+      accelS += (accelIn - accelS) * easeK(5);
+      brakeS += (brakeIn - brakeS) * easeK(6);
+      steerS += (steerIn - steerS) * easeK(7);
+
+      // --- Accelerate / brake / reverse (smooth curves) ---
+      // Acceleration tapers near top speed: strong pull-off, gentle at the
+      // top — like the video, the car gathers speed instead of jumping.
+      if (accelS > 0.01) {
+        const taper = 1 - 0.65 * Math.max(0, speed / top);
+        speed += def.accel * accelS * Math.max(0.35, taper) * dt;
       }
-      if (accelIn === 0 && brakeIn === 0) {
+      if (brakeS > 0.01) {
+        if (speed > 0.5) {
+          // Progressive braking: full force at speed, gentler as the car
+          // crawls to a stop (no abrupt halt jerk).
+          speed -= 24 * brakeS * Math.min(1, speed / 6 + 0.35) * dt;
+        } else speed -= def.accel * 0.6 * brakeS * dt;      // reversing
+      }
+      if (accelS < 0.05 && brakeS < 0.05) {
         // Rolling drag, as in Test 1.
         speed -= Math.sign(speed) * 6 * dt;
         if (Math.abs(speed) < 0.15) speed = 0;
@@ -435,18 +501,21 @@ export function createVehicle(scene, options = {}) {
       if (handbrake && Math.abs(speed) > 0.5) speed -= Math.sign(speed) * 8 * dt;
       speed = THREE.MathUtils.clamp(speed, -reverseMaxMs, top);
 
-      // --- Steering (stronger at speed, sharpened + slide while handbraking) ---
+      // --- Steering (eased: no snapping; sharper + slide while handbraking) ---
       drifting = handbrake && Math.abs(speed) > 5;
       vehicle.drifting = drifting;
       const turnBoost = drifting ? 1.9 : 1;
       const turnRate = 2.6 * (0.7 + def.handling * 0.5) * turnBoost;
       if (Math.abs(speed) > 0.3) {
-        group.rotation.y += -steerIn * (speed / topSpeedMs) * dt * turnRate;
+        group.rotation.y += -steerS * (speed / topSpeedMs) * dt * turnRate;
       }
-      // Handbrake drift: rear slides sideways, then grips back gradually.
-      if (drifting) slide += steerIn * speed * dt * 0.45;
-      slide *= Math.exp(-2.2 * dt);
-      slide = THREE.MathUtils.clamp(slide, -6, 6);
+      // Handbrake drift: rear slides sideways in a controlled way — the
+      // slide is capped by speed so the car never spins out, and it grips
+      // back quickly once the handbrake is released.
+      if (drifting) slide += steerS * speed * dt * 0.32;
+      slide *= Math.exp(-3.0 * dt);
+      const slideCap = Math.min(6, Math.abs(speed) * 0.35 + 1);
+      slide = THREE.MathUtils.clamp(slide, -slideCap, slideCap);
 
       // --- Move: forward along the heading + sideways slide ---
       const sin = Math.sin(group.rotation.y);
@@ -466,11 +535,18 @@ export function createVehicle(scene, options = {}) {
         slide *= 0.4;
       }
 
-      // --- Wheels: spin with road speed, front wheels visibly steer ---
+      // --- Wheels: spin with road speed, front wheels visibly steer (eased) ---
       const spin = (speed * dt) / wheelRadius;
       for (const w of wheels) w.rotation.x += spin;
-      const steerAngle = -steerIn * 0.38;
+      const steerAngle = -steerS * 0.38;
       for (const p of frontPivots) p.rotation.y = steerAngle;
+
+      // --- Two-wheelers lean into turns (bike only; leanGroup is undefined
+      // for cars). Leans more the faster the bike goes, eased — no snap. ---
+      if (leanGroup) {
+        const leanTarget = steerS * Math.min(1, Math.abs(speed) / 15) * 0.35;
+        leanGroup.rotation.z += (leanTarget - leanGroup.rotation.z) * (1 - Math.exp(-8 * dt));
+      }
     },
   };
 

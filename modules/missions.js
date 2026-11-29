@@ -218,6 +218,14 @@ export const STRINGS = {
     chooseCharacter: 'Choose your character',
     arslan: 'Arslan',
     sara: 'Sara',
+    storyTitle: 'THE STORY',
+    storyContinue: 'CONTINUE',
+    storyLines: [
+      'Arslan is new in Grand City.',
+      'He needs money for his family — and a house of their own.',
+      'A friend gives him jobs: deliveries, taxi, the store, a street race.',
+      'Then Sara joins as his partner — and the Big Job can earn them the house and the garage.',
+    ],
   },
   ur: {
     gameTitle: 'GRAND CITY CHASE',
@@ -276,6 +284,14 @@ export const STRINGS = {
     chooseCharacter: 'اپنا کردار چنیں',
     arslan: 'ارسلان',
     sara: 'سارہ',
+    storyTitle: 'کہانی',
+    storyContinue: 'جاری رکھیں',
+    storyLines: [
+      'ارسلان گرینڈ سٹی میں نیا آیا ہے۔',
+      'اسے اپنے خاندان کے لیے پیسے چاہییں — اور اپنا گھر۔',
+      'ایک دوست اسے کام دیتا ہے: ڈیلیوری، ٹیکسی، دکان، اسٹریٹ ریس۔',
+      'پھر سارہ اس کی ساتھی بن جاتی ہے — اور بڑا کام انہیں گھر اور گیراج دلا سکتا ہے۔',
+    ],
   },
 };
 
@@ -806,6 +822,10 @@ function ensureScreenStyle() {
     '.gcc-sub{font-size:13px;color:#9fb3c8;margin-top:4px}',
     '.gcc-h{font-size:15px;font-weight:bold;letter-spacing:2px;color:#ffd27a;margin:14px 0 6px}',
     '.gcc-close{position:absolute;top:14px;right:16px}',
+    '.gcc-logo-img{width:min(320px,64vw);height:auto;border-radius:14px;box-shadow:0 0 30px rgba(255,210,122,.35);margin-bottom:14px}',
+    '.gcc-story{font-size:clamp(15px,2.4vw,19px);line-height:1.9;color:#e8ecf4;text-align:left;margin:16px 0 6px}',
+    '.gcc-story p{margin-bottom:10px}',
+    '.gcc-story-ur{direction:rtl;font-size:clamp(15px,2.4vw,19px);line-height:2;color:#cdd6e4;text-align:right}',
   ].join('\n');
   document.head.appendChild(style);
 }
@@ -824,6 +844,7 @@ export function createSplash(container, onDone) {
   const el = document.createElement('div');
   el.className = 'gcc-screen';
   el.innerHTML =
+    '<img class="gcc-logo-img" src="assets/logo.webp" alt="Grand City Chase logo" />' +
     '<div class="gcc-logo">GRAND CITY CHASE</div>' +
     '<div class="gcc-tag">New in the city. One job at a time. Earn the house.</div>' +
     '<div class="gcc-tag-ur">شہر میں نیا۔ ایک وقت میں ایک کام۔ گھر کمائیں۔</div>' +
@@ -847,6 +868,48 @@ export function createSplash(container, onDone) {
   const timer = setTimeout(finish, 2500); // 2–3 sec splash (plan §16)
   el.addEventListener('click', finish);
   return () => { clearTimeout(timer); clearInterval(tick); clearContainer(container); };
+}
+
+// ---------------------------------------------------------------------------
+// Story intro screen (first run only — shown after character select,
+// before the main menu). ~4 short lines, English + Urdu, CONTINUE button.
+// ---------------------------------------------------------------------------
+export function createStoryIntro(container, onDone) {
+  if (!container || typeof document === 'undefined') {
+    if (typeof onDone === 'function') onDone();
+    return () => {};
+  }
+  ensureScreenStyle();
+  clearContainer(container);
+  const linesEn = (STRINGS.en.storyLines || []).slice();
+  const linesUr = (STRINGS.ur.storyLines || []).slice();
+  const el = document.createElement('div');
+  el.className = 'gcc-screen';
+  const panel = document.createElement('div');
+  panel.className = 'gcc-panel';
+  const title = document.createElement('div');
+  title.className = 'gcc-logo';
+  title.style.fontSize = 'clamp(24px,5vw,38px)';
+  title.textContent = t('storyTitle');
+  panel.appendChild(title);
+  const story = document.createElement('div');
+  story.className = 'gcc-story';
+  story.innerHTML = linesEn.map((l) => '<p>' + l + '</p>').join('');
+  panel.appendChild(story);
+  const storyUr = document.createElement('div');
+  storyUr.className = 'gcc-story-ur';
+  storyUr.innerHTML = linesUr.map((l) => '<p>' + l + '</p>').join('');
+  panel.appendChild(storyUr);
+  const btn = document.createElement('button');
+  btn.className = 'gcc-btn gold';
+  btn.textContent = t('storyContinue');
+  btn.addEventListener('click', () => {
+    if (typeof onDone === 'function') onDone();
+  });
+  panel.appendChild(btn);
+  el.appendChild(panel);
+  container.appendChild(el);
+  return () => { clearContainer(container); };
 }
 
 export function createMainMenu(container, callbacks) {

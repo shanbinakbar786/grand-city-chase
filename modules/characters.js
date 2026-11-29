@@ -486,6 +486,8 @@ export function createPlayer(scene, options = {}) {
     moving: false,
     sprinting: false,
     outfitColor: def.jacket,
+    speedS: WALK_SPEED, // SMOOTHNESS: current speed eases toward the target
+                        // speed, so walk <-> run never snaps.
   };
 
   function resetPose() {
@@ -557,8 +559,12 @@ export function createPlayer(scene, options = {}) {
 
     // --- Movement (world-space direction, Test 1 convention) ---
     if (moving && state.action !== 'climb' && state.action !== 'swim') {
-      const speed = state.action === 'crouch' ? WALK_SPEED * 0.45
+      // SMOOTHNESS: ease the actual speed toward the target speed, so
+      // starting to run (or slowing to a walk) ramps instead of snapping.
+      const targetSpeed = state.action === 'crouch' ? WALK_SPEED * 0.45
         : sprint ? RUN_SPEED : WALK_SPEED;
+      state.speedS += (targetSpeed - state.speedS) * (1 - Math.exp(-4 * dt));
+      const speed = state.speedS;
       group.position.x += moveX * speed * dt;
       group.position.z += moveZ * speed * dt;
       const targetYaw = Math.atan2(moveX, moveZ);

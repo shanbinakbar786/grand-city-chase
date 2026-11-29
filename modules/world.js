@@ -68,9 +68,9 @@ const SKY_KEYS = [
   { t: 0.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
   { t: 0.20, sky: 0x0c0e26, sun: 0x9fb4ff, sunI: 0.60, hemi: 0.52, lamps: 1.0, windows: 1.20 },
   { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.50, hemi: 0.40, lamps: 0.7, windows: 0.80 },
-  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.10, hemi: 0.60, lamps: 0.15, windows: 0.25 },
-  { t: 0.50, sky: 0x8ec4ee, sun: 0xfff2d0, sunI: 1.60, hemi: 0.85, lamps: 0.0, windows: 0.10 },
-  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.25, hemi: 0.70, lamps: 0.10, windows: 0.20 },
+  { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.30, hemi: 0.75, lamps: 0.15, windows: 0.25 },
+  { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 1.85, hemi: 1.0, lamps: 0.0, windows: 0.10 },
+  { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.45, hemi: 0.85, lamps: 0.10, windows: 0.20 },
   { t: 0.78, sky: 0xff9a3c, sun: 0xff7a30, sunI: 0.90, hemi: 0.50, lamps: 0.45, windows: 0.45 },
   { t: 0.83, sky: 0x3a1e4a, sun: 0xff5c6e, sunI: 0.50, hemi: 0.40, lamps: 0.85, windows: 0.80 },
   { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
@@ -277,11 +277,64 @@ export function createWorld(scene, opts = {}) {
   accentLight(0xffd27a, -125, 6, 0, 26, 34);   // bazaar warm gold
   accentLight(0x00e5ff, 130, 6, -14, 26, 36);  // mall cyan
 
+  /* ---------- DAY VIEW: sun + moon discs, drifting clouds ---------- */
+  // Sprites always face the camera, so the sun / moon read clearly in the
+  // sky from any angle. Opacity follows the day/night cycle.
+  function glowTexture(inner, outer) {
+    return canvasTexture(128, 128, (g) => {
+      const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, inner);
+      grad.addColorStop(0.55, outer);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+    });
+  }
+  const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture('rgba(255,250,210,1)', 'rgba(255,210,90,0.55)'),
+    transparent: true, opacity: 1, depthWrite: false, fog: false,
+  }));
+  sunSprite.scale.set(55, 55, 1);
+  group.add(sunSprite);
+  const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTexture('rgba(235,240,255,1)', 'rgba(160,180,255,0.45)'),
+    transparent: true, opacity: 0, depthWrite: false, fog: false,
+  }));
+  moonSprite.scale.set(34, 34, 1);
+  group.add(moonSprite);
+
+  // Low-poly clouds: white flattened puffs drifting slowly across the sky.
+  const cloudMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff, transparent: true, opacity: 0.85, fog: false,
+  });
+  const cloudPuffGeo = new THREE.SphereGeometry(1, 10, 8);
+  const clouds = [];
+  function addCloud(x, y, z, s) {
+    const cloud = new THREE.Group();
+    const puffs = [[0, 0, 0, 6], [5, -0.6, 1, 4.2], [-5, -0.5, -0.5, 4.5], [1.5, 1, -1, 3.6]];
+    for (const [px, py, pz, pr] of puffs) {
+      const puff = new THREE.Mesh(cloudPuffGeo, cloudMat);
+      puff.position.set(px, py, pz);
+      puff.scale.set(pr, pr * 0.45, pr * 0.8);
+      cloud.add(puff);
+    }
+    cloud.position.set(x, y, z);
+    cloud.scale.setScalar(s);
+    cloud.userData.drift = rand(0.8, 1.8); // m/s across the sky
+    group.add(cloud);
+    clouds.push(cloud);
+  }
+  for (let i = 0; i < 10; i++) {
+    addCloud(rand(-200, 200), rand(55, 95), rand(-200, 200), rand(0.8, 1.6));
+  }
+
   /* ---------- Shared materials / geometries ---------- */
-  const facadeMats = ['#0b0b16', '#101024', '#14101c'].map((base, i) => {
+  // DAY VIEW: two lighter facades so buildings read as coloured buildings
+  // in daylight (GTA-5 day), not just dark night towers.
+  const facadeMats = ['#0b0b16', '#101024', '#14101c', '#46506e', '#6e5646'].map((base, i) => {
     // ONE texture instance shared as both map and emissiveMap, so the
     // gold-lit windows in the emissive map line up with the facade.
-    const tex = facadeTexture(base, [0.42, 0.38, 0.45][i]);
+    const tex = facadeTexture(base, [0.42, 0.38, 0.45, 0.30, 0.28][i]);
     return new THREE.MeshStandardMaterial({
       map: tex, emissiveMap: tex,
       emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.85,
@@ -681,6 +734,134 @@ export function createWorld(scene, opts = {}) {
   groundPad(-24, -145, 44, 6, 0x6b5232, 0.014);
   groundPad(24, -145, 44, 6, 0x6b5232, 0.014);
 
+  /* ---------- DAY VIEW: street trees along the avenues ----------
+     Palms already line the Beach and leafy trees fill the Village; these
+     fill Downtown / Bazaar / Mall so the day view reads green like GTA 5.
+     Shared geometry + materials keep the extra draw calls cheap. */
+  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 7);
+  const streetLeafGeo = new THREE.IcosahedronGeometry(1.7, 0);
+  const streetLeafMats = [
+    treeLeafMat,
+    new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85 }),
+  ];
+  function addStreetTree(x, z) {
+    const tree = new THREE.Group();
+    const trunk = new THREE.Mesh(streetTrunkGeo, trunkMat);
+    trunk.position.y = 1.2; trunk.castShadow = true;
+    tree.add(trunk);
+    const leaves = new THREE.Mesh(streetLeafGeo, pick(streetLeafMats));
+    leaves.position.y = 3.4; leaves.castShadow = true;
+    tree.add(leaves);
+    tree.position.set(x, 0, z);
+    tree.scale.setScalar(rand(0.85, 1.25));
+    tree.rotation.y = rand(0, Math.PI * 2);
+    group.add(tree);
+  }
+  // Along the NS avenue sidewalks (x = ±8.2, just off the sidewalk edge).
+  for (let z = -180; z <= 180; z += 40) {
+    addStreetTree(-8.2, z);
+    if (z + 20 <= 180) addStreetTree(8.2, z + 20);
+  }
+  // Along the EW avenue sidewalks (z = ±8.2), skipping the centre junction.
+  for (let x = -180; x <= 180; x += 40) {
+    if (Math.abs(x) < 12) continue;
+    addStreetTree(x, -8.2);
+    if (x + 20 <= 180) addStreetTree(x + 20, 8.2);
+  }
+  // Bazaar + mall forecourt.
+  addStreetTree(-140, 20); addStreetTree(-110, -20);
+  addStreetTree(-155, -20); addStreetTree(-95, 20);
+  addStreetTree(100, 38); addStreetTree(160, 38); addStreetTree(100, -44);
+
+  /* ---------- DAY VIEW: NPC pedestrians walking the sidewalks ----------
+     Simple low-poly people (a few per district, different shirt colours),
+     walking slowly along the sidewalks with a leg/arm swing, so the
+     streets feel alive in the day like in the video. */
+  const npcSkinMat = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
+  const npcPantsMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.9 });
+  const npcHairMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+  const npcShirtMats = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9]
+    .map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+  const npcs = [];
+  function makeNPC(shirtMat) {
+    const npc = new THREE.Group();
+    const torso = new THREE.Mesh(boxGeo, shirtMat);
+    torso.scale.set(0.5, 0.62, 0.28); torso.position.y = 1.06; torso.castShadow = true;
+    npc.add(torso);
+    const head = new THREE.Mesh(boxGeo, npcSkinMat);
+    head.scale.set(0.3, 0.32, 0.3); head.position.y = 1.55; head.castShadow = true;
+    npc.add(head);
+    const hair = new THREE.Mesh(boxGeo, npcHairMat);
+    hair.scale.set(0.32, 0.12, 0.32); hair.position.y = 1.72;
+    npc.add(hair);
+    function limb(w, h, d, mat, px, py) {
+      const pivot = new THREE.Group();
+      pivot.position.set(px, py, 0);
+      const m = new THREE.Mesh(boxGeo, mat);
+      m.scale.set(w, h, d); m.position.y = -h / 2; m.castShadow = true;
+      pivot.add(m);
+      npc.add(pivot);
+      return pivot;
+    }
+    const legL = limb(0.18, 0.75, 0.2, npcPantsMat, -0.13, 0.75);
+    const legR = limb(0.18, 0.75, 0.2, npcPantsMat, 0.13, 0.75);
+    const armL = limb(0.13, 0.58, 0.15, shirtMat, -0.32, 1.32);
+    const armR = limb(0.13, 0.58, 0.15, shirtMat, 0.32, 1.32);
+    return { group: npc, legL, legR, armL, armR, phase: rand(0, Math.PI * 2) };
+  }
+  function addNPC(axis, fixed, from, to) {
+    const npc = makeNPC(pick(npcShirtMats));
+    npcs.push({
+      ...npc,
+      axis, fixed, from, to,
+      speed: rand(0.8, 1.5),
+      dir: Math.random() < 0.5 ? 1 : -1,
+      pos: rand(from, to),
+    });
+    group.add(npc.group);
+  }
+  // Sidewalks: NS avenue (x = ±6.5), EW avenue (z = ±6.5), then one each
+  // in Bazaar, Beach boardwalk, Mall forecourt, Village path.
+  addNPC('z', -6.5, -170, 170); addNPC('z', 6.5, -170, 170);
+  addNPC('z', -6.5, -160, 160); addNPC('z', 6.5, -160, 160);
+  addNPC('x', -6.5, -170, 170); addNPC('x', 6.5, -170, 170);
+  addNPC('x', -6.5, -160, 160); addNPC('x', 6.5, -160, 160);
+  addNPC('z', -125, -28, 28);   // bazaar street
+  addNPC('x', 112, -50, 50);    // beach boardwalk
+  addNPC('x', 10, 100, 160);    // mall forecourt
+  addNPC('z', -24, -178, -112); // village path
+
+  /* ---------- DAY VIEW: parked bikes as street props ---------- */
+  function addParkedBike(x, z, rotY) {
+    const bike = new THREE.Group();
+    const wheelGeo = new THREE.TorusGeometry(0.34, 0.09, 8, 14);
+    const tyreMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+    const bikeBodyMat = new THREE.MeshStandardMaterial({ color: 0xc40000, roughness: 0.35, metalness: 0.5 });
+    for (const wz of [-0.85, 0.85]) {
+      const w = new THREE.Mesh(wheelGeo, tyreMat);
+      w.rotation.y = Math.PI / 2; // ring into the YZ plane (rolls along Z)
+      w.position.set(0, 0.34, wz); w.castShadow = true;
+      bike.add(w);
+    }
+    const frame = new THREE.Mesh(boxGeo, bikeBodyMat);
+    frame.scale.set(0.12, 0.12, 1.5); frame.position.y = 0.62; frame.castShadow = true;
+    bike.add(frame);
+    const seat = new THREE.Mesh(boxGeo, tyreMat);
+    seat.scale.set(0.3, 0.08, 0.55); seat.position.set(0, 0.78, -0.45);
+    bike.add(seat);
+    const tank = new THREE.Mesh(boxGeo, bikeBodyMat);
+    tank.scale.set(0.34, 0.22, 0.5); tank.position.set(0, 0.78, 0.15);
+    bike.add(tank);
+    const bars = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), tyreMat);
+    bars.rotation.z = Math.PI / 2; bars.position.set(0, 0.95, 0.8);
+    bike.add(bars);
+    bike.position.set(x, 0, z); bike.rotation.y = rotY;
+    group.add(bike);
+  }
+  addParkedBike(-20, 110, 0.4);  // beach boardwalk
+  addParkedBike(112, 34, -0.3);  // mall parking lot
+
   /* ---------- Street lamps (emissive heads + visible light pools + a few real lights) ----------
      Real lamps: ONE PointLight per lamp would be ~78 lights and kill the
      frame rate, so only 4 real lights sit on the main downtown street;
@@ -792,6 +973,7 @@ export function createWorld(scene, opts = {}) {
 
   /* ---------- Day / night application ---------- */
   const skyColor = new THREE.Color();
+  const sunDirVec = new THREE.Vector3(); // reused every frame (no allocation)
   let lastK = null; // last applied keyframe blend (drives getDarkness())
   function applyTimeOfDay() {
     const k = lerpKeyframes(timeOfDay, SKY_KEYS);
@@ -825,6 +1007,15 @@ export function createWorld(scene, opts = {}) {
     for (const pl of lampLights) pl.intensity = 22 * k.lamps;
     for (const m of facadeMats) m.emissiveIntensity = k.windows;
     for (const p of accentLights) p.intensity = (p.userData.base || 25) * (0.3 + 0.7 * k.lamps);
+
+    // Sun / moon discs ride the same arc as the light (the light IS the sun
+    // by day and the moon by night); clouds fade out at night.
+    sunDirVec.copy(sunMoon.position).normalize();
+    sunSprite.position.copy(sunDirVec).multiplyScalar(380);
+    sunSprite.material.opacity = isDay ? 1 : 0;
+    moonSprite.position.copy(sunDirVec).multiplyScalar(380);
+    moonSprite.material.opacity = isDay ? 0 : 0.9;
+    cloudMat.opacity = 0.85 * (1 - k.lamps);
   }
 
   function applyWeather(dt) {
@@ -933,6 +1124,30 @@ export function createWorld(scene, opts = {}) {
     // --- Water shimmer (beach) ---
     waterTex.offset.x = (elapsed * 0.008) % 1;
     waterTex.offset.y = (elapsed * 0.005) % 1;
+
+    // --- Clouds drift slowly across the sky ---
+    for (const c of clouds) {
+      c.position.x += c.userData.drift * step;
+      if (c.position.x > 230) c.position.x = -230;
+    }
+
+    // --- NPC pedestrians walk the sidewalks (turn at the path ends) ---
+    for (const n of npcs) {
+      n.pos += n.dir * n.speed * step;
+      if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
+      if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
+      if (n.axis === 'z') {
+        n.group.position.set(n.fixed, 0, n.pos);
+        n.group.rotation.y = n.dir > 0 ? 0 : Math.PI;
+      } else {
+        n.group.position.set(n.pos, 0, n.fixed);
+        n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      n.phase += step * n.speed * 4.2;
+      const swing = Math.sin(n.phase) * 0.55;
+      n.legL.rotation.x = swing; n.legR.rotation.x = -swing;
+      n.armL.rotation.x = -swing * 0.8; n.armR.rotation.x = swing * 0.8;
+    }
 
     // --- Subtle neon flicker at night (one sign at a time, barely visible) ---
     if (neonSignMats.length) {
