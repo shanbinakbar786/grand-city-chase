@@ -42,6 +42,7 @@
   #wantedPanel .stars { font-size:17px; letter-spacing:3px; color:#ffd27a; line-height:1.2;
     text-shadow:0 1px 3px rgba(0,0,0,.9); }
   #wantedPanel .stars .off { color:rgba(255,255,255,.3); }
+  #dayNight { margin-top:4px; font-size:13px; font-weight:bold; letter-spacing:2px; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.9); }
 
   /* Top-centre: mission banner */
   #mission { top:10px; left:50%; transform:translateX(-50%); text-align:center;
@@ -228,6 +229,25 @@
   .mapLegend { margin-top:10px; font-size:13px; color:#ddd; letter-spacing:1px;
     text-align:center; padding:0 12px; line-height:1.6; }
 
+  /* ---------- Phone overlay (P / 📱 button) ---------- */
+  #phonePanel { position:fixed; inset:0; z-index:45; display:none;
+    align-items:center; justify-content:center; background:rgba(4,5,12,.72); }
+  #phonePanel .phoneBox { background:rgba(8,8,16,.94);
+    border:1px solid rgba(255,210,122,.5); border-radius:18px;
+    padding:20px 22px; width:min(480px,92vw); max-height:86vh; overflow-y:auto;
+    color:#fff; box-shadow:0 8px 32px rgba(0,0,0,.7); }
+  #phonePanel h2 { color:#ffd27a; letter-spacing:3px; font-size:24px; text-align:center; }
+  .phoneCoins { text-align:center; color:#ffd27a; font-size:17px; font-weight:bold; margin:8px 0; }
+  .phoneRow { display:flex; justify-content:space-between; align-items:center; gap:10px;
+    padding:9px 4px; border-bottom:1px solid rgba(255,255,255,.12); font-size:15px; }
+  .phoneRow .pStatus { color:#9fb3c8; font-size:13px; white-space:nowrap; }
+  .phoneRow .pReward { color:#ffd27a; font-weight:bold; white-space:nowrap; }
+  .phoneBtns { display:flex; gap:10px; margin-top:16px; }
+  .phoneBtns button { flex:1; padding:12px; border-radius:14px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:16px; font-weight:bold; letter-spacing:1px; cursor:pointer; }
+  #phoneMapBtn { background:rgba(255,210,122,.9); color:#201400; }
+
   /* ---------- Rotate-device overlay (landscape only on phones) ---------- */
   #rotateOverlay { position:fixed; inset:0; z-index:100; display:none;
     background:rgba(4,5,12,.97); align-items:center; justify-content:center; text-align:center; }
@@ -279,6 +299,7 @@
     <div class="wTitle">WANTED 0</div>
     <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
   </div>
+  <div id="dayNight"><span id="dayIcon">☀️</span> <span id="dayLabel">DAY</span></div>
 </div>
 
 <div class="hud" id="mission"><span class="mIcon">➤</span> <span id="missionText">Grand City Chase</span></div>
@@ -291,6 +312,8 @@
     <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
     <button class="miniBtn" id="menuBtn">☰ MENU</button>
     <button class="actBtn" id="punchBtn">✊ PUNCH</button>
+    <button class="actBtn" id="pushBtn">🤜 PUSH</button>
+    <button class="actBtn" id="phoneBtn">📱 PHONE</button>
     <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
   </div>
 </div>
@@ -302,7 +325,7 @@
 
 <div class="hud" id="prompt">TAP to enter car</div>
 <div class="hud" id="toast"></div>
-<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — use weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; Q — weapon wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; Esc — menu</div>
+<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
 <div class="hud" id="fps">FPS --</div>
 
 <div id="bigMsg"><div class="bigInner"><div class="bigTitle" id="bigTitle"></div><div class="bigSub" id="bigSub"></div></div></div>
@@ -342,11 +365,22 @@
   <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; ● Police &nbsp;&nbsp; ● Cars &nbsp;&nbsp; 🔒 Locked district</div>
 </div>
 
+<div id="phonePanel"><div class="phoneBox">
+  <h2>📱 PHONE</h2>
+  <div class="phoneCoins" id="phoneCoins">◉ $0</div>
+  <div id="phoneMissions"></div>
+  <div class="phoneBtns">
+    <button id="phoneMapBtn">🗺 MAP</button>
+    <button id="phoneCloseBtn">✕ CLOSE</button>
+  </div>
+</div></div>
+
 <div id="joy"><div id="stick"></div></div>
 
 <div class="btnCol" id="footCol">
   <button class="actBtn" id="runBtn">» RUN</button>
   <button class="actBtn" id="jumpBtn">▲ JUMP</button>
+  <button class="actBtn" id="crouchBtn">🧎 CROUCH</button>
 </div>
 
 <div id="driveCol">
@@ -391,7 +425,7 @@ import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_C
 const CAR_BY_ID = Object.fromEntries(CAR_SHOP.map((c) => [c.id, c]));
 import {
   MissionSystem, MISSIONS, SHOP_ITEMS, buyItem, loadGame, saveGame,
-  getUnlockedLocations, updateHUD, createSplash, createMainMenu, createHowToPlay,
+  getUnlockedLocations, updateHUD, createSplash, createStoryIntro, createMainMenu, createHowToPlay,
   setLanguage, getLanguage, t,
 } from './modules/missions.js';
 import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from './modules/police.js';
@@ -415,7 +449,7 @@ const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerH
 camera.position.set(0, 4, 12);
 
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
-const world = createWorld(scene, { startTimeOfDay: 0.90 }); // start at night, premium neon
+const world = createWorld(scene, { startTimeOfDay: 0.4375 }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±195
 
 /* Player fill / rim light (FIX 1): a soft warm light that follows the player
@@ -520,7 +554,7 @@ buildPlayer(characterName);
    Starter = the red sports car from Test 1 (free, owned).
    Other owned cars are parked at the garage lot near the spawn. */
 const CARS_KEY = 'gcc_cars_v1';
-let ownedCars = ['sports'];
+let ownedCars = ['sports', 'bike']; // starter sports car + free City Bike
 let currentCarModel = 'sports';
 try {
   const stored = JSON.parse(localStorage.getItem(CARS_KEY) || 'null');
@@ -529,6 +563,8 @@ try {
     if (stored.current && CAR_BY_ID[stored.current]) currentCarModel = stored.current;
   }
 } catch (e) { /* keep defaults */ }
+// The free City Bike belongs to everyone (also players with an older save).
+if (!ownedCars.includes('bike')) ownedCars.push('bike');
 function persistCars() {
   try { localStorage.setItem(CARS_KEY, JSON.stringify({ owned: ownedCars, current: currentCarModel })); } catch (e) {}
 }
@@ -551,7 +587,14 @@ function spawnCar(model, spotIdx) {
   cars[model] = v;
   return v;
 }
-ownedCars.forEach((m, i) => spawnCar(m, i));
+ownedCars.forEach((m, i) => {
+  if (m === 'bike') {
+    // the free City Bike — parked near the safehouse / start, not in the garage
+    const v = createVehicle(scene, { model: 'bike', bounds: WORLD_BOUNDS });
+    v.setPosition(-3, -10, 0.5);
+    cars[m] = v;
+  } else spawnCar(m, i);
+});
 let activeCar = cars[currentCarModel] || cars.sports;
 
 /* ================= Police, guards, audio ================= */
@@ -721,7 +764,7 @@ function hideCollectibles() {
 const keys = {};
 let camYaw = 0, camPitch = 0.25;
 let mode = 'walk';               // 'walk' | 'drive'
-let screenPhase = 'splash';      // 'splash' | 'select' | 'menu' | 'play'
+let screenPhase = 'splash';      // 'splash' | 'select' | 'story' | 'menu' | 'play'
 let shopOpen = false;
 let enterCooldown = 0;
 let jumpQueued = false;
@@ -760,6 +803,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Space') jumpQueued = true;
   if (e.code === 'KeyF' || e.code === 'KeyG') useCurrentWeapon();
   if (e.code === 'KeyC') doPunch(); // desktop punch (touch uses the PUNCH button)
+  if (e.code === 'KeyV') doPush(); // desktop push (touch uses the PUSH button)
+  if (e.code === 'KeyP') togglePhone(); // P: phone (missions / map / money)
   if (e.code === 'KeyQ') openWheel(true); // hold Q: radial weapon wheel
   if (e.code === 'KeyH') { try { audio.horn(); } catch (err) {} }
   if (e.code === 'KeyM') toggleMap(); // M: full-screen Grand City map
@@ -941,6 +986,24 @@ function doPunch() {
     showToast('Punch! (no one near)', 1200);
   }
 }
+// Push / shove (escape way 3): a gentler two-handed shove than a punch —
+// the target staggers back, never hurt, never killed, no blood.
+function doPush() {
+  if (screenPhase !== 'play' || shopOpen || mode !== 'walk') return;
+  ensureAudio();
+  player.playAction('push');
+  const target = nearestTarget(3.2);
+  if (target && target.isDown && typeof target.scare === 'function') {
+    target.scare();
+    showToast('Pushed back! Run!', 2000);
+    police.pushAndRun();
+  } else if (target) {
+    police.pushAndRun();
+    showToast('Push! Run!', 1800);
+  } else {
+    showToast('Push! (no one near)', 1200);
+  }
+}
 
 /* ================= Enter / exit car =================
    Enter uses the module helper. Exit is done HERE, not with the
@@ -948,6 +1011,7 @@ function doPunch() {
    Test 1 street bounds (±8 / ±61) and would teleport the player
    back to Downtown when exiting anywhere else in the city. */
 const runHeld = { v: false }, accelHeld = { v: false }, brakeHeld = { v: false };
+const crouchTouch = { v: false }; // CROUCH touch button held (mobile stealth)
 function nearestCar() {
   const pp = player.getPosition();
   let best = null, bestD = ENTER_DISTANCE;
@@ -1047,7 +1111,10 @@ holdButton(document.getElementById('runBtn'), () => { runHeld.v = true; }, () =>
 holdButton(document.getElementById('accelBtn'), () => { accelHeld.v = true; }, () => { accelHeld.v = false; });
 holdButton(document.getElementById('brakeBtn'), () => { brakeHeld.v = true; }, () => { brakeHeld.v = false; });
 document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
+holdButton(document.getElementById('crouchBtn'), () => { crouchTouch.v = true; }, () => { crouchTouch.v = false; });
 document.getElementById('punchBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPunch(); });
+document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPush(); });
+document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); togglePhone(); });
 document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
 
 /* ================= Missions ================= */
@@ -1221,6 +1288,7 @@ function grantCar(model) {
 function openShop() {
   if (screenPhase !== 'play') return;
   closeOptions();
+  closePhone();
   shopOpen = true;
   renderShop();
   shopPanel.style.display = 'flex';
@@ -1247,6 +1315,53 @@ optToggle.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!e.target.closest || !e.target.closest('#rightCol')) closeOptions();
 });
+
+/* ================= Phone (P / 📱 button) =================
+   In-game phone overlay: missions list + money + MAP button. Gameplay
+   freezes while it is open (like the wheel / full map). The player holds
+   the phone up (the 'phone' pose) while it is open. */
+let phoneOpen = false;
+function renderPhone() {
+  document.getElementById('phoneCoins').textContent =
+    '◉ $' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+  const doneSet = new Set(missionSystem.missionsDone || []);
+  let html = '';
+  MISSIONS.forEach((m, i) => {
+    const done = doneSet.has(m.id);
+    const active = activeMissionId === m.id;
+    const locked = !done && i > 0 && !doneSet.has(MISSIONS[i - 1].id);
+    const status = done ? '✓ DONE' : active ? '▶ ACTIVE' : locked ? '🔒 LOCKED' : '○ OPEN';
+    html += '<div class="phoneRow"><span class="pName">' + m.name + '</span>' +
+      '<span class="pStatus">' + status + '</span>' +
+      '<span class="pReward">$' + m.reward + '</span></div>';
+  });
+  document.getElementById('phoneMissions').innerHTML = html;
+}
+function openPhone() {
+  if (screenPhase !== 'play' || shopOpen || phoneOpen) return;
+  closeWheel(false);
+  closeMap();
+  closeOptions();
+  phoneOpen = true;
+  renderPhone();
+  document.getElementById('phonePanel').style.display = 'flex';
+  if (mode === 'walk') player.playAction('phone');
+}
+function closePhone() {
+  if (!phoneOpen) return;
+  phoneOpen = false;
+  document.getElementById('phonePanel').style.display = 'none';
+  if (mode === 'walk') {
+    player.playAction('idle');
+    wasCrouching = false; // let the crouch edge re-apply if still held
+  }
+}
+function togglePhone() { phoneOpen ? closePhone() : openPhone(); }
+document.getElementById('phoneMapBtn').addEventListener('click', () => {
+  closePhone();
+  openMap();
+});
+document.getElementById('phoneCloseBtn').addEventListener('click', closePhone);
 
 /* ================= GTA-style helpers ================= */
 function fmtMMSS(s) {
@@ -1597,6 +1712,7 @@ function openMenu() {
   if (screenPhase !== 'play') return;
   closeOptions();
   closeShop();
+  closePhone();
   missionSystem.save({ playerPos: player.getPosition() });
   save = missionSystem.saveData;
   showMenu();
@@ -1621,9 +1737,23 @@ function showCharacterSelect() {
       const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
       if (gg && gg.outfit) player.setOutfit(0xffd27a);
     } catch (e) {}
-    showMenu();
+    showStoryThenMenu();
   });
   sel.show();
+}
+// Story intro (first run only): after character select, before the menu.
+const STORY_SEEN_KEY = 'gcc_story_seen_v1';
+function showStoryThenMenu() {
+  let seen = false;
+  try { seen = localStorage.getItem(STORY_SEEN_KEY) === '1'; } catch (e) {}
+  if (seen) { showMenu(); return; }
+  screenPhase = 'story';
+  clearScreens();
+  destroyScreen = createStoryIntro(screensEl, () => {
+    try { localStorage.setItem(STORY_SEEN_KEY, '1'); } catch (e) {}
+    clearScreens();
+    showMenu();
+  });
 }
 function afterSplash() {
   let hadCharacter = !!(save && save.character);
@@ -1631,7 +1761,7 @@ function afterSplash() {
     try { hadCharacter = !!localStorage.getItem(CHAR_KEY); } catch (e) {}
   }
   if (!hadCharacter) showCharacterSelect();
-  else showMenu();
+  else showStoryThenMenu();
 }
 
 /* ================= Game loop ================= */
@@ -1643,6 +1773,10 @@ let saveTimer = 0, stepTimer = 0, menuOrbitT = 0;
 const fpsEl = document.getElementById('fps');
 const playerPosVec = new THREE.Vector3();
 let prevInSafehouse = false, prevInStore = false;
+// Crouch / stealth state (frame-level so police + guards can read it).
+let crouchHeld = false, wasCrouching = false, crouchHidden = false;
+// SMOOTHNESS: eased movement input (no snap when starting/stopping).
+const smInp = { x: 0, y: 0 };
 
 function inputVector() {
   let x = 0, y = 0;
@@ -1679,14 +1813,19 @@ function animate() {
     renderer.render(scene, camera);
     return;
   }
-  // Weapon wheel / full map open: freeze gameplay (GTA-style pause).
-  if (wheelOpen || mapOpen) {
+  // Weapon wheel / full map / phone open: freeze gameplay (GTA-style pause).
+  if (wheelOpen || mapOpen || phoneOpen) {
     if (mapOpen) drawBigMap();
     renderer.render(scene, camera);
     return;
   }
 
   const inp = inputVector();
+  // SMOOTHNESS: ease the movement input toward the raw input, so starting,
+  // stopping and turning ramp instead of snapping.
+  const easeInp = (rate) => 1 - Math.exp(-rate * dt);
+  smInp.x += (inp.x - smInp.x) * easeInp(8);
+  smInp.y += (inp.y - smInp.y) * easeInp(8);
   const focusUnlocked = characterName === 'arslan' &&
     isAbilityUnlocked(characterName, missionSystem.missionsDone.length);
   const focusActive = focusUnlocked && mode === 'drive' &&
@@ -1714,28 +1853,35 @@ function animate() {
   if (!driving) {
     // ---- On foot ----
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
-    const mx = (-sin * inp.y) + (cos * inp.x);
-    const mz = (-cos * inp.y) + (-sin * inp.x);
+    const mx = (-sin * smInp.y) + (cos * smInp.x);
+    const mz = (-cos * smInp.y) + (-sin * smInp.x);
+    const moving = Math.hypot(mx, mz) > 0.01;
     const sprint = runHeld.v || keys['ShiftLeft'] || keys['ShiftRight'];
+    // Crouch / stealth (Ctrl on desktop, CROUCH button on touch): a held
+    // pose — slower, and harder for police/guards to spot while still.
+    crouchHeld = !!(keys['ControlLeft'] || keys['ControlRight'] || crouchTouch.v);
+    if (crouchHeld && !wasCrouching) player.playAction('crouch');
+    else if (!crouchHeld && wasCrouching) player.playAction('idle');
+    wasCrouching = crouchHeld;
+    crouchHidden = crouchHeld && !moving;
     player.update(dt, { moveX: mx, moveZ: mz, run: sprint, jump: jumpQueued });
     jumpQueued = false;
     // Clamp to the full city bounds (the module does not clamp).
     player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
     player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
     // Footsteps
-    const moving = Math.hypot(mx, mz) > 0.01;
     if (moving) {
       stepTimer += dt;
       if (stepTimer > 0.38) { stepTimer = 0; try { audio.footstep(); } catch (err) {} }
     }
-    // Camera: behind player, orbit by camYaw
+    // Camera: behind player, orbit by camYaw (softer follow, no jitter)
     const co = 7.2, ch = 2.4 + camPitch * 4.5;
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
       player.group.position.z + Math.cos(camYaw) * co
     );
-    camera.position.lerp(tmpV, 1 - Math.exp(-8 * dt));
+    camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
     camTarget.set(player.group.position.x, 1.6, player.group.position.z);
     camera.lookAt(camTarget);
     // Prompt: enter car? (FIX 3: laptop shows the key, mobile shows TAP)
@@ -1745,20 +1891,28 @@ function animate() {
     enterBtn.style.display = (car && isTouch) ? 'block' : 'none';
   } else {
     // ---- Driving ----
-    const accel = (inp.y > 0.5 || accelHeld.v) ? 1 : 0;
-    const brake = (inp.y < -0.5 || brakeHeld.v) ? 1 : 0;
+    crouchHeld = false; // no crouching in a car
+    const accel = (smInp.y > 0.5 || accelHeld.v) ? 1 : 0;
+    const brake = (smInp.y < -0.5 || brakeHeld.v) ? 1 : 0;
     const handbrake = !!(keys['Space']);
     jumpQueued = false;
-    activeCar.update(dt, { accel, brake, steer: -inp.x, handbrake });
-    // Camera: low, close chase behind the car (GTA-style third person)
+    activeCar.update(dt, { accel, brake, steer: -smInp.x, handbrake });
+    // Camera: low, close chase behind the car (GTA-style third person) —
+    // softer follow + a look-ahead point in front of the car, so turns
+    // feel steady like the video instead of whipping around.
     const back = 6.8, ch = 2.7 + camPitch * 2.2;
     tmpV.set(
       activeCar.group.position.x - Math.sin(activeCar.group.rotation.y) * back,
       ch,
       activeCar.group.position.z - Math.cos(activeCar.group.rotation.y) * back
     );
-    camera.position.lerp(tmpV, 1 - Math.exp(-6 * dt));
-    camTarget.set(activeCar.group.position.x, 1.5, activeCar.group.position.z);
+    camera.position.lerp(tmpV, 1 - Math.exp(-4.5 * dt));
+    const lookAhead = Math.min(4, Math.max(0, speedKmh / 3.6) * 0.35);
+    camTarget.set(
+      activeCar.group.position.x + Math.sin(activeCar.group.rotation.y) * lookAhead,
+      1.5,
+      activeCar.group.position.z + Math.cos(activeCar.group.rotation.y) * lookAhead
+    );
     camera.lookAt(camTarget);
     // Prompt: spray / garage / exit
     const cp = activeCar.group.position;
@@ -1776,7 +1930,9 @@ function animate() {
   }
 
   // ---- Zones (hiding) ----
-  const pp = player.getPosition();
+  // FRAME STABILITY: reuse the already-computed playerPosVec instead of
+  // allocating a fresh position object every frame.
+  const pp = playerPosVec;
   const inSafehouse = !driving && inZone(ZONES.safehouse, pp);
   const inStore = !driving && (inZone(ZONES.storeMall, pp) || inZone(ZONES.storeBazaar, pp));
   if (inSafehouse && !prevInSafehouse && police.wanted > 0) police.hideInSafehouse();
@@ -1846,7 +2002,8 @@ function animate() {
   // ---- Guards ----
   for (const { guard, mesh } of guards) {
     guard.update(gdt, playerPosVec, {
-      hidden: inStore || inSafehouse, inStore, inSafehouse, inVehicle: driving,
+      // Crouched + still = hard to spot: guards lose the trail.
+      hidden: inStore || inSafehouse || crouchHidden, inStore, inSafehouse, inVehicle: driving,
     });
     mesh.position.copy(guard.position);
     if (guard.isDown()) {
@@ -1870,6 +2027,7 @@ function animate() {
     inSprayShop: false,
     bigJobEscape: gameState.bigJobEscape,
     character: characterName,
+    crouched: crouchHeld, // sneaking: stars fade faster (see police.js)
   });
   const flashOn = Math.floor(performance.now() / 350) % 2 === 0;
   for (let i = 0; i < policeCarMeshes.length; i++) {
@@ -1939,12 +2097,21 @@ function animate() {
       timerEl.classList.remove('low');
     }
   }
+  // Day / night indicator (sun by day, moon by night) next to the clock.
+  const dayIconEl = document.getElementById('dayIcon');
+  const dayLabelEl = document.getElementById('dayLabel');
+  if (dayIconEl && dayLabelEl) {
+    const isDay = world.getDarkness() < 0.5;
+    dayIconEl.textContent = isDay ? '☀️' : '🌙';
+    dayLabelEl.textContent = isDay ? 'DAY' : 'NIGHT';
+  }
   updateHUD({
     health, maxHealth,
     coins: missionSystem.coins,
     wanted: police.wanted,
     missionText: activeMissionId
       ? missionPhaseLabel + (missionHint ? ' — ' + missionHint : '')
+      : missionSystem.active ? missionSystem.active.title
       : 'Free roam — M: missions • SHOP: gear & cars',
     timeLeft: activeMissionId ? missionTimeLeft : 0,
     speedKmh,
