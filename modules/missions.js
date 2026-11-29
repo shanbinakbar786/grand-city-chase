@@ -205,7 +205,7 @@ export const STRINGS = {
     howToBody: [
       'You are Arslan, new in Grand City. Take jobs, earn coins, and save enough for a house for your family.',
       'Walk with WASD / arrow keys or the touch joystick. Drag the mouse (or the right side of the screen) to look around.',
-      'SHIFT — run. SPACE — jump. E — enter / exit a car. Drive with W/S (accelerate / brake) and A/D (steer).',
+      'SHIFT — run. SPACE — jump. E — enter / exit a car or bike. Drive with W/S (accelerate / brake) and A/D (steer).',
       'Follow the YELLOW marker on the map and in the world — that is your mission target.',
       'Finish missions fast for more stars: 3 stars pay a 50% coin bonus, 2 stars pay 25%.',
       'Guards watch the shops. If they spot you, run away or hide — do not fight to hurt anyone.',
@@ -218,7 +218,7 @@ export const STRINGS = {
       'Mouse drag / right-side touch — look',
       'SHIFT — run',
       'SPACE — jump',
-      'E — enter / exit car',
+      'E — enter / exit car or bike',
     ],
     missionComplete: 'Mission complete!',
     missionFailed: 'Mission failed — try again!',

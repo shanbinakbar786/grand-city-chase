@@ -28,6 +28,7 @@
 //                             //   handbrake: boolean — hold to drift (rear slides)
 //           setPosition(x, z, rotY),
 //           getPosition(),    // → { x, z, rotY }
+//           stop(),           // dead stop in place (collision hit): speed/slide/inputs → 0
 //           setHeadlights(on),
 //           repair(),         // clears damage, returns the repair cost that applied
 //           repaint(color),   // changes the body colour, returns the new hex colour
@@ -213,6 +214,7 @@ function buildBikeRider(lean) {
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111116, roughness: 0.8 });
+  const pegMat = new THREE.MeshStandardMaterial({ color: 0x55555e, roughness: 0.4, metalness: 0.8 });
   const faceMat = new THREE.MeshStandardMaterial({ map: null, roughness: 0.7 });
   function riderBox(w, h, d, mat, x, y, z) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -224,10 +226,23 @@ function buildBikeRider(lean) {
   // Torso — leaning forward over the tank.
   const torso = riderBox(0.44, 0.52, 0.28, jacketMat, 0, 1.15, -0.32);
   torso.rotation.x = 0.3;
-  // Head — round sphere + painted face plate + hair cap (same as the player).
+  // Neck — the head sat straight on the torso with a visible gap; a
+  // short skin neck joins them, as on the player (characters.js).
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8), skinMat);
+  neck.position.set(0, 1.38, -0.22);
+  neck.rotation.x = 0.3;
+  neck.castShadow = true;
+  rider.add(neck);
+  // Head — round sphere + painted face plate + hair cap (same as the
+  // player). The face plate is a sphere section centred on +z (forward,
+  // toward the handlebars) carrying the character's faceTexture — the
+  // rider HAS a face; it is set by applyCharacter() below, recoloured
+  // on every enterVehicle(). Head tilts slightly forward with the
+  // leaning torso, so the rider looks down the road, not at the sky.
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), skinMat);
   head.scale.y = 1.15;
   head.position.set(0, 1.5, -0.14);
+  head.rotation.x = 0.12;
   head.castShadow = true;
   rider.add(head);
   const facePlate = new THREE.Mesh(
@@ -235,12 +250,22 @@ function buildBikeRider(lean) {
     faceMat);
   facePlate.scale.y = 1.15;
   facePlate.position.set(0, 1.5, -0.14);
+  facePlate.rotation.x = 0.12;
   rider.add(facePlate);
+  rider.userData.facePlate = facePlate; // harness: face mesh must carry a map
   const hairCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.14, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairMat);
   hairCap.scale.y = 1.15;
   hairCap.position.set(0, 1.5, -0.14);
+  hairCap.rotation.x = 0.12;
   rider.add(hairCap);
+  // Ears — small skin spheres, as on the player; without them the head
+  // reads as a ball from the side.
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), skinMat);
+    ear.position.set(s * 0.13, 1.5, -0.14);
+    rider.add(ear);
+  }
   // Sara's ponytail (hidden for Arslan).
   const ponytail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), hairMat);
   ponytail.scale.set(0.7, 1.6, 0.7);
@@ -261,13 +286,24 @@ function buildBikeRider(lean) {
     return m;
   }
   for (const s of [-1, 1]) {
-    limbBetween(s * 0.24, 1.32, -0.28, s * 0.29, 0.98, 0.82, 0.09, jacketMat); // arm: shoulder → grip
+    // Arms — bent at the elbow (upper arm shoulder → elbow, forearm
+    // elbow → grip), not one straight stick: a straight arm to a grip
+    // 1.1 m ahead is what made the rider read as a robot.
+    limbBetween(s * 0.24, 1.32, -0.28, s * 0.27, 1.18, 0.28, 0.09, jacketMat); // upper arm
+    limbBetween(s * 0.27, 1.18, 0.28, s * 0.29, 0.98, 0.82, 0.08, jacketMat); // forearm: elbow → grip
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), skinMat);
     hand.position.set(s * 0.29, 0.98, 0.82); // hand ON the grip
     rider.add(hand);
     limbBetween(s * 0.14, 0.95, -0.35, s * 0.16, 0.62, 0.02, 0.13, pantsMat); // thigh: hip → knee
     limbBetween(s * 0.16, 0.62, 0.02, s * 0.16, 0.38, -0.18, 0.11, pantsMat); // shin: knee → peg
     riderBox(0.12, 0.08, 0.26, shoeMat, s * 0.16, 0.36, -0.08); // shoe on the peg
+    // Footpeg — a real peg under each shoe (the shoes previously floated
+    // in mid-air beside the exhaust). Sticks out sideways from the frame.
+    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 6), pegMat);
+    peg.rotation.z = Math.PI / 2;
+    peg.position.set(s * 0.22, 0.34, -0.08);
+    peg.castShadow = true;
+    rider.add(peg);
   }
   // Recolour to a character (Arslan/Sara) — called on enterVehicle, so the
   // rider always matches the character the player picked.
@@ -602,6 +638,7 @@ export function createVehicle(scene, options = {}) {
     model,
     name: def.name,
     stats,
+    bounds, // street bounds this vehicle drives in (exitVehicle clamps here)
     damage: 0,
     drifting: false,
     rider: rider || null, // bike only — the seated rider (hidden when parked)
@@ -615,6 +652,19 @@ export function createVehicle(scene, options = {}) {
       speed = 0;
       slide = 0;
       accelS = 0; brakeS = 0; steerS = 0; // smoothed inputs reset too
+      drifting = false;
+      vehicle.drifting = false;
+      if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
+    },
+
+    // D2 (collision, §10.1): bring the vehicle to a dead stop IN PLACE —
+    // same speed/input resets as setPosition, WITHOUT moving it. Called
+    // by index.html when resolveCollision() reports a hit, so the bike/
+    // car stops AT the wall instead of pushing through it.
+    stop() {
+      speed = 0;
+      slide = 0;
+      accelS = 0; brakeS = 0; steerS = 0;
       drifting = false;
       vehicle.drifting = false;
       if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
@@ -800,10 +850,17 @@ export function exitVehicle() {
   const off = new THREE.Vector3(-2.2, 0, 0)
     .applyAxisAngle(new THREE.Vector3(0, 1, 0), vehicle.group.rotation.y);
   player.position.copy(vehicle.group.position).add(off);
+  // FIX (city round): clamp to THIS vehicle's bounds, not the old Test 1
+  // street bounds (±8 / ±61) — the old clamp teleported the player back
+  // to Downtown when exiting anywhere else in the city (index.html worked
+  // around it by inlining its own exit; the module helper now matches).
+  // Vehicles built before this fix have no .bounds — fall back as before.
+  const b = (vehicle.bounds && typeof vehicle.bounds.minX === 'number')
+    ? vehicle.bounds : STREET_BOUNDS;
   player.position.x = THREE.MathUtils.clamp(
-    player.position.x, STREET_BOUNDS.minX, STREET_BOUNDS.maxX);
+    player.position.x, b.minX, b.maxX);
   player.position.z = THREE.MathUtils.clamp(
-    player.position.z, STREET_BOUNDS.minZ, STREET_BOUNDS.maxZ);
+    player.position.z, b.minZ, b.maxZ);
   player.visible = true;
   vehicle.setHeadlights(false);
   // HD: the bike rider gets off with the player (hidden while parked).
