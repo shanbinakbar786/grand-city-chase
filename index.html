@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Grand City Chase — TEST 1</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#05060f;
+    font-family: Arial, Helvetica, sans-serif; -webkit-user-select:none; user-select:none;
+    touch-action:none; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  /* ---------- HUD ---------- */
+  .hud { position:fixed; z-index:10; color:#fff; pointer-events:none;
+    text-shadow:0 1px 3px rgba(0,0,0,.9); }
+  #title { top:8px; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:15px; font-weight:bold; letter-spacing:2px; color:#ffd27a; }
+  #title small { display:block; font-size:10px; letter-spacing:4px; color:#00e5ff; }
+  #stats { top:10px; left:12px; font-size:14px; line-height:1.5; }
+  #stats .bar { width:150px; height:10px; background:rgba(255,255,255,.18);
+    border:1px solid rgba(255,255,255,.4); border-radius:5px; overflow:hidden; }
+  #healthFill { height:100%; width:100%; background:#e33; }
+  #money { font-size:16px; font-weight:bold; color:#7dff8a; }
+  #speed { font-size:14px; color:#ffd27a; display:none; }
+  #mapWrap { top:10px; right:12px; text-align:center; }
+  #minimap { border:2px solid rgba(255,210,122,.7); border-radius:50%;
+    background:#070812; box-shadow:0 0 12px rgba(0,229,255,.35); }
+  #mapWrap div { font-size:10px; letter-spacing:2px; color:#ccc; margin-top:2px; }
+  #mission { bottom:14px; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:16px; font-weight:bold; color:#fff; background:rgba(0,0,0,.45);
+    padding:6px 16px; border-radius:20px; border:1px solid rgba(255,210,122,.5); }
+  #prompt { top:38%; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:18px; font-weight:bold; color:#fff; background:rgba(0,0,0,.6);
+    padding:10px 22px; border-radius:12px; border:2px solid #00e5ff;
+    display:none; pointer-events:auto; cursor:pointer;
+    animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%,100%{ box-shadow:0 0 0 0 rgba(0,229,255,.6);} 50%{ box-shadow:0 0 18px 4px rgba(0,229,255,.6);} }
+  #hint { bottom:14px; left:12px; font-size:12px; color:#bbb; line-height:1.6; }
+  #fps { bottom:14px; right:12px; font-size:12px; color:#8f8; }
+
+  /* ---------- Touch controls ---------- */
+  #joy { position:fixed; left:18px; bottom:56px; width:124px; height:124px; z-index:11;
+    border-radius:50%; background:rgba(255,255,255,.08);
+    border:2px solid rgba(255,255,255,.35); display:none; }
+  #stick { position:absolute; left:36px; top:36px; width:52px; height:52px; border-radius:50%;
+    background:rgba(255,210,122,.85); border:2px solid #fff; }
+  #enterBtn { position:fixed; right:20px; bottom:64px; z-index:11; width:86px; height:86px;
+    border-radius:50%; border:3px solid #fff; background:rgba(0,229,255,.75); color:#001;
+    font-size:15px; font-weight:bold; display:none; }
+  body.touch #joy { display:block; }
+  body.touch #hint { display:none; }
+  body.touch #mission { bottom:190px; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div class="hud" id="title">GRAND CITY CHASE<small>TEST 1</small></div>
+
+<div class="hud" id="stats">
+  HEALTH <span id="healthText">100/100</span>
+  <div class="bar"><div id="healthFill"></div></div>
+  <div id="money">$12,540</div>
+  <div id="speed">SPEED 0 km/h</div>
+</div>
+
+<div class="hud" id="mapWrap">
+  <canvas id="minimap" width="140" height="140"></canvas>
+  <div>MAP</div>
+</div>
+
+<div class="hud" id="mission">Walk to the red car</div>
+<div class="hud" id="prompt">Press E &nbsp;/&nbsp; TAP to enter car</div>
+<div class="hud" id="hint">WASD / Arrows — walk &nbsp;|&nbsp; Drag mouse — look<br>E — enter / exit car</div>
+<div class="hud" id="fps">FPS --</div>
+
+<div id="joy"><div id="stick"></div></div>
+<button id="enterBtn">ENTER</button>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ================= Renderer / Scene / Camera ================= */
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.getElementById('game').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05060f);
+scene.fog = new THREE.FogExp2(0x05060f, 0.011);
+
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 300);
+camera.position.set(0, 4, 12);
+
+/* ================= Lights (ONE shadow light only) ================= */
+scene.add(new THREE.HemisphereLight(0x3a4a7a, 0x140a18, 0.55));
+
+const moon = new THREE.DirectionalLight(0x93a7ff, 0.7);
+moon.position.set(30, 55, 25);
+moon.castShadow = true;
+moon.shadow.mapSize.set(1024, 1024);
+moon.shadow.camera.left = -45; moon.shadow.camera.right = 45;
+moon.shadow.camera.top = 45; moon.shadow.camera.bottom = -45;
+moon.shadow.camera.near = 1; moon.shadow.camera.far = 140;
+moon.shadow.bias = -0.002;
+scene.add(moon);
+
+// Two small accent lights (no shadows) for neon mood
+const pinkGlow = new THREE.PointLight(0xff2d95, 25, 34, 2); pinkGlow.position.set(-7, 5, -18); scene.add(pinkGlow);
+const cyanGlow = new THREE.PointLight(0x00e5ff, 25, 34, 2); cyanGlow.position.set(7, 5, 22); scene.add(cyanGlow);
+
+/* ================= Canvas texture helpers ================= */
+function facadeTexture() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0b0b16'; g.fillRect(0, 0, 128, 256);
+  const cols = 6, rows = 14, ww = 14, hh = 10, gx = 8, gy = 8;
+  for (let r = 0; r < rows; r++) {
+    for (let col = 0; col < cols; col++) {
+      const x = gx + col * (ww + 5), y = gy + r * (hh + 6);
+      const roll = Math.random();
+      if (roll < 0.42)      g.fillStyle = ['#ffd27a', '#ffca66', '#ffe9a8'][Math.floor(Math.random() * 3)];
+      else if (roll < 0.50) g.fillStyle = Math.random() < 0.5 ? '#00e5ff' : '#ff2d95';
+      else                  g.fillStyle = '#04050a';
+      g.fillRect(x, y, ww, hh);
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function signTexture(text, color) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 256, 96);
+  g.font = 'bold 58px Arial';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = color; g.shadowBlur = 22;
+  g.strokeStyle = color; g.lineWidth = 5;
+  g.strokeText(text, 128, 50);
+  g.shadowBlur = 10;
+  g.fillStyle = '#ffffff';
+  g.fillText(text, 128, 50);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/* ================= Street layout =================
+   Road runs along Z. Road x in [-5, 5]. Sidewalks x in [+/-5, +/-8].
+   Buildings start at |x| >= 9. Street z in [-62, 62]. */
+const STREET_LEN = 130, STREET_HALF = 62;
+const BOUND_X = 8.0, BOUND_Z = 61.0;
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(220, 220),
+  new THREE.MeshStandardMaterial({ color:0x0a0a12, roughness:0.95 })
+);
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
+scene.add(ground);
+
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, STREET_LEN),
+  new THREE.MeshStandardMaterial({ color:0x12121c, roughness:0.35, metalness:0.15 })
+);
+road.rotation.x = -Math.PI / 2; road.position.y = 0.01; road.receiveShadow = true;
+scene.add(road);
+
+// Sidewalks
+for (const s of [-1, 1]) {
+  const sw = new THREE.Mesh(
+    new THREE.PlaneGeometry(3, STREET_LEN),
+    new THREE.MeshStandardMaterial({ color:0x1c1c26, roughness:0.9 })
+  );
+  sw.rotation.x = -Math.PI / 2; sw.position.set(s * 6.5, 0.02, 0); sw.receiveShadow = true;
+  scene.add(sw);
+}
+
+// Centre dashed line + edge lines
+const dashMat = new THREE.MeshBasicMaterial({ color:0x9a7b24 });
+for (let z = -60; z <= 60; z += 6) {
+  const d = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 2.4), dashMat);
+  d.position.set(0, 0.03, z); scene.add(d);
+}
+const edgeMat = new THREE.MeshBasicMaterial({ color:0x555566 });
+for (const s of [-1, 1]) {
+  const e = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, STREET_LEN), edgeMat);
+  e.position.set(s * 4.8, 0.03, 0); scene.add(e);
+}
+
+// Crosswalk stripes at z = 0
+const stripeMat = new THREE.MeshBasicMaterial({ color:0xbbbbbb });
+for (let x = -4.4; x <= 4.4; x += 1.25) {
+  const s = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.02, 3.2), stripeMat);
+  s.position.set(x, 0.03, 0); scene.add(s);
+}
+
+/* ================= Buildings ================= */
+const facadeTex = facadeTexture();
+const buildings = []; // for the mini-map
+const signWords = [
+  { t:'MART',  c:'#ff2d95' }, { t:'CAFE',  c:'#00e5ff' },
+  { t:'HOTEL', c:'#ffd27a' }, { t:'24 HRS', c:'#00e5ff' },
+  { t:'BAR',   c:'#ff2d95' }, { t:'SHOP',  c:'#ffd27a' },
+  { t:'PIZZA', c:'#ff2d95' }, { t:'CLUB',  c:'#00e5ff' },
+];
+let signIdx = 0;
+
+function addBuilding(side, z, w, h, d) {
+  const mat = new THREE.MeshStandardMaterial({
+    map: facadeTex, emissiveMap: facadeTex,
+    emissive: 0xffffff, emissiveIntensity: 0.55, roughness: 0.85,
+  });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const x = side * (9 + w / 2);
+  b.position.set(x, h / 2, z);
+  b.castShadow = true; b.receiveShadow = true;
+  scene.add(b);
+  buildings.push({ x, z, w, d });
+
+  // Neon sign on the street-facing side, on some buildings
+  if (Math.random() < 0.65) {
+    const s = signWords[signIdx++ % signWords.length];
+    const tex = signTexture(s.t, s.c);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 1.28),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false })
+    );
+    sign.position.set(side * (9 - 0.15), 3.6 + Math.random() * 3.4, z);
+    sign.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    scene.add(sign);
+  }
+}
+
+for (let z = -56; z <= 56; z += 14) {
+  for (const side of [-1, 1]) {
+    const w = 9 + Math.random() * 4;
+    const h = 8 + Math.random() * 17;
+    const d = 10 + Math.random() * 3;
+    addBuilding(side, z + (Math.random() * 3 - 1.5), w, h, d);
+  }
+}
+
+// "GRAND CITY" gantry sign across the road at z = -52
+(function gantry() {
+  const poleMat = new THREE.MeshStandardMaterial({ color:0x22222c, roughness:0.7, metalness:0.6 });
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 7.5, 8), poleMat);
+    p.position.set(s * 5.6, 3.75, -52); p.castShadow = true; scene.add(p);
+  }
+  const tex = signTexture('GRAND CITY', '#ffd27a');
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(11, 2.2),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false })
+  );
+  board.position.set(0, 6.6, -52);
+  scene.add(board);
+})();
+
+// Street lamps (emissive only, no extra lights)
+const lampPoleMat = new THREE.MeshStandardMaterial({ color:0x1a1a22, roughness:0.6, metalness:0.7 });
+const lampHeadMat = new THREE.MeshBasicMaterial({ color:0xffd9a0 });
+for (let z = -50; z <= 50; z += 20) {
+  for (const s of [-1, 1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.2, 8), lampPoleMat);
+    pole.position.set(s * 5.4, 2.6, z); pole.castShadow = true; scene.add(pole);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), lampHeadMat);
+    head.position.set(s * 5.0, 5.3, z); scene.add(head);
+  }
+}
+
+/* ================= Red sports car ================= */
+const car = new THREE.Group();
+const carRed = new THREE.MeshStandardMaterial({ color:0xc40000, roughness:0.25, metalness:0.55 });
+const carGlass = new THREE.MeshStandardMaterial({ color:0x0a0e1a, roughness:0.1, metalness:0.8 });
+const carDark = new THREE.MeshStandardMaterial({ color:0x0c0c10, roughness:0.8 });
+
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 4.4), carRed);
+body.position.y = 0.5; body.castShadow = true; car.add(body);
+const nose = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.32, 0.7), carRed);
+nose.position.set(0, 0.42, 2.35); nose.castShadow = true; car.add(nose);
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.1), carGlass);
+cabin.position.set(0, 0.98, -0.25); cabin.castShadow = true; car.add(cabin);
+const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.07, 0.4), carDark);
+spoiler.position.set(0, 0.95, -2.15); car.add(spoiler);
+const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.3, 14);
+const wheels = [];
+for (const [wx, wz] of [[-0.85, 1.45], [0.85, 1.45], [-0.85, -1.45], [0.85, -1.45]]) {
+  const w = new THREE.Mesh(wheelGeo, carDark);
+  w.rotation.z = Math.PI / 2; w.position.set(wx, 0.36, wz); w.castShadow = true;
+  car.add(w); wheels.push(w);
+}
+const headMat = new THREE.MeshBasicMaterial({ color:0xfff6c8 });
+for (const s of [-1, 1]) {
+  const h = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.06), headMat);
+  h.position.set(s * 0.6, 0.52, 2.72); car.add(h);
+  const t = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.12, 0.06),
+    new THREE.MeshBasicMaterial({ color:0xff2020 }));
+  t.position.set(s * 0.6, 0.55, -2.22); car.add(t);
+}
+// Headlight beam (only on while driving)
+const beam = new THREE.SpotLight(0xfff2c0, 0, 32, 0.55, 0.4, 1.2);
+beam.position.set(0, 0.6, 2.6);
+beam.target.position.set(0, 0, 14);
+car.add(beam); car.add(beam.target);
+
+car.position.set(3.1, 0, 20);
+car.rotation.y = 0.25;
+scene.add(car);
+
+/* ================= Arslan (low-poly humanoid) ================= */
+const arslan = new THREE.Group();
+const skinMat = new THREE.MeshStandardMaterial({ color:0xc98d64, roughness:0.7 });
+const jacketMat = new THREE.MeshStandardMaterial({ color:0x0d0d12, roughness:0.55 });
+const pantsMat = new THREE.MeshStandardMaterial({ color:0x1a1a22, roughness:0.8 });
+const hairMat = new THREE.MeshStandardMaterial({ color:0x050505, roughness:0.6 });
+
+const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.72, 0.34), jacketMat);
+torso.position.y = 1.12; torso.castShadow = true; arslan.add(torso);
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.34), skinMat);
+head.position.y = 1.72; head.castShadow = true; arslan.add(head);
+const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.38), hairMat);
+hairTop.position.y = 1.94; arslan.add(hairTop);
+const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.1), hairMat);
+hairBack.position.set(0, 1.8, -0.19); arslan.add(hairBack);
+
+function makeLimb(mat, w, h, d, px, py) {
+  const pivot = new THREE.Group();
+  pivot.position.set(px, py, 0);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.y = -h / 2; m.castShadow = true;
+  pivot.add(m);
+  arslan.add(pivot);
+  return pivot;
+}
+const armL = makeLimb(jacketMat, 0.18, 0.66, 0.2, -0.41, 1.44);
+const armR = makeLimb(jacketMat, 0.18, 0.66, 0.2, 0.41, 1.44);
+const legL = makeLimb(pantsMat, 0.22, 0.78, 0.24, -0.15, 0.78);
+const legR = makeLimb(pantsMat, 0.22, 0.78, 0.24, 0.15, 0.78);
+
+arslan.position.set(0, 0, -8);
+scene.add(arslan);
+
+/* ================= Input ================= */
+const keys = {};
+let camYaw = 0, camPitch = 0.25; // camera orbit angles
+let mode = 'walk';               // 'walk' | 'drive'
+let carSpeed = 0;
+let enterCooldown = 0;
+const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+if (isTouch) document.body.classList.add('touch');
+
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE') tryToggleVehicle();
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+});
+window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+// Mouse drag to look (desktop)
+let dragging = false, lastX = 0, lastY = 0;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch') return;
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+});
+window.addEventListener('pointermove', (e) => {
+  if (!dragging || e.pointerType === 'touch') return;
+  camYaw -= (e.clientX - lastX) * 0.005;
+  camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004, 0.02, 0.9);
+  lastX = e.clientX; lastY = e.clientY;
+});
+window.addEventListener('pointerup', () => { dragging = false; });
+
+// Touch joystick (bottom-left) + look drag (right side)
+const joy = document.getElementById('joy');
+const stick = document.getElementById('stick');
+const joyVec = { x: 0, y: 0 };
+let joyId = null, lookId = null, lookX = 0, lookY = 0;
+
+function joyCenter() {
+  const r = joy.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+window.addEventListener('touchstart', (e) => {
+  for (const t of e.changedTouches) {
+    const r = joy.getBoundingClientRect();
+    if (t.clientX >= r.left - 20 && t.clientX <= r.right + 20 &&
+        t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
+      joyId = t.identifier;
+    } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
+               !(t.target.closest && t.target.closest('#enterBtn, #prompt'))) {
+      lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
+    }
+  }
+}, { passive: false });
+window.addEventListener('touchmove', (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyId) {
+      const c = joyCenter();
+      let dx = t.clientX - c.x, dy = t.clientY - c.y;
+      const len = Math.hypot(dx, dy), max = 42;
+      if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+      stick.style.left = (36 + dx) + 'px';
+      stick.style.top = (36 + dy) + 'px';
+      joyVec.x = dx / max; joyVec.y = dy / max;
+      e.preventDefault();
+    } else if (t.identifier === lookId) {
+      camYaw -= (t.clientX - lookX) * 0.006;
+      camPitch = THREE.MathUtils.clamp(camPitch + (t.clientY - lookY) * 0.005, 0.02, 0.9);
+      lookX = t.clientX; lookY = t.clientY;
+      e.preventDefault();
+    }
+  }
+}, { passive: false });
+function endTouch(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === joyId) {
+      joyId = null; joyVec.x = 0; joyVec.y = 0;
+      stick.style.left = '36px'; stick.style.top = '36px';
+    }
+    if (t.identifier === lookId) lookId = null;
+  }
+}
+window.addEventListener('touchend', endTouch);
+window.addEventListener('touchcancel', endTouch);
+
+// Enter / exit car
+const promptEl = document.getElementById('prompt');
+const enterBtn = document.getElementById('enterBtn');
+const missionEl = document.getElementById('mission');
+const speedEl = document.getElementById('speed');
+
+function nearCar() {
+  return arslan.position.distanceTo(car.position) < 4.2;
+}
+function tryToggleVehicle() {
+  if (enterCooldown > 0) return;
+  if (mode === 'walk' && nearCar()) {
+    mode = 'drive';
+    arslan.visible = false;
+    carSpeed = 0;
+    beam.intensity = 60;
+    missionEl.textContent = 'Drive the car! Press E / TAP to exit';
+    speedEl.style.display = 'block';
+    enterBtn.textContent = 'EXIT';
+  } else if (mode === 'drive') {
+    mode = 'walk';
+    arslan.visible = true;
+    // Step out on the driver side
+    const off = new THREE.Vector3(-2.2, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), car.rotation.y);
+    arslan.position.copy(car.position).add(off);
+    arslan.position.x = THREE.MathUtils.clamp(arslan.position.x, -BOUND_X, BOUND_X);
+    arslan.position.z = THREE.MathUtils.clamp(arslan.position.z, -BOUND_Z, BOUND_Z);
+    beam.intensity = 0;
+    missionEl.textContent = 'Walk to the red car';
+    speedEl.style.display = 'none';
+    enterBtn.textContent = 'ENTER';
+  }
+  enterCooldown = 0.4;
+}
+promptEl.addEventListener('click', tryToggleVehicle);
+enterBtn.addEventListener('click', tryToggleVehicle);
+
+/* ================= Mini-map ================= */
+const mapCtx = document.getElementById('minimap').getContext('2d');
+function drawMinimap() {
+  const S = 140, sx = S / 70, sz = S / 140; // world -> map scale
+  const mx = (x) => S / 2 + x * sx;
+  const mz = (z) => S / 2 + z * sz;
+  mapCtx.clearRect(0, 0, S, S);
+  mapCtx.fillStyle = '#070812'; mapCtx.fillRect(0, 0, S, S);
+  // Buildings
+  mapCtx.fillStyle = '#2a2a3a';
+  for (const b of buildings) mapCtx.fillRect(mx(b.x - b.w / 2), mz(b.z - b.d / 2), b.w * sx, b.d * sz);
+  // Road
+  mapCtx.fillStyle = '#1c1c28'; mapCtx.fillRect(mx(-5), 0, 10 * sx, S);
+  mapCtx.fillStyle = '#ffd27a';
+  mapCtx.fillRect(mx(-0.3), 0, 0.6 * sx, S);
+  // Car (red dot)
+  mapCtx.fillStyle = '#ff2020';
+  mapCtx.beginPath(); mapCtx.arc(mx(car.position.x), mz(car.position.z), 4, 0, Math.PI * 2); mapCtx.fill();
+  // Player (white dot + direction tick) — follows the car while driving
+  const track = mode === 'drive' ? car.position : arslan.position;
+  const px = mx(track.x), pz = mz(track.z);
+  mapCtx.fillStyle = '#ffffff';
+  mapCtx.beginPath(); mapCtx.arc(px, pz, 4, 0, Math.PI * 2); mapCtx.fill();
+  const yaw = mode === 'drive' ? car.rotation.y : arslan.rotation.y;
+  mapCtx.strokeStyle = '#ffffff'; mapCtx.lineWidth = 2;
+  mapCtx.beginPath(); mapCtx.moveTo(px, pz);
+  mapCtx.lineTo(px + Math.sin(yaw) * 8, pz + Math.cos(yaw) * 8); mapCtx.stroke();
+}
+
+/* ================= Game loop ================= */
+const clock = new THREE.Clock();
+const camTarget = new THREE.Vector3();
+const tmpV = new THREE.Vector3();
+let walkPhase = 0, fpsFrames = 0, fpsTime = 0;
+const fpsEl = document.getElementById('fps');
+
+function inputVector() {
+  // returns {x, y} in camera space: x = strafe right, y = forward
+  let x = 0, y = 0;
+  if (keys['KeyW'] || keys['ArrowUp']) y += 1;
+  if (keys['KeyS'] || keys['ArrowDown']) y -= 1;
+  if (keys['KeyD'] || keys['ArrowRight']) x += 1;
+  if (keys['KeyA'] || keys['ArrowLeft']) x -= 1;
+  x += joyVec.x; y -= joyVec.y;
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  return { x, y };
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  enterCooldown = Math.max(0, enterCooldown - dt);
+  const inp = inputVector();
+
+  if (mode === 'walk') {
+    // Move relative to camera yaw
+    const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
+    const mx = (-sin * inp.y) + (cos * inp.x);
+    const mz = (-cos * inp.y) + (-sin * inp.x);
+    const moving = Math.hypot(mx, mz) > 0.01;
+    const speed = 5.5;
+    if (moving) {
+      arslan.position.x = THREE.MathUtils.clamp(arslan.position.x + mx * speed * dt, -BOUND_X, BOUND_X);
+      arslan.position.z = THREE.MathUtils.clamp(arslan.position.z + mz * speed * dt, -BOUND_Z, BOUND_Z);
+      const targetYaw = Math.atan2(mx, mz);
+      let dyaw = targetYaw - arslan.rotation.y;
+      dyaw = ((dyaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      arslan.rotation.y += dyaw * Math.min(1, dt * 12);
+      walkPhase += dt * 10;
+      const s = Math.sin(walkPhase);
+      legL.rotation.x = s * 0.55; legR.rotation.x = -s * 0.55;
+      armL.rotation.x = -s * 0.45; armR.rotation.x = s * 0.45;
+    } else {
+      legL.rotation.x *= 0.8; legR.rotation.x *= 0.8;
+      armL.rotation.x *= 0.8; armR.rotation.x *= 0.8;
+    }
+    // Camera: behind player, orbit by camYaw
+    const co = 7.2, ch = 2.4 + camPitch * 4.5;
+    tmpV.set(
+      arslan.position.x + Math.sin(camYaw) * co,
+      ch,
+      arslan.position.z + Math.cos(camYaw) * co
+    );
+    camera.position.lerp(tmpV, 1 - Math.exp(-8 * dt));
+    camTarget.set(arslan.position.x, 1.6, arslan.position.z);
+    camera.lookAt(camTarget);
+    // Prompt
+    const show = nearCar();
+    promptEl.style.display = show ? 'block' : 'none';
+    enterBtn.style.display = (show && isTouch) ? 'block' : 'none';
+  } else {
+    // ---- Driving ----
+    const accel = inp.y > 0 ? 12 : 0;
+    const brake = inp.y < 0 ? 22 : 0;
+    if (accel) carSpeed += accel * dt;
+    if (brake) carSpeed -= brake * dt;
+    if (!accel && !brake) carSpeed -= Math.sign(carSpeed) * 6 * dt;
+    if (Math.abs(carSpeed) < 0.15 && !accel) carSpeed = 0;
+    carSpeed = THREE.MathUtils.clamp(carSpeed, -7, 19);
+    const steer = -inp.x * 0.55;
+    if (Math.abs(carSpeed) > 0.3) {
+      car.rotation.y += steer * (carSpeed / 19) * dt * 2.4;
+    }
+    car.position.x += Math.sin(car.rotation.y) * carSpeed * dt;
+    car.position.z += Math.cos(car.rotation.y) * carSpeed * dt;
+    // Bounds: bounce off softly
+    if (car.position.x < -BOUND_X || car.position.x > BOUND_X) {
+      car.position.x = THREE.MathUtils.clamp(car.position.x, -BOUND_X, BOUND_X);
+      carSpeed *= 0.4;
+    }
+    if (car.position.z < -BOUND_Z || car.position.z > BOUND_Z) {
+      car.position.z = THREE.MathUtils.clamp(car.position.z, -BOUND_Z, BOUND_Z);
+      carSpeed *= 0.4;
+    }
+    // Wheels spin + front wheels steer (visual)
+    const spin = carSpeed * dt / 0.36;
+    for (const w of wheels) w.rotation.x += spin;
+    // Camera: chase behind car
+    const back = 9.5, ch = 3.6 + camPitch * 3;
+    tmpV.set(
+      car.position.x - Math.sin(car.rotation.y) * back,
+      ch,
+      car.position.z - Math.cos(car.rotation.y) * back
+    );
+    camera.position.lerp(tmpV, 1 - Math.exp(-5 * dt));
+    camTarget.set(car.position.x, 1.2, car.position.z);
+    camera.lookAt(camTarget);
+    promptEl.style.display = 'none';
+    enterBtn.style.display = isTouch ? 'block' : 'none';
+    speedEl.textContent = 'SPEED ' + Math.round(Math.abs(carSpeed) * 3.6) + ' km/h';
+  }
+
+  drawMinimap();
+
+  // FPS meter
+  fpsFrames++; fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    fpsEl.textContent = 'FPS ' + Math.round(fpsFrames / fpsTime);
+    fpsFrames = 0; fpsTime = 0;
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+/* ================= Resize ================= */
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
