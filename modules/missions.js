@@ -652,7 +652,19 @@ export const SHOP_ITEMS = [
   { id: 'water-blaster', name: 'Water Blaster', nameUr: 'واٹر بلاسٹر', price: 150, description: 'Scare + knock out (bayhosh) only. No killing, no blood.', descriptionUr: 'صرف ڈرانے یا بے ہوش کرنے کے لیے۔ کوئی قتل نہیں، کوئی خون نہیں۔' },
   { id: 'faster-car', name: 'Faster Car', nameUr: 'تیز گاڑی', price: 800, description: 'A faster car with better handling. Bought with coins.', descriptionUr: 'بہتر ہینڈلنگ والی تیز گاڑی۔ سکوں سے خریدیں۔' },
   { id: 'body-armour', name: 'Body Armour', nameUr: 'باڈی آرمر', price: 400, description: 'Takes hits for you — you lose less health.', descriptionUr: 'آپ کی جگہ ضرب سہتا ہے — صحت کم گھٹتی ہے۔' },
-  { id: 'new-outfit', name: 'New Outfit', nameUr: 'نیا لباس', price: 300, description: 'A fresh outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیا لباس۔' },
+  { id: 'new-outfit', name: 'New Outfit', nameUr: 'نیا لباس', price: 300, kind: 'outfit', outfitColor: 0xffd27a, description: 'A fresh outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیا لباس۔' },
+  // ROUND 5 (Worker E) — 3 MORE OUTFITS in the clothes shop. Ownership
+  // follows the round-3 fix EXACTLY: buyItem() adds the id to
+  // state.ownedItems ONLY on purchase — cycling weapons/items never
+  // touches ownedItems, so cycling can never "own" an outfit for free.
+  // kind: 'outfit' + outfitColor tell the coordinator (index.html)
+  // which colour to apply with player.setOutfit() on purchase; the
+  // coordinator wiring is: in the renderShop buy handler, treat
+  // `res.item.kind === 'outfit'` like the existing 'new-outfit' case
+  // (outfitOwned = true; player.setOutfit(res.item.outfitColor)).
+  { id: 'outfit-blue-jacket', name: 'Blue Jacket', nameUr: 'نیلی جیکٹ', price: 250, kind: 'outfit', outfitColor: 0x2f6fd0, description: 'A smart blue jacket outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیلی جیکٹ والا لباس۔' },
+  { id: 'outfit-sportswear', name: 'Sportswear', nameUr: 'کھیلوں کا لباس', price: 350, kind: 'outfit', outfitColor: 0x21e04c, description: 'Sportswear outfit for Arslan / Sara — ready to run.', descriptionUr: 'ارسلان / سارہ کے لیے کھیلوں کا لباس — دوڑنے کے لیے تیار۔' },
+  { id: 'outfit-traditional', name: 'Traditional Outfit', nameUr: 'روایتی لباس', price: 400, kind: 'outfit', outfitColor: 0xefe3c8, description: 'A traditional outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے روایتی لباس۔' },
 ];
 
 export function buyItem(itemId, state) {
@@ -676,6 +688,73 @@ export function buyItem(itemId, state) {
 }
 
 // ---------------------------------------------------------------------------
+// STREET SHOPS (round 5, Worker E) — the 4 enterable street shops.
+// Each shop sells ONE consumable item (buy it inside the shop; the
+// coordinator opens the street-shop UI when the player is in the
+// shop's interior zone — see streetShops in city-buildings.js).
+// What each item DOES (exact, no hidden effects):
+//   bread 20 coins — eat it: health +15 (clamped at 100).
+//   medicine 30 coins — take it: health +25 (clamped at 100).
+//   juice 15 coins — drink it: health +10 (clamped at 100).
+//   phone credit 50 coins — fun item only: phoneCredit +50 (shown on
+//     the phone; no health, no gameplay power). Repeatable — it is a
+//     consumable, so it is NOT added to ownedItems and can be bought
+//     again. The other three are consumables too (eaten/drunk at once).
+// ---------------------------------------------------------------------------
+export const STREET_SHOPS = [
+  { id: 'bakery', name: 'Bakery', nameUr: 'بیکری', itemId: 'bread', x: 10.5, z: 72 },
+  { id: 'pharmacy', name: 'Pharmacy', nameUr: 'فارمیسی', itemId: 'medicine', x: -10.5, z: -88 },
+  { id: 'mobile-shop', name: 'Mobile Shop', nameUr: 'موبائل شاپ', itemId: 'phone-credit', x: 10.5, z: -72 },
+  { id: 'juice-bar', name: 'Juice Bar', nameUr: 'جوس بار', itemId: 'juice', x: 10.5, z: 87 },
+];
+
+export const STREET_SHOP_ITEMS = [
+  { id: 'bread', shopId: 'bakery', name: 'Fresh Bread', nameUr: 'تازہ روٹی', price: 20, health: 15, description: 'Fresh bread. Restores 15 health.', descriptionUr: 'تازہ روٹی۔ صحت 15 بحال کرتی ہے۔' },
+  { id: 'medicine', shopId: 'pharmacy', name: 'Medicine', nameUr: 'دوا', price: 30, health: 25, description: 'Medicine. Restores 25 health.', descriptionUr: 'دوا۔ صحت 25 بحال کرتی ہے۔' },
+  { id: 'phone-credit', shopId: 'mobile-shop', name: 'Phone Credit', nameUr: 'فون کریڈٹ', price: 50, credit: 50, description: 'Top up 50 phone credit. Just for fun — your phone shows +50 credit.', descriptionUr: 'فون کریڈٹ 50 بڑھائیں۔ صرف مزے کے لیے — فون پر +50 کریڈٹ نظر آئے گا۔' },
+  { id: 'juice', shopId: 'juice-bar', name: 'Fresh Juice', nameUr: 'تازہ جوس', price: 15, health: 10, description: 'Fresh juice. Restores 10 health.', descriptionUr: 'تازہ جوس۔ صحت 10 بحال کرتی ہے۔' },
+];
+
+/**
+ * Buy a street-shop consumable. Pure data logic, like buyItem().
+ * @param {string} itemId — 'bread' | 'medicine' | 'phone-credit' | 'juice'
+ * @param {Object} state — { coins, health, phoneCredit } (mutated on success)
+ * @returns {{ok:true, item, coins, health, healthRestored, phoneCredit, toast, toastUr} |
+ *           {ok:false, reason, item?, coins, health, phoneCredit}}
+ */
+export function buyStreetItem(itemId, state) {
+  const item = STREET_SHOP_ITEMS.find((s) => s.id === itemId);
+  const coins0 = (state && typeof state.coins === 'number') ? state.coins : 0;
+  const health0 = (state && typeof state.health === 'number') ? state.health : 100;
+  const credit0 = (state && typeof state.phoneCredit === 'number') ? state.phoneCredit : 0;
+  if (!item) {
+    return { ok: false, reason: 'not-found', itemId, coins: coins0, health: health0, phoneCredit: credit0 };
+  }
+  if (coins0 < item.price) {
+    return { ok: false, reason: 'not-enough-coins', item, coins: coins0, health: health0, phoneCredit: credit0 };
+  }
+  const nextCoins = coins0 - item.price;
+  const healthRestored = item.health ? Math.min(item.health, 100 - health0) : 0;
+  const nextHealth = item.health ? Math.min(100, health0 + item.health) : health0;
+  const nextCredit = item.credit ? credit0 + item.credit : credit0;
+  if (state) {
+    state.coins = nextCoins;
+    state.health = nextHealth;
+    if (item.credit) state.phoneCredit = nextCredit;
+  }
+  const toast = item.health
+    ? `Bought: ${item.name}! +${healthRestored} health`
+    : `Bought: ${item.name}! +${item.credit} phone credit`;
+  const toastUr = item.health
+    ? `خرید لیا: ${item.nameUr}! صحت +${healthRestored}`
+    : `خرید لیا: ${item.nameUr}! فون کریڈٹ +${item.credit}`;
+  return {
+    ok: true, reason: 'bought', item, coins: nextCoins,
+    health: nextHealth, healthRestored, phoneCredit: nextCredit, toast, toastUr,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // SAVE / LOAD — localStorage key 'gcc_save_v1' (plan §25: auto-save ON,
 // no sign-in ever). Safe when localStorage is unavailable (Node / tests):
 // falls back to an in-memory copy and returns null on load.
@@ -695,6 +774,7 @@ export function defaultSave(character) {
     language: currentLanguage,
     settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
     health: 100,
+    phoneCredit: 0, // ROUND 5: mobile-shop top-ups (fun only, no gameplay power)
     savedAt: new Date().toISOString(),
   };
 }
@@ -737,6 +817,7 @@ function normalizeSave(raw) {
       minimapSize: ['small', 'medium', 'large'].includes(raw.settings.minimapSize) ? raw.settings.minimapSize : 'medium',
     } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
+    phoneCredit: typeof raw.phoneCredit === 'number' ? Math.max(0, Math.floor(raw.phoneCredit)) : 0,
     savedAt: raw.savedAt || new Date().toISOString(),
   };
 }
@@ -1133,6 +1214,8 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
         '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +
+        '<button class="gcc-btn" data-act="coinrush">🪙 ' + (currentLanguage === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
+        '<button class="gcc-btn" data-act="parking">🅿️ ' + (currentLanguage === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button>' +
         (hasSave ? '<div class="gcc-sub">' + t('yourCoins') + ': ◉ $' + coins.toLocaleString('en-US') +
           ' &nbsp;•&nbsp; ' + missionsDone.length + '/5 ' + t('missions') + '</div>' : '') +
         '</div>';
@@ -1153,6 +1236,10 @@ export function createMainMenu(container, callbacks) {
         } else if (act === 'howto') {
           if (typeof cb.onHowToPlay === 'function') cb.onHowToPlay();
           else createHowToPlay(container, () => render('menu'));
+        } else if (act === 'coinrush') {
+          if (typeof cb.onCoinRush === 'function') cb.onCoinRush();
+        } else if (act === 'parking') {
+          if (typeof cb.onParking === 'function') cb.onParking();
         } else if (act === 'reset') {
           if (typeof window !== 'undefined' && window.confirm && window.confirm(t('resetConfirm'))) {
             try {

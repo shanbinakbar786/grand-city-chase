@@ -68,6 +68,26 @@
 //   draw calls). Scene total stays <100k: round-2 final was 92,074,
 //   so +~1,270 leaves ~6,650 headroom.
 //
+// ROUND 5 (Worker D) — air collision + crash model + sounds. All in
+// this file; the coordinator wires THREE lines in index.html only
+// (no world.js edit needed):
+//   plane.setBuildingColliders(world.colliders);   // same live array
+//   plane.setEventHandler((ev) => showToast(ev.textEn + ' — ' + ev.textUr, 2600));
+//   plane.enableSounds(() => audio.ctx, () => audio.muted);
+// And two display lines (damage is in plane.getState().damage):
+//   prompt while flying: 'Flying — land on the runway to exit (ALT '
+//     + Math.round(pst.altitude) + ' m — DMG ' + pst.damage + '%)'
+//   hard-landing toast: 'Hard landing! The plane stopped — no damage
+//     in v1' is OUTDATED (round 5 adds damage) — replace with
+//     'Hard landing! Damage ' + pst.damage + '% — land gently next time'
+//     (or show the 'damage'/'reset' events from onPlaneEvent instead).
+// Thresholds: PLANE_AIR (radius 2.0 m, tops 34/12/15 m, hard hit
+// >= 35 m/s = +25 dmg, warning cooldown 1.5 s) and PLANE_DAMAGE
+// (rough landing +10, hard landing +20..+40 by sink, 100 = wrecked
+// -> reset to park (182,-150), damage 0). Sounds: createPlaneSounds()
+// (engine 55..200 Hz, prop 90..250 Hz, wind 0..0.12 by airspeed) —
+// no AudioContext, no sound, never throws. 0 new tris / 0 new meshes.
+//
 // INTEGRATION CONTRACT (coordinator — see the bottom of this file):
 //   world.js:   const planeResult = buildAirstrip(ctx);
 //               const plane = createPlane(THREE, scene, {
@@ -124,6 +144,67 @@ export const PLANE_TUNING = {
   groundTurnRate: 0.6, // rad/s nose-wheel steering on the ground
   maxSinkSmooth: 4,   // m/s sink at touchdown for a smooth landing
   maxSinkRough: 8,    // m/s sink above this = hard landing (stops dead)
+  maxSink: 12,        // m/s — vertical-speed clamp (round 5: was 8, so a
+  // hard landing could never happen — sink could never exceed 8; 12
+  // makes a full dive actually dangerous. Stall sink is unchanged:
+  // at speed 0 the sink is still (15-0)*0.25 = 3.75 m/s.)
+};
+
+/* ================= Round 5 (Worker D) — air collision + crash + sounds ===
+   (a) AIR BUILDING-COLLISION. The world collider list is 2D AABBs
+   { minX, maxX, minZ, maxZ } with NO height (buildings.js / world.js
+   never store one), so each collider is treated as a vertical prism
+   from y=0 up to a CONSERVATIVE default top (see PLANE_AIR below).
+   Every real building is SHORTER than its tier default — downtown
+   towers ≤ ~33 m (32 m landmark + cap), village houses ≤ ~7.2 m,
+   bazaar ≤ ~11.5 m, beach cafes ≤ ~9 m, mall walls/roof ≤ 14.6 m,
+   gate houses ≤ ~7.4 m, hangar ≤ ~5.5 m — so the plane can NEVER
+   pass through a real building. The price: low flight over a LOW
+   building is blocked up to its tier height (e.g. no 8 m pass over
+   a village house) until a later round stores a real maxY per
+   collider — if a collider DOES carry maxY (or height), that exact
+   value is used instead of the tier default. Only building-sized
+   footprints count (props — poles, stalls, benches, parked cars —
+   are ignored in the air). The plane is pushed OUT of the prism
+   (slide along the face, speed kept) and never ends up inside.
+   (b) ENGINE/PROP/WIND SOUNDS. createPlaneSounds() — Web Audio
+   GENERATED only, no files. The plane never touches window /
+   document / AudioContext directly: the coordinator injects the
+   game's context (see enableSounds / opts.getAudioContext). With
+   no context the helper does NOTHING and never throws.
+   (c) CRASH MODEL. Damage 0–100 (getState().damage). Gentle
+   landing +0. Rough landing +10. Hard landing +20..+40 by sink.
+   Gentle building graze +0; hard building hit (≥35 m/s) +25.
+   At 100 the plane resets to the park spot (182,−150), damage 0.
+   NO explosion, NO gore, NO blood — same as the rest of the game.
+   All events go through ONE hook, opts.onPlaneEvent (or
+   plane.setEventHandler(fn)): { type, textEn, textUr, damage, ... }
+   types: 'building' | 'damage' | 'reset'. Coordinator wiring is
+   documented at the bottom of this file (no world.js edit needed —
+   plane.setBuildingColliders(world.colliders) from index.html). */
+
+export const PLANE_AIR = {
+  radius: 2.0,          // m — collision circle around the plane centre
+  // (fuselage + margin; wingtips may visually graze a face at the
+  // extreme edge — accepted, arcade. 4.5 m would block the avenues.)
+  topMargin: 0.5,       // m — must clear a roof by this much to fly over
+  defaultTopTower: 34,  // m — both footprint dims >= 8 m (downtown towers)
+  defaultTopMid: 12,    // m — both dims >= 5 m (houses, bazaar, shops)
+  defaultTopWall: 15,   // m — one dim >= 8 m, other < 5 m (mall walls)
+  minDimBuilding: 5,    // m — both dims >= this = a building, not a prop
+  warningCooldownS: 1.5, // s — min gap between building warnings
+  hardHitSpeed: 35,     // m/s at contact start = a HARD building hit
+  hardHitDamage: 25,    // damage from one hard building hit
+  hardHitSpeedKeep: 0.6, // speed kept after a hard hit (scrubs speed)
+  grazeSpeedKeep: 0.9,  // speed kept after a gentle graze
+};
+
+export const PLANE_DAMAGE = {
+  max: 100,             // damage 100 = wrecked -> reset to park, repaired
+  roughLanding: 10,     // damage from a rough landing (sink 4..8 m/s)
+  hardLandingBase: 20,  // damage from a hard landing (sink > 8 m/s)
+  hardLandingPerMs: 5,  // +damage per m/s of sink above 8
+  hardLandingMax: 40,   // cap for one hard landing (sink 12 -> +40)
 };
 
 /* ================= Small helpers ================= */
@@ -347,6 +428,217 @@ function wrapAngle(a) {
   return a;
 }
 
+/* ================= Round 5 — air-collider prep (module level) ============= */
+
+// Top height of one 2D world collider, treated as a vertical prism.
+// A real maxY/height wins when present (a later round can store real
+// heights in buildBuildings/world colliders and this picks them up
+// with no code change); otherwise the conservative tier default.
+function airTopFor(c) {
+  if (typeof c.maxY === 'number' && c.maxY > 0) return c.maxY;
+  if (typeof c.height === 'number' && c.height > 0) return c.height;
+  const w = c.maxX - c.minX, d = c.maxZ - c.minZ;
+  const mn = Math.min(w, d), mx = Math.max(w, d);
+  if (mn >= 8) return PLANE_AIR.defaultTopTower;
+  if (mn >= PLANE_AIR.minDimBuilding) return PLANE_AIR.defaultTopMid;
+  if (mx >= 8) return PLANE_AIR.defaultTopWall;
+  return 0; // prop-sized (pole, stall, bench, parked car) — ignored in the air
+}
+
+// Filter a world collider list down to the air colliders: building-sized
+// footprints only, each with its prism top. Returns a NEW array (the
+// source list is never copied or rebuilt — this just references it).
+// With the current world list (535 colliders) this keeps 175:
+// 67 tower + 94 mid + 14 wall, 360 props skipped.
+function buildAirColliders(list) {
+  const out = [];
+  if (!list) return out;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (!c || typeof c.minX !== 'number') continue;
+    const top = airTopFor(c);
+    if (top <= 0) continue;
+    out.push({ minX: c.minX, maxX: c.maxX, minZ: c.minZ, maxZ: c.maxZ, top });
+  }
+  return out;
+}
+
+/* ================= Round 5 — plane sounds (generated Web Audio only) ===== */
+
+/**
+ * Self-contained generated-sound helper for the plane (same style as
+ * police.js AudioSystem — oscillator pitch follows throttle, filtered
+ * noise follows airspeed — but written here, not duplicated from it).
+ * NO external audio files, NO copyrighted audio. NO browser globals:
+ * the AudioContext comes ONLY from opts.getAudioContext() (the
+ * coordinator injects the game's context, e.g. () => audio.ctx).
+ * With no context — headless test, muted browser, audio never
+ * initialised — every method is a silent no-op and NEVER throws.
+ *
+ * Node graph (built lazily on first update with a context):
+ *   engine: sawtooth osc (55 + throttle*145 Hz, cf. police.js car
+ *           engine 55..200 Hz) -> lowpass (380 + throttle*900 Hz)
+ *           -> gain (0.04 + throttle*0.05 while flying) -> master
+ *   prop:   square osc (90 + throttle*160 Hz) -> gain
+ *           (0.012 + throttle*0.018) -> master  (prop buzz)
+ *   wind:   looped 2 s white-noise buffer -> bandpass
+ *           (400 + airspeedFrac*900 Hz) -> gain (0..0.12 by airspeed)
+ *           -> master  (only while airborne)
+ *   master: gain 0.9 (0 when muted via opts.isMuted / setMuted) -> destination
+ *
+ * @param {Object} [opts]
+ * @param {Function} [opts.getAudioContext] — () => AudioContext | null
+ * @param {Function|boolean} [opts.isMuted] — () => bool, or a bool
+ * @param {boolean} [opts.muted] — initial mute flag (when no isMuted fn)
+ * @returns {{ update(dt, s), setMuted(m), setEnabled(on), stop(),
+ *            dispose(), ready, nodes }}
+ *   update(dt, { throttle 0..1, speed m/s, airborne bool })
+ *   nodes: { engineOsc, propOsc, windSrc, master } (nulls until ready)
+ */
+export function createPlaneSounds(opts = {}) {
+  const getCtx = typeof opts.getAudioContext === 'function'
+    ? opts.getAudioContext : () => null;
+  const isMutedFn = typeof opts.isMuted === 'function'
+    ? opts.isMuted
+    : () => !!opts.muted;
+  let ac = null;
+  let master = null;
+  let engineOsc = null, engineGain = null, engineFilter = null;
+  let propOsc = null, propGain = null;
+  let windSrc = null, windGain = null, windFilter = null;
+  let ready = false;
+  let enabled = true;
+  let mutedFlag = !!opts.muted;
+
+  function zeroGains() {
+    try {
+      const t = ac ? ac.currentTime : 0;
+      if (engineGain) engineGain.gain.setTargetAtTime(0, t, 0.05);
+      if (propGain) propGain.gain.setTargetAtTime(0, t, 0.05);
+      if (windGain) windGain.gain.setTargetAtTime(0, t, 0.05);
+    } catch (e) { /* never throw */ }
+  }
+
+  // Build the graph once a context exists. False = no context (yet).
+  function init() {
+    if (ready) return true;
+    try {
+      ac = getCtx() || null;
+      if (!ac) return false;
+      if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+        try { const r = ac.resume(); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch (e) { /* ignore */ }
+      }
+      master = ac.createGain();
+      master.gain.value = 0.9;
+      master.connect(ac.destination);
+
+      engineOsc = ac.createOscillator();
+      engineOsc.type = 'sawtooth';
+      engineOsc.frequency.value = 55;
+      engineFilter = ac.createBiquadFilter();
+      engineFilter.type = 'lowpass';
+      engineFilter.frequency.value = 420;
+      engineGain = ac.createGain();
+      engineGain.gain.value = 0;
+      engineOsc.connect(engineFilter);
+      engineFilter.connect(engineGain);
+      engineGain.connect(master);
+      engineOsc.start();
+
+      propOsc = ac.createOscillator();
+      propOsc.type = 'square';
+      propOsc.frequency.value = 90;
+      propGain = ac.createGain();
+      propGain.gain.value = 0;
+      propOsc.connect(propGain);
+      propGain.connect(master);
+      propOsc.start();
+
+      const len = Math.floor(ac.sampleRate * 2);
+      const buf = ac.createBuffer(1, len, ac.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      windSrc = ac.createBufferSource();
+      windSrc.buffer = buf;
+      windSrc.loop = true;
+      windFilter = ac.createBiquadFilter();
+      windFilter.type = 'bandpass';
+      windFilter.frequency.value = 400;
+      windFilter.Q.value = 0.8;
+      windGain = ac.createGain();
+      windGain.gain.value = 0;
+      windSrc.connect(windFilter);
+      windFilter.connect(windGain);
+      windGain.connect(master);
+      windSrc.start();
+
+      ready = true;
+    } catch (e) {
+      // Audio unavailable or stub-incomplete: stay silent, never throw.
+      ready = false;
+      ac = null;
+    }
+    return ready;
+  }
+
+  return {
+    get ready() { return ready; },
+    get nodes() {
+      return { engineOsc, propOsc, windSrc, master };
+    },
+
+    update(_dt, s = {}) {
+      if (!enabled) { if (ready) zeroGains(); return; }
+      if (!init()) return; // no AudioContext: do nothing, never throw
+      try {
+        const t = ac.currentTime;
+        const thr = Math.max(0, Math.min(1, typeof s.throttle === 'number' ? s.throttle : 0));
+        const air = Math.max(0, Math.min(1, (typeof s.speed === 'number' ? s.speed : 0) / 55));
+        const on = !!(s.airborne || thr > 0.02);
+        const muted = mutedFlag || !!isMutedFn();
+        master.gain.setTargetAtTime(muted ? 0 : 0.9, t, 0.05);
+        engineOsc.frequency.setTargetAtTime(55 + thr * 145, t, 0.08);
+        engineFilter.frequency.setTargetAtTime(380 + thr * 900, t, 0.1);
+        engineGain.gain.setTargetAtTime(on ? 0.04 + thr * 0.05 : 0, t, 0.1);
+        propOsc.frequency.setTargetAtTime(90 + thr * 160, t, 0.08);
+        propGain.gain.setTargetAtTime(on ? 0.012 + thr * 0.018 : 0, t, 0.1);
+        windFilter.frequency.setTargetAtTime(400 + air * 900, t, 0.1);
+        windGain.gain.setTargetAtTime(s.airborne ? air * 0.12 : 0, t, 0.15);
+      } catch (e) { /* a dead context must never break flight */ }
+    },
+
+    setMuted(m) {
+      mutedFlag = !!m;
+      if (ready) {
+        try { master.gain.setTargetAtTime(mutedFlag ? 0 : 0.9, ac.currentTime, 0.05); } catch (e) { /* ignore */ }
+      }
+      return mutedFlag;
+    },
+
+    setEnabled(on) {
+      enabled = !!on;
+      if (!enabled) zeroGains();
+      return enabled;
+    },
+
+    stop() { this.setEnabled(false); },
+
+    dispose() {
+      try {
+        zeroGains();
+        if (engineOsc) { try { engineOsc.stop(); } catch (e) { /* already stopped */ } }
+        if (propOsc) { try { propOsc.stop(); } catch (e) { /* already stopped */ } }
+        if (windSrc) { try { windSrc.stop(); } catch (e) { /* already stopped */ } }
+      } catch (e) { /* ignore */ }
+      ready = false;
+      ac = null; master = null;
+      engineOsc = null; engineGain = null; engineFilter = null;
+      propOsc = null; propGain = null;
+      windSrc = null; windGain = null; windFilter = null;
+    },
+  };
+}
+
 /* ================= Flyable plane (dynamic) ================= */
 
 /**
@@ -361,9 +653,21 @@ function wrapAngle(a) {
  * @param {Object} [opts.bounds] — { minX, maxX, minZ, maxZ } (default +/-195)
  * @param {Function} [opts.resolveCollision] — world.resolveCollision(pos, r)
  *   (ground only: the plane stops at walls while taxiing, like the cars)
+ * @param {Array} [opts.buildingColliders] — world.colliders (the SAME
+ *   array world.js already builds — reused, never copied). Air
+ *   collision prisms are filtered from it (round 5). May also be set
+ *   later with plane.setBuildingColliders(world.colliders).
+ * @param {Function} [opts.onPlaneEvent] — (ev) => {} for round-5 events
+ *   { type: 'building'|'damage'|'reset', textEn, textUr, damage, ... }.
+ *   May also be set later with plane.setEventHandler(fn).
+ * @param {Object} [opts.sounds] — a createPlaneSounds() instance, or
+ *   use plane.enableSounds(getAudioContext, isMuted) after creation.
+ * @param {Function} [opts.getAudioContext] — () => AudioContext | null
+ *   (shorthand for enableSounds; the game's context, e.g. audio.ctx)
+ * @param {Function|boolean} [opts.isAudioMuted] — () => bool, or a bool
  * @returns {Object} plane — { group, update(dt, input), setPosition,
  *   getPosition, getState, resetToPark, stop, remove, tris, drawCalls,
- *   airborne, speed, ... } (see the header contract)
+ *   airborne, speed, damage, ... } (see the header contract)
  */
 export function createPlane(THREE, scene, opts = {}) {
   const T = PLANE_TUNING;
@@ -371,6 +675,19 @@ export function createPlane(THREE, scene, opts = {}) {
   const runway = opts.runway || AIRSTRIP.runway;
   const bounds = opts.bounds || { minX: -195, maxX: 195, minZ: -195, maxZ: 195 };
   const resolveCollision = opts.resolveCollision || null;
+  // Round 5: the SAME world collider array (live reference — world.js
+  // keeps pushing into it after the plane is created: mall split, gate
+  // houses. The filtered air list is rebuilt whenever its length
+  // changes, so late colliders are picked up automatically).
+  let buildingColliderSource = opts.buildingColliders || opts.airColliders || opts.colliders || null;
+  let onPlaneEvent = typeof opts.onPlaneEvent === 'function' ? opts.onPlaneEvent : null;
+  let sounds = opts.sounds || null;
+  if (!sounds && (typeof opts.getAudioContext === 'function' || opts.isAudioMuted !== undefined)) {
+    sounds = createPlaneSounds({
+      getAudioContext: opts.getAudioContext,
+      isMuted: opts.isAudioMuted,
+    });
+  }
 
   // --- High-tier materials (same treatment as the drivable cars:
   // clearcoat paint + env reflections + dark glass). One material per
@@ -503,6 +820,55 @@ export function createPlane(THREE, scene, opts = {}) {
   let smoothLanding = false;
   let hitBounds = false;
 
+  // --- Round 5 state: damage, air contact, events, sounds. ---
+  let damage = 0;            // 0..100; 100 = wrecked -> reset to park, repaired
+  let buildingHits = 0;      // hard + gentle building contacts (episodes)
+  let resets = 0;            // times the plane was wrecked and reset
+  let inBuildingContact = false; // inside an air-collider episode now
+  let buildingContact = false;   // in contact THIS frame (getState)
+  let lastWarningAt = -1e9;  // seconds (timeNow) of the last warning event
+  let timeNow = 0;           // seconds of flight time (warning cooldown clock)
+  let resetThisFrame = false; // a wreck reset happened inside this update()
+  let airColliders = buildAirColliders(buildingColliderSource);
+  let airSourceLen = buildingColliderSource ? buildingColliderSource.length : -1;
+
+  function refreshAirColliders() {
+    const len = buildingColliderSource ? buildingColliderSource.length : -1;
+    if (len !== airSourceLen) {
+      airColliders = buildAirColliders(buildingColliderSource);
+      airSourceLen = len;
+    }
+  }
+
+  // One round-5 event to the coordinator (toast hook). Never throws
+  // into flight: a coordinator handler that throws is swallowed.
+  function fireEvent(ev) {
+    if (!onPlaneEvent) return;
+    try { onPlaneEvent(ev); } catch (e) { /* never break flight */ }
+  }
+
+  // Add damage (0 = no-op). At 100 the plane is wrecked: back to the
+  // park spot, repaired to 0, coordinator toasted via 'reset'.
+  function addDamage(amount, kind, textEn, textUr) {
+    if (!amount || amount <= 0 || damage >= PLANE_DAMAGE.max) return;
+    damage = Math.min(PLANE_DAMAGE.max, damage + amount);
+    fireEvent({
+      type: 'damage', kind, amount, damage,
+      textEn: textEn || 'Plane damaged',
+      textUr: textUr || 'جہاز کو نقصان پہنچا',
+    });
+    if (damage >= PLANE_DAMAGE.max) {
+      resets++;
+      plane.resetToPark(); // repairs damage to 0 (see resetToPark)
+      resetThisFrame = true;
+      fireEvent({
+        type: 'reset', damage: 0, resets,
+        textEn: 'Plane wrecked — repaired and back at the airstrip',
+        textUr: 'جہاز تباہ ہو گیا — مرمت ہو کر واپس ایئرسٹرپ پر آ گیا',
+      });
+    }
+  }
+
   function applyTransform() {
     group.position.set(pos.x, pos.y, pos.z);
     group.rotation.y = heading;
@@ -529,6 +895,47 @@ export function createPlane(THREE, scene, opts = {}) {
     get hardLanding() { return hardLanding; },
     get smoothLanding() { return smoothLanding; },
     get hitBounds() { return hitBounds; },
+    get damage() { return damage; },
+    get buildingHits() { return buildingHits; },
+    get resets() { return resets; },
+    get buildingContact() { return buildingContact; },
+    get airColliderCount() { return airColliders.length; },
+    get airColliders() { return airColliders; },
+    get soundReady() { return !!(sounds && sounds.ready); },
+    get sounds() { return sounds; },
+
+    // Round 5 wiring (coordinator may call these after creation
+    // instead of passing opts — no world.js edit needed):
+    //   plane.setBuildingColliders(world.colliders);
+    //   plane.setEventHandler((ev) => showToast(ev.textEn + ' — ' + ev.textUr, 2600));
+    //   plane.enableSounds(() => audio.ctx, () => audio.muted);
+    setBuildingColliders(list) {
+      buildingColliderSource = list || null;
+      airColliders = buildAirColliders(buildingColliderSource);
+      airSourceLen = buildingColliderSource ? buildingColliderSource.length : -1;
+      return airColliders.length;
+    },
+
+    setEventHandler(fn) {
+      onPlaneEvent = typeof fn === 'function' ? fn : null;
+    },
+
+    setSounds(instance) {
+      sounds = instance || null;
+    },
+
+    enableSounds(getAudioContext, isMuted) {
+      sounds = createPlaneSounds({ getAudioContext, isMuted });
+      return sounds;
+    },
+
+    setSoundsEnabled(on) {
+      if (sounds) sounds.setEnabled(on);
+    },
+
+    stopSounds() {
+      if (sounds) sounds.stop();
+    },
 
     setPosition(x, z, rotY = parkSpot.rotY) {
       pos.x = THREE.MathUtils.clamp(x, bounds.minX, bounds.maxX);
@@ -538,12 +945,18 @@ export function createPlane(THREE, scene, opts = {}) {
       speed = 0; vy = 0; pitch = 0; bank = 0; throttle = 0; propSpeed = 0;
       airborne = false;
       roughLanding = false; hardLanding = false; smoothLanding = false;
+      // NOTE: setPosition does NOT repair damage — only resetToPark
+      // (the airstrip) does. Repositioning a damaged plane keeps it
+      // damaged; that is what the harness relies on between hits.
+      inBuildingContact = false; buildingContact = false;
       applyTransform();
     },
 
     // Park the plane back on the strip (used when the player gets out
     // far from the strip, or after a rough landing off the runway).
+    // The strip is the repair point: parking here repairs damage to 0.
     resetToPark() {
+      damage = 0;
       plane.setPosition(parkSpot.x, parkSpot.z, parkSpot.rotY);
     },
 
@@ -564,10 +977,14 @@ export function createPlane(THREE, scene, opts = {}) {
         speedKmh: plane.speedKmh, altitude: pos.y,
         airborne, throttle, bank, pitch,
         roughLanding, hardLanding, smoothLanding, hitBounds,
+        damage, buildingContact, buildingHits, resets,
+        airColliders: airColliders.length,
+        soundReady: !!(sounds && sounds.ready),
       };
     },
 
     remove() {
+      try { if (sounds) sounds.dispose(); } catch (e) { /* ignore */ }
       scene.remove(group);
     },
 
@@ -586,6 +1003,8 @@ export function createPlane(THREE, scene, opts = {}) {
     update(dt, input = {}) {
       if (dt <= 0) return;
       if (dt > 0.05) dt = 0.05; // stable steps — never a jump on a hitch
+      timeNow += dt;
+      resetThisFrame = false;
       const thrIn = THREE.MathUtils.clamp(
         typeof input.throttle === 'number' ? input.throttle : (input.throttle ? 1 : 0), 0, 1);
       const steer = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
@@ -647,7 +1066,7 @@ export function createPlane(THREE, scene, opts = {}) {
         // Gentle sink below stall speed — the plane descends, it never
         // spins or drops out of the sky (arcade, not a sim).
         if (speed < T.stallSpeed) vy -= (T.stallSpeed - speed) * 0.25;
-        vy = THREE.MathUtils.clamp(vy, -8, 9);
+        vy = THREE.MathUtils.clamp(vy, -T.maxSink, 9);
         pos.y += vy * dt;
         if (pos.y > T.maxAlt) { pos.y = T.maxAlt; if (vy > 0) vy = 0; }
         pos.x += Math.sin(heading) * speed * dt;
@@ -672,8 +1091,93 @@ export function createPlane(THREE, scene, opts = {}) {
         if (pos.x > bounds.maxX) { pos.x = bounds.maxX; speed *= 0.9; hitBounds = true; }
         if (pos.z < bounds.minZ) { pos.z = bounds.minZ; speed *= 0.9; hitBounds = true; }
         if (pos.z > bounds.maxZ) { pos.z = bounds.maxZ; speed *= 0.9; hitBounds = true; }
-        // --- Touchdown. ---
-        if (pos.y <= 0) {
+        // --- Round 5: AIR BUILDING-COLLISION. ---
+        // Each building collider is a vertical prism (top = its real
+        // maxY when known, else the conservative tier default). The
+        // plane is a circle (r = PLANE_AIR.radius) in the horizontal
+        // plane; below a roof it is pushed OUT to the nearest face
+        // (2 passes, same least-penetration pattern as
+        // world.resolveCollision) — it slides along the face, speed
+        // kept, and NEVER ends up inside the prism. Above the roof
+        // (+ topMargin) there is no collision at all: the plane flies
+        // over. A gentle graze costs no damage; a hard hit at contact
+        // start (speed >= 35 m/s) costs +25 damage and scrubs speed.
+        // Damage is charged ONCE per contact episode, not per frame,
+        // and the warning toast fires at most once per 1.5 s while
+        // sliding along a face (no toast spam).
+        refreshAirColliders();
+        buildingContact = false;
+        {
+          const r = PLANE_AIR.radius;
+          let airHit = false;
+          for (let p = 0; p < 2; p++) {
+            for (let i = 0; i < airColliders.length; i++) {
+              const c = airColliders[i];
+              if (pos.y >= c.top + PLANE_AIR.topMargin) continue;
+              const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+              const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+              const dx = pos.x - cx, dz = pos.z - cz;
+              const d2 = dx * dx + dz * dz;
+              if (d2 >= r * r) continue;
+              airHit = true;
+              if (d2 > 1e-9) {
+                const d = Math.sqrt(d2);
+                pos.x = cx + (dx / d) * r;
+                pos.z = cz + (dz / d) * r;
+              } else {
+                // Centre inside the footprint (teleport / liftoff
+                // inside a tower): least-penetration exit, never stuck.
+                const pl = pos.x - c.minX, pr = c.maxX - pos.x;
+                const pt = pos.z - c.minZ, pb = c.maxZ - pos.z;
+                const m = Math.min(pl, pr, pt, pb);
+                if (m === pl) pos.x = c.minX - r;
+                else if (m === pr) pos.x = c.maxX + r;
+                else if (m === pt) pos.z = c.minZ - r;
+                else pos.z = c.maxZ + r;
+              }
+            }
+          }
+          buildingContact = airHit;
+          if (airHit) {
+            if (!inBuildingContact) {
+              // New contact episode: judge this one impact only.
+              inBuildingContact = true;
+              buildingHits++;
+              const hard = speed >= PLANE_AIR.hardHitSpeed;
+              if (hard) {
+                speed *= PLANE_AIR.hardHitSpeedKeep;
+                addDamage(PLANE_AIR.hardHitDamage, 'building',
+                  'Hard hit — building! Plane damaged',
+                  'زور سے ٹکر — عمارت! جہاز کو نقصان پہنچا');
+              } else {
+                speed *= PLANE_AIR.grazeSpeedKeep;
+              }
+              fireEvent({
+                type: 'building', hard, speed, damage,
+                textEn: hard
+                  ? 'Hard hit — building! Plane damaged'
+                  : 'Watch out — building!',
+                textUr: hard
+                  ? 'زور سے ٹکر — عمارت! جہاز کو نقصان پہنچا'
+                  : 'احتیاط — عمارت!',
+              });
+              lastWarningAt = timeNow;
+            } else if (timeNow - lastWarningAt >= PLANE_AIR.warningCooldownS) {
+              // Still sliding along the face: remind, at most 1.5 s apart.
+              fireEvent({
+                type: 'building', hard: false, speed, damage,
+                textEn: 'Watch out — building!',
+                textUr: 'احتیاط — عمارت!',
+              });
+              lastWarningAt = timeNow;
+            }
+          } else {
+            inBuildingContact = false;
+          }
+        }
+        // --- Touchdown. (Skipped if a wreck reset already parked the
+        // plane this frame — the reset already put it on the ground.) ---
+        if (!resetThisFrame && pos.y <= 0) {
           pos.y = 0;
           const sink = -vy;
           // Runway is E-W: x along its length, z across its width.
@@ -686,16 +1190,25 @@ export function createPlane(THREE, scene, opts = {}) {
             airborne = false;
             smoothLanding = true;
             roughLanding = false; hardLanding = false;
+            // Gentle landing: NO damage.
           } else if (sink <= T.maxSinkRough) {
             airborne = false;
             speed *= 0.3; // rough landing: abrupt stop, plane stays put
             roughLanding = true;
             smoothLanding = false; hardLanding = false;
+            addDamage(PLANE_DAMAGE.roughLanding, 'landing',
+              'Rough landing — plane rattled',
+              'کھردری لینڈنگ — جہاز ہل گیا');
           } else {
             airborne = false;
-            speed = 0; // hard landing: stops dead, no explosion, no damage model in v1
+            speed = 0; // hard landing: stops dead (round 5: +damage, see above)
             hardLanding = true;
             smoothLanding = false; roughLanding = false;
+            const dmg = Math.min(PLANE_DAMAGE.hardLandingMax,
+              PLANE_DAMAGE.hardLandingBase + (sink - T.maxSinkRough) * PLANE_DAMAGE.hardLandingPerMs);
+            addDamage(dmg, 'landing',
+              'Hard landing! Plane damaged',
+              'سخت لینڈنگ! جہاز کو نقصان پہنچا');
           }
         }
       }
@@ -704,6 +1217,10 @@ export function createPlane(THREE, scene, opts = {}) {
       // the ground, a blur at full throttle.
       propSpeed += (throttle * 45 - propSpeed) * (1 - Math.exp(-2 * dt));
       propGroup.rotation.z += propSpeed * dt;
+
+      // Round 5 sounds: engine pitch follows throttle, prop buzz,
+      // wind follows airspeed. Silent no-op with no AudioContext.
+      if (sounds) sounds.update(dt, { throttle, speed, airborne });
 
       applyTransform();
     },
@@ -746,6 +1263,8 @@ export function exitPlane() {
   const player = activePlayer;
   activePlane = null;
   activePlayer = null;
+  // Silence the engine/prop/wind when the pilot steps out.
+  try { if (plane.stopSounds) plane.stopSounds(); } catch (e) { /* ignore */ }
   // Step out on the left side (-2.2 m, as with the cars). Plain trig —
   // this file imports nothing, so no THREE here: offset (-2.2, 0, 0)
   // rotated by the plane's heading is (-2.2 cos h, 0, +2.2 sin h).
@@ -768,3 +1287,50 @@ export function isFlying() {
 export function getActivePlane() {
   return activePlane;
 }
+
+/* ================= Round 5 — coordinator wiring (index.html only) ======
+   No world.js edit is needed. In index.html, right after
+   `const plane = world.plane;`, add:
+     plane.setBuildingColliders(world.colliders);
+     plane.setEventHandler((ev) => showToast(ev.textEn + ' — ' + ev.textUr, 2600));
+     plane.enableSounds(() => audio.ctx, () => audio.muted);
+   - setBuildingColliders reuses world.colliders (the SAME live array
+     world.js builds — 535 entries; the plane filters it to 175 air
+     prisms: 67 tower + 94 mid + 14 wall, 360 props skipped). Late
+     colliders (mall split, gate houses) are picked up automatically
+     because the array is live. If this line is missing, the plane
+     simply has no air collision (safe fallback, no crash).
+   - onPlaneEvent events (all carry textEn + textUr, EN+UR):
+       { type:'building', hard, speed, damage } — contact episode
+         start, plus at most one repeat per 1.5 s while sliding.
+         Gentle: 'Watch out — building!' / 'احتیاط — عمارت!'
+         Hard (≥35 m/s): 'Hard hit — building! Plane damaged' /
+         'زور سے ٹکر — عمارت! جہاز کو نقصان پہنچا' (+25 damage)
+       { type:'damage', kind:'building'|'landing', amount, damage }
+         — damage actually increased (rough landing +10, hard
+         landing +20..+40 by sink).
+       { type:'reset', damage:0, resets } — damage hit 100: plane
+         reset to the park spot (182,−150), repaired to 0.
+   - Damage display: plane.getState().damage (0–100). Suggested
+     prompt while flying (index.html, ~'Flying — land on the runway'):
+       'Flying — land on the runway to exit (ALT ' + Math.round(pst.altitude)
+       + ' m — DMG ' + pst.damage + '%)'
+     And the old hard-landing toast ('...no damage in v1') is outdated
+     — round 5 adds damage; replace it with a damage-aware line.
+   - Sounds: enableSounds injects the game's AudioContext (audio.ctx
+     from police.js AudioSystem) and mute flag (audio.muted), so the
+     plane hum respects the game's sound settings and creates NO
+     second context. Before audio.init() runs, ctx is null and the
+     plane is silent (never throws). exitPlane() silences the sounds.
+   - Thresholds (exact): PLANE_AIR.radius 2.0 m; tops — tower 34 m,
+     mid 12 m, wall 15 m (real maxY wins when a collider carries it);
+     topMargin 0.5 m; hardHitSpeed 35 m/s (+25 dmg, speed ×0.6);
+     graze speed ×0.9, +0 dmg; warningCooldownS 1.5 s;
+     PLANE_DAMAGE — rough landing (sink 4..8 m/s) +10, hard landing
+     (sink >8) +20 + (sink−8)×5 capped at +40, max 100 → reset.
+     Vertical-speed clamp widened 8 → 12 m/s (PLANE_TUNING.maxSink)
+     so a hard landing is reachable at all; stall sink unchanged.
+   - Budgets: 0 new tris, 0 new meshes, 0 new textures. Harness:
+     /tmp/gcc-r5/check-d-plane.mjs (real three@0.160.0, no mocks for
+     physics; stubbed AudioContext only for the sound graph check).
+   ======================================================================= */

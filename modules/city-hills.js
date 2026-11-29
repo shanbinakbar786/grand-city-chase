@@ -123,10 +123,10 @@ export function buildHills(ctx) {
     const rx = rand(-0.03, 0.03);
     const rz = rand(-0.03, 0.03);
     // Lathe base sits at y=0; sink 0.5 m so the foot never floats.
-    bucketAdd(slopeMat, latheGeo(slopeProfile, w, h, 9),
+    bucketAdd(slopeMat, latheGeo(slopeProfile, w, h, 7),
       xform(cx, -0.5, cz, ry, ax, 1, az, rx, rz),
       { castShadow: false, receiveShadow: true });
-    bucketAdd(rockMat, latheGeo(rockProfile, w, h, 8),
+    bucketAdd(rockMat, latheGeo(rockProfile, w, h, 6),
       xform(cx, -0.5, cz, ry, ax, 1, az, rx, rz),
       { castShadow: false, receiveShadow: true });
     counts.hills++;

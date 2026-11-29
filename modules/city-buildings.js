@@ -23,8 +23,12 @@
  *    coordinator must split the mall collider at the doorway.
  *  - SHADOWS (city-shared.js): blob shadows much darker/denser so
  *    the player/bike/car cast a clearly visible contact shadow.
- *  - Street shops (4 kiosks) stay NON-enterable: too small for a
- *    room. Only the mall is enterable after this change.
+ *  - Street shops (4 kiosks) are ENTERABLE (round 5, Worker E):
+ *    hollow shells like the mall — real 1.3 m door gap in the face
+ *    wall, open glass leaf swung inward, counter + shelf + goods
+ *    inside. The colliders are split wall pieces with the doorway
+ *    open (unlike the mall, no world.js split is needed — the split
+ *    colliders come straight out of buildBuildings()).
  * Every building in the city, hand-made, no copied assets.
  * Static geometry only, merged per material via ctx.bucketAdd.
  *
@@ -610,20 +614,28 @@ export function buildBuildings(ctx) {
   /* ---------- Shared local geometries ---------- */
   const winGeo = new T.PlaneGeometry(0.9, 0.9);
   const doorGeo = new T.PlaneGeometry(1.1, 2);
+  // ROUND 5 (Worker A — tris cut): the window FRAME boxes and SHUTTER
+  // boxes are flat wall-mounted details — only their front face is ever
+  // seen (backs are inside the wall, edges are 0.04–0.06 m). Planes at
+  // the old box-FRONT height read identically from the street and cost
+  // 2 tris instead of 12. Materials unchanged, so the frame/shutter
+  // look (colour, louvre texture) is pixel-identical from the front.
+  const framePlaneGeo = new T.PlaneGeometry(1.14, 1.14);
+  const shutterPlaneGeo = new T.PlaneGeometry(0.28, 1.0);
   const bushGeo = new T.IcosahedronGeometry(0.7, 0); // non-indexed: ONLY
   // icosahedrons ever go in the treeLeafMat bucket (same as baseline).
-  const postGeo = new T.CylinderGeometry(0.09, 0.09, 2.2, 6);
-  const stallPostGeo = new T.CylinderGeometry(0.05, 0.05, 2.4, 6);
+  const postGeo = new T.CylinderGeometry(0.09, 0.09, 2.2, 5);
+  const stallPostGeo = new T.CylinderGeometry(0.05, 0.05, 2.4, 5);
   const tankGeo = new T.CylinderGeometry(0.9, 0.9, 1.6, 8);
   const tableTopGeo = new T.CylinderGeometry(0.7, 0.7, 0.08, 10);
-  const tablePostGeo = new T.CylinderGeometry(0.06, 0.06, 0.75, 6);
+  const tablePostGeo = new T.CylinderGeometry(0.06, 0.06, 0.75, 5);
   const gantryPoleGeo = new T.CylinderGeometry(0.18, 0.18, 7.5, 8);
   const mallColGeo = new T.CylinderGeometry(0.25, 0.25, 5.2, 8);
   const wellCurbGeo = new T.CylinderGeometry(1.1, 1.1, 1.0, 8);
   const wellRoofGeo = new T.ConeGeometry(1.7, 1.0, 4);
   const shopFrontGeo = new T.PlaneGeometry(3, 1.8);
   const shopAwningGeo = new T.PlaneGeometry(2.8, 1.2);
-  const potGeo = new T.CylinderGeometry(0.28, 0.28, 0.5, 6);
+  const potGeo = new T.CylinderGeometry(0.28, 0.28, 0.5, 5);
 
   // Deterministic varied heights: neighbours never share a height.
   const SEQ = [0.92, 0.45, 0.78, 0.32, 1.0, 0.58, 0.85, 0.4, 0.95, 0.5, 0.8, 0.3];
@@ -1230,13 +1242,13 @@ export function buildBuildings(ctx) {
     // pasted on. Porch light above the door (warmWindowMat: dark by day,
     // lit gold at night via world.js) so the door reads at dusk.
     for (const wx of [-1.2, 1.2]) {
-      bucketAdd(housePorchMat, boxGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.005, 0, 1.14, 1.14, 0.04));
-      bucketAdd(housePorchMat, boxGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.005, 0, 1.14, 1.14, 0.04));
+      bucketAdd(housePorchMat, framePlaneGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.025));
+      bucketAdd(housePorchMat, framePlaneGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.025, Math.PI));
       bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.03));
       bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.03, Math.PI));
       for (const s of [-1, 1]) {
-        bucketAdd(houseShutterMat, boxGeo,
-          place(x, z, gry, 1, wx + s * 0.62, 1.8, d / 2 + 0.03, 0, 0.28, 1.0, 0.06));
+        bucketAdd(houseShutterMat, shutterPlaneGeo,
+          place(x, z, gry, 1, wx + s * 0.62, 1.8, d / 2 + 0.06));
       }
       bucketAdd(houseStepMat, boxGeo,
         place(x, z, gry, 1, wx, 1.25, d / 2 + 0.05, 0, 1.1, 0.12, 0.1));
@@ -1386,24 +1398,84 @@ export function buildBuildings(ctx) {
     place(-12, 72, Math.PI / 2, 1, 0, 2.6, sh.d / 2 + 0.1, 0, 0.3, 0.4, 0.12));
 
   /* ================= 4 STREET SHOPS ================= */
-  // Kiosks in the gaps between front-row towers (z=72 / 88, clear
-  // of tower faces at 69 / 75 / 85), faces 1 m clear of the trees.
+  // Kiosks in the gaps between front-row towers, faces 1 m clear of
+  // the trees. ROUND 5 (Worker E) — ENTERABLE (see below), and MOVED:
+  // the parked cars in city-parked.js sit ON three of the old spots
+  // — (10,-88) on MOBILE SHOP, (-10,-70) on PHARMACY, (-10,88) on
+  // JUICE BAR — even though their comments claim to be "clear of"
+  // those shops (the cars' 4.1 m length was never measured against
+  // the 3.5 m kiosks). A parked car is a solid collider AND a visible
+  // mesh, so it blocked the door and filled the interior. The cars
+  // themselves are not ours to move (city-parked.js), so the shops
+  // moved to the nearest tower-gap slots verified free (0.5 m margin)
+  // against every collider in the built world: PHARMACY -72 -> -88
+  // (west), MOBILE SHOP -88 -> -72 (east) — the two swap z-slots —
+  // and JUICE BAR (-10.5,88) -> (10.5,87) (east, same south-end gap,
+  // 1 m along, side flipped). BAKERY (10.5,72) did not move: its
+  // neighbour car at (10,68) clears it by 0.17 m.
+  // ENTERABLE, like the mall clothes shop: the old solid 2.5 x 3.5 m
+  // ROUND 5 (Worker E) — ENTERABLE, like the mall clothes shop: the
+  // old solid 2.5 x 3.5 m box is a HOLLOW SHELL now (face wall in 3
+  // pieces around a real 1.3 m door gap at z +0.2..+1.5, back + side
+  // walls, floor slab), with an open glass door leaf swung inward, a
+  // counter + till against the back wall, a shelf of goods on the
+  // north side wall, and the gabled roof + glass + awning + step +
+  // sign kept exactly as before. Interior walkable space is
+  // ~2.2 x 3.2 m (player r 0.45 fits with room to reach the counter).
+  // Colliders are the wall pieces + the counter — the doorway gap
+  // stays OPEN, so no world.js split is needed (unlike the mall).
+  // Cost per shop: shell 6 boxes + floor + counter + till + shelf +
+  // 3 shelf goods + 2 counter goods + open leaf = 15 boxes = 180
+  // tris (the solid box it replaces was 12), 0 new meshes — every
+  // piece goes through bucketAdd into existing materials.
+  // Each shop sells one item (see STREET_SHOP_ITEMS in missions.js):
+  // BAKERY bread 20, PHARMACY medicine 30, MOBILE SHOP phone credit
+  // 50, JUICE BAR juice 15. Buy zones for the coordinator (interior
+  // centres, r 1.2): BAKERY (10.5, 72), PHARMACY (-10.5, -88),
+  // MOBILE SHOP (10.5, -72), JUICE BAR (10.5, 87).
   const shopDefs = [
-    { x: 10.5, z: 72, face: '-x', text: 'BAKERY', color: '#ffd27a', sub: 'FRESH BREAD' },
-    { x: -10.5, z: -72, face: '+x', text: 'PHARMACY', color: '#00e5ff', sub: 'OPEN 24 HRS' },
-    { x: 10.5, z: -88, face: '-x', text: 'MOBILE SHOP', color: '#ff2d95', sub: 'REPAIR' },
-    { x: -10.5, z: 88, face: '+x', text: 'JUICE BAR', color: '#21e04c', sub: 'FRESH JUICE' },
+    { x: 10.5, z: 72, face: '-x', text: 'BAKERY', color: '#ffd27a', sub: 'FRESH BREAD', id: 'bakery', itemId: 'bread' },
+    { x: -10.5, z: -88, face: '+x', text: 'PHARMACY', color: '#00e5ff', sub: 'OPEN 24 HRS', id: 'pharmacy', itemId: 'medicine' },
+    { x: 10.5, z: -72, face: '-x', text: 'MOBILE SHOP', color: '#ff2d95', sub: 'REPAIR', id: 'mobile-shop', itemId: 'phone-credit' },
+    { x: 10.5, z: 87, face: '-x', text: 'JUICE BAR', color: '#21e04c', sub: 'FRESH JUICE', id: 'juice-bar', itemId: 'juice' },
   ];
+  const streetShops = [];
   for (const s of shopDefs) {
-    const fx = s.face === '-x' ? -1.28 : 1.28;
+    const fx = s.face === '-x' ? -1.28 : 1.28; // face-wall x offset (door/glass plane)
     const fry = s.face === '-x' ? -Math.PI / 2 : Math.PI / 2;
-    bucketAdd(shopKioskMat, boxGeo, xform(s.x, 1.5, s.z, 0, 2.5, 3, 3.5),
+    const dir = s.face === '-x' ? -1 : 1; // +1 = face is +x side
+    const faceX = s.x + dir * 1.25;        // face-wall centre x
+    const backX = s.x - dir * 1.25;        // back-wall centre x
+    const WALL = 0.15; // wall thickness (m)
+    // --- Hollow shell (shopKioskMat, same material as the old box) ---
+    // Face wall, 3 pieces around the door gap (z +0.2..+1.5, 1.3 m):
+    // segment A (north of the door), segment B (south sliver), lintel.
+    bucketAdd(shopKioskMat, boxGeo, xform(faceX, 1.5, s.z - 0.775, 0, WALL, 3, 1.95),
       { castShadow: true, receiveShadow: true });
-    // Gabled mini-roof (red tile) + glass + door + step.
+    bucketAdd(shopKioskMat, boxGeo, xform(faceX, 1.5, s.z + 1.625, 0, WALL, 3, 0.25),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(shopKioskMat, boxGeo, xform(faceX, 2.5, s.z + 0.85, 0, WALL, 1, 1.3),
+      { castShadow: true, receiveShadow: true });
+    // Back wall (full) + side walls (north / south).
+    bucketAdd(shopKioskMat, boxGeo, xform(backX, 1.5, s.z, 0, WALL, 3, 3.5),
+      { castShadow: true, receiveShadow: true });
+    for (const sz of [s.z - 1.675, s.z + 1.675]) {
+      bucketAdd(shopKioskMat, boxGeo, xform(s.x, 1.5, sz, 0, 2.35, 3, WALL),
+        { castShadow: true, receiveShadow: true });
+    }
+    // Floor slab (mall floor material, like the mall shop room).
+    bucketAdd(mallFloorMat, boxGeo, xform(s.x, 0.05, s.z, 0, 2.5, 0.1, 3.5),
+      { receiveShadow: true });
+    // Gabled mini-roof (red tile) + glass shopfront + step (as before).
     bucketAdd(M.roofMat, prismGeo, xform(s.x, 3.27, s.z, 0, 1.79, 0.53, 4.1),
       { castShadow: true });
     bucketAdd(shopGlassMat, shopFrontGeo, xform(s.x + fx, 1.4, s.z - 0.85, fry));
-    bucketAdd(mallDoorMat, doorGeo, xform(s.x + fx, 1.0, s.z + 0.85, fry));
+    // Open glass door leaf, swung inward (mall pattern): a thin glass
+    // box just inside the door gap's north edge, running back into
+    // the shop — the doorway itself stays open, no closed door plane.
+    bucketAdd(shopGlassMat, boxGeo,
+      xform(faceX - dir * 0.55, 1.0, s.z + 0.3, 0, 1.0, 1.9, 0.08),
+      { castShadow: true });
     bucketAdd(houseStepMat, boxGeo,
       xform(s.x + (s.face === '-x' ? -1.45 : 1.45), 0.09, s.z + 0.85, 0, 0.5, 0.18, 1.2),
       { receiveShadow: true });
@@ -1411,7 +1483,37 @@ export function buildBuildings(ctx) {
       xform(s.x + (s.face === '-x' ? -1.4 : 1.4), 3.1, s.z, 0, 1, 1, 1, -Math.PI / 2 + 0.3, 0));
     const sx = s.face === '-x' ? s.x - 1.45 : s.x + 1.45;
     bucketSign(s.text, s.color, sx, 3.9, s.z, fry, 3.2, s.sub);
-    addCollider(s.x - 1.25, s.x + 1.25, s.z - 1.75, s.z + 1.75);
+    // --- Interior: counter + till against the back wall (the entry
+    // lane through the door stays clear), shelf + goods on the north
+    // side wall, goods on the counter. ---
+    const counterX = s.x - dir * 0.95;
+    bucketAdd(stallCounterMat, boxGeo, xform(counterX, 0.55, s.z, 0, 0.6, 1.1, 1.2),
+      { castShadow: true });
+    bucketAdd(acMat, boxGeo, xform(counterX, 1.25, s.z - 0.3, 0, 0.5, 0.3, 0.4));
+    for (let k = 0; k < 2; k++) {
+      bucketAdd(stallGoodsMats[k % stallGoodsMats.length], boxGeo,
+        xform(counterX, 1.28, s.z + 0.15 + k * 0.35, 0, 0.3, 0.25, 0.3));
+    }
+    bucketAdd(housePorchMat, boxGeo, xform(s.x, 1.2, s.z - 1.5, 0, 1.4, 0.08, 0.5));
+    for (let k = 0; k < 3; k++) {
+      bucketAdd(stallGoodsMats[(k + 2) % stallGoodsMats.length], boxGeo,
+        xform(s.x - 0.45 + k * 0.45, 1.38, s.z - 1.5, 0, 0.35, 0.28, 0.4));
+    }
+    // --- Split colliders: wall pieces + counter; the door gap
+    // (z +0.2..+1.5 on the face wall) stays OPEN. ---
+    const hw = WALL / 2;
+    addCollider(faceX - hw, faceX + hw, s.z - 1.75, s.z + 0.2);   // face wall A
+    addCollider(faceX - hw, faceX + hw, s.z + 1.5, s.z + 1.75);   // face wall B
+    addCollider(backX - hw, backX + hw, s.z - 1.75, s.z + 1.75);  // back wall
+    addCollider(s.x - 1.25, s.x + 1.25, s.z - 1.75, s.z - 1.6);   // north wall
+    addCollider(s.x - 1.25, s.x + 1.25, s.z + 1.6, s.z + 1.75);   // south wall
+    addCollider(counterX - 0.3, counterX + 0.3, s.z - 0.6, s.z + 0.6); // counter
+    streetShops.push({
+      id: s.id, name: s.text, itemId: s.itemId,
+      x: s.x, z: s.z, face: s.face,
+      door: { x: faceX, z: s.z + 0.85 },
+      interior: { x: s.x, z: s.z, r: 1.2 },
+    });
     counts.streetShops++;
   }
 
@@ -1421,5 +1523,6 @@ export function buildBuildings(ctx) {
     facadeBases: FACADE_BASES,
     facadeMats, // Step A integration: world.js drives these with day/night
     lightWarmShare: LIGHT_WARM / FACADE_BASES.length,
+    streetShops, // ROUND 5: per-shop id / item / door / interior zone
   };
 }

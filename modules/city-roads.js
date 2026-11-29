@@ -603,11 +603,18 @@ export function buildRoads(ctx) {
   /* ------------------------------------------------------------------ */
   const markWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const markYellowMat = new THREE.MeshBasicMaterial({ color: 0xffd21f });
-  // Strip along the road: box w (across) x 0.015 x len (along); vertical
+  // ROUND 5 (Worker A — tris cut): marking strips are flat paint on the
+  // road — only the top face is ever visible (the 0.015 m sides and the
+  // underside face the road / are 1.5 cm tall). A pre-rotated flat
+  // plane at the old box-TOP height reads pixel-identical from every
+  // street-level angle and costs 2 tris instead of 12.
+  const markPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  markPlaneGeo.rotateX(-Math.PI / 2); // flat on the XZ plane, normal +y
+  // Strip along the road: plane w (across) x len (along); vertical
   // = true runs along Z (NS), false runs along X (EW).
   function hStrip(mat, cx, cz, w, len, vertical) {
-    bucketAdd(mat, new THREE.BoxGeometry(w, 0.015, len),
-      xform(cx, 0.032, cz, vertical ? 0 : Math.PI / 2));
+    bucketAdd(mat, markPlaneGeo,
+      xform(cx, 0.0395, cz, vertical ? 0 : Math.PI / 2, w, 1, len));
   }
   // Centre-line segments for a road along one axis, breaking at junctions.
   // junctions: positions along the axis where the line must break.
@@ -703,18 +710,25 @@ export function buildRoads(ctx) {
   /* crossings now read brighter); stripes are wider (0.85) and stop    */
   /* lines deeper (0.8), same boxes, same tri count.                    */
   /* ------------------------------------------------------------------ */
-  const stripeGeo = new THREE.BoxGeometry(0.85, 0.02, 3.2);
-  const stopLineXGeo = new THREE.BoxGeometry(9, 0.02, 0.8);
-  const stopLineZGeo = new THREE.BoxGeometry(0.8, 0.02, 9);
+  // ROUND 5 (Worker A — tris cut): crosswalk stripes + stop lines are
+  // flat paint too — planes at the old box-TOP height (0.04), 2 tris
+  // each instead of 12. Pre-rotated flat so xform's ry still orients
+  // them exactly as the boxes were oriented.
+  const stripePlaneGeo = new THREE.PlaneGeometry(0.85, 3.2);
+  stripePlaneGeo.rotateX(-Math.PI / 2);
+  const stopLineXPlaneGeo = new THREE.PlaneGeometry(9, 0.8);
+  stopLineXPlaneGeo.rotateX(-Math.PI / 2);
+  const stopLineZPlaneGeo = new THREE.PlaneGeometry(0.8, 9);
+  stopLineZPlaneGeo.rotateX(-Math.PI / 2);
   function crosswalk(cx, cz, alongX) {
     for (let i = -4; i <= 4; i++) {
-      bucketAdd(markWhiteMat, stripeGeo,
-        xform(cx + (alongX ? i * 1.1 : 0), 0.03, cz + (alongX ? 0 : i * 1.1),
+      bucketAdd(markWhiteMat, stripePlaneGeo,
+        xform(cx + (alongX ? i * 1.1 : 0), 0.04, cz + (alongX ? 0 : i * 1.1),
           alongX ? 0 : Math.PI / 2));
     }
     // Stop line (white bar) just before the crossing, on the approach.
-    bucketAdd(markWhiteMat, alongX ? stopLineXGeo : stopLineZGeo,
-      xform(cx + (alongX ? 0 : 6.5), 0.03, cz + (alongX ? 6.5 : 0)));
+    bucketAdd(markWhiteMat, alongX ? stopLineXPlaneGeo : stopLineZPlaneGeo,
+      xform(cx + (alongX ? 0 : 6.5), 0.04, cz + (alongX ? 6.5 : 0)));
   }
   crosswalk(0, 0, true); crosswalk(0, 0, false);
   crosswalk(0, 100, true); crosswalk(0, -100, true);
@@ -731,8 +745,8 @@ export function buildRoads(ctx) {
   /* player direction (as before), red/amber dimmed to 0.25.            */
   /* ------------------------------------------------------------------ */
   const tlHeadMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 });
-  const tlPoleGeo = new THREE.CylinderGeometry(0.09, 0.11, 4.6, 8);
-  const tlDotGeo = new THREE.SphereGeometry(0.13, 8, 6);
+  const tlPoleGeo = new THREE.CylinderGeometry(0.09, 0.11, 4.6, 6);
+  const tlDotGeo = new THREE.SphereGeometry(0.13, 6, 4);
   const tlDotRedMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(0xff2020).multiplyScalar(0.25),
   });
@@ -770,7 +784,7 @@ export function buildRoads(ctx) {
   /* all on sidewalks (|x| or |z| = 7.5). Merged: poles -> poleMat,     */
   /* faces -> shared red/white/one-way buckets.                         */
   /* ------------------------------------------------------------------ */
-  const signPoleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 6);
+  const signPoleGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5);
   const signRedMat = new THREE.MeshStandardMaterial({ color: 0xc40000, roughness: 0.6 });
   const signWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
   const signStopOuterGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.06, 8);
@@ -826,12 +840,15 @@ export function buildRoads(ctx) {
   /* marking bucket (their own 0xdddddd bucket is gone — one less draw  */
   /* call, and the bays read brighter).                                */
   /* ------------------------------------------------------------------ */
-  const parkLineGeo = new THREE.BoxGeometry(0.15, 0.02, 5);
+  // ROUND 5 (Worker A — tris cut): bay lines are flat paint — a plane
+  // at the old box-TOP height (0.04), 2 tris instead of 12.
+  const parkLineGeo = new THREE.PlaneGeometry(0.15, 5);
+  parkLineGeo.rotateX(-Math.PI / 2);
   for (let i = 0; i < 8; i++) {
     // No z=28 line at x=126/134 (i=3,4): those bounded the 130 bay, which
     // is now the link-road aisle gap — a line there would sit in the lane.
-    if (i !== 3 && i !== 4) bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.03, 28));
-    bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.03, 38));
+    if (i !== 3 && i !== 4) bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.04, 28));
+    bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.04, 38));
   }
 
   /* ------------------------------------------------------------------ */

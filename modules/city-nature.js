@@ -128,15 +128,15 @@ export function buildNature(ctx) {
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
 
   /* ---------- Shared geometries (created once, reused) ---------- */
-  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 7);
+  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 6);
   const streetLeafGeo = new THREE.IcosahedronGeometry(1.7, 0); // non-indexed!
-  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 7);
+  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 6);
   const villageLeafGeo = new THREE.IcosahedronGeometry(1.8, 0); // non-indexed!
   const shrubGeo = new THREE.IcosahedronGeometry(0.9, 0); // non-indexed!
   const bushGeo = new THREE.IcosahedronGeometry(0.7, 0); // non-indexed!
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 7);
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 6);
   const palmFrondGeo = new THREE.ConeGeometry(0.4, 2.6, 4);
-  const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 10);
+  const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 6);
   const cartPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6);
   const cartUmbrellaGeo = new THREE.ConeGeometry(1.3, 0.7, 8);
   const beachPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6);

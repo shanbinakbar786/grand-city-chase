@@ -838,8 +838,8 @@ export function createCityMaterials() {
   });
 
   const boxGeo = new THREE.BoxGeometry(1, 1, 1); // unit box, scaled per building
-  const lampPoleGeo = new THREE.CylinderGeometry(0.09, 0.12, 5.2, 8);
-  const lampHeadGeo = new THREE.SphereGeometry(0.22, 10, 8);
+  const lampPoleGeo = new THREE.CylinderGeometry(0.09, 0.12, 5.2, 6);
+  const lampHeadGeo = new THREE.SphereGeometry(0.22, 6, 5);
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.6, metalness: 0.7 });
   const lampHeadMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
   const lampHeadDim = new THREE.Color(0x3a3a44);

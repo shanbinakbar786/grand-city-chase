@@ -70,6 +70,12 @@
 //       if nobody is driving.
 //   isDriving() / getActiveVehicle() — driving state helpers.
 //
+//   ROUND 5 (Worker E): setPedestrians(npcs) — override the NPC list the
+//       driven vehicle steps aside for (default: the live registry from
+//       city-people.js). When the driven vehicle comes within 2.6 m of
+//       an NPC, the NPC steps 1.6 m sideways (stepAside) — nobody hurt,
+//       no damage, player never stuck. No index.html change needed.
+//
 // Rules honoured: single-player only, no sign-in, no copied content
 // (all original models/names), no killing/blood, landscape 16:9,
 // keyboard + mobile touch via the shared `input` object.
@@ -79,6 +85,46 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeBlobShadow } from './world.js';
 import { CHARACTER_DEFS, faceTexture } from './characters.js';
+import { stepAside, getLiveNPCs } from './city-people.js';
+
+/* ================= ROUND 5 (Worker E) — PEDESTRIAN STEP-ASIDE ============
+   The player vehicle NEVER runs a pedestrian over: when the driven
+   vehicle comes within STEP_ASIDE_TRIGGER (2.6 m) of an NPC, the NPC
+   steps 1.6 m sideways (stepAside() in city-people.js) — nobody is
+   hurt, no damage, no knockdown, and the player is never stuck on an
+   NPC. The NPC list comes from the live registry in city-people.js
+   (buildPeople() registers it); setPedestrians() overrides it per
+   module (harness / coordinator use). Only the DRIVEN vehicle calls
+   update(), so only it triggers step-asides. On-foot NPC collision
+   is unchanged (world.checkNPCCollision, round 3) — this file does
+   not touch it. No index.html change is needed: index.html already
+   calls activeCar.update(dt, input) every frame. */
+export const STEP_ASIDE_TRIGGER = 2.6;
+let pedestrianOverride = null;
+export function setPedestrians(list) {
+  pedestrianOverride = Array.isArray(list) ? list : null;
+}
+function checkPedestrians(vehicleGroup) {
+  const list = pedestrianOverride || getLiveNPCs() || [];
+  if (!list.length) return;
+  const vx = vehicleGroup.position.x, vz = vehicleGroup.position.z;
+  for (const npc of list) {
+    if (!npc || !npc.group || !npc.group.position) continue;
+    // Already stepping aside (holds for STEP_ASIDE_FRAMES): do not
+    // re-trigger, or the NPC would hop sideways every frame.
+    if (typeof npc._stepAsideFrames === 'number' && npc._stepAsideFrames > 0) continue;
+    const dx = npc.group.position.x - vx;
+    const dz = npc.group.position.z - vz;
+    const d = Math.hypot(dx, dz);
+    if (d >= STEP_ASIDE_TRIGGER) continue;
+    // Away from the vehicle; dead-centre (d ~ 0) steps to the
+    // vehicle's right, so the direction is still defined.
+    const away = d > 1e-6
+      ? { x: dx / d, z: dz / d }
+      : { x: -Math.cos(vehicleGroup.rotation.y), z: Math.sin(vehicleGroup.rotation.y) };
+    stepAside(npc, away);
+  }
+}
 
 /* ================= Constants (match Test 1 street) ================= */
 
@@ -1117,6 +1163,9 @@ export function createVehicle(scene, options = {}) {
         speed *= 0.4; // same soft bounce as Test 1
         slide *= 0.4;
       }
+
+      // --- ROUND 5: pedestrians step aside (never run over, never stuck) ---
+      checkPedestrians(group);
 
       // --- Wheels: spin with road speed, front wheels visibly steer (eased) ---
       const spin = (speed * dt) / wheelRadius;

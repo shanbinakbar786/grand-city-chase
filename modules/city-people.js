@@ -199,6 +199,66 @@ function walkerXZ(n) {
 }
 
 // ------------------------------------------------------------------
+// ROUND 5 (Worker E) — LIVE NPC REGISTRY + STEP-ASIDE.
+// world.js builds people BEFORE traffic and never passes the NPC list
+// to traffic or vehicles, and world.js is not ours to touch — so the
+// built list is registered here, at module level, where both
+// city-traffic.js (car/tram braking) and vehicles.js (player-vehicle
+// step-aside) can read it with getLiveNPCs(). buildPeople() refreshes
+// it on every build, so the registry always matches the live world.
+// An explicit list passed to a module's setPedestrians() overrides
+// the registry for that module (harness / coordinator use).
+// ------------------------------------------------------------------
+let liveNPCs = null;
+export function getLiveNPCs() {
+  return liveNPCs;
+}
+
+// How far an NPC steps sideways when a player vehicle comes at them,
+// and how long (in world.update frames, ~2 s at 60 fps) they hold the
+// stepped-aside line before walking back to their base lane.
+export const STEP_ASIDE_DIST = 1.6;
+export const STEP_ASIDE_FRAMES = 120;
+
+/**
+ * Step an NPC aside, away from a vehicle — nobody is hurt, no damage,
+ * no knockdown. Walkers step sideways (perpendicular to their path),
+ * 1.6 m — clear of a car's half-width (0.95 m) + the NPC's own radius
+ * (0.45 m) = 1.4 m — and hold the shifted line for STEP_ASIDE_FRAMES
+ * frames (separateNPCs releases them; see step 1 below). Chat / sit
+ * NPCs have no path, so the group itself moves 1.6 m along awayDir.
+ * @param {Object} npc — an npc record from buildPeople()
+ * @param {Object} awayDir — { x, z } pointing away from the vehicle
+ * @returns {boolean} true if the NPC stepped aside
+ */
+export function stepAside(npc, awayDir) {
+  if (!npc || !npc.group || !npc.group.position) return false;
+  const ax = (awayDir && typeof awayDir.x === 'number') ? awayDir.x : 0;
+  const az = (awayDir && typeof awayDir.z === 'number') ? awayDir.z : 0;
+  const len = Math.hypot(ax, az);
+  const ux = len > 1e-6 ? ax / len : 1;
+  const uz = len > 1e-6 ? az / len : 0;
+  npc._stepAsideFrames = STEP_ASIDE_FRAMES;
+  if (npc.mode === 'walk' && typeof npc.fixed === 'number' && npc.axis
+    && typeof npc._baseFixed === 'number') {
+    // Lateral component of awayDir picks the side; if the vehicle is
+    // dead ahead/behind (no lateral component), step to the + side.
+    const lateral = npc.axis === 'z' ? ux : uz;
+    const side = lateral >= 0 ? 1 : -1;
+    npc._shift = side * STEP_ASIDE_DIST;
+    npc._shiftPeer = 'vehicle';
+    npc.fixed = npc._baseFixed + npc._shift;
+    if (npc.axis === 'z') npc.group.position.x = npc.fixed;
+    else npc.group.position.z = npc.fixed;
+    return true;
+  }
+  npc._shiftPeer = 'vehicle';
+  npc.group.position.x += ux * STEP_ASIDE_DIST;
+  npc.group.position.z += uz * STEP_ASIDE_DIST;
+  return true;
+}
+
+// ------------------------------------------------------------------
 // NPC face painter (local to this file — city-shared.js only offers 3
 // face variants and is the coordinator's file, not ours to touch).
 // Six variants so 45 NPCs do not read as clones: 'male', 'beard'
@@ -677,6 +737,20 @@ export function buildPeople(ctx) {
 
     // 1) Release a held head-on sidestep once the pair has cleared.
     for (const n of walkers) {
+      if (n._shiftPeer === 'vehicle') {
+        // ROUND 5: a walker that stepped aside for a vehicle holds the
+        // shifted line for STEP_ASIDE_FRAMES frames, then walks back to
+        // its base lane. (The generic release below expects _shiftPeer
+        // to be an NPC object — a 'vehicle' string peer would crash
+        // walkerXZ — so the vehicle peer is handled here, first.)
+        if (typeof n._stepAsideFrames === 'number') n._stepAsideFrames -= 1;
+        if ((n._stepAsideFrames || 0) <= 0) {
+          n._shift = 0;
+          n._shiftPeer = null;
+          n.fixed = n._baseFixed;
+        }
+        continue;
+      }
       if (n._shiftPeer && n._shiftPeer !== 'player') {
         const peer = n._shiftPeer;
         const a = walkerXZ(n);
@@ -840,6 +914,10 @@ export function buildPeople(ctx) {
       // (set in step 1/2); nothing to do here.
     }
   }
+
+  // ROUND 5: register the built list for traffic + vehicles (see the
+  // live-registry note at the top of this file).
+  liveNPCs = npcs;
 
   return { npcs, setPlayerPosition, separateNPCs };
 }
