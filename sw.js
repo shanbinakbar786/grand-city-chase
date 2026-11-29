@@ -2,15 +2,28 @@
 // Network-first for EVERYTHING, so a redeploy always reaches the player
 // on the next load; the cache is only the offline fallback after the
 // first successful load. No versioned cache-busting needed.
-const CACHE = 'gcc-v1';
+// ROUND 2 (offline mode): CORE lists EVERY file the game needs, so the
+// first install caches the whole game (the old list had only the 5
+// original modules — the 8 city modules were cached only by the runtime
+// fetch handler). Cache name bumped so the new install replaces the old.
+const CACHE = 'gcc-v2';
 const CORE = [
   './',
   './index.html',
+  './manifest.json',
   './modules/world.js',
   './modules/characters.js',
   './modules/vehicles.js',
   './modules/missions.js',
   './modules/police.js',
+  './modules/city-shared.js',
+  './modules/city-buildings.js',
+  './modules/city-roads.js',
+  './modules/city-nature.js',
+  './modules/city-parked.js',
+  './modules/city-people.js',
+  './modules/city-traffic.js',
+  './modules/city-hills.js',
   './assets/logo.webp',
 ];
 

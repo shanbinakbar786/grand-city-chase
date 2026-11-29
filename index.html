@@ -809,9 +809,21 @@ let camYaw = 0, camPitch = 0.25;
 let aimAssist = true;    // ON = weapon auto-targets the nearest person in range
 let autoAccel = false;   // ON = the car drives itself, brake to slow down
 let lookSensitivity = 1; // 0.5-2, from the Settings slider
+let steerSensitivity = 1; // 0.5-2, from the Settings slider (scales steering input)
+let camDistance = 1; // 0.7-1.4, from the Settings slider (chase-camera distance)
+let vibrationOn = true; // Settings toggle — gates navigator.vibrate in buzz()
+// ROUND 2 (Settings): minimap size — CSS size only (the 140x140 backing
+// canvas stays; the browser scales the drawing). Small 104 / Medium 140 / Large 180.
+function applyMinimapSize(size) {
+  const mm = document.getElementById('minimap');
+  if (!mm) return;
+  const px = size === 'small' ? 104 : size === 'large' ? 180 : 140;
+  mm.style.width = px + 'px';
+  mm.style.height = px + 'px';
+}
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
-let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 };
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' };
 let mode = 'walk';               // 'walk' | 'drive'
 let screenPhase = 'splash';      // 'splash' | 'select' | 'story' | 'menu' | 'play'
 let shopOpen = false;
@@ -1178,7 +1190,7 @@ enterBtn.addEventListener('click', () => {
 });
 // MOBILE FIRST (item 6): tiny vibration on touch-button presses, when the
 // device supports it.
-function buzz() { try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} }
+function buzz() { if (!vibrationOn) return; try { if (navigator.vibrate) navigator.vibrate(10); } catch (e) {} }
 function holdButton(el, on, off) {
   const start = (e) => { e.preventDefault(); buzz(); on(); };
   const end = (e) => { e.preventDefault(); off(); };
@@ -1794,14 +1806,22 @@ function showMenu() {
       if (s.quality !== undefined) applyGraphics(st.quality);
       if (s.language !== undefined) missionSystem.saveData.language = s.language;
       if (s.muted !== undefined) { try { audio.setMuted(st.muted); } catch (e) {} }
-      if (s.musicVol !== undefined) { try { audio.setMusicVolume(st.musicVol); } catch (e) {} }
-      if (s.sfxVol !== undefined) { try { audio.setSfxVolume(st.sfxVol); } catch (e) {} }
+      if (s.musicVol !== undefined || s.musicOn !== undefined) { try { audio.setMusicVolume(st.musicOn === false ? 0 : st.musicVol); } catch (e) {} }
+      if (s.sfxVol !== undefined || s.sfxOn !== undefined) { try { audio.setSfxVolume(st.sfxOn === false ? 0 : st.sfxVol); } catch (e) {} }
       if (s.aimAssist !== undefined) aimAssist = st.aimAssist;
       if (s.autoAccel !== undefined) autoAccel = st.autoAccel;
       if (s.sensitivity !== undefined) lookSensitivity = st.sensitivity;
+      if (s.steerSensitivity !== undefined) steerSensitivity = st.steerSensitivity;
+      if (s.cameraDistance !== undefined) camDistance = st.cameraDistance;
+      if (s.vibration !== undefined) vibrationOn = st.vibration !== false;
+      if (s.showFps !== undefined) { try { fpsEl.style.display = st.showFps === false ? 'none' : 'block'; } catch (e) {} }
+      if (s.minimapSize !== undefined) applyMinimapSize(st.minimapSize);
       missionSystem.saveData.settings = {
         quality: st.quality, muted: st.muted, musicVol: st.musicVol, sfxVol: st.sfxVol,
         aimAssist: st.aimAssist, autoAccel: st.autoAccel, sensitivity: st.sensitivity,
+        steerSensitivity: st.steerSensitivity, cameraDistance: st.cameraDistance,
+        vibration: st.vibration, musicOn: st.musicOn, sfxOn: st.sfxOn,
+        showFps: st.showFps, minimapSize: st.minimapSize,
       };
       missionSystem.save();
     },
@@ -1922,7 +1942,10 @@ function inputVector() {
   if (keys['KeyS'] || keys['ArrowDown']) y -= 1;
   if (keys['KeyD'] || keys['ArrowRight']) x += 1;
   if (keys['KeyA'] || keys['ArrowLeft']) x -= 1;
-  x += joyVec.x; y -= joyVec.y;
+  // ROUND 2 (controls): joystick dead-zone — a resting thumb never creeps
+  // or swerves the bike/player (D's steer curve also zeroes |steer| < 0.08).
+  const joyMag = Math.hypot(joyVec.x, joyVec.y);
+  if (joyMag >= 0.12) { x += joyVec.x; y -= joyVec.y; }
   const len = Math.hypot(x, y);
   if (len > 1) { x /= len; y /= len; }
   return { x, y };
@@ -2014,13 +2037,18 @@ function animate() {
     player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
     // STEP A/D collision: stop at building / parked-car walls, never pass through.
     if (world && world.resolveCollision) world.resolveCollision(player.group.position, 0.45);
+    // ROUND 2 (D): moving traffic cars are solid too — push the player out.
+    if (world && world.checkTrafficCollision) {
+      const tc = world.checkTrafficCollision(player.group.position, 0.45);
+      if (tc.hit) { player.group.position.x = tc.x; player.group.position.z = tc.z; }
+    }
     // Footsteps
     if (moving) {
       stepTimer += dt;
       if (stepTimer > 0.38) { stepTimer = 0; try { audio.footstep(); } catch (err) {} }
     }
     // Camera: behind player, orbit by camYaw (softer follow, no jitter)
-    const co = 7.0, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
+    const co = 7.0 * camDistance, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
@@ -2045,16 +2073,26 @@ function animate() {
     const accel = autoAccel ? (brake ? 0 : 1) : ((smInp.y > 0.5 || accelHeld.v) ? 1 : 0);
     const handbrake = !!(keys['Space'] || handbrakeHeld.v);
     jumpQueued = false;
-    activeCar.update(dt, { accel, brake, steer: -smInp.x, handbrake });
+    // ROUND 2 (Settings): steering sensitivity scales the steering input.
+    activeCar.update(dt, { accel, brake, steer: THREE.MathUtils.clamp(-smInp.x * steerSensitivity, -1, 1), handbrake });
     // STEP A/D collision: the car/bike stops at walls (never drives through a house).
     if (world && world.resolveCollision) {
       const hitWall = world.resolveCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
       if (hitWall && activeCar.stop) activeCar.stop();
     }
+    // ROUND 2 (D): moving traffic cars are solid — the bike/car stops, never passes through.
+    if (world && world.checkTrafficCollision) {
+      const tc = world.checkTrafficCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
+      if (tc.hit) {
+        activeCar.group.position.x = tc.x;
+        activeCar.group.position.z = tc.z;
+        if (activeCar.stop) activeCar.stop();
+      }
+    }
     // Camera: low, close chase behind the car (GTA-style third person) —
     // softer follow + a look-ahead point in front of the car, so turns
     // feel steady like the video instead of whipping around.
-    const back = 6.8, ch = 2.7 + camPitch * 2.2;
+    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
     tmpV.set(
       activeCar.group.position.x - Math.sin(activeCar.group.rotation.y) * back,
       ch,
@@ -2338,9 +2376,14 @@ if (save && save.settings) {
   aimAssist = st.aimAssist !== false;
   autoAccel = !!st.autoAccel;
   lookSensitivity = st.sensitivity || 1;
+  steerSensitivity = st.steerSensitivity || 1;
+  camDistance = st.cameraDistance || 1;
+  vibrationOn = st.vibration !== false;
   try { audio.setMuted(!!st.muted); } catch (e) {}
-  try { audio.setMusicVolume(st.musicVol); } catch (e) {}
-  try { audio.setSfxVolume(st.sfxVol); } catch (e) {}
+  try { audio.setMusicVolume(st.musicOn === false ? 0 : st.musicVol); } catch (e) {}
+  try { audio.setSfxVolume(st.sfxOn === false ? 0 : st.sfxVol); } catch (e) {}
+  try { fpsEl.style.display = st.showFps === false ? 'none' : 'block'; } catch (e) {}
+  applyMinimapSize(st.minimapSize || 'medium');
   applyGraphics(st.quality || 'auto');
 } else {
   applyGraphics('auto');
