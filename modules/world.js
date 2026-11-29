@@ -438,7 +438,8 @@ export function createWorld(scene, opts = {}) {
   // traffic lights / road signs / dirt paths / boardwalk above (deleted).
   // buildRoads registers its road materials in ctx.mats.roadMats, so the
   // rain wet-look lerp in applyWeather keeps working unchanged.
-  const { trafficLights: tlMats } = buildRoads(ctx);
+  // ROUND 2 (B): buildRoads also returns pole/sign/boundary colliders.
+  const { trafficLights: tlMats, colliders: roadColliders } = buildRoads(ctx);
   // Traffic-light cycling (old lights were static green — now all 8
   // junctions cycle together: green 6 s -> amber 1.5 s -> red 6 s).
   let tlTimer = 0;
@@ -455,6 +456,8 @@ export function createWorld(scene, opts = {}) {
   // colliders merge into this same array at Step D; index.html wires
   // world.resolveCollision() after Step D.
   const allColliders = [...bResult.colliders];
+  // ROUND 2 (B): merge the road pole/sign/boundary colliders.
+  if (roadColliders) allColliders.push(...roadColliders);
   function resolveCollision(pos, r) {
     // Circle-vs-AABB push-out, least-penetration axis, 2 passes.
     // Mutates pos.x / pos.z in place; returns true on any hit.
@@ -491,6 +494,12 @@ export function createWorld(scene, opts = {}) {
   // STEP C (city round): nature — trees, palms, skyline, lamps, benches, bus stop, carts, water.
   const natureResult = buildNature(ctx);
   let waterTex = natureResult.waterTex; // beach shimmer in update() uses this
+  // ROUND 2 (coordinator integration): merge C's 216 prop colliders
+  // (trees, lamp poles, benches, carts, bus stop, planters, bins,
+  // bollards) into world.colliders, and sync the skyline windows with
+  // the day/night loop (dim at noon, lit at night).
+  allColliders.push(...natureResult.colliders);
+  if (natureResult.skyWinMat) dayNightFacadeMats = [...dayNightFacadeMats, natureResult.skyWinMat];
   // STEP D (city round): parked vehicles — 47 cars + 4 bikes; colliders merged.
   const parkedResult = buildParkedVehicles(ctx);
   allColliders.push(...parkedResult.colliders);
@@ -499,6 +508,8 @@ export function createWorld(scene, opts = {}) {
   const npcs = peopleResult.npcs;
   // STEP F (city round): moving traffic — 6 cars on the avenues (ignore lights in v1, stated).
   const trafficResult = createTraffic(ctx);
+  // ROUND 2 (tram, research §5.2 #4): merge the tram shelter-post colliders.
+  if (trafficResult.colliders) allColliders.push(...trafficResult.colliders);
   // STEP G (city round, GTA 5 mountain-highway reference): horizon hills + roadside dry grass.
   const hillsResult = buildHills(ctx);
 
@@ -826,6 +837,9 @@ export function createWorld(scene, opts = {}) {
     getStreetBounds,
     colliders: allColliders, // Step A: building AABBs (+ parked at Step D)
     resolveCollision, // Step A: circle-vs-AABB push-out (pos {x,z}, radius)
+    // Round 2 (D): moving traffic cars are solid — circle push-out.
+    // Returns { hit, car, x, z }; caller sets the position + stops.
+    checkTrafficCollision: (pos, r) => trafficResult.checkPlayerCollision(pos.x, pos.z, r),
     setPlayerPosition: (x, z) => { peopleResult.setPlayerPosition(x, z); trafficResult.setPlayerPosition(x, z); }, // Step E+F: NPC separation + traffic braking need the player pos
     setFocus,       // HD: move the shadow frustum to follow the player
     setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality

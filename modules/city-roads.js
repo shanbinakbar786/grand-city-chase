@@ -61,6 +61,38 @@
  * this module adds ~34 draw calls and ~5k tris total (see the harness
  * report) — merged buckets, 14 bucket materials, no per-object material.
  *
+ * ROUND 2 (29 Nov 2026, owner playtest fix — MAP BOUNDARY BUG, top
+ * priority): driving forward, the map ENDED — the ground plane was only
+ * 460x460 (+/-230), just 35 m past the +/-195 clamp, and beyond it there
+ * was nothing but the flat scene background colour (white/black void).
+ *   1. EXTENDED GROUND: one big 1600x1600 plane at y=-0.05 (muted
+ *      grass/urban green-grey) under everything, so ground exists to
+ *      +/-800 and fog-fades to the horizon from any edge, any angle.
+ *      The 460x460 base + district pads stay as-is on top of it.
+ *   2. BOUNDARY RING at +/-195: continuous low building frontage
+ *      (facadeMats + parapet caps, inner face exactly at 195, 195..201)
+ *      along the north, east and west sides, so the edge reads as the
+ *      city continuing (frontage -> skyline ring -> hills). Gaps ONLY
+ *      where the two avenues meet the edge; every avenue end gets a
+ *      road-end treatment (striped barrier + gantry + chevron boards)
+ *      and the road visibly continues past it (stub + flanking blocks),
+ *      so a road never just stops in white/black. The ring road ends
+ *      get a barrier + chevrons too (no gap — local street, dead end).
+ *      SOUTH side is the sea (water plane z 165..225, worker C's): no
+ *      building row in the water — the south treatment is the sea
+ *      itself + a low far-shore town strip across the bay (z ~242) +
+ *      the avenue-end barrier/gantry. East/west rows stop at z=160,
+ *      where the water starts.
+ *   3. COLLIDERS: buildRoads now returns { trafficLights, colliders }
+ *      — one AABB { minX, maxX, minZ, maxZ } per traffic-light pole,
+ *      road-sign pole, boundary block, corner tower, gantry post,
+ *      barrier and chevron post. (The coordinator merges these into
+ *      world.colliders, as with A/D; the trafficLights shape is
+ *      unchanged.) Far-shore / stub flank blocks are >10 m past the
+ *      clamp and unreachable, so they carry no colliders.
+ *   Tri delta for round 2: ~2,200 (budget +3,000) — the ground
+ *   extension is 1 big plane (2 tris), the rest is merged boxes.
+ *
  * Rules kept: STATIC geometry only in buckets; one material per bucket;
  * shared ctx.mats materials wherever another worker also uses them
  * (poleMat, curbMat); own materials only for roads-only things (road /
@@ -69,6 +101,11 @@
  * inside +/-195. Nothing above ground level stands on a road, a
  * crossing, a dirt path, or the downtown spawn sightline (x ~ 0,
  * z -8..-52).
+ *
+ * NOTE (round 2): ctx.mats has NO capMat (CITY-PLAN.md §4 lists one,
+ * but world.js createCityMaterials never defines it — worker A defines
+ * its own capMat locally, 0x2a2a33). This file does the same: its own
+ * local boundCapMat, same colour as A's parapets.
  */
 
 // Road texture colours — exported so the harness can verify the painted
@@ -144,6 +181,49 @@ export function makeSidewalkTexture(THREE) {
   return t;
 }
 
+/** Road-end barrier texture (256x32): red/white diagonal stripes. */
+export function makeBarrierTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 32;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 256, 32);
+  g.fillStyle = '#d21f26';
+  for (let x = -32; x < 256; x += 64) {
+    g.beginPath();
+    g.moveTo(x, 32); g.lineTo(x + 32, 0); g.lineTo(x + 64, 0); g.lineTo(x + 32, 32);
+    g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Road-end chevron texture (128x64): red chevrons on white. */
+export function makeChevronTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 128, 64);
+  g.fillStyle = '#d21f26';
+  for (const x0 of [8, 68]) {
+    g.beginPath();
+    g.moveTo(x0, 8); g.lineTo(x0 + 26, 32); g.lineTo(x0, 56);
+    g.lineTo(x0 + 14, 56); g.lineTo(x0 + 40, 32); g.lineTo(x0 + 14, 8);
+    g.closePath(); g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// Extended-ground colour (round 2): muted grass / urban outskirts
+// green-grey — close enough to the dark base that the step at +/-230
+// barely reads, green enough to read as fields past the city edge.
+export const EXTENDED_GROUND_FILL = '#3d4a38';
+export const EXTENDED_GROUND_SIZE = 1600;
+
 export function buildRoads(ctx) {
   const THREE = ctx.THREE;
   const { group, bucketAdd, xform, place, boxGeo, mats, tex, addSign } = ctx;
@@ -153,6 +233,16 @@ export function buildRoads(ctx) {
   const sidewalkTex = makeSidewalkTexture(THREE);
   sidewalkTex.repeat.set(1, 28);
   const sidewalkMat = new THREE.MeshStandardMaterial({ map: sidewalkTex, roughness: 0.95 });
+
+  // Round-2 colliders (returned so the coordinator can merge them into
+  // world.colliders — same shape as worker A/D: { minX, maxX, minZ, maxZ }).
+  const colliders = [];
+  function addCollider(minX, maxX, minZ, maxZ) {
+    colliders.push({
+      minX: Math.round(minX * 100) / 100, maxX: Math.round(maxX * 100) / 100,
+      minZ: Math.round(minZ * 100) / 100, maxZ: Math.round(maxZ * 100) / 100,
+    });
+  }
 
   /* ------------------------------------------------------------------ */
   /* Ground base + district ground pads (individual meshes, as before:  */
@@ -165,6 +255,21 @@ export function buildRoads(ctx) {
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   group.add(ground);
+
+  // ROUND 2 — EXTENDED GROUND (the boundary-bug fix): one big plane far
+  // beyond the playable bounds, at y=-0.05 UNDER the 460 base (no
+  // z-fight: 5 cm below it), so from any edge, at any camera angle,
+  // there is ground under the horizon instead of void. Muted
+  // grass/urban colour; the day fog (density ~0.0045) washes it to the
+  // horizon long before its edge at +/-800 is ever visible.
+  const farGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(EXTENDED_GROUND_SIZE, EXTENDED_GROUND_SIZE),
+    new THREE.MeshStandardMaterial({ color: 0x3d4a38, roughness: 1.0 })
+  );
+  farGround.rotation.x = -Math.PI / 2;
+  farGround.position.y = -0.05;
+  farGround.receiveShadow = true;
+  group.add(farGround);
 
   function groundPad(x, z, w, d, color, y = 0.01) {
     const p = new THREE.Mesh(
@@ -359,6 +464,7 @@ export function buildRoads(ctx) {
     // Merged: pole -> poleMat, head -> tlHeadMat, dots -> 3 shared dot mats.
     bucketAdd(mats.poleMat, tlPoleGeo, place(x, z, rotY, 1, 0, 2.3, 0),
       { castShadow: true });
+    addCollider(x - 0.3, x + 0.3, z - 0.3, z + 0.3); // pole (round 2)
     bucketAdd(tlHeadMat, boxGeo, place(x, z, rotY, 1, 0, 4.4, 0, 0, 0.45, 1.1, 0.45),
       { castShadow: true });
     // Three dots: red / amber / green — green lit (player direction).
@@ -396,6 +502,7 @@ export function buildRoads(ctx) {
   function addRoadSign(x, z, rotY, kind) {
     bucketAdd(mats.poleMat, signPoleGeo, place(x, z, rotY, 1, 0, 1.3, 0),
       { castShadow: true });
+    addCollider(x - 0.25, x + 0.25, z - 0.25, z + 0.25); // pole (round 2)
     if (kind === 'stop') {
       // Red octagon + white inner octagon.
       bucketAdd(signRedMat, signStopOuterGeo,
@@ -460,7 +567,198 @@ export function buildRoads(ctx) {
   boardwalk.receiveShadow = true;
   group.add(boardwalk);
 
+  /* ------------------------------------------------------------------ */
+  /* ROUND 2 — MAP BOUNDARY (owner bug: map ENDS in white/black void).  */
+  /* A continuous edge treatment at +/-195 that reads as the city      */
+  /* continuing (frontage -> skyline ring -> hills), with gaps ONLY    */
+  /* where the two avenues meet the edge. All blocks are STATIC        */
+  /* merged boxes; the only things beyond +/-195 are these boundary    */
+  /* visuals + the extended ground (the rule in the task).             */
+  /*                                                                    */
+  /* Clearances checked against the other workers (29 Nov):            */
+  /*  - village houses reach z -190 max (row -186, half-size <= 4) —   */
+  /*    5 m clear of the north row's inner face (-195).                */
+  /*  - avenue trees stop at |coord| 180, lamps at |coord| 190 — the   */
+  /*    road-end furniture at |191.5| is 1.5 m clear of the last lamp. */
+  /*  - bazaar buildings end |x| 163.5, mall box faces x 102/158 —    */
+  /*    clear of the west/east rows.                                   */
+  /*  - skyline mid towers sit at radius 202-214 BEHIND the row, so   */
+  /*    the layering reads: frontage (4-9 m) -> mid towers (15-30 m)   */
+  /*    -> tall towers (30-68 m) -> hills (radius 300+).               */
+  /* ------------------------------------------------------------------ */
+  const EDGE = 195;          // playable edge (clamp in index.html)
+  const EDGE_C = 198;        // boundary row centreline (blocks 195..201)
+  const END_D = 191.5;       // road-end treatment line (barrier/gantry)
+  // Own parapet-cap material (ctx.mats has no capMat — same colour as
+  // worker A's parapets, 0x2a2a33; one bucket for all caps).
+  const boundCapMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
+
+  // Deterministic segment pattern (no rand: stable counts every run).
+  const bWidths = [18, 21, 16, 20, 17, 22, 15, 19];
+  const bHeights = [5.5, 7.5, 4.5, 8.5, 6.5, 5, 9, 6];
+  function addBoundaryRow(side) {
+    // side 'N': north row (z=-198, along X, full width).
+    // side 'E'/'W': east/west rows (x=+/-198, along Z) — they STOP at
+    // z=160: south of that is the sea (water plane z 165..225), so no
+    // building row stands in the water; the south edge is the far
+    // shore below.
+    const to = side === 'N' ? EDGE : 160;
+    let pos = -EDGE, i = 0;
+    while (pos < to) {
+      let w = bWidths[i % bWidths.length];
+      // Clip at / skip the avenue gap (|along| < 8: road + sidewalks).
+      if (pos < -8 && pos + w > -8) w = -8 - pos;
+      if (pos >= -8 && pos < 8) { pos = 8; continue; }
+      if (pos + w > to) w = to - pos;
+      if (w < 2) { pos += w; i++; continue; } // sliver — skip, keep walking
+      const c = pos + w / 2, h = bHeights[i % bHeights.length];
+      const mat = mats.facadeMats[i % mats.facadeMats.length];
+      const top = h - 0.1; // blocks sink 0.1 so no base ever floats
+      if (side === 'N') {
+        bucketAdd(mat, boxGeo, xform(c, h / 2 - 0.1, -EDGE_C, 0, w, h, 6),
+          { castShadow: true, receiveShadow: true });
+        bucketAdd(boundCapMat, boxGeo, xform(c, top + 0.15, -EDGE_C, 0, w + 0.4, 0.3, 6.4));
+        addCollider(c - w / 2, c + w / 2, -201, -EDGE);
+      } else {
+        const x = side === 'E' ? EDGE_C : -EDGE_C;
+        bucketAdd(mat, boxGeo, xform(x, h / 2 - 0.1, c, 0, 6, h, w),
+          { castShadow: true, receiveShadow: true });
+        bucketAdd(boundCapMat, boxGeo, xform(x, top + 0.15, c, 0, 6.4, 0.3, w + 0.4));
+        addCollider(x - 3, x + 3, c - w / 2, c + w / 2);
+      }
+      pos += w; i++;
+    }
+    return i; // segments placed (counted for the harness report)
+  }
+  const boundSegments = addBoundaryRow('N') + addBoundaryRow('E') + addBoundaryRow('W');
+
+  // Corner towers: the two NORTH corners get a taller anchor block so
+  // the corner reads as a building, not a seam. Centred at (+/-202,
+  // -202), footprint 195..209 — fully outside the clamp, inner faces
+  // exactly on the edge, so the playable corner is not cut off.
+  for (const sx of [-1, 1]) {
+    const cx = sx * 202;
+    bucketAdd(mats.facadeMats[6], boxGeo, xform(cx, 7 - 0.1, -202, 0, 14, 14, 14),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(boundCapMat, boxGeo, xform(cx, 14.05, -202, 0, 14.6, 0.4, 14.6));
+    addCollider(Math.min(cx - 7, cx + 7), Math.max(cx - 7, cx + 7), -209, -EDGE);
+  }
+
+  // SOUTH — far-shore town strip across the bay (z ~242, just past the
+  // water's end at 225): low blocks so the view south from the beach
+  // ends in a town across the water, not in void. One row only — a
+  // second row would run into the south hills' footprints (inner edge
+  // ~252). No colliders: unreachable past the clamp + the sea.
+  const shoreXs = [-140, -85, -28, 0, 28, 85, 140];
+  const shoreWs = [30, 26, 34, 30, 26, 34, 30];
+  const shoreHs = [6, 8, 5, 7, 6, 5, 8];
+  for (let i = 0; i < shoreXs.length; i++) {
+    bucketAdd(mats.facadeMats[(i + 2) % mats.facadeMats.length], boxGeo,
+      xform(shoreXs[i], shoreHs[i] / 2 - 0.1, 242, 0, shoreWs[i], shoreHs[i], 8),
+      { receiveShadow: true });
+  }
+
+  /* ---------- Road stubs past the edge (city continues) ---------- */
+  // The three land avenues visibly continue past the boundary: a short
+  // road plane (200..236, same own lighter texture, one shared material)
+  // + low flanking blocks, so looking down an avenue the player sees
+  // street going on into the fog, not a stop. NO south stub: the NS
+  // avenue runs into the beach and the sea — the road honestly ends
+  // there, at the barrier/gantry below.
+  const stubTex = roadTexBase.clone();
+  stubTex.needsUpdate = true;
+  stubTex.repeat.set(1, 3);
+  const stubMat = new THREE.MeshStandardMaterial({ map: stubTex, roughness: 0.9, metalness: 0.05 });
+  mats.roadMats.push(stubMat); // rain wet-look, like the other roads
+  function addStub(cx, cz, vertical) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(10, 36), stubMat);
+    s.rotation.x = -Math.PI / 2;
+    s.rotation.z = vertical ? 0 : Math.PI / 2;
+    s.position.set(cx, 0.02, cz);
+    s.receiveShadow = true;
+    group.add(s);
+  }
+  addStub(0, -218, true);    // north stub (z -200..-236)
+  addStub(218, 0, false);    // east stub (x 200..236)
+  addStub(-218, 0, false);   // west stub (x -236..-200)
+  // Flanking blocks beside the stubs (unreachable — no colliders).
+  const flankSpots = [
+    [-14, -212, 6], [14, -212, 7], [-14, -230, 5], [14, -230, 6],
+    [212, -14, 6], [212, 14, 5], [230, -14, 7], [230, 14, 6],
+    [-212, -14, 5], [-212, 14, 6], [-230, -14, 6], [-230, 14, 7],
+  ];
+  flankSpots.forEach(([fx, fz, fh], i) => {
+    bucketAdd(mats.facadeMats[i % mats.facadeMats.length], boxGeo,
+      xform(fx, fh / 2 - 0.1, fz, 0, 12, fh, 8), { receiveShadow: true });
+  });
+
+  /* ---------- Road-end treatments (barrier + gantry + chevrons) ---------- */
+  // Every road that meets the edge gets a proper end, so a road never
+  // just stops in white/black. The barrier blocks CARS (its AABB spans
+  // the road); on foot the player can still walk around its ends onto
+  // the sidewalk and up to the clamp — and see the stub + the city
+  // going on. Gantry posts + chevron posts get colliders too.
+  const barrierTex = makeBarrierTexture(THREE);
+  barrierTex.repeat.set(2, 1);
+  const barrierMat = new THREE.MeshBasicMaterial({ map: barrierTex });
+  const chevronMat = new THREE.MeshBasicMaterial({
+    map: makeChevronTexture(THREE), side: THREE.DoubleSide,
+  });
+  const barrierBarGeo = new THREE.BoxGeometry(1, 0.45, 0.12); // scaled per end
+  const barrierPostGeo = new THREE.BoxGeometry(0.25, 1.05, 0.25);
+  const gantryPostGeo = new THREE.BoxGeometry(0.4, 5.5, 0.4);
+  const gantryBeamGeo = new THREE.BoxGeometry(14.4, 0.6, 0.5);
+  const chevronGeo = new THREE.PlaneGeometry(1.4, 0.7);
+  const chevronPostGeo = new THREE.BoxGeometry(0.12, 1.3, 0.12);
+  function addRoadEnd(cx, cz, alongX, barLen, gantry) {
+    // alongX: the road runs along X (EW avenue / ring road ends).
+    // Barrier bar across the road at y ~1.05 + posts at its ends.
+    const ry = alongX ? Math.PI / 2 : 0;
+    bucketAdd(barrierMat, barrierBarGeo, xform(cx, 1.05, cz, ry, barLen, 1, 1));
+    const half = barLen / 2 - 0.1;
+    for (const s of [-1, 1]) {
+      const px = alongX ? cx : cx + s * half;
+      const pz = alongX ? cz + s * half : cz;
+      bucketAdd(mats.poleMat, barrierPostGeo, xform(px, 0.525, pz));
+    }
+    if (alongX) addCollider(cx - 0.15, cx + 0.15, cz - barLen / 2, cz + barLen / 2);
+    else addCollider(cx - barLen / 2, cx + barLen / 2, cz - 0.15, cz + 0.15);
+    // Gantry over the road (avenue ends only): posts on the sidewalk
+    // line + beam across at 5.5 m. The road visibly continues under it.
+    if (gantry) {
+      for (const s of [-1, 1]) {
+        const px = alongX ? cx : cx + s * 6.8;
+        const pz = alongX ? cz + s * 6.8 : cz;
+        bucketAdd(mats.poleMat, gantryPostGeo, xform(px, 2.75, pz),
+          { castShadow: true });
+        addCollider(px - 0.3, px + 0.3, pz - 0.3, pz + 0.3);
+      }
+      bucketAdd(mats.poleMat, gantryBeamGeo,
+        xform(cx, 5.5, cz, ry, 1, 1, 1), { castShadow: true });
+    }
+    // Chevron boards flanking the road (roadside, facing the driver).
+    for (const s of [-1, 1]) {
+      const px = alongX ? cx : cx + s * 5.9;
+      const pz = alongX ? cz + s * 5.9 : cz;
+      bucketAdd(mats.poleMat, chevronPostGeo, xform(px, 0.65, pz));
+      bucketAdd(chevronMat, chevronGeo, xform(px, 1.55, pz, ry));
+      addCollider(px - 0.2, px + 0.2, pz - 0.2, pz + 0.2);
+    }
+  }
+  addRoadEnd(0, -END_D, false, 10, true);    // NS avenue, north end
+  addRoadEnd(0, END_D, false, 10, true);     // NS avenue, south end (beach)
+  addRoadEnd(END_D, 0, true, 10, true);      // EW avenue, east end
+  addRoadEnd(-END_D, 0, true, 10, true);     // EW avenue, west end
+  addRoadEnd(END_D, -100, true, 8, false);   // ring road, east end
+  addRoadEnd(-END_D, -100, true, 8, false);  // ring road, west end
+
   return {
     trafficLights: { redMat: tlDotRedMat, amberMat: tlDotAmberMat, greenMat: tlDotGreenMat },
+    colliders,
+    counts: {
+      boundarySegments: boundSegments,
+      boundaryColliders: colliders.length,
+      farGroundSize: EXTENDED_GROUND_SIZE,
+    },
   };
 }

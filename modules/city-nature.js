@@ -3,7 +3,18 @@
  * ================================================================
  * All nature + street furniture, hand-made, no copied assets.
  *
- *   export function buildNature(ctx) { ... }  ->  { waterTex }
+ *   export function buildNature(ctx) { ... }  ->  { waterTex, colliders }
+ *
+ * Round 2 (29 Nov 2026, owner playtest fixes): buildNature also returns
+ * `colliders` — one AABB { minX, maxX, minZ, maxZ } per solid prop
+ * (every tree/palm trunk, lamp pole, bench, fruit cart, bus stop,
+ * planter, bin, bollard, crate stack, garden bed). The coordinator
+ * merges them into world.colliders. No colliders for clouds, sun/moon,
+ * rain, water, grass tufts, shrubs (soft) or the skyline ring (outside
+ * the playable bounds). Background depth (problem 7): a second, more
+ * varied skyline layer with stepped tops + a few lit windows, a far
+ * cloud bank, sea foam + 2 distant boats, and more district props
+ * (planters, bins, bollards, crates, village garden beds).
  *
  * Owns: palms, street trees, village trees, shrubs, planters, gardens,
  * skyline ring, beach water (+ umbrellas / loungers), street lamps
@@ -42,12 +53,31 @@
  *   file), only 4 real PointLights, no per-object materials.
  *
  * @param {object} ctx — frozen coordinator context (see CITY-PLAN.md §4)
- * @returns {{ waterTex: THREE.Texture }} — beach water texture, so the
- *   coordinator's update loop can keep shimmering it (offset anim).
+ * @returns {{ waterTex: THREE.Texture, colliders: Array<{minX,maxX,minZ,maxZ}> }}
+ *   beach water texture (coordinator shimmers it) + one AABB per solid
+ *   prop (coordinator merges into world.colliders; same shape as
+ *   buildBuildings / buildParkedVehicles colliders).
  */
 export function buildNature(ctx) {
   const { THREE, group, rand, pick, bucketAdd, xform, place, boxGeo } = ctx;
   const M = ctx.mats;
+
+  /* ---------- Prop colliders (round 2, owner problem 3) ----------
+     One AABB per solid prop, same { minX, maxX, minZ, maxZ } shape as
+     the building / parked-car colliders. Rounded to 2 dp like theirs. */
+  const colliders = [];
+  function addCollider(cx, cz, hx, hz) {
+    colliders.push({
+      minX: Math.round((cx - hx) * 100) / 100,
+      maxX: Math.round((cx + hx) * 100) / 100,
+      minZ: Math.round((cz - hz) * 100) / 100,
+      maxZ: Math.round((cz + hz) * 100) / 100,
+    });
+  }
+  function addRotatedCollider(x, z, rotY, hx, hz) {
+    const c = Math.abs(Math.cos(rotY)), s = Math.abs(Math.sin(rotY));
+    addCollider(x, z, c * hx + s * hz, s * hx + c * hz);
+  }
 
   /* ---------- Own materials (one instance each, shared) ---------- */
   // Leaf colour variants — ICOSAHEDRONS ONLY (same bucket rule as
@@ -106,6 +136,7 @@ export function buildNature(ctx) {
     bucketAdd(pick(leafMats), streetLeafGeo,
       place(x, z, gry, gs, ix, 4.3, iz, 0, 0.62, 0.62, 0.62),
       { castShadow: true });
+    addCollider(x, z, 0.4, 0.4); // trunk — bike stops at the tree
   }
 
   // NS avenue, both sides, full length (z -170..170, step 20).
@@ -165,6 +196,7 @@ export function buildNature(ctx) {
     bucketAdd(pick(leafMats), villageLeafGeo,
       place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, 0.6, 0.6, 0.6),
       { castShadow: true });
+    addCollider(x, z, 0.4, 0.4); // trunk
   }
   for (const vx of [-56, -40, -24, 24, 40, 56]) {
     for (const vz of [-170, -154, -138, -122]) {
@@ -193,6 +225,7 @@ export function buildNature(ctx) {
           0, 1, 1, 1, Math.sin(a) * 1.1, -Math.cos(a) * 1.1),
         { castShadow: true });
     }
+    addCollider(x, z, 0.4, 0.4); // palm trunk
   }
   // 14 on the sand in 6 small clusters + 2 by the boardwalk.
   const palmClusters = [
@@ -217,10 +250,61 @@ export function buildNature(ctx) {
       { castShadow: true });
     bucketAdd(pick(leafMats), shrubGeo, xform(x, 1.2, z, 0, 1, 0.75, 1),
       { castShadow: true });
+    addCollider(x, z, 1.1, 0.6); // concrete planter box
+  }
+  function addBin(x, z) {
+    // Street litter bin: dark body + lid, against the building frontage.
+    bucketAdd(shelterMat, boxGeo, xform(x, 0.45, z, 0, 0.6, 0.9, 0.6),
+      { castShadow: true });
+    bucketAdd(M.curbMat, boxGeo, xform(x, 0.94, z, 0, 0.7, 0.08, 0.7));
+    addCollider(x, z, 0.35, 0.35);
+  }
+  function addBollard(x, z) {
+    // Short steel bollard (boardwalk edge / mall forecourt).
+    bucketAdd(M.poleMat, boxGeo, xform(x, 0.45, z, 0, 0.25, 0.9, 0.25),
+      { castShadow: true });
+    addCollider(x, z, 0.2, 0.2);
+  }
+  function addCrateStack(x, z) {
+    // Bazaar crates: two side by side + one on top (wood, cart body mat).
+    bucketAdd(cartBodyMat, boxGeo, xform(x - 0.55, 0.35, z, 0, 1, 0.7, 1),
+      { castShadow: true });
+    bucketAdd(cartBodyMat, boxGeo, xform(x + 0.55, 0.35, z, 0, 1, 0.7, 1),
+      { castShadow: true });
+    bucketAdd(cartBodyMat, boxGeo, xform(x - 0.55, 1.05, z, 0.3, 0.9, 0.65, 0.9),
+      { castShadow: true });
+    addCollider(x, z, 1.1, 0.55);
+  }
+  function addGardenBed(x, z) {
+    // Village garden bed: low concrete rim + a shrub at each end.
+    bucketAdd(M.curbMat, boxGeo, xform(x, 0.2, z, 0, 2.4, 0.4, 1.4),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), shrubGeo, xform(x - 0.7, 0.8, z, 0, 1, 0.75, 1),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), shrubGeo, xform(x + 0.7, 0.8, z, 0, 1, 0.75, 1),
+      { castShadow: true });
+    addCollider(x, z, 1.2, 0.7);
   }
   // Mall front planters, whole front (z -11.5, clear of the entrance
   // columns at (126/134, -12.6) and the service bay at z -34..-26).
   for (const px of [112, 124, 136, 148, 160]) addPlanter(px, -11.5); // no 100: A already plants one at (100,-11.5)
+  // Round 2 — more planters where gaps remained (EW avenue frontages,
+  // clear of the avenue trees at (±8.2) and of every building face)
+  // + beach boardwalk ends (sand, clear of palms/shrubs).
+  addPlanter(60, -11.5); addPlanter(80, -11.5);
+  addPlanter(-60, 11.5); addPlanter(-80, 11.5);
+  addPlanter(-40, 118); addPlanter(40, 118);
+  // Round 2 — street clutter that reads at driving speed: bins against
+  // the downtown frontage (midway between avenue trees), bollards on
+  // the boardwalk edge + mall forecourt (flanking the entrance, not
+  // blocking it), a crate stack at the bazaar west edge, village
+  // garden beds in the gaps between house rows (off every dirt path).
+  addBin(9, 20); addBin(-9, -20); addBin(-9, 60); addBin(9, -60);
+  addBollard(-30, 116); addBollard(30, 116);
+  addBollard(-50, 116); addBollard(50, 116);
+  addBollard(118, -16); addBollard(142, -16);
+  addCrateStack(-168, 32);
+  addGardenBed(7, -135); addGardenBed(-7, -175);
   // Downtown corner shrubs, tight against the tower faces but clear:
   // x extent 8.1..9.9 < face 10.2.
   addShrub(9, -45); addShrub(-9, 45); addShrub(9, 45); addShrub(-9, -45);
@@ -260,6 +344,62 @@ export function buildNature(ctx) {
       xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
   }
 
+  /* ----- Skyline variety, round 2 (background depth, problem 7) -----
+     8 more towers BEHIND the first ring (radius 250–262, so they sit
+     in front of the hills, whose footprints start at ~267): varied
+     heights 22–72 m, stepped tops (a narrower box on each roof — a
+     different silhouette per tower), 2 with a thin antenna, and 3
+     lit windows on the city-facing side of each tower (warm emissive
+     planes — they read as lit windows at dusk, subtle by day). */
+  const skyWinMat = new THREE.MeshStandardMaterial({
+    color: 0x2e2620, emissive: 0xffb45e, emissiveIntensity: 0.85, roughness: 0.6,
+  });
+  const skyWinGeo = new THREE.PlaneGeometry(1.2, 1.8); // planes only in this bucket
+  const SKY2 = [
+    // [angleDeg, radius, height, width] — spread all round, no two alike
+    [18, 255, 58, 24], [72, 258, 34, 18], [118, 252, 72, 26],
+    [162, 260, 44, 20], [208, 254, 63, 22], [252, 258, 28, 16],
+    [296, 252, 52, 24], [342, 256, 38, 18],
+  ];
+  for (let i = 0; i < SKY2.length; i++) {
+    const [deg, r, h, w] = SKY2[i];
+    const a = (deg + rand(-3, 3)) * Math.PI / 180;
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    bucketAdd(pick([skyMat, skyMat2]), boxGeo,
+      xform(cx, h / 2 - 2, cz, rand(0, Math.PI), w, h, w));
+    const tw = w * rand(0.45, 0.6), th = rand(5, 11);
+    bucketAdd(skyMat2, boxGeo,
+      xform(cx, h - 2 + th / 2, cz, rand(0, Math.PI), tw, th, tw));
+    if (i % 4 === 1) { // antenna on 2 of the 8
+      bucketAdd(M.poleMat, boxGeo, xform(cx, h - 2 + th + 4, cz, 0, 0.7, 8, 0.7));
+    }
+    // Lit windows on the city-facing (inward) face.
+    const dx = -cx / r, dz = -cz / r;
+    const ry = Math.atan2(dx, dz);
+    for (const f of [0.25, 0.5, 0.72]) {
+      bucketAdd(skyWinMat, skyWinGeo,
+        xform(cx + dx * (w / 2 + 0.12), f * h - 2, cz + dz * (w / 2 + 0.12), ry));
+    }
+  }
+
+  /* ----- Far cloud bank, round 2 (richer clouds, problem 7) -----
+     5 distant static cloud clusters (3 icosahedron puffs each) at
+     radius ~240, y 58–72 — a far bank behind the skyline. The animated
+     drifting clouds stay the coordinator's (world.js); these are the
+     static backdrop layer only. Icosahedrons only in this bucket. */
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f7, roughness: 1 });
+  const cloudGeo = new THREE.IcosahedronGeometry(1, 0); // non-indexed!
+  const CLOUDS = [
+    [35, 240, 62], [115, 250, 72], [195, 238, 58], [285, 248, 68], [335, 242, 64],
+  ];
+  for (const [deg, r, cy] of CLOUDS) {
+    const a = (deg + rand(-4, 4)) * Math.PI / 180;
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    bucketAdd(cloudMat, cloudGeo, xform(cx, cy, cz, 0, 9, 3, 5));
+    bucketAdd(cloudMat, cloudGeo, xform(cx + 7, cy + 1.5, cz + 2, 0, 6, 2.4, 4));
+    bucketAdd(cloudMat, cloudGeo, xform(cx - 7, cy + 1, cz - 2, 0, 6.5, 2.6, 4.2));
+  }
+
   /* ---------- Beach water (returned so the coordinator shimmers it) ---------- */
   const waterTex = ctx.tex.waterTexture();
   const water = new THREE.Mesh(
@@ -272,6 +412,22 @@ export function buildNature(ctx) {
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, 0.06, 195);
   group.add(water);
+
+  /* ----- Sea detail, round 2 (problem 7): foam line at the waterline
+     (water plane spans z 165..225, so the shoreline is z ~166) + 2
+     distant boats on the horizon, on the water at z 212/218. ----- */
+  const foamMat = new THREE.MeshStandardMaterial({ color: 0xeaf6ff, roughness: 0.4 });
+  bucketAdd(foamMat, boxGeo, xform(0, 0.07, 166, 0, 360, 0.06, 1.6));
+  bucketAdd(foamMat, boxGeo, xform(80, 0.07, 167.5, 0, 120, 0.06, 1.0));
+  bucketAdd(foamMat, boxGeo, xform(-110, 0.07, 167.5, 0, 90, 0.06, 1.0));
+  function addBoat(x, z, rotY) {
+    bucketAdd(shelterMat, boxGeo, place(x, z, rotY, 1, 0, 0.6, 0, 0, 6, 1.2, 2),
+      { castShadow: false });
+    bucketAdd(M.poleMat, boxGeo, place(x, z, rotY, 1, 0, 3.5, 0, 0, 0.15, 5, 0.15));
+    bucketAdd(foamMat, boxGeo, place(x, z, rotY, 1, 0, 3.2, 0.6, 0, 2.5, 3.5, 0.1));
+  }
+  addBoat(-70, 212, 0.4);
+  addBoat(75, 218, -0.3);
 
   /* ---------- Beach umbrellas + sun loungers (on the sand) ---------- */
   function addBeachUmbrella(x, z, mat) {
@@ -303,6 +459,7 @@ export function buildNature(ctx) {
     for (const s of [-1, 1]) {
       bucketAdd(M.poleMat, boxGeo, place(x, z, rotY, 1, s * 0.75, 0.22, 0, 0, 0.1, 0.45, 0.45));
     }
+    addRotatedCollider(x, z, rotY, 0.95, 0.3); // seat + backrest footprint
   }
   addBench(-9, 30, Math.PI / 2);    // downtown — the sitting-NPC bench
   addBench(9, -30, -Math.PI / 2);   // downtown, other side
@@ -325,6 +482,7 @@ export function buildNature(ctx) {
     }
     bucketAdd(benchWoodMat, boxGeo, xform(20, 0.5, -9.4, 0, 3, 0.12, 0.5));
     ctx.addSign('BUS STOP', '#00e5ff', 20, 3.1, -9.5, 0, 3.4, '');
+    addCollider(20, -9.5, 1.7, 0.7); // whole shelter: roof + back wall + bench
   })();
 
   /* ---------- Fruit carts (Bazaar, 2) ---------- */
@@ -342,6 +500,7 @@ export function buildNature(ctx) {
       bucketAdd(cartFruitMats[i], boxGeo,
         place(x, z, rotY, 1, -0.45 + i * 0.45, 1.28, 0, 0, 0.4, 0.25, 0.4));
     }
+    addRotatedCollider(x, z, rotY, 0.85, 0.55); // cart body + wheels
   }
   addFruitCart(-138, 20, 0.3);
   addFruitCart(-112, -20, -0.4);
@@ -366,6 +525,7 @@ export function buildNature(ctx) {
     bucketAdd(M.lampPoleMat, M.lampPoleGeo, xform(x, 2.6, z), { castShadow: true });
     bucketAdd(M.lampHeadMat, M.lampHeadGeo, xform(x, 5.3, z));
     bucketAdd(M.poolMat, M.poolGeo, xform(x, 0.04, z, 0, 1, 1, 1, -Math.PI / 2, 0));
+    addCollider(x, z, 0.3, 0.3); // lamp pole
     if (realLights.has(`${x},${z}`)) {
       const pl = new THREE.PointLight(0xffd9a0, 22, 30, 2);
       pl.position.set(x, 5, z);
@@ -383,5 +543,8 @@ export function buildNature(ctx) {
     addLamp(x, 5.4);
   }
 
-  return { waterTex };
+  // ROUND 2 (coordinator integration fix): expose skyWinMat so world.js
+  // can sync the skyline windows with the day/night loop (dim at noon,
+  // lit at night), like the other facade materials.
+  return { waterTex, colliders, skyWinMat };
 }

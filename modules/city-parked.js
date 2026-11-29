@@ -77,6 +77,15 @@ export function buildParkedVehicles(ctx) {
         place(x, z, rotY, 1, wx, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2),
         { castShadow: true });
     }
+    // Round-2 detail: side mirrors (both sides, at the cabin front) —
+    // small dark boxes on the shared tyre-material bucket, 12 tris each.
+    // (Hub discs + door lines were left OFF the parked cars to stay
+    // inside the +2,000-tri round-2 budget; the drivable cars have them.)
+    for (const s of [-1, 1]) {
+      bucketAdd(parkedTyreMat, ctx.boxGeo,
+        place(x, z, rotY, 1, s * 0.98, 0.98, 0.85, 0, 0.1, 0.14, 0.2),
+        { castShadow: true });
+    }
   }
 
   // --- Mall lot, row 1 (z = 28, nose south) — 5 cars; the 130 bay is

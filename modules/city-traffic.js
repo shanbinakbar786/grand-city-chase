@@ -25,7 +25,30 @@
 //     the player is. If the player is in the same lane and ahead of a
 //     car, the car brakes and stops ~4 m (centre to player) behind them
 //     — it never drives through the player — and resumes when the lane
-//     clears. No other collision handling.
+//     clears.
+//   - PLAYER COLLISION (round 2, owner problem 3): checkPlayerCollision
+//     (px, pz, r) treats each car as a circle (radius 1.6 m) and pushes
+//     the player circle out to the edge, returning { hit, car, x, z }.
+//     The hit car brakes to a stop for 1 s (stoppedUntil) so it does not
+//     keep pushing through the player. The coordinator calls it per frame
+//     from index.html next to world.resolveCollision and calls
+//     vehicle.stop() on a hit. A player driving INTO a moving car from
+//     the side/front no longer passes through it.
+//   - Headlight/taillight bars (round 2 detail): one wide pale bar at
+//     the nose + one red bar at the tail, merged into each car's mesh.
+//   - LOOP TRAM (round 2, research §5.2 #4 — the "city never sleeps"
+//     vehicle): one tram shuttling the NS avenue centreline (x=0,
+//     z -90..+90), 3 stations (z=-60, 0, +60), 4 s dwell at stations,
+//     3 s turnaround at the ends. A true rectangular LOOP is not
+//     possible on this map (only two avenues + one ring road exist),
+//     so the shuttle runs out-and-back continuously — the same
+//     always-moving effect. EW traffic cars brake for the tram at
+//     the (0, +/-2.5) crossings; NS cars never meet it (lanes at
+//     x=+/-2.5, tram half-width 1.0 m). The tram is solid for the
+//     player too (two circles in checkPlayerCollision) and stops
+//     1 s when hit. Track rails + 3 station platforms/shelters are
+//     one merged mesh (1 draw call); "TRAM STOP" signs via addSign.
+//     Tram tri budget ~800 (mesh + infrastructure), inside round 2.
 //   - KNOWN LIMITATION (v1, stated plainly): cars IGNORE traffic
 //     lights. Worker B's roads module owns the cycling red/amber/green
 //     lights; the coordinator wires them in world.js. These cars do not
@@ -40,10 +63,14 @@
 //     that is correct, as real traffic does.
 //
 // Exports: createTraffic(ctx) -> { update(dt), setPlayerPosition(x, z),
-//   cars } — `cars` is exposed for the harness/coordinator to inspect
-//   (each car: { mesh, lane, x, z, speed, cruiseSpeed }). ctx needs only
-//   THREE + group (the frozen interface from CITY-PLAN.md §4); nothing
-//   else is touched. This file imports nothing.
+//   checkPlayerCollision(px, pz, r), cars, tram, colliders } — `cars` and
+//   `tram` are exposed for the harness/coordinator to inspect (each car:
+//   { mesh, lane, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
+//   { mesh, x, z, dir, speed, target, dwellUntil, stoppedUntil }).
+//   `colliders` = 6 shelter-post AABBs for world.js to merge.
+//   ctx needs only THREE + group (the frozen
+//   interface from CITY-PLAN.md §4); nothing else is touched. This file
+//   imports nothing.
 // ============================================================================
 
 /**
@@ -51,7 +78,7 @@
  * @param {Object} ctx — the frozen world-build context (THREE, group)
  * @returns {{ update: function(number): void,
  *             setPlayerPosition: function(number, number): void,
- *             cars: Array }}
+ *             cars: Array, tram: Object, colliders: Array }}
  */
 export function createTraffic(ctx) {
   const { THREE, group } = ctx;
@@ -138,6 +165,10 @@ export function createTraffic(ctx) {
     parts.push(part(new THREE.BoxGeometry(1.6, 0.08, 0.9), paintHex, tiltX(-0.21, 0, 0.72, 1.6)));
     // Roof top, dark glass: 1.5 x 0.45 x 1.9 at (0, 0.95, -0.2).
     parts.push(part(new THREE.BoxGeometry(1.5, 0.45, 1.9), GLASS, xlate(0, 0.95, -0.2)));
+    // Headlight bar (front, pale) + taillight bar (rear, red) — one wide
+    // box each, merged into the car (round-2 detail, 24 tris per car).
+    parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xfff6c8, xlate(0, 0.52, 2.02)));
+    parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xff2020, xlate(0, 0.55, -2.02)));
     // 4 wheels r 0.34 at x +/-0.85, z +/-1.4, y 0.34; cylinder axis
     // rotated to X (axle direction).
     for (const [wx, wz] of [[-0.85, 1.4], [0.85, 1.4], [-0.85, -1.4], [0.85, -1.4]]) {
@@ -180,11 +211,87 @@ export function createTraffic(ctx) {
       mesh, lane: s.lane, paint: s.paint,
       x: s.x, z: s.z, dx: s.dx, dz: s.dz, rotY: s.rotY,
       cruiseSpeed, speed: cruiseSpeed,
+      stoppedUntil: 0, // sim-seconds; car brakes to a stop while now < this
     };
   });
 
+  // --- loop tram (round 2, research §5.2 #4) ---------------------------
+  // One tram, 2.0 m wide x 7.0 m long, shuttling the NS avenue
+  // centreline (x=0) between z=-90 and z=+90. Stations at z=-60, 0, +60;
+  // 4 s dwell at stations, 3 s turnaround at the ends. A true
+  // rectangular LOOP is not possible on this map (only two avenues +
+  // one ring road exist), so the shuttle runs out-and-back
+  // continuously — the same always-moving effect. Clearance: the
+  // GRAND CITY gantry sign sits at y 6.6, tram top is 2.25 m.
+  const TRAM_CRUISE = 25 / 3.6; // 25 km/h -> m/s
+  const TRAM_STATIONS = [-60, 0, 60];
+  function buildTramMesh() {
+    const parts = [];
+    const TEAL = 0x0e7a5f, GOLD = 0xffc400, ROOF = 0x22303a;
+    // Body 2.0 x 1.0 x 7.0, centre y 1.15.
+    parts.push(part(new THREE.BoxGeometry(2.0, 1.0, 7.0), TEAL, xlate(0, 1.15, 0)));
+    // Window band, dark glass: 2.02 x 0.55 x 6.4 at y 1.45.
+    parts.push(part(new THREE.BoxGeometry(2.02, 0.55, 6.4), GLASS, xlate(0, 1.45, 0)));
+    // Gold stripe along the side.
+    parts.push(part(new THREE.BoxGeometry(2.04, 0.12, 7.0), GOLD, xlate(0, 0.85, 0)));
+    // Roof + pantograph (thin box on top, total height 2.25 m).
+    parts.push(part(new THREE.BoxGeometry(2.0, 0.12, 7.0), ROOF, xlate(0, 1.72, 0)));
+    parts.push(part(new THREE.BoxGeometry(0.08, 0.5, 1.6), ROOF, xlate(0, 2.0, 0)));
+    // Headlight bar (front, pale) + taillight bar (rear, red).
+    parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xfff6c8, xlate(0, 0.9, 3.52)));
+    parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xff2020, xlate(0, 0.9, -3.52)));
+    // 4 small wheels r 0.3 (mostly hidden under the skirt).
+    for (const [wx, wz] of [[-0.85, 2.2], [0.85, 2.2], [-0.85, -2.2], [0.85, -2.2]]) {
+      const m = new THREE.Matrix4().makeTranslation(wx, 0.3, wz)
+        .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+      parts.push(part(new THREE.CylinderGeometry(0.3, 0.3, 0.25, 10), TYRE, m));
+    }
+    const geo = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    const mesh = new THREE.Mesh(geo, trafficMat);
+    mesh.castShadow = true;
+    return mesh;
+  }
+  const tramMesh = buildTramMesh();
+  tramMesh.position.set(0, 0, 0);
+  group.add(tramMesh);
+  // Tram state: starts at Central station (z=0), heading north (dir -1).
+  // dir: -1 north (toward -z), +1 south. rotY: PI = nose -z, 0 = nose +z.
+  const tram = {
+    mesh: tramMesh, x: 0, z: 0, dir: -1, dx: 0, dz: -1,
+    cruiseSpeed: TRAM_CRUISE, speed: 0,
+    dwellUntil: 0, stoppedUntil: 0, target: -60, // next station z
+  };
+  tramMesh.rotation.y = Math.PI;
+  // Tram infrastructure (one merged mesh, 1 draw call): two steel rails
+  // along x=+/-0.9 (z -90..90), 3 station platforms on the east sidewalk
+  // (x 5.75..7.25, 8 m long, 0.25 high — a step, no collider) + shelter
+  // roofs + posts (posts DO get colliders, merged into world.colliders).
+  const infraParts = [];
+  for (const rx of [-0.9, 0.9]) {
+    infraParts.push(part(new THREE.BoxGeometry(0.08, 0.05, 180), 0x8a8f96, xlate(rx, 0.035, 0)));
+  }
+  const shelterColliders = [];
+  for (const sz of TRAM_STATIONS) {
+    infraParts.push(part(new THREE.BoxGeometry(1.5, 0.25, 8), 0x9a9a92, xlate(6.5, 0.125, sz)));
+    infraParts.push(part(new THREE.BoxGeometry(1.6, 0.08, 3.0), 0x22303a, xlate(6.5, 2.4, sz)));
+    for (const pz of [sz - 1.3, sz + 1.3]) {
+      infraParts.push(part(new THREE.BoxGeometry(0.12, 2.4, 0.12), 0x3a3a40, xlate(7.1, 1.2, pz)));
+      shelterColliders.push({ minX: 7.04, maxX: 7.16, minZ: pz - 0.06, maxZ: pz + 0.06 });
+    }
+    if (typeof ctx.addSign === 'function') ctx.addSign('TRAM STOP', '#ffd27a', 6.5, 3.1, sz, Math.PI / 2, 2.6);
+  }
+  const infraGeo = mergeGeometries(infraParts);
+  for (const g of infraParts) g.dispose();
+  const infraMesh = new THREE.Mesh(infraGeo, trafficMat);
+  infraMesh.receiveShadow = true;
+  group.add(infraMesh);
+
   // --- player position (null until the coordinator reports it) ------------
   let player = null;
+  // Sim clock (seconds), advanced by update(dt) — checkPlayerCollision
+  // stamps stoppedUntil against this same clock.
+  let now = 0;
   function setPlayerPosition(x, z) {
     player = { x, z };
   }
@@ -203,15 +310,30 @@ export function createTraffic(ctx) {
   function update(dt) {
     if (!dt || dt <= 0) return;
     if (dt > 0.05) dt = 0.05; // clamp a hitch so cars never jump
+    now += dt;
     for (const car of cars) {
       let desired = car.cruiseSpeed;
-      if (player) {
+      // Collision brake: a car hit by the player stops for 1 s — the
+      // lane-ahead braking below must not override that stop.
+      if (now < car.stoppedUntil) desired = 0;
+      if (player && now >= car.stoppedUntil) {
         const relX = player.x - car.x;
         const relZ = player.z - car.z;
         const ahead = relX * car.dx + relZ * car.dz;
         const lateral = Math.abs(relX * -car.dz + relZ * car.dx);
         if (ahead > 0 && ahead < DETECT_RANGE && lateral <= LANE_HALF_WIDTH) {
           desired = car.cruiseSpeed * Math.max(0, Math.min(1, (ahead - STOP_GAP) / 8));
+        }
+      }
+      // Tram crossing: EW cars brake for the tram at the (0, +/-2.5)
+      // crossings — but only when the car itself is near the crossing
+      // (|x| < 25), so a far-away car never freezes for a tram it will
+      // never meet. Stop ~3 m short of the crossing while the tram is near.
+      if (car.lane.startsWith('EW') && Math.abs(car.x) < 25) {
+        const tramGap = Math.abs(tram.z - car.z);
+        if (tramGap < 10) {
+          const tramDesired = car.cruiseSpeed * Math.max(0, Math.min(1, (tramGap - 3) / 7));
+          desired = Math.min(desired, tramDesired);
         }
       }
       if (desired < car.speed) {
@@ -228,7 +350,98 @@ export function createTraffic(ctx) {
       else if (car.dx < 0 && car.x < -EDGE) car.x = EDGE;
       car.mesh.position.set(car.x, 0, car.z);
     }
+
+    // --- tram: shuttle the NS centreline, dwell at stations, turn
+    // around at the ends. Movement is toward tram.target; on arrival
+    // (within 1.0 m — snapped, so the asymptotic approach can never
+    // strand it just short of the station) it dwells, then picks the
+    // next stop in the direction of travel (flipping at the ends).
+    {
+      let tramDesired = tram.cruiseSpeed;
+      if (now < tram.stoppedUntil) tramDesired = 0;
+      else if (now < tram.dwellUntil) tramDesired = 0;
+      else {
+        const toTarget = tram.target - tram.z;
+        const dist = Math.abs(toTarget);
+        // Slow for arrival in the last 6 m so it stops on the mark.
+        tramDesired = tram.cruiseSpeed * Math.max(0, Math.min(1, (dist - 0.5) / 6));
+        if (dist < 1.0) {
+          tram.z = tram.target;
+          tram.speed = 0;
+          const isEnd = tram.target === -90 || tram.target === 90;
+          tram.dwellUntil = now + (isEnd ? 3 : 4);
+          if (isEnd) {
+            tram.dir *= -1;
+            tram.dz = tram.dir;
+            tramMesh.rotation.y = tram.dir < 0 ? Math.PI : 0;
+          }
+          // Next stop in the direction of travel.
+          const stops = [-90, -60, 0, 60, 90];
+          for (const s of stops) {
+            if ((s - tram.z) * tram.dir > 0.5) { tram.target = s; break; }
+          }
+          tramDesired = 0;
+        }
+      }
+      if (tramDesired < tram.speed) {
+        tram.speed = Math.max(tramDesired, tram.speed - BRAKE * dt);
+      } else if (tramDesired > tram.speed) {
+        tram.speed = Math.min(tramDesired, tram.speed + ACCEL * dt);
+      }
+      tram.z += tram.dir * tram.speed * dt;
+      tramMesh.position.set(0, 0, tram.z);
+    }
   }
 
-  return { update, setPlayerPosition, cars };
+  // --- player collision (round 2, owner problem 3) -----------------------
+  // Each car is a circle of radius 1.6 m (a compromise for a 1.8 x 4.0 m
+  // car: generous at the sides, slightly short at nose/tail). If the
+  // player circle (radius r, centre px/pz) overlaps, the player is
+  // pushed out to the circle edge along the push-out direction and the
+  // hit car is stamped to brake to a stop for 1 s (stoppedUntil, on the
+  // same sim clock update() advances), so it cannot keep pushing
+  // through the player. The coordinator calls this per frame from
+  // index.html next to world.resolveCollision, sets the player position
+  // to the returned x/z, and calls vehicle.stop() on a hit.
+  // Returns { hit, car, x, z } — x/z are the (possibly pushed-out)
+  // player position; on a miss they are the input px/pz unchanged.
+  const TRAFFIC_RADIUS = 1.6;
+  // Push-out for one solid circle: null on a miss, else the pushed-out
+  // player position. Dead centre (d2 ~ 0) pushes along the solid's rear
+  // (away from its nose) so the direction is still defined.
+  function circlePush(px, pz, cx, cz, dx, dz, minDist) {
+    const ddx = px - cx, ddz = pz - cz;
+    const d2 = ddx * ddx + ddz * ddz;
+    if (d2 >= minDist * minDist) return null;
+    if (d2 > 1e-9) {
+      const d = Math.sqrt(d2);
+      return { x: cx + (ddx / d) * minDist, z: cz + (ddz / d) * minDist };
+    }
+    return { x: cx - dx * minDist, z: cz - dz * minDist };
+  }
+  function checkPlayerCollision(px, pz, r) {
+    const minDist = TRAFFIC_RADIUS + r;
+    for (const car of cars) {
+      const hit = circlePush(px, pz, car.x, car.z, car.dx, car.dz, minDist);
+      if (hit) {
+        car.stoppedUntil = now + 1;
+        return { hit: true, car, x: hit.x, z: hit.z };
+      }
+    }
+    // Tram: two circles (front + rear) along its heading, same radius.
+    // The tram is 7 m long, circles at +/-2 m cover -3.6..+3.6 m.
+    // A hit stamps the tram stopped for 1 s, like a car.
+    for (const off of [2, -2]) {
+      const cx = tram.x + tram.dx * off;
+      const cz = tram.z + tram.dz * off;
+      const hit = circlePush(px, pz, cx, cz, tram.dx, tram.dz, minDist);
+      if (hit) {
+        tram.stoppedUntil = now + 1;
+        return { hit: true, car: tram, x: hit.x, z: hit.z };
+      }
+    }
+    return { hit: false, car: null, x: px, z: pz };
+  }
+
+  return { update, setPlayerPosition, cars, checkPlayerCollision, tram, colliders: shelterColliders };
 }

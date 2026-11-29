@@ -51,7 +51,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x111116,
     shirt: 0x8a1a1a,
     hairStyle: 'short black hair',
-    triangleEstimate: 1650,
+    triangleEstimate: 1668,
     ability: {
       id: 'driving-focus',
       name: 'Driving Focus',
@@ -71,7 +71,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x1a1216,
     shirt: 0xd95f8e, // pink top under the jacket
     hairStyle: 'long black hair in a ponytail',
-    triangleEstimate: 1700,
+    triangleEstimate: 1728,
     ability: {
       id: 'police-fade',
       name: 'Police Stars Fade Faster',
@@ -197,6 +197,17 @@ export function faceTexture(def) {
       }
     }
   }
+  // Eyelid crease — a soft arc above each eye, so the eye reads as set
+  // into the face, not painted flat on it.
+  for (const s of [-1, 1]) {
+    const ex = 64 + s * 24, ey = 52;
+    g.strokeStyle = 'rgba(0,0,0,0.18)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(ex - 10, ey - 9);
+    g.quadraticCurveTo(ex, ey - 13, ex + 10, ey - 9);
+    g.stroke();
+  }
   // Nose — shadow down the centre + bright highlight + nostril hint.
   g.strokeStyle = 'rgba(0,0,0,0.35)';
   g.lineWidth = 2.5;
@@ -223,6 +234,25 @@ export function faceTexture(def) {
     g.fillStyle = 'rgba(0,0,0,0.18)';
     g.beginPath(); g.ellipse(64, 104, 8, 2.4, 0, 0, Math.PI * 2); g.fill();
   }
+  // Jaw shading + (Arslan) light stubble on the jaw and upper lip, so
+  // the man reads as a grown man, not a smooth doll face. Sara gets a
+  // softer jaw shadow and no stubble.
+  g.fillStyle = 'rgba(0,0,0,0.08)';
+  g.beginPath(); g.ellipse(64, 112, 20, 8, 0, 0, Math.PI * 2); g.fill();
+  if (!female) {
+    g.fillStyle = 'rgba(20,12,8,0.16)';
+    for (let i = 0; i < 90; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 6 + Math.random() * 14;
+      g.fillRect(64 + Math.cos(a) * r * 1.15, 108 + Math.sin(a) * r * 0.55, 1.6, 1.6);
+    }
+  }
+  // Forehead shading under the fringe + cheekbone highlight.
+  g.fillStyle = 'rgba(0,0,0,0.07)';
+  g.fillRect(0, 14, 128, 5);
+  g.fillStyle = 'rgba(255,255,255,0.14)';
+  g.beginPath(); g.ellipse(30, 78, 7, 3, -0.4, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(98, 78, 7, 3, 0.4, 0, Math.PI * 2); g.fill();
   // Chin shading.
   g.fillStyle = 'rgba(0,0,0,0.10)';
   g.beginPath(); g.ellipse(64, 120, 14, 5, 0, 0, Math.PI * 2); g.fill();
@@ -327,25 +357,33 @@ function buildCharacter(def) {
   const group = new THREE.Group();
   group.name = `player-${def.name}`;
 
-  // --- Legs: thigh pivot at hip (y 0.82, HD: longer legs for a 1:6
-  // head:body ratio) -> knee pivot -> shin + shoe
+  // --- Legs: thigh pivot at hip (y 0.92 — longer legs for a 1:7.5
+  // head:body ratio, a real adult's proportions) -> knee pivot -> shin + shoe
   // Sara stands slightly narrower than Arslan (female build).
   const hipX = def.name === 'sara' ? 0.13 : 0.15;
   const legs = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -hipX : hipX;
-    const thigh = limb(group, pants, 0.22, 0.42, 0.24, sx, 0.82, 2);
+    const thigh = limb(group, pants, 0.22, 0.48, 0.24, sx, 0.92, 2);
     const knee = new THREE.Group();
-    knee.position.y = -0.42;
+    knee.position.y = -0.48;
     thigh.pivot.add(knee);
-    const shin = box(0.2, 0.36, 0.22, pants, 2);
-    shin.position.y = -0.18;
+    const shin = box(0.2, 0.42, 0.22, pants, 2);
+    shin.position.y = -0.21;
     knee.add(shin);
     const shoe = box(0.22, 0.1, 0.36, shoeM, 2);
-    shoe.position.set(0, -0.38, 0.05);
+    shoe.position.set(0, -0.4, 0.05);
     knee.add(shoe);
+    // Proper shoe: a rounded toe cap jutting past the shin + a heel,
+    // so the foot reads as a shoe, not a box on a stick.
+    const toe = box(0.23, 0.07, 0.12, shoeM, 1);
+    toe.position.set(0, -0.42, 0.2);
+    knee.add(toe);
+    const heel = box(0.2, 0.08, 0.08, shoeM, 1);
+    heel.position.set(0, -0.42, -0.14);
+    knee.add(heel);
     const sole = box(0.23, 0.03, 0.37, darkM, 1);
-    sole.position.set(0, -0.44, 0.05);
+    sole.position.set(0, -0.455, 0.05);
     knee.add(sole);
     // Trouser pocket detail (counts toward the triangle budget)
     const pocket = box(0.1, 0.12, 0.02, jacketTrim, 1);
@@ -360,85 +398,92 @@ function buildCharacter(def) {
   const chestW = def.name === 'sara' ? 0.54 : 0.62;
   const shoulderX = def.name === 'sara' ? 0.36 : 0.41;
   const torsoPivot = new THREE.Group();
-  torsoPivot.position.y = 0.82;
+  torsoPivot.position.y = 0.92;
   group.add(torsoPivot);
 
-  const torso = at(box(chestW, 0.72, 0.34, jacket, 2), 0, 0.36, 0);
+  const torso = at(box(chestW, 0.78, 0.34, jacket, 2), 0, 0.39, 0);
   torsoPivot.add(torso);
   // Jacket details: shirt V, zipper, collar, pockets, shoulder pads, cuffs
-  const shirt = at(box(0.2, 0.5, 0.02, shirtM, 1), 0, 0.42, 0.18);
+  const shirt = at(box(0.2, 0.54, 0.02, shirtM, 1), 0, 0.44, 0.18);
   torsoPivot.add(shirt);
-  const zipper = at(box(0.04, 0.62, 0.02, jacketTrim, 1), 0, 0.36, 0.18);
+  const zipper = at(box(0.04, 0.68, 0.02, jacketTrim, 1), 0, 0.39, 0.18);
   torsoPivot.add(zipper);
-  const collar = at(box(chestW * 0.8, 0.1, 0.36, jacketTrim, 1), 0, 0.74, 0);
+  const collar = at(box(chestW * 0.8, 0.1, 0.36, jacketTrim, 1), 0, 0.8, 0);
   torsoPivot.add(collar);
   for (const s of [-1, 1]) {
-    const pocket = at(box(0.16, 0.14, 0.02, jacketTrim, 1), s * chestW * 0.29, 0.22, 0.18);
+    const pocket = at(box(0.16, 0.14, 0.02, jacketTrim, 1), s * chestW * 0.29, 0.24, 0.18);
     torsoPivot.add(pocket);
-    const pad = at(box(0.16, 0.08, 0.3, jacketTrim, 1), s * (chestW / 2 + 0.05), 0.68, 0);
+    const pad = at(box(0.16, 0.08, 0.3, jacketTrim, 1), s * (chestW / 2 + 0.05), 0.74, 0);
     torsoPivot.add(pad);
-    const button = at(box(0.05, 0.05, 0.02, whiteM, 1), s * 0.12, 0.55, 0.18);
+    const button = at(box(0.05, 0.05, 0.02, whiteM, 1), s * 0.12, 0.58, 0.18);
     torsoPivot.add(button);
+    // Cloth folds: a thin vertical crease down each side of the jacket
+    // front, so the leather reads as cloth/leather with folds, not a
+    // flat slab. (Same trim colour, slightly proud of the front face.)
+    const fold = at(box(0.03, 0.5, 0.015, jacketTrim, 1), s * 0.19, 0.4, 0.18);
+    torsoPivot.add(fold);
   }
-  const backPanel = at(box(0.5, 0.6, 0.02, jacketTrim, 1), 0, 0.36, -0.18);
+  const backPanel = at(box(0.5, 0.66, 0.02, jacketTrim, 1), 0, 0.39, -0.18);
   torsoPivot.add(backPanel);
   const belt = at(box(chestW, 0.08, 0.36, darkM, 1), 0, 0.02, 0);
   torsoPivot.add(belt);
   const buckle = at(box(0.08, 0.06, 0.02, whiteM, 1), 0, 0.02, 0.19);
   torsoPivot.add(buckle);
-  const neck = at(box(0.14, 0.1, 0.14, skin, 1), 0, 0.76, 0);
+  const neck = at(box(0.13, 0.14, 0.13, skin, 1), 0, 0.8, 0);
   torsoPivot.add(neck);
 
   // --- Head pivot (look / nod) ---
   const headPivot = new THREE.Group();
-  headPivot.position.y = 0.78;
+  headPivot.position.y = 0.8;
   torsoPivot.add(headPivot);
-  // HD: round human head — a sphere (r 0.15, ~0.30 m, head:body ≈ 1:6)
-  // with the painted face on a curved front segment that hugs the sphere,
-  // so the face reads from the front and the head reads round from every
-  // side. Segment: phi centred on +z (front), theta covering the face
-  // vertically; the face texture maps across the segment.
+  // REAL proportions (owner round 2): a real adult head is ~1/7.5 of
+  // body height. Head sphere r 0.12 (0.27 m tall with the 1.12 squash),
+  // total height ~2.0 m -> ratio ~7.4. The old r 0.15 head (ratio 1:5.8)
+  // is what made the player read as a cartoon/robot.
+  // The face plate hugs the sphere on a curved front segment, so the
+  // face reads from the front and the head reads round from every side.
   const faceMat = new THREE.MeshStandardMaterial({ map: faceTexture(def), roughness: 0.7 });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 10), skin);
-  head.scale.y = 1.15;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skin);
+  head.scale.y = 1.12;
   head.castShadow = true;
-  head.position.set(0, 0.16, 0);
+  head.position.set(0, 0.14, 0);
   headPivot.add(head);
   const facePlate = new THREE.Mesh(
-    new THREE.SphereGeometry(0.157, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.127, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
     faceMat
   );
-  facePlate.scale.y = 1.15;
-  facePlate.position.set(0, 0.16, 0);
+  facePlate.scale.y = 1.12;
+  facePlate.position.set(0, 0.14, 0);
   headPivot.add(facePlate);
   // Ears — small spheres now, not boxes.
   for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), skin);
-    ear.position.set(s * 0.15, 0.16, 0);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), skin);
+    ear.position.set(s * 0.12, 0.14, 0);
     headPivot.add(ear);
   }
 
-  // --- Hair: Arslan short black cap; Sara LONG black (down to shoulders) ---
+  // --- Hair: Arslan short black cap + side strands; Sara LONG black
+  // (down to shoulders) ---
   // A sphere-segment cap hugs the round head (ends above the brow line so
   // the painted brows stay visible); Sara keeps her ponytail + strands.
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM);
-  hairCap.scale.y = 1.15;
-  hairCap.position.set(0, 0.16, 0);
+    new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM);
+  hairCap.scale.y = 1.12;
+  hairCap.position.set(0, 0.14, 0);
   headPivot.add(hairCap);
-  const hairBack = at(box(0.4, def.name === 'sara' ? 0.55 : 0.3, 0.1, hairM, 1), 0, def.name === 'sara' ? 0.1 : 0.24, -0.19);
+  const hairBack = at(box(0.34, def.name === 'sara' ? 0.58 : 0.32, 0.09, hairM, 1), 0, def.name === 'sara' ? 0.0 : 0.12, -0.16);
   headPivot.add(hairBack);
-  if (def.name === 'sara') {
-    for (const s of [-1, 1]) {
-      const strand = at(box(0.06, 0.3, 0.08, hairM, 1), s * 0.16, 0.05, 0.12);
-      headPivot.add(strand);
-    }
+  // Side strands frame the face (both characters) — hair that reads as
+  // hair from the front, not just a cap from above.
+  for (const s of [-1, 1]) {
+    const strand = at(box(0.05, def.name === 'sara' ? 0.3 : 0.18, 0.07, hairM, 1), s * 0.135, def.name === 'sara' ? 0.02 : 0.08, 0.1);
+    headPivot.add(strand);
   }
   let ponytail = null;
   if (def.name === 'sara') {
     // Ponytail: 4 stacked segments hanging down the back, swings with motion
     ponytail = new THREE.Group();
-    ponytail.position.set(0, 0.34, -0.22);
+    ponytail.position.set(0, 0.3, -0.19);
     headPivot.add(ponytail);
     let parent = ponytail;
     for (let i = 0; i < 4; i++) {
@@ -455,30 +500,40 @@ function buildCharacter(def) {
   }
 
   // --- Arms: shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand
+  // Real adult arm: shoulder at ~1.58 m, hand reaches ~0.80 m (upper 0.36
+  // + forearm 0.34 + hand). Hands are rounded palms with fingers + a
+  // thumb — not stubs, not plain balls.
   const arms = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -shoulderX : shoulderX;
-    const upper = limb(torsoPivot, jacket, 0.18, 0.33, 0.2, sx, 0.66, 2);
+    const upper = limb(torsoPivot, jacket, 0.18, 0.36, 0.2, sx, 0.66, 2);
     const elbow = new THREE.Group();
-    elbow.position.y = -0.33;
+    elbow.position.y = -0.36;
     upper.pivot.add(elbow);
-    const fore = box(0.16, 0.3, 0.18, jacket, 2);
-    fore.position.y = -0.15;
+    const fore = box(0.16, 0.34, 0.18, jacket, 2);
+    fore.position.y = -0.17;
     elbow.add(fore);
     const cuff = box(0.18, 0.05, 0.2, jacketTrim, 1);
-    cuff.position.y = -0.29;
+    cuff.position.y = -0.32;
     elbow.add(cuff);
-    // HD: round hands (spheres), not boxes.
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), skin);
+    // HD: round hands (spheres), not boxes — plus fingers and a thumb.
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), skin);
     hand.scale.set(1, 1.2, 1.1);
-    hand.position.y = -0.36;
+    hand.position.y = -0.4;
     hand.castShadow = true;
     elbow.add(hand);
+    const fingers = box(0.075, 0.06, 0.045, skin, 1);
+    fingers.position.set(0, -0.48, 0.03);
+    elbow.add(fingers);
+    const thumbSide = side === 'L' ? -1 : 1;
+    const thumb = box(0.03, 0.055, 0.03, skin, 1);
+    thumb.position.set(thumbSide * 0.055, -0.44, 0.04);
+    elbow.add(thumb);
     arms[side] = { shoulder: upper.pivot, elbow };
   }
 
   // --- Phone prop (hidden until the use-phone pose) ---
-  const phone = at(box(0.09, 0.16, 0.02, darkM, 1), 0.41, 1.32, 0.22);
+  const phone = at(box(0.09, 0.16, 0.02, darkM, 1), 0.41, 1.45, 0.22);
   phone.visible = false;
   group.add(phone);
 
@@ -523,6 +578,7 @@ export function createPlayer(scene, options = {}) {
   const name = options.name === 'sara' ? 'sara' : 'arslan';
   const def = CHARACTER_DEFS[name];
   const { group, parts } = buildCharacter(def);
+  if (name === 'sara') group.scale.setScalar(0.96); // Sara ~1.91 m vs Arslan ~1.99 m
   scene.add(group);
 
   const state = {
@@ -535,14 +591,15 @@ export function createPlayer(scene, options = {}) {
     moving: false,
     sprinting: false,
     outfitColor: def.jacket,
-    speedS: WALK_SPEED, // SMOOTHNESS: current speed eases toward the target
-                        // speed, so walk <-> run never snaps.
+    speedS: 0, // ON-FOOT FEEL (owner round 2): starts at rest and ramps
+               // up — the old start at WALK_SPEED meant the very first
+               // step was already full speed (no acceleration at all).
   };
 
   function resetPose() {
     const p = parts;
     p.torsoPivot.rotation.set(0, 0, 0);
-    p.torsoPivot.position.y = 0.82;
+    p.torsoPivot.position.y = 0.92;
     p.headPivot.rotation.set(0, 0, 0);
     for (const s of ['L', 'R']) {
       p.legs[s].hip.rotation.set(0, 0, 0);
@@ -582,9 +639,15 @@ export function createPlayer(scene, options = {}) {
 
   function update(dt, input = {}) {
     dt = Math.min(dt || 0, 0.05);
-    const moveX = input.moveX || 0;
-    const moveZ = input.moveZ || 0;
-    const moving = Math.hypot(moveX, moveZ) > 0.01;
+    // ON-FOOT FEEL (owner round 2): the caller builds moveX/moveZ from
+    // camera yaw; a diagonal joystick push can exceed length 1, which
+    // used to make diagonal movement faster than straight movement.
+    // Normalise so speed is the same in every direction.
+    let moveX = input.moveX || 0;
+    let moveZ = input.moveZ || 0;
+    const moveLen = Math.hypot(moveX, moveZ);
+    if (moveLen > 1) { moveX /= moveLen; moveZ /= moveLen; }
+    const moving = moveLen > 0.01;
     const sprint = Boolean(input.run);
     state.moving = moving;
     state.sprinting = sprint && moving;
@@ -607,12 +670,17 @@ export function createPlayer(scene, options = {}) {
     if (input.jump) playAction('jump');
 
     // --- Movement (world-space direction, Test 1 convention) ---
+    // Responsive but not twitchy: speed eases toward its target with a
+    // ~0.2 s time constant (rate 5/s) when starting / changing pace, and
+    // eases back toward 0 faster (rate 6/s) when the stick is released,
+    // so stopping is a short glide, not a dead halt and not a slide.
+    // Turning eases too (rate 12/s ≈ 90° in ~0.35 s) — no snap turns.
     if (moving && state.action !== 'climb' && state.action !== 'swim') {
       // SMOOTHNESS: ease the actual speed toward the target speed, so
       // starting to run (or slowing to a walk) ramps instead of snapping.
       const targetSpeed = state.action === 'crouch' ? WALK_SPEED * 0.45
         : sprint ? RUN_SPEED : WALK_SPEED;
-      state.speedS += (targetSpeed - state.speedS) * (1 - Math.exp(-4 * dt));
+      state.speedS += (targetSpeed - state.speedS) * (1 - Math.exp(-5 * dt));
       const speed = state.speedS;
       group.position.x += moveX * speed * dt;
       group.position.z += moveZ * speed * dt;
@@ -621,6 +689,11 @@ export function createPlayer(scene, options = {}) {
       dyaw = ((dyaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
       state.yaw += dyaw * Math.min(1, dt * 12);
       group.rotation.y = state.yaw;
+    } else if (!moving) {
+      // Stick released: bleed speed off so the next start ramps from
+      // rest instead of resuming at the old speed.
+      state.speedS += (0 - state.speedS) * (1 - Math.exp(-6 * dt));
+      if (state.speedS < 0.01) state.speedS = 0;
     }
 
     // --- Jump physics (Test 1: small hop, lands back on the ground) ---
@@ -659,7 +732,7 @@ export function createPlayer(scene, options = {}) {
         p.arms.R.elbow.rotation.x = -0.25;
         p.torsoPivot.rotation.x = state.action === 'run' ? 0.12 : 0.04;
         // HD: torso bob + head look while walking/running.
-        p.torsoPivot.position.y = 0.82 + Math.abs(c) * 0.02;
+        p.torsoPivot.position.y = 0.92 + Math.abs(c) * 0.02;
         p.headPivot.rotation.y = Math.sin(state.walkPhase * 0.5) * 0.08;
         if (p.ponytail) p.ponytail.rotation.x = s * 0.25;
         break;
@@ -690,7 +763,7 @@ export function createPlayer(scene, options = {}) {
       case 'swim': {
         // Beach water: body near-horizontal, paddle arms, flutter kick.
         p.torsoPivot.rotation.x = -1.15;
-        p.torsoPivot.position.y = 0.58;
+        p.torsoPivot.position.y = 0.66;
         const ph = t * 5;
         p.arms.L.shoulder.rotation.x = -1.2 + Math.sin(ph) * 0.7;
         p.arms.R.shoulder.rotation.x = -1.2 + Math.sin(ph + Math.PI) * 0.7;
@@ -706,7 +779,7 @@ export function createPlayer(scene, options = {}) {
       }
       case 'crouch': {
         // Stealth: low, knees bent, arms tucked.
-        p.torsoPivot.position.y = 0.58;
+        p.torsoPivot.position.y = 0.66;
         p.torsoPivot.rotation.x = 0.35;
         p.legs.L.hip.rotation.x = -1.1;
         p.legs.R.hip.rotation.x = -1.1;
@@ -746,7 +819,7 @@ export function createPlayer(scene, options = {}) {
       }
       case 'cover': {
         // Take cover: crouched behind cover, head down, arms braced.
-        p.torsoPivot.position.y = 0.53;
+        p.torsoPivot.position.y = 0.61;
         p.torsoPivot.rotation.x = 0.45;
         p.headPivot.rotation.x = 0.35;
         p.legs.L.hip.rotation.x = -1.3;

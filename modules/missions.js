@@ -165,7 +165,8 @@ export const STRINGS = {
     gameTitle: 'GRAND CITY CHASE',
     tagline: 'New in the city. One job at a time. Earn the house.',
     loading: 'LOADING...',
-    play: 'PLAY',
+    play: '▶ PLAY OFFLINE',
+    onlineSoon: 'ONLINE — Coming soon',
     continue: 'CONTINUE',
     missions: 'MISSIONS',
     settings: 'SETTINGS',
@@ -182,6 +183,14 @@ export const STRINGS = {
     aimAssist: 'Aim assist',
     autoAccel: 'Auto-accelerate',
     sensitivity: 'Look sensitivity',
+    steerSensitivity: 'Steering sensitivity',
+    cameraDistance: 'Camera distance',
+    vibration: 'Vibration',
+    showFps: 'Show FPS',
+    minimapSize: 'Minimap size',
+    sizeSmall: 'Small',
+    sizeMedium: 'Medium',
+    sizeLarge: 'Large',
     resetProgress: 'Reset progress',
     resetConfirm: 'Delete ALL progress and start over? This cannot be undone.',
     saved: 'Saved \u2713',
@@ -243,7 +252,8 @@ export const STRINGS = {
     gameTitle: 'GRAND CITY CHASE',
     tagline: 'شہر میں نیا۔ ایک وقت میں ایک کام۔ گھر کمائیں۔',
     loading: 'لوڈ ہو رہا ہے...',
-    play: 'کھیلو',
+    play: '▶ آف لائن کھیلو',
+    onlineSoon: 'آن لائن — جلد آ رہا ہے',
     continue: 'جاری رکھیں',
     missions: 'مشن',
     settings: 'سیٹنگز',
@@ -260,6 +270,14 @@ export const STRINGS = {
     aimAssist: 'نشانہ مدد',
     autoAccel: 'خودکار رفتار',
     sensitivity: 'دیکھنے کی حساسیت',
+    steerSensitivity: 'اسٹیئرنگ حساسیت',
+    cameraDistance: 'کیمرہ فاصلہ',
+    vibration: 'وائبریشن',
+    showFps: 'FPS دکھائیں',
+    minimapSize: 'نقشے کا سائز',
+    sizeSmall: 'چھوٹا',
+    sizeMedium: 'درمیانہ',
+    sizeLarge: 'بڑا',
     resetProgress: 'پیشرفت ختم کریں',
     resetConfirm: 'کیا آپ ساری پیشرفت مٹا کر دوبارہ شروع کرنا چاہتے ہیں؟ یہ واپس نہیں ہو سکے گا۔',
     saved: 'محفوظ \u2713',
@@ -675,7 +693,7 @@ export function defaultSave(character) {
     ownedItems: [],
     playerPosition: { x: 0, y: 0, z: -8 },
     language: currentLanguage,
-    settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
+    settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
     health: 100,
     savedAt: new Date().toISOString(),
   };
@@ -710,6 +728,13 @@ function normalizeSave(raw) {
       aimAssist: raw.settings.aimAssist !== false,
       autoAccel: !!raw.settings.autoAccel,
       sensitivity: typeof raw.settings.sensitivity === 'number' ? Math.max(0.5, Math.min(2, raw.settings.sensitivity)) : 1,
+      steerSensitivity: typeof raw.settings.steerSensitivity === 'number' ? Math.max(0.5, Math.min(2, raw.settings.steerSensitivity)) : 1,
+      cameraDistance: typeof raw.settings.cameraDistance === 'number' ? Math.max(0.7, Math.min(1.4, raw.settings.cameraDistance)) : 1,
+      vibration: raw.settings.vibration !== false,
+      musicOn: raw.settings.musicOn !== false,
+      sfxOn: raw.settings.sfxOn !== false,
+      showFps: raw.settings.showFps !== false,
+      minimapSize: ['small', 'medium', 'large'].includes(raw.settings.minimapSize) ? raw.settings.minimapSize : 'medium',
     } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
     savedAt: raw.savedAt || new Date().toISOString(),
@@ -972,6 +997,13 @@ export function createMainMenu(container, callbacks) {
       aimAssist: st.aimAssist !== false,
       autoAccel: !!st.autoAccel,
       sensitivity: typeof st.sensitivity === 'number' ? st.sensitivity : 1,
+      steerSensitivity: typeof st.steerSensitivity === 'number' ? st.steerSensitivity : 1,
+      cameraDistance: typeof st.cameraDistance === 'number' ? st.cameraDistance : 1,
+      vibration: st.vibration !== false,
+      musicOn: st.musicOn !== false,
+      sfxOn: st.sfxOn !== false,
+      showFps: st.showFps !== false,
+      minimapSize: ['small', 'medium', 'large'].includes(st.minimapSize) ? st.minimapSize : 'medium',
     };
   }
   function pushSettings(patch) {
@@ -1035,6 +1067,12 @@ export function createMainMenu(container, callbacks) {
         '</div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('music') + '</span><input type="range" min="0" max="100" value="' + st.musicVol + '" data-slider="musicVol" class="gcc-slider" aria-label="' + t('music') + '"></div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('effects') + '</span><input type="range" min="0" max="100" value="' + st.sfxVol + '" data-slider="sfxVol" class="gcc-slider" aria-label="' + t('effects') + '"></div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + onOff(st.musicOn) + '" data-set="musicOn" data-val="true">' + t('music') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.musicOn) + '" data-set="musicOn" data-val="false">' + t('music') + ': ' + t('off') + '</button>' +
+        '<button class="gcc-btn small' + onOff(st.sfxOn) + '" data-set="sfxOn" data-val="true">' + t('effects') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.sfxOn) + '" data-set="sfxOn" data-val="false">' + t('effects') + ': ' + t('off') + '</button>' +
+        '</div>' +
         '<div class="gcc-h">' + t('controls') + '</div>' +
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + onOff(st.aimAssist) + '" data-set="aimAssist" data-val="true">' + t('aimAssist') + ': ' + t('on') + '</button>' +
@@ -1045,6 +1083,20 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn small' + onOff(!st.autoAccel) + '" data-set="autoAccel" data-val="false">' + t('autoAccel') + ': ' + t('off') + '</button>' +
         '</div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('sensitivity') + '</span><input type="range" min="0.5" max="2" step="0.1" value="' + st.sensitivity + '" data-slider="sensitivity" class="gcc-slider" aria-label="' + t('sensitivity') + '"></div>' +
+        '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('steerSensitivity') + '</span><input type="range" min="0.5" max="2" step="0.1" value="' + st.steerSensitivity + '" data-slider="steerSensitivity" class="gcc-slider" aria-label="' + t('steerSensitivity') + '"></div>' +
+        '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('cameraDistance') + '</span><input type="range" min="0.7" max="1.4" step="0.1" value="' + st.cameraDistance + '" data-slider="cameraDistance" class="gcc-slider" aria-label="' + t('cameraDistance') + '"></div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + onOff(st.vibration) + '" data-set="vibration" data-val="true">' + t('vibration') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.vibration) + '" data-set="vibration" data-val="false">' + t('vibration') + ': ' + t('off') + '</button>' +
+        '<button class="gcc-btn small' + onOff(st.showFps) + '" data-set="showFps" data-val="true">' + t('showFps') + ': ' + t('on') + '</button>' +
+        '<button class="gcc-btn small' + onOff(!st.showFps) + '" data-set="showFps" data-val="false">' + t('showFps') + ': ' + t('off') + '</button>' +
+        '</div>' +
+        '<div class="gcc-h">' + t('minimapSize') + '</div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn small' + (st.minimapSize === 'small' ? ' on' : '') + '" data-setval="minimapSize" data-val="small">' + t('sizeSmall') + '</button>' +
+        '<button class="gcc-btn small' + (st.minimapSize === 'medium' ? ' on' : '') + '" data-setval="minimapSize" data-val="medium">' + t('sizeMedium') + '</button>' +
+        '<button class="gcc-btn small' + (st.minimapSize === 'large' ? ' on' : '') + '" data-setval="minimapSize" data-val="large">' + t('sizeLarge') + '</button>' +
+        '</div>' +
         '<button class="gcc-btn" data-act="reset" style="margin-top:16px;border-color:rgba(255,90,90,.6);color:#ff9a9a">' + t('resetProgress') + '</button>' +
         '<button class="gcc-btn" data-act="back" style="margin-top:18px">' + t('back') + '</button></div>';
     } else {
@@ -1054,6 +1106,7 @@ export function createMainMenu(container, callbacks) {
         '<div class="gcc-tag">' + t('tagline') + '</div>' +
         '<div class="gcc-panel" style="margin-top:22px">' +
         '<button class="gcc-btn gold" data-act="play">' + t('play') + '</button>' +
+        '<button class="gcc-btn" disabled style="opacity:.45">' + t('onlineSoon') + '</button>' +
         '<button class="gcc-btn" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/5' : '') + '</button>' +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
@@ -1111,6 +1164,13 @@ export function createMainMenu(container, callbacks) {
         const key = btn.getAttribute('data-set');
         const val = btn.getAttribute('data-val') === 'true';
         pushSettings({ [key]: val });
+        render('settings');
+      });
+    });
+    el.querySelectorAll('[data-setval]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.getAttribute('data-setval');
+        pushSettings({ [key]: btn.getAttribute('data-val') });
         render('settings');
       });
     });

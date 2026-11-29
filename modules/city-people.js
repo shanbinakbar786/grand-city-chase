@@ -19,11 +19,14 @@
 //     stretches, which are the same sidewalks extended to the edges).
 //    2 chatting pairs — downtown (-20, 40) and bazaar (-135, -20).
 //    1 sitting — downtown bench (-9, 30), facing the road.
-// Look (unchanged from world.js): sphere heads with painted faces via
-// ctx.tex.npcFaceTexture (male / female / elder), hair variants
-// (short / cap / long / bun), open-jacket variants, varied trousers and
-// shirts, blob contact shadows via ctx.makeBlobShadow. NPCs stay as
-// separate animated meshes/groups — NOTHING here goes in a merge bucket.
+// Look (round 2 — owner: "must look like REAL humans, not clones"):
+// sphere heads with painted faces via a LOCAL 6-variant painter
+// (paintNpcFace: male / beard / moustache / female / elder + per-face
+// jitter in eye size, brow angle, blush, freckles), 5 skin tones,
+// 5 hair colours, 8 hair styles, 6 jacket / 5 trouser / 10 shirt
+// colours, heights 0.93..1.07, shoes, blob contact shadows via
+// ctx.makeBlobShadow. NPCs stay as separate animated meshes/groups —
+// NOTHING here goes in a merge bucket.
 //
 // SEPARATION (the big fix) — two parts, both cheap and local:
 //   (a) LANES: every walker gets a lateral lane offset off its path
@@ -45,6 +48,12 @@
 //           sidesteps to a parallel line (`fixed` shifted ±0.8 m) and
 //           the shift is held until the pair is > 1.2 m apart, so the
 //           two can pass each other instead of deadlocking nose to nose.
+//           The side is picked by clearance (fewest walkers already
+//           near that line) — a blind step could land 0.2 m from a
+//           walker on the neighbouring lane.
+//         - crossing / neighbouring-lane pairs (different axis, or a
+//           different line) inside 0.6 m: the slower walker yields
+//           (pauses) until the other has passed.
 //         - player within 1.2 m of a walker (see setPlayerPosition):
 //           that walker pauses and sidesteps 0.5 m away from the
 //           player, and walks on once the player is > 1.6 m away.
@@ -106,14 +115,14 @@ const WALKER_PATHS = [
   // One each: bazaar street, beach boardwalk, mall forecourt, village path.
   ['z', -125, -28, 28],   // bazaar street
   ['x', 112, -50, 50],    // beach boardwalk
-  ['x', 10, 100, 160],    // mall forecourt
+  ['x', 10, 100, 122],    // mall forecourt, WEST of the mall link road
   ['z', -24, -178, -112], // village path
   // 11 more walkers so the streets feel full (23 walking total).
   ['z', -6.5, -150, 150], ['z', 6.5, -150, 150],
   ['x', -6.5, -150, 150], ['x', 6.5, -150, 150],
   ['z', -140, -28, 28], ['z', -110, -28, 28], // bazaar
   ['x', 118, -50, 50], ['x', 106, -50, 50],   // beach
-  ['x', 18, 100, 160],                          // mall
+  ['x', 18, 138, 160],                          // mall forecourt, EAST of the link road
   ['z', 24, -178, -112], ['z', -40, -178, -112], // village
   // DENSITY (§9, owner playtest 29 Nov 2026): 17 more walkers so the
   // streets are full wherever the player goes — the outer stretches of
@@ -130,10 +139,12 @@ const WALKER_PATHS = [
   ['x', -6.5, -190, -100], ['x', 6.5, 100, 190],
   ['x', -6.5, 100, 190], ['x', 6.5, -190, -100],
   // Second walkers: bazaar street (2), beach boardwalk (2),
-  // mall forecourt (2), village paths (3).
+  // mall forecourt (2), village paths (3). Forecourt walkers stay on
+  // their side of the mall link road (x=130) — the old 100..160 range
+  // walked straight ACROSS the link road, which is a road, not a path.
   ['z', -125, -28, 28], ['z', -140, -28, 28], // bazaar
   ['x', 112, -50, 50], ['x', 106, -50, 50],   // beach
-  ['x', 10, 100, 160], ['x', 18, 100, 160],   // mall
+  ['x', 10, 138, 160], ['x', 18, 100, 122],   // mall forecourt (split by the link road)
   ['z', -24, -178, -112], ['z', 24, -178, -112], ['z', -40, -178, -112], // village
 ];
 
@@ -152,22 +163,141 @@ function walkerXZ(n) {
   return n.axis === 'z' ? { x: n.fixed, z: n.pos } : { x: n.pos, z: n.fixed };
 }
 
+// ------------------------------------------------------------------
+// NPC face painter (local to this file — city-shared.js only offers 3
+// face variants and is the coordinator's file, not ours to touch).
+// Six variants so 45 NPCs do not read as clones: 'male', 'beard'
+// (full beard), 'moustache', 'female', 'elder' (grey + glasses some
+// of the time), plus per-face jitter — eye size, brow angle, blush,
+// freckles, lip colour — so even two 'male' faces are not identical.
+// 128x128, painted on the front of the NPC head, same mapping as the
+// shared npcFaceTexture.
+// ------------------------------------------------------------------
+function paintNpcFace(THREE, variant, skinHex) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  const skin = '#' + skinHex.toString(16).padStart(6, '0');
+  const female = variant === 'female';
+  const elder = variant === 'elder';
+  const beard = variant === 'beard';
+  const moustache = variant === 'moustache' || elder;
+  const hairCol = elder ? '#dddddd' : '#1a1a1a';
+  const eyeR = 7.5 + Math.random() * 2;      // eye-size jitter
+  const browTilt = (Math.random() - 0.5) * 4; // brow-angle jitter
+  g.fillStyle = skin;
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = 'rgba(0,0,0,0.15)';
+  g.beginPath(); g.ellipse(64, 118, 16, 6, 0, 0, Math.PI * 2); g.fill();
+  // Hair fringe + side strands (female).
+  g.fillStyle = hairCol;
+  g.fillRect(0, 0, 128, female ? 20 : 14);
+  if (female) { g.fillRect(0, 0, 8, 60); g.fillRect(120, 0, 8, 60); }
+  // Freckles (about a third of NPCs).
+  if (Math.random() < 0.3) {
+    g.fillStyle = 'rgba(120,60,20,0.35)';
+    for (let i = 0; i < 10; i++) {
+      g.fillRect(38 + Math.random() * 16, 78 + Math.random() * 8, 1.6, 1.6);
+      g.fillRect(74 + Math.random() * 16, 78 + Math.random() * 8, 1.6, 1.6);
+    }
+  }
+  // Blush (female, some males faintly).
+  g.fillStyle = female ? 'rgba(255,120,150,0.4)' : 'rgba(255,120,120,0.10)';
+  g.beginPath(); g.ellipse(30, 88, 11, 7, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.ellipse(98, 88, 11, 7, 0, 0, Math.PI * 2); g.fill();
+  // Eyes — white, brown iris, pupil, glint; brows with jittered angle.
+  for (const s of [-1, 1]) {
+    const ex = 64 + s * 23, ey = 54;
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.ellipse(ex, ey, eyeR + 1, eyeR - 1, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#5a3a1a';
+    g.beginPath(); g.arc(ex, ey, eyeR * 0.55, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2a1a12';
+    g.beginPath(); g.arc(ex, ey, eyeR * 0.4, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff';
+    g.beginPath(); g.arc(ex - 1.5, ey - 1.5, 1.2, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#1a1a1a';
+    g.lineWidth = female ? 2.5 : 3;
+    g.beginPath();
+    g.moveTo(ex - 9, ey - 12 + browTilt);
+    g.quadraticCurveTo(ex, ey - 16, ex + 9, ey - 11 - browTilt);
+    g.stroke();
+    if (female) { // lashes
+      g.lineWidth = 1.8;
+      for (let i = -1; i <= 1; i++) {
+        g.beginPath();
+        g.moveTo(ex + i * 5, ey - 7);
+        g.lineTo(ex + i * 6.5, ey - 12);
+        g.stroke();
+      }
+    }
+  }
+  // Glasses (about half of elders).
+  if (elder && Math.random() < 0.5) {
+    g.strokeStyle = '#222222'; g.lineWidth = 2.5;
+    for (const s of [-1, 1]) {
+      g.beginPath(); g.arc(64 + s * 23, 54, 11, 0, Math.PI * 2); g.stroke();
+    }
+    g.beginPath(); g.moveTo(52, 54); g.lineTo(76, 54); g.stroke();
+  }
+  // Wrinkles (elder): two forehead lines.
+  if (elder) {
+    g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(44, 26); g.lineTo(84, 26); g.stroke();
+    g.beginPath(); g.moveTo(46, 32); g.lineTo(82, 32); g.stroke();
+  }
+  // Nose.
+  g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(64, 62); g.lineTo(62, 75); g.stroke();
+  // Beard: dark shape around the jaw and mouth (not over the lips).
+  if (beard) {
+    g.fillStyle = 'rgba(26,26,26,0.85)';
+    g.beginPath(); g.ellipse(64, 104, 22, 14, 0, 0, Math.PI); g.fill();
+    g.fillRect(42, 92, 44, 6);
+  }
+  // Moustache.
+  if (moustache) {
+    g.fillStyle = elder ? '#dddddd' : '#1a1a1a';
+    g.beginPath(); g.ellipse(64, 92, 13, 4, 0, 0, Math.PI * 2); g.fill();
+  }
+  // Mouth.
+  if (female) {
+    g.fillStyle = '#e85f8a';
+    g.beginPath(); g.ellipse(64, 101, 10, 5, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#c23a68';
+    g.beginPath(); g.ellipse(64, 101, 8, 2, 0, 0, Math.PI * 2); g.fill();
+  } else {
+    g.strokeStyle = '#7a2a20';
+    g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(56, 100); g.quadraticCurveTo(64, 103, 72, 100); g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export function buildPeople(ctx) {
   const THREE = ctx.THREE;
   const { rand, pick, boxGeo, group } = ctx;
-  const npcFaceTexture = ctx.tex.npcFaceTexture;
   const makeBlobShadow = ctx.makeBlobShadow;
 
-  // --- Shared materials + geometries (one set for all 28 NPCs) ---
-  const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b];
+  // --- Shared materials + geometries (one set for all 45 NPCs) ---
+  // VARIETY (owner round 2): 5 skin tones, 5 hair colours, 6 jacket
+  // colours, 5 trouser colours, 10 shirt colours, 6 face variants,
+  // 8 hair styles and per-NPC heights — so the crowd does not read as
+  // clones. Only the face material stays per-NPC (its texture is painted
+  // per NPC); everything else is shared.
+  const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b, 0xe8b48a, 0x6b4226];
   const npcSkinMats = npcSkinColors.map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-  const npcPantsMats = [0x2c3e50, 0x3a2c22, 0x1a2a3a].map(
+  const npcPantsMats = [0x2c3e50, 0x3a2c22, 0x1a2a3a, 0x4a4a55, 0x2a1f1a].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
-  const npcJacketMats = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a].map(
+  const npcJacketMats = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a, 0x5a3a1a, 0x24382e].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
-  const npcHairMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+  const npcHairMats = [0x1a1a1a, 0x1a1a1a, 0x3a2418, 0x5a3a22, 0xc9a227].map(
+    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
   const npcHairGreyMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.9 });
+  const npcShoeMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.7 });
   const npcShirtMats = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6,
     0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
@@ -179,10 +309,10 @@ export function buildPeople(ctx) {
 
   const npcs = [];
 
-  // --- One NPC, exactly as world.js built them ---
+  // --- One NPC, exactly as world.js built them (plus variety + shoes) ---
   function makeNPC(shirtMat) {
     const npc = new THREE.Group();
-    const variant = pick(['male', 'male', 'female', 'elder']);
+    const variant = pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
     const skinIdx = Math.floor(Math.random() * npcSkinColors.length);
     const skinMat = npcSkinMats[skinIdx];
     const pantsMat = pick(npcPantsMats);
@@ -190,7 +320,7 @@ export function buildPeople(ctx) {
     torso.scale.set(0.5, 0.62, 0.28); torso.position.y = 1.06; torso.castShadow = true;
     npc.add(torso);
     // Open-jacket variant: two front panels over the shirt.
-    if (Math.random() < 0.4) {
+    if (Math.random() < 0.5) {
       const jm = pick(npcJacketMats);
       for (const s of [-1, 1]) {
         const panel = new THREE.Mesh(boxGeo, jm);
@@ -205,18 +335,25 @@ export function buildPeople(ctx) {
     npc.add(head);
     // Per-NPC face material: each face texture is painted per NPC, so the
     // material cannot be shared — everything else on the NPC is shared.
+    // Six local variants (see paintNpcFace) instead of the shared three,
+    // so the crowd does not read as clones.
     const faceMat = new THREE.MeshStandardMaterial({
-      map: npcFaceTexture(variant, npcSkinColors[skinIdx]), roughness: 0.8,
+      map: paintNpcFace(THREE, variant, npcSkinColors[skinIdx]), roughness: 0.8,
     });
     const face = new THREE.Mesh(npcFaceGeo, faceMat);
     face.scale.y = 1.1; face.position.y = 1.55;
     npc.add(face);
-    // Hair variants: short cap / cap with brim / long / bun.
-    const hairStyle = pick(['short', 'short', 'cap', 'long', 'bun']);
-    const hairMat = variant === 'elder' ? npcHairGreyMat : npcHairMat;
-    const cap = new THREE.Mesh(npcHairCapGeo, hairMat);
-    cap.scale.y = 1.1; cap.position.y = 1.55;
-    npc.add(cap);
+    // Hair variants: short cap / cap with brim / long / bun / side-part
+    // sweep / curly bumps / bald (male/elder only — a bald female falls
+    // back to a bun).
+    let hairStyle = pick(['short', 'short', 'cap', 'long', 'bun', 'sidepart', 'curly', 'bald']);
+    if (hairStyle === 'bald' && variant === 'female') hairStyle = 'bun';
+    const hairMat = variant === 'elder' ? npcHairGreyMat : pick(npcHairMats);
+    if (hairStyle !== 'bald') {
+      const cap = new THREE.Mesh(npcHairCapGeo, hairMat);
+      cap.scale.y = 1.1; cap.position.y = 1.55;
+      npc.add(cap);
+    }
     if (hairStyle === 'cap') {
       const brim = new THREE.Mesh(boxGeo, hairMat);
       brim.scale.set(0.3, 0.04, 0.18); brim.position.set(0, 1.68, 0.14);
@@ -229,6 +366,23 @@ export function buildPeople(ctx) {
       const bun = new THREE.Mesh(npcBunGeo, hairMat);
       bun.position.set(0, 1.74, -0.1);
       npc.add(bun);
+    } else if (hairStyle === 'sidepart') {
+      const sweep = new THREE.Mesh(boxGeo, hairMat);
+      sweep.scale.set(0.2, 0.05, 0.16); sweep.position.set(0.06, 1.7, 0.06);
+      npc.add(sweep);
+    } else if (hairStyle === 'curly') {
+      for (const s of [-1, 1]) {
+        const curl = new THREE.Mesh(boxGeo, hairMat);
+        curl.scale.set(0.12, 0.08, 0.12); curl.position.set(s * 0.07, 1.72, 0.02);
+        npc.add(curl);
+      }
+    } else if (hairStyle === 'bald') {
+      // Side hair only, above the ears.
+      for (const s of [-1, 1]) {
+        const side = new THREE.Mesh(boxGeo, hairMat);
+        side.scale.set(0.04, 0.1, 0.12); side.position.set(s * 0.14, 1.56, 0);
+        npc.add(side);
+      }
     }
     function limb(w, h, d, mat, px, py) {
       const pivot = new THREE.Group();
@@ -241,11 +395,24 @@ export function buildPeople(ctx) {
     }
     const legL = limb(0.18, 0.75, 0.2, pantsMat, -0.13, 0.75);
     const legR = limb(0.18, 0.75, 0.2, pantsMat, 0.13, 0.75);
+    // Shoes — the old NPCs' legs ended in bare trouser bottoms.
+    for (const leg of [legL, legR]) {
+      const shoe = new THREE.Mesh(boxGeo, npcShoeMat);
+      shoe.scale.set(0.17, 0.08, 0.3);
+      shoe.position.set(0, -0.72, 0.04);
+      shoe.castShadow = true;
+      leg.add(shoe);
+    }
     const armL = limb(0.13, 0.58, 0.15, shirtMat, -0.32, 1.32);
     const armR = limb(0.13, 0.58, 0.15, shirtMat, 0.32, 1.32);
     // Blob contact shadow grounds the NPC even off the shadow map.
     npc.add(makeBlobShadow(0.45, 0.45, 0.9));
-    return { group: npc, legL, legR, armL, armR, head, phase: rand(0, Math.PI * 2) };
+    // Heights: real crowds are not all the same height — 0.93..1.07 in
+    // height (≈1.63..1.87 m on the 1.75 m base), shoulders 0.96..1.04.
+    const heightScale = rand(0.93, 1.07);
+    npc.scale.set(rand(0.96, 1.04), heightScale, rand(0.96, 1.04));
+    return { group: npc, legL, legR, armL, armR, head, phase: rand(0, Math.PI * 2),
+             variant, hairStyle, skinHex: npcSkinColors[skinIdx], heightScale };
   }
 
   // Lane counters, one per path line, so walkers sharing a path centre get
@@ -414,10 +581,23 @@ export function buildPeople(ctx) {
         if (aTowardB && bTowardA) {
           // Head-on: one of them steps aside (the one not already
           // shifted, else the first) and both keep walking past.
+          // CLEARANCE-AWARE (owner round 2): the old blind ±0.8 m step
+          // could land 0.2 m from a third walker on the neighbouring
+          // lane — that was the sub-0.5 m pair the 60 s sim caught.
+          // Now each side is scored by how many other walkers are
+          // already near that line, and the clearer side wins.
           const stepper = !a._shiftPeer ? a : (!b._shiftPeer ? b : a);
           const other = stepper === a ? b : a;
           if (!stepper._shiftPeer || stepper._shiftPeer === 'player') {
-            const side = stepper.lane >= 0 ? -PASS_SHIFT : PASS_SHIFT;
+            const blockers = (candFixed) => walkers.filter((o) =>
+              o !== stepper && o !== other
+              && Math.abs(o.fixed - candFixed) < 0.45
+              && Math.abs(o.pos - stepper.pos) < 1.5).length;
+            const minusSide = blockers(stepper._baseFixed - PASS_SHIFT);
+            const plusSide = blockers(stepper._baseFixed + PASS_SHIFT);
+            const side = minusSide !== plusSide
+              ? (minusSide < plusSide ? -PASS_SHIFT : PASS_SHIFT)
+              : (stepper.lane >= 0 ? -PASS_SHIFT : PASS_SHIFT);
             stepper._shift = side;
             stepper._shiftPeer = other;
             stepper.fixed = stepper._baseFixed + side;
@@ -428,6 +608,63 @@ export function buildPeople(ctx) {
           paused.add(b); // b is trailing a
         }
         // Moving apart: no pause — the gap is already reopening.
+      }
+    }
+
+    // Walker-vs-walker, GENERAL pass (owner round 2): the same-line pass
+    // above only covers walkers sharing a line. Two walkers on crossing
+    // paths (a corner, a junction, the boardwalk meeting the avenue) or
+    // on neighbouring lanes can still brush shoulders.
+    //   (a) Same axis, different line (parallel lanes): if the pair is
+    //       inside MIN_GAP, the slower one yields (pauses) until the
+    //       other has passed — a brief yield, never a deadlock, because
+    //       the other keeps walking and the gap reopens within a second.
+    //   (b) Crossing paths (different axes): an INTERSECTION YIELD.
+    //       The old blind rule (pause the slower one inside 0.6 m) did
+    //       not help here — the faster walker kept walking INTO the
+    //       paused one at the crossing point (the 60 s sim caught one
+    //       pair at 0.16 m). Now, when both walkers are heading for
+    //       their crossing point and both are within 2.5 m of it, the
+    //       one who would arrive LATER waits — but only if it is still
+    //       >= 0.6 m from the point; a walker already closer than that
+    //       is committed and clears the point first. The same yield
+    //       applies when one walker has just crossed and the other is
+    //       still approaching.
+    for (let i = 0; i < walkers.length; i++) {
+      for (let j = i + 1; j < walkers.length; j++) {
+        const a = walkers[i];
+        const b = walkers[j];
+        if (paused.has(a) || paused.has(b)) continue;
+        const pa = walkerXZ(a);
+        const pb = walkerXZ(b);
+        if (a.axis === b.axis) {
+          if (Math.abs(a.fixed - b.fixed) <= 0.01) continue; // same line: handled above
+          if (Math.hypot(pa.x - pb.x, pa.z - pb.z) >= MIN_GAP) continue;
+          paused.add(a._baseSpeed <= b._baseSpeed ? a : b);
+          continue;
+        }
+        // Crossing paths: the crossing point is (a.fixed, b.fixed) —
+        // a walks along its axis at its fixed line, b at its own, so
+        // the point's coordinate along a's axis is b.fixed, and along
+        // b's axis it is a.fixed.
+        const cAlongA = b.fixed;
+        const cAlongB = a.fixed;
+        const dA = cAlongA - a.pos; // signed distance to the point, along a's axis
+        const dB = cAlongB - b.pos;
+        const apprA = dA * a.dir > 0; // a is still heading for the point
+        const apprB = dB * b.dir > 0;
+        const adA = Math.abs(dA), adB = Math.abs(dB);
+        if (apprA && apprB && adA < 2.5 && adB < 2.5) {
+          const tA = adA / Math.max(a._baseSpeed, 0.1);
+          const tB = adB / Math.max(b._baseSpeed, 0.1);
+          const later = tA > tB ? a : b;
+          const laterD = later === a ? adA : adB;
+          if (laterD >= MIN_GAP) paused.add(later);
+        } else if (!apprA && adA < 0.8 && apprB && adB < 2.5 && adB >= MIN_GAP) {
+          paused.add(b); // a just crossed; b waits for it to clear
+        } else if (!apprB && adB < 0.8 && apprA && adA < 2.5 && adA >= MIN_GAP) {
+          paused.add(a);
+        }
       }
     }
 

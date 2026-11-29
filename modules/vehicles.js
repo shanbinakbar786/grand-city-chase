@@ -6,6 +6,7 @@
 //   import {
 //     createVehicle, CAR_SHOP, createGarage,
 //     enterVehicle, exitVehicle, repairVehicle, repaintVehicle,
+//     applySteerCurve,
 //   } from './modules/vehicles.js';
 //
 //   createVehicle(scene, { model, color, bounds })
@@ -26,6 +27,12 @@
 //           update(dt, input) // input: { accel, brake, steer, handbrake }
 //                             //   accel/brake: 0..1 or boolean; steer: -1 (left)…1 (right)
 //                             //   handbrake: boolean — hold to drift (rear slides)
+//                             //   steerCurved: true if `steer` was already passed
+//                             //     through applySteerCurve() (index.html does
+//                             //     this); otherwise update() curves it itself.
+//           applySteerCurve(rawSteer, speedMs, topSpeedMs) — exported
+//                             //   steering curve (dead-zone + graded square +
+//                             //     high-speed damping); see the Steering section.
 //           setPosition(x, z, rotY),
 //           getPosition(),    // → { x, z, rotY }
 //           stop(),           // dead stop in place (collision hit): speed/slide/inputs → 0
@@ -239,14 +246,16 @@ function buildBikeRider(lean) {
   // rider HAS a face; it is set by applyCharacter() below, recoloured
   // on every enterVehicle(). Head tilts slightly forward with the
   // leaning torso, so the rider looks down the road, not at the sky.
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), skinMat);
+  // ROUND 2 (coordinator fix, Worker E's patch): rider head was r 0.13
+  // vs the new player head r 0.12 — resize to exactly match the player.
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skinMat);
   head.scale.y = 1.15;
   head.position.set(0, 1.5, -0.14);
   head.rotation.x = 0.12;
   head.castShadow = true;
   rider.add(head);
   const facePlate = new THREE.Mesh(
-    new THREE.SphereGeometry(0.137, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.127, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
     faceMat);
   facePlate.scale.y = 1.15;
   facePlate.position.set(0, 1.5, -0.14);
@@ -254,7 +263,7 @@ function buildBikeRider(lean) {
   rider.add(facePlate);
   rider.userData.facePlate = facePlate; // harness: face mesh must carry a map
   const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.14, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairMat);
+    new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairMat);
   hairCap.scale.y = 1.15;
   hairCap.position.set(0, 1.5, -0.14);
   hairCap.rotation.x = 0.12;
@@ -263,7 +272,7 @@ function buildBikeRider(lean) {
   // reads as a ball from the side.
   for (const s of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), skinMat);
-    ear.position.set(s * 0.13, 1.5, -0.14);
+    ear.position.set(s * 0.12, 1.5, -0.14);
     rider.add(ear);
   }
   // Sara's ponytail (hidden for Arslan).
@@ -324,6 +333,69 @@ function buildBikeRider(lean) {
   return rider;
 }
 
+/* ================= Steering curve (round-2 owner fix, 29 Nov 2026) =====
+   Owner problem 4: the bike steered too HEAVY / sensitive — a slight
+   press sent it the wrong way. The old update() eased raw steer at rate 7
+   with no dead-zone and no curve, and the turn rate grew with speed, so
+   full steer at 120 km/h turned at ~124 deg/s (a swerve). The fix:
+     (a) dead-zone — |steer| < 0.08 is ignored;
+     (b) graded response — sign-preserving square curve, so small inputs
+         turn gently and full inputs turn fully;
+     (c) speed-sensitive damping — above ~60 km/h the curved input is
+         damped (down to x0.35 at the top end);
+     (d) slower steer easing at high speed (rate 7 -> ~4);
+     (e) low-speed floor — see update(): the old (speed/top) factor made
+         full steer at 20 km/h only ~21 deg/s (a 15 m turning circle);
+         the factor is floored at 0.25 so parking-lot turns still work;
+     (f) a hard cap on turn rate that FALLS with speed (see
+         maxTurnRateRad) — the bike can never swerve at speed.
+   applySteerCurve() is exported for index.html: the coordinator calls it
+   ONCE on the joystick/keyboard input and passes the result with
+   steerCurved: true, OR passes raw steer and update() curves it here.
+   Curving twice would square the square and kill the steering, so
+   update() checks the flag. Either path uses this same curve, so
+   keyboard and touch behave identically. */
+
+export const STEER_DEAD_ZONE = 0.08;
+export const STEER_HIGH_SPEED_KMH = 60;
+
+/**
+ * Grade a raw steering input (-1..1) for the current speed.
+ * @param {number} rawSteer — raw joystick/keyboard steer, -1 (left)..1 (right)
+ * @param {number} speedMs — current speed in m/s (use vehicle.speed)
+ * @param {number} topSpeedMs — top speed in m/s (vehicle.stats.topSpeed / 3.6)
+ * @returns {number} curved steer in -1..1
+ */
+export function applySteerCurve(rawSteer, speedMs, topSpeedMs) {
+  const s = THREE.MathUtils.clamp(rawSteer || 0, -1, 1);
+  if (Math.abs(s) < STEER_DEAD_ZONE) return 0; // (a) dead-zone
+  // (b) graded: remap past the dead-zone, then square (sign-preserving).
+  const t = (Math.abs(s) - STEER_DEAD_ZONE) / (1 - STEER_DEAD_ZONE);
+  let curved = Math.sign(s) * t * t;
+  // (c) speed-sensitive damping above ~60 km/h: x0.70 at 120 km/h,
+  // x0.45 at 170 km/h, floored at x0.35.
+  const kmh = Math.abs(speedMs || 0) * 3.6;
+  if (kmh > STEER_HIGH_SPEED_KMH) {
+    const damp = Math.max(0.35, 1 - 0.55 * ((kmh - STEER_HIGH_SPEED_KMH) / 110));
+    curved *= damp;
+  }
+  return curved;
+}
+
+// (f) Max turn rate (rad/s) by speed — falls as speed rises, so a hard
+// push at 120+ km/h can never swerve the bike. Linear between anchors.
+function maxTurnRateRad(speedKmh) {
+  const pts = [[0, 1.20], [20, 1.10], [60, 0.90], [120, 0.45], [170, 0.35]];
+  if (speedKmh <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (speedKmh <= pts[i][0]) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      return y0 + (y1 - y0) * ((speedKmh - x0) / (x1 - x0));
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
 /* ================= Low-poly car builder =================
    Proportions follow the Test 1 red sports car exactly:
    body 1.9 × 0.55 × 4.4, cabin on top, wheels r=0.36 at x ±0.85, z ±1.45.
@@ -334,6 +406,8 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   const frontPivots = [];
   const wheels = [];
   let wheelRadius = 0.36;
+  // Round-2 detail: silver hub discs + dark side mirrors / door lines.
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
 
   function addBox(w, h, d, mat, x, y, z, castShadow = true, rx = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -342,6 +416,16 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     m.castShadow = castShadow;
     group.add(m);
     return m;
+  }
+
+  // Side mirrors (both sides, at the cabin front) + a thin door shut-line
+  // down each side — the two details that make a car read as a car from
+  // the side instead of a plain box. mirrorX/doorX are the side offsets.
+  function addMirrorsDoorLines(mirrorX, mirrorY, mirrorZ, doorX, doorY, doorZ, doorLen) {
+    for (const s of [-1, 1]) {
+      addBox(0.1, 0.14, 0.2, darkMat, s * mirrorX, mirrorY, mirrorZ, false);
+      addBox(0.03, 0.06, doorLen, darkMat, s * doorX, doorY, doorZ, false);
+    }
   }
 
   // HD: wheel-arch bulge — an open half-cylinder shell arching over the
@@ -374,6 +458,12 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     tyre.rotation.z = Math.PI / 2; // cylinder axis → across the car (Test 1 style)
     tyre.castShadow = true;
     pivot.add(tyre);
+    // Hub disc — open-ended silver cylinder, a CHILD of the tyre so it
+    // spins with the wheel; 0.32 long so both faces show past the tyre.
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.32, 8, 1, true), rimMat,
+    );
+    tyre.add(hub);
     group.add(pivot);
     wheels.push(tyre);
     if (front) frontPivots.push(pivot);
@@ -413,6 +503,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.9, -1.6, wheelRadius, false);
     addWheel(0.9, -1.6, wheelRadius, false);
     addLights(2.52, -2.52, 0.6);
+    addMirrorsDoorLines(1.06, 0.95, 1.7, 1.01, 0.6, 1.7, 1.0); // cab mirrors + door line
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.5) };
   }
 
@@ -428,6 +519,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
     addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
@@ -442,6 +534,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
     addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
@@ -458,6 +551,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(0.85, -1.45, 0.36, false);
     addLights(2.17, -2.17, 0.5);
     addHoodAndShield(0.66, 1.75, 1.0, 0.6);
+    addMirrorsDoorLines(1.0, 0.9, 0.6, 0.96, 0.5, -0.35, 1.7);
     addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
     addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
@@ -510,15 +604,22 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     fender.castShadow = true;
     lean.add(fender);
     bikeBox(0.14, 0.14, 1.6, bodyMat, 0, 0.62, 0);          // frame
-    bikeBox(0.4, 0.26, 0.6, bodyMat, 0, 0.78, 0.15);        // fuel tank (bigger)
+    bikeBox(0.46, 0.3, 0.68, bodyMat, 0, 0.78, 0.15);       // fuel tank (bigger)
     // Rounded tank cap — a cylinder lying along the tank top.
-    const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.5, 10), bodyMat);
+    const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.55, 10), bodyMat);
     tankCap.rotation.x = Math.PI / 2;
-    tankCap.position.set(0, 0.9, 0.15);
+    tankCap.position.set(0, 0.92, 0.15);
     tankCap.castShadow = true;
     lean.add(tankCap);
-    bikeBox(0.32, 0.09, 0.75, darkMat, 0, 0.82, -0.5);      // seat (longer)
+    bikeBox(0.34, 0.09, 0.9, darkMat, 0, 0.82, -0.55);      // seat (longer)
     bikeBox(0.12, 0.5, 0.12, darkMat, 0, 0.68, 0.82);       // front fork
+    // Rear fender — half-torus arc over the rear wheel (front fender
+    // above uses 6x12 segments; the rear uses 4x8 to stay in budget).
+    const rearFender = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.05, 4, 8, Math.PI), bodyMat);
+    rearFender.rotation.y = Math.PI / 2;
+    rearFender.position.set(0, 0.36, -0.85);
+    rearFender.castShadow = true;
+    lean.add(rearFender);
     // Rear fender — small sloped tail over the rear wheel.
     const tail = bikeBox(0.3, 0.05, 0.4, bodyMat, 0, 0.62, -0.98);
     tail.rotation.x = 0.3;
@@ -573,6 +674,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   addWheel(0.85, -1.45, 0.36, false);
   addLights(2.72, -2.22, 0.52);
   addHoodAndShield(0.68, 1.8, 1.05, 0.85);
+  addMirrorsDoorLines(1.0, 0.95, 0.85, 0.96, 0.52, -0.25, 1.7);
   addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
   addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
   return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.6) };
@@ -722,7 +824,19 @@ export function createVehicle(scene, options = {}) {
       const easeK = (rate) => 1 - Math.exp(-rate * dt);
       accelS += (accelIn - accelS) * easeK(5);
       brakeS += (brakeIn - brakeS) * easeK(6);
-      steerS += (steerIn - steerS) * easeK(7);
+      // Steering curve (round 2, owner problem 4): dead-zone + graded
+      // square curve + high-speed damping, applied ONCE. If the caller
+      // already curved the input (index.html via applySteerCurve, with
+      // steerCurved: true), use it as-is — curving twice would square
+      // the square and kill the steering. Otherwise curve the raw input
+      // here, so keyboard and touch behave identically either way.
+      const steerTarget = input.steerCurved
+        ? THREE.MathUtils.clamp(steerIn, -1, 1)
+        : applySteerCurve(steerIn, speed, topSpeedMs);
+      // Slower steer easing at high speed: rate 7 at standstill -> ~4
+      // at top speed, so there is no sudden swerve.
+      const steerEaseRate = 7 - 3 * Math.min(1, Math.abs(speed) / topSpeedMs);
+      steerS += (steerTarget - steerS) * easeK(steerEaseRate);
 
       // --- Accelerate / brake / reverse (smooth curves) ---
       // Acceleration tapers near top speed: strong pull-off, gentle at the
@@ -752,7 +866,18 @@ export function createVehicle(scene, options = {}) {
       const turnBoost = drifting ? 1.9 : 1;
       const turnRate = 2.6 * (0.7 + def.handling * 0.5) * turnBoost;
       if (Math.abs(speed) > 0.3) {
-        group.rotation.y += -steerS * (speed / topSpeedMs) * dt * turnRate;
+        // Speed factor: the old (speed/top) term made low-speed turns
+        // nearly useless (full steer at 20 km/h was ~21 deg/s — a 15 m
+        // turning circle, no parking-lot manoeuvre). Floor it at 0.25
+        // so parking turns still work, rising to 1 at top speed.
+        const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(speed) / topSpeedMs);
+        let turn = -steerS * Math.sign(speed) * speedFactor * turnRate; // rad/s
+        // Speed-sensitive cap: above ~60 km/h the max turn rate falls,
+        // so the bike/car can never swerve at speed however hard the
+        // stick is pushed (full steer at 120 km/h: ~26 deg/s, not ~124).
+        const cap = maxTurnRateRad(Math.abs(speed) * 3.6);
+        turn = THREE.MathUtils.clamp(turn, -cap, cap);
+        group.rotation.y += turn * dt;
       }
       // Handbrake drift: rear slides sideways in a controlled way — the
       // slide is capped by speed so the car never spins out, and it grips

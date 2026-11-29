@@ -18,8 +18,30 @@
  *
  * FIXES vs the world.js baseline (CITY-PLAN.md §1, §9, §10):
  *  - DARK TOWER: own lighter facade palette — darkest base
- *    #4a4a58, 6 of 10 bases light warm (cream/sand/brick), lit
- *    window ratio 0.66 so towers never average to black.
+ *    #55555f, 6 of 10 bases light warm (cream/sand/brick), lit
+ *    window ratio 0.80 so towers never average to black.
+ * ROUND 2 (29 Nov 2026, owner playtest: "still looks CARTOON-LIKE"):
+ *  - REAL FACADE TEXTURE (own painter, same 256x512 / 10 textures):
+ *    bay pilasters + floor bands, 3 window patterns (standard /
+ *    paired / narrow+shutters), framed windows with sills, drawn
+ *    curtains + AC units, dark glass #1a2436 (blue-grey, never
+ *    black) — dark-window share ~13% (was ~27%).
+ *  - GROUND FLOOR MEETS THE STREET on EVERY downtown tower:
+ *    glass shopfront + door + step plinth on the street face, plus
+ *    a readable sign — signs are now BUCKETED shared-name planes
+ *    (one material per shop name, merged) instead of one mesh +
+ *    one texture per sign: 42 sign meshes -> 8 addSign + 18
+ *    bucketed materials, far less texture memory.
+ *  - ROOFLINES: gabled (true triangular prism), setback top box,
+ *    rooftop plant room + vents — assigned per tower, never two
+ *    neighbours alike; parapet kept on some. Same for bazaar /
+ *    beach / kiosks (prism replaces parapet at 0 tri delta).
+ *  - BALCONY railings read as rails+balusters (striped texture,
+ *    0 extra tris); low towers get a Juliet balcony.
+ *  - HOUSES: gabled roofs alternate with pyramids, gutters +
+ *    downpipes, chimney pots, taller height spread, washing
+ *    lines in 3 gardens. Village gateway moved off the ring
+ *    road (z -104 -> -106).
  *  - TREE GAP: tower faces sit at |x| >= 10.2 (centre = 10.2+w/2),
  *    a clear 2 m pavement gap to the street trees at x = +/-8.2.
  *    Same 10.2 rule on the EW avenue faces.
@@ -82,21 +104,160 @@ export function buildBuildings(ctx) {
     ctx.addSign(text, color, x, y, z, rotY, w, subText);
     counts.signs++;
   }
+  // Bucketed shop sign (round 2): one SHARED material per shop name
+  // (signTexture cached by text+colour+sub), merged by bucketAdd —
+  // so 30 towers sharing 8 names cost 8 merged meshes + 8 textures,
+  // not 30 meshes + 30 textures. Same look as addSign (MeshBasic,
+  // transparent, DoubleSide, toneMapped false). Only for REPEATING
+  // names; unique gateway / landmark / mall signs stay on addSign.
+  const signMats = new Map();
+  const signPlaneGeos = new Map();
+  function bucketSign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
+    const key = `${text}|${color}|${subText}`;
+    let m = signMats.get(key);
+    if (!m) {
+      m = new T.MeshBasicMaterial({
+        map: tex.signTexture(text, color, subText),
+        transparent: true, side: T.DoubleSide, toneMapped: false,
+      });
+      signMats.set(key, m);
+    }
+    let pg = signPlaneGeos.get(w);
+    if (!pg) {
+      pg = new T.PlaneGeometry(w, (w * 96) / 256);
+      signPlaneGeos.set(w, pg);
+    }
+    bucketAdd(m, pg, xform(x, y, z, rotY));
+    counts.signs++;
+  }
 
   /* ---------- Own materials (buildings only) ---------- */
-  // Facade palette, lightest -> darkest. Darkest base #4a4a58 (the
-  // §9 limit); 6 of 10 are light warm (cream / sand / brick) so at
-  // least half the towers read light warm in daylight. litRatio
-  // 0.66 -> dark-window share only ~0.26 (was ~0.50), so towers
-  // do not average to black at distance. 256x512 texture kept
-  // crisp; hero landmarks use the same texture at full size.
+  // Facade palette, lightest -> darkest. Darkest base #55555f (the
+  // §9 limit is "no darker than ~#4a4a58" — this is lighter than
+  // that); 6 of 10 are light warm (cream / sand / brick) so at
+  // least half the towers read light warm in daylight.
   const FACADE_BASES = [
-    '#e8dcc0', '#d9c49a', '#c8a878', '#d9b48a', '#b5765a', '#a86a4a',
-    '#7a8a9a', '#6a7a8a', '#5a5a6a', '#4a4a58',
+    '#efe3c8', '#e2cda2', '#d6b98a', '#dec39c', '#c08a68', '#b0704f',
+    '#8b95a4', '#76828f', '#5f6a76', '#55555f',
   ];
   const LIGHT_WARM = 6; // first 6 bases are light warm
-  const facadeMats = FACADE_BASES.map((base) => {
-    const t = tex.facadeTexture(base, 0.66);
+  // Own facade painter (round 2): a real building face, not a flat
+  // coloured box. Same 256x512 size and 10 textures as round 1, so
+  // texture memory is unchanged. Bays (pilasters) + floor bands
+  // break the wall into storeys; 3 window patterns (variant 0
+  // standard, 1 paired, 2 narrow with shutters) vary per material;
+  // every window has a frame + sill; lit windows are warm with a
+  // mullion cross, some curtained, some with a drawn AC unit; dark
+  // windows are blue-grey glass #1a2436 with a sky glint — never
+  // black. Ground floor has a fascia band + glass shopfront + door,
+  // so the street face reads as shops even from a distance.
+  // litRatio 0.80 -> dark-window share ~12% (was ~26%).
+  function realFacadeTexture(base, litRatio, variant) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = base; g.fillRect(0, 0, 256, 512);
+    // Faint brick / concrete courses + speckle.
+    g.fillStyle = 'rgba(0,0,0,0.07)';
+    for (let y = 12; y < 448; y += 18) g.fillRect(0, y, 256, 1);
+    for (let i = 0; i < 420; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.09)';
+      g.fillRect(Math.random() * 256, Math.random() * 448, 2, 2);
+    }
+    // Bay pilasters (vertical strips) + floor bands (storey lines).
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    for (let x = 0; x < 256; x += 43) g.fillRect(x, 0, 5, 448);
+    g.fillStyle = 'rgba(0,0,0,0.10)';
+    for (let x = 43; x < 256; x += 43) g.fillRect(x - 2, 0, 2, 448);
+    g.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let y = 16; y < 448; y += 33) g.fillRect(0, y + 24, 256, 2);
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let y = 16; y < 448; y += 33) g.fillRect(0, y + 26, 256, 1);
+    // Roof parapet (top band, darker) + cap highlight.
+    g.fillStyle = 'rgba(0,0,0,0.35)';
+    g.fillRect(0, 0, 256, 10);
+    g.fillStyle = 'rgba(255,255,255,0.10)';
+    g.fillRect(0, 10, 256, 2);
+    // Windows: 13 rows; columns depend on the variant.
+    const rows = 13;
+    for (let r = 0; r < rows; r++) {
+      const y = 16 + r * 33;
+      const wins = [];
+      if (variant === 1) { // paired windows
+        for (let p = 0; p < 3; p++) {
+          wins.push([10 + p * 82, 13, 22], [27 + p * 82, 13, 22]);
+        }
+      } else if (variant === 2) { // narrow tall windows
+        for (let col = 0; col < 6; col++) wins.push([12 + col * 41, 18, 26]);
+      } else { // standard
+        for (let col = 0; col < 5; col++) wins.push([10 + col * 48, 30, 22]);
+      }
+      for (const [x, ww, hh] of wins) {
+        const roll = Math.random();
+        // Frame + sill (every window, so the wall reads built).
+        g.fillStyle = 'rgba(0,0,0,0.50)';
+        g.fillRect(x - 3, y - 3, ww + 6, hh + 6);
+        g.fillStyle = 'rgba(255,255,255,0.20)';
+        g.fillRect(x - 3, y + hh + 3, ww + 6, 3);
+        if (roll < litRatio) {
+          g.fillStyle = ['#ffd27a', '#ffca66', '#ffe9a8'][Math.floor(Math.random() * 3)];
+        } else if (roll < litRatio + 0.08) {
+          g.fillStyle = Math.random() < 0.5 ? '#00e5ff' : '#ff2d95';
+        } else {
+          g.fillStyle = '#1a2436'; // dark glass, blue-grey — never black
+          g.fillRect(x, y, ww, hh);
+          g.fillStyle = 'rgba(180,210,255,0.28)';
+          g.fillRect(x, y, ww, 5); // sky glint on the glass
+          continue;
+        }
+        g.fillRect(x, y, ww, hh);
+        // Mullion cross on lit windows.
+        g.fillStyle = 'rgba(0,0,0,0.35)';
+        g.fillRect(x + ww / 2 - 1, y, 2, hh);
+        g.fillRect(x, y + hh / 2 - 1, ww, 2);
+        if (Math.random() < 0.25) { // curtain, top half lighter
+          g.fillStyle = 'rgba(255,255,255,0.35)';
+          g.fillRect(x, y, ww, hh * 0.4);
+        } else if (Math.random() < 0.12) { // AC unit under the window
+          g.fillStyle = '#8a8f96';
+          g.fillRect(x + 2, y + hh + 6, 9, 6);
+        }
+        // Shutters (variant 2, and some standard windows).
+        if (variant === 2 || Math.random() < 0.18) {
+          g.fillStyle = '#33503a';
+          g.fillRect(x - 9, y, 6, hh);
+          g.fillRect(x + ww + 3, y, 6, hh);
+        }
+      }
+    }
+    // Ground floor: fascia band + shopfront glass + framed door.
+    g.fillStyle = 'rgba(0,0,0,0.45)';
+    g.fillRect(0, 448, 256, 18);
+    g.fillStyle = 'rgba(255,255,255,0.12)';
+    g.fillRect(0, 466, 256, 2);
+    g.fillStyle = '#0e2233';
+    g.fillRect(12, 474, 88, 34);
+    g.fillRect(156, 474, 88, 34);
+    g.fillStyle = 'rgba(140,220,255,0.28)';
+    g.fillRect(12, 474, 88, 9);
+    g.fillRect(156, 474, 88, 9);
+    g.strokeStyle = 'rgba(255,255,255,0.30)';
+    g.lineWidth = 2;
+    g.strokeRect(12, 474, 88, 34);
+    g.strokeRect(156, 474, 88, 34);
+    g.fillStyle = '#3a2418';
+    g.fillRect(108, 472, 40, 36);
+    g.strokeStyle = 'rgba(255,255,255,0.25)';
+    g.strokeRect(108, 472, 40, 36);
+    g.fillStyle = '#ffd27a';
+    g.fillRect(142, 496, 4, 4); // handle
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }
+  const facadeMats = FACADE_BASES.map((base, i) => {
+    const t = realFacadeTexture(base, 0.80, i % 3);
     return new T.MeshStandardMaterial({
       map: t, emissiveMap: t, emissive: 0xffffff,
       emissiveIntensity: 0.85, roughness: 0.85,
@@ -144,6 +305,32 @@ export function buildBuildings(ctx) {
   const shopAwningMat = new T.MeshStandardMaterial({
     map: tex.awningTexture('#ff2d95', '#ffffff'), roughness: 0.8, side: T.DoubleSide,
   });
+  // Gutter + downpipe metal (houses, round 2).
+  const gutterMat = new T.MeshStandardMaterial({ color: 0x3f4448, roughness: 0.7, metalness: 0.4 });
+  // Balcony railing: painted vertical bars + top rail, so the
+  // railing reads as rails + balusters, not a solid slab (0 tris).
+  const railMat = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2e2e38'; g.fillRect(0, 0, 128, 64);
+    g.fillStyle = '#9aa0a8';
+    for (let x = 4; x < 128; x += 12) g.fillRect(x, 10, 5, 54);
+    g.fillStyle = '#c8ccd2'; g.fillRect(0, 0, 128, 8);
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return new T.MeshStandardMaterial({ map: t, roughness: 0.8 });
+  })();
+  // True gabled-roof prism: a 3-sided cylinder, pre-rotated so its
+  // axis lies along local Z and its triangular cross-section points
+  // up (base y=-0.5, apex y=+1, base width 1.732). Scale x by
+  // (shortAxis+0.8)/1.732, y by rise/1.5, z by longAxis+0.8, centre
+  // y at wallTop + rise/3 -> base sits on the wall top, apex at
+  // wallTop + rise. 12 tris — the same as the parapet slab it
+  // replaces, so gabled roofs cost 0 extra tris. Ridge along the
+  // longer axis: lry = PI/2 when the ridge runs along local X.
+  const prismGeo = new T.CylinderGeometry(1, 1, 1, 3, 1);
+  prismGeo.rotateX(-Math.PI / 2);
 
   /* ---------- Shared local geometries ---------- */
   const winGeo = new T.PlaneGeometry(0.9, 0.9);
@@ -161,6 +348,7 @@ export function buildBuildings(ctx) {
   const wellRoofGeo = new T.ConeGeometry(1.7, 1.0, 4);
   const shopFrontGeo = new T.PlaneGeometry(3, 1.8);
   const shopAwningGeo = new T.PlaneGeometry(2.8, 1.2);
+  const potGeo = new T.CylinderGeometry(0.28, 0.28, 0.5, 6);
 
   // Deterministic varied heights: neighbours never share a height.
   const SEQ = [0.92, 0.45, 0.78, 0.32, 1.0, 0.58, 0.85, 0.4, 0.95, 0.5, 0.8, 0.3];
@@ -171,6 +359,22 @@ export function buildBuildings(ctx) {
   // lower further out so the city reads as continuing, not ending.
   function bandHeights(absPos, tall, mid, low) {
     return absPos <= 32 ? tall : absPos <= 64 ? mid : low;
+  }
+  // Roofline per tower, never two neighbours alike (cycles
+  // parapet / setback / gable / plant). Gabled roofs suit low
+  // towers only — a tall tower gets a plant room instead; a
+  // plant room suits tall towers only — a low one gets a setback.
+  function roofFor(i, h) {
+    const r = ['parapet', 'setback', 'gable', 'plant'][((i % 4) + 4) % 4];
+    if (r === 'gable' && h > 14) return 'plant';
+    if (r === 'plant' && h < 14) return 'setback';
+    return r;
+  }
+  // Gable-roof transform for a w x d footprint at wall-top height
+  // `top` with `rise`: returns [ry, sx, sy, sz, cy] for prismGeo.
+  function gableXform(w, d, top, rise) {
+    if (w >= d) return [Math.PI / 2, (d + 0.6) / 1.732, rise / 1.5, w + 0.6, top + rise / 3];
+    return [0, (w + 0.6) / 1.732, rise / 1.5, d + 0.6, top + rise / 3];
   }
 
   const shopSigns = [
@@ -188,9 +392,30 @@ export function buildBuildings(ctx) {
   function addBuilding(x, z, w, h, d, mat, opts = {}) {
     bucketAdd(mat, boxGeo, xform(x, h / 2, z, 0, w, h, d),
       { castShadow: true, receiveShadow: true });
-    // Parapet cap on EVERY building (breaks the rocket silhouette).
-    bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 0.6, 0.5, d + 0.6),
-      { castShadow: true });
+    // Roofline (round 2): gabled prism / setback top box / rooftop
+    // plant room, or the plain parapet cap. A gable costs the same
+    // 12 tris as the parapet slab it replaces.
+    const roof = opts.roof || 'parapet';
+    if (roof === 'gable') {
+      const [gry, gsx, gsy, gsz, gcy] = gableXform(w, d, h, 1.8);
+      bucketAdd(capMat, prismGeo, xform(x, gcy, z, gry, gsx, gsy, gsz),
+        { castShadow: true });
+    } else {
+      // Parapet cap on EVERY non-gabled building (breaks the rocket silhouette).
+      bucketAdd(capMat, boxGeo, xform(x, h + 0.25, z, 0, w + 0.6, 0.5, d + 0.6),
+        { castShadow: true });
+      if (roof === 'setback') {
+        // Smaller top box, set back from the parapet — stepped skyline.
+        bucketAdd(capMat, boxGeo, xform(x, h + 1.1, z, 0, w * 0.55, 1.2, d * 0.55),
+          { castShadow: true });
+      } else if (roof === 'plant') {
+        // Rooftop plant room + vent box so tall towers read built.
+        bucketAdd(acMat, boxGeo, xform(x - w / 4, h + 1, z, 0, 2.2, 1.4, 1.8),
+          { castShadow: true });
+        bucketAdd(acMat, boxGeo, xform(x + w / 4, h + 0.8, z + d / 4, 0, 0.7, 0.8, 0.7),
+          { castShadow: true });
+      }
+    }
     const face = opts.face || (x > 0 ? '-x' : '+x');
     const fx = face === '-x' ? x - w / 2 : face === '+x' ? x + w / 2 : x;
     const fz = face === '-z' ? z - d / 2 : face === '+z' ? z + d / 2 : z;
@@ -208,27 +433,68 @@ export function buildBuildings(ctx) {
           alongX ? (face === '-x' ? 0.22 : -0.22) : 0),
         { castShadow: true });
     }
+    if (opts.shopfront) {
+      // Ground floor that meets the street (round 2): glass
+      // shopfront + door + step plinth on the street face. 'full'
+      // adds the plinth; 'light' is glass + door only (second row,
+      // bazaar, beach — seen from further away).
+      const outX = face === '-x' ? -0.06 : face === '+x' ? 0.06 : 0;
+      const outZ = face === '-z' ? -0.06 : face === '+z' ? 0.06 : 0;
+      const sRotY = face === '-x' ? -Math.PI / 2 : face === '+x' ? Math.PI / 2
+        : face === '-z' ? Math.PI : 0;
+      const gx = alongX ? fx + outX : fx - 1.6;
+      const gz = alongX ? fz - 1.6 : fz + outZ;
+      const dx = alongX ? fx + outX : fx + 1.6;
+      const dz = alongX ? fz + 1.6 : fz + outZ;
+      bucketAdd(shopGlassMat, shopFrontGeo, xform(gx, 1.4, gz, sRotY));
+      bucketAdd(mallDoorMat, doorGeo, xform(dx, 1.0, dz, sRotY));
+      if (opts.shopfront === 'full') {
+        bucketAdd(houseStepMat, boxGeo,
+          xform(fx + (face === '-x' ? -0.2 : face === '+x' ? 0.2 : 0), 0.12,
+            fz + (face === '-z' ? -0.2 : face === '+z' ? 0.2 : 0), 0,
+            alongX ? 0.5 : Math.min(w, d) * 0.7, 0.25,
+            alongX ? Math.min(w, d) * 0.7 : 0.5),
+          { receiveShadow: true });
+      }
+    }
     if (opts.sign) {
       const sx = face === '-x' ? fx - 0.15 : face === '+x' ? fx + 0.15 : x;
       const sz = face === '-z' ? fz - 0.15 : face === '+z' ? fz + 0.15 : z;
       const rotY = face === '-x' ? -Math.PI / 2 : face === '+x' ? Math.PI / 2
         : face === '-z' ? Math.PI : 0;
-      mySign(opts.sign.text, opts.sign.color, sx, opts.sign.y || 4.8, sz,
+      // Bucketed shared-name sign (round 2) — one material per name.
+      bucketSign(opts.sign.text, opts.sign.color, sx, opts.sign.y || 4.8, sz,
         rotY, opts.sign.w || 3.4, opts.sign.sub || '');
     }
     if (opts.balconies && h >= 12) {
       // Balcony slab + railing on the street face, every ~9 m up.
+      // The railing uses the striped rail texture (rails +
+      // balusters), not a solid slab.
       for (let by = 8; by < h - 4; by += 9) {
         const bx = alongX ? fx + (face === '-x' ? -0.5 : 0.5) : fx;
         const bz = alongX ? fz : fz + (face === '-z' ? -0.5 : 0.5);
         bucketAdd(balcMat, boxGeo,
           xform(bx, by, bz, 0, alongX ? 1.0 : 3.6, 0.25, alongX ? 3.6 : 1.0),
           { castShadow: true });
-        bucketAdd(balcMat, boxGeo,
+        bucketAdd(railMat, boxGeo,
           xform(bx + (alongX ? (face === '-x' ? -0.95 : 0.95) : 0), by + 0.45,
             bz + (alongX ? 0 : (face === '-z' ? -0.95 : 0.95)), 0,
             alongX ? 0.08 : 3.6, 0.7, alongX ? 3.6 : 0.08));
       }
+    }
+    if (opts.balconies && h >= 8 && h < 12) {
+      // Juliet balcony: one slab + railing just below the top floor,
+      // so even low towers get a balcony.
+      const by = h - 2.5;
+      const bx = alongX ? fx + (face === '-x' ? -0.5 : 0.5) : fx;
+      const bz = alongX ? fz : fz + (face === '-z' ? -0.5 : 0.5);
+      bucketAdd(balcMat, boxGeo,
+        xform(bx, by, bz, 0, alongX ? 1.0 : 3.6, 0.25, alongX ? 3.6 : 1.0),
+        { castShadow: true });
+      bucketAdd(railMat, boxGeo,
+        xform(bx + (alongX ? (face === '-x' ? -0.95 : 0.95) : 0), by + 0.45,
+          bz + (alongX ? 0 : (face === '-z' ? -0.95 : 0.95)), 0,
+          alongX ? 0.08 : 3.6, 0.7, alongX ? 3.6 : 0.08));
     }
     if (opts.ac) {
       // AC boxes on the street face (1-2) + on the roof.
@@ -246,6 +512,9 @@ export function buildBuildings(ctx) {
       if (h >= 20) {
         // Rooftop water tank — roof clutter so tall towers read built.
         bucketAdd(acMat, tankGeo, xform(x + w / 4, h + 1.3, z - d / 4),
+          { castShadow: true });
+        // Small roof vent beside the tank.
+        bucketAdd(acMat, boxGeo, xform(x - w / 4, h + 0.8, z + d / 4, 0, 0.7, 0.8, 0.7),
           { castShadow: true });
       }
     }
@@ -282,8 +551,9 @@ export function buildBuildings(ctx) {
           awning: true,
           balconies: true,
           ac: true,
-          sign: towerIdx % 2 === 0
-            ? { text: shop.t, color: shop.c, y: 4.8 } : null,
+          shopfront: 'full',
+          roof: roofFor(towerIdx, h),
+          sign: { text: shop.t, color: shop.c, y: 4.8 },
         });
         counts.downtownFront++;
         towerIdx++;
@@ -302,8 +572,13 @@ export function buildBuildings(ctx) {
         const d = 9 + ((towerIdx * 7) % 3);
         const band = bandHeights(zAbs, [14, 28], [10, 20], [7, 14]);
         const h = variedHeight(towerIdx, band[0], band[1]);
+        // Second-row signs sit high (y 8-12) so they read over the
+        // front-row roofs from the avenue.
+        const shop2 = nextShopSign();
         addBuilding(side * 30, z, w, h, d, nextFacade(), {
           face: side > 0 ? '-x' : '+x', balconies: true, ac: true,
+          shopfront: 'light', roof: roofFor(towerIdx, h),
+          sign: { text: shop2.t, color: shop2.c, y: Math.min(12, Math.max(8, h * 0.5)) },
         });
         counts.downtownSecond++;
         towerIdx++;
@@ -312,11 +587,11 @@ export function buildBuildings(ctx) {
   }
   // Landmark towers (kept from the baseline, same spots/sizes).
   addBuilding(-24, -24, 16, 32, 16, facadeMats[1], {
-    face: '+x', balconies: true, ac: true,
+    face: '+x', balconies: true, ac: true, roof: 'plant',
     sign: { text: 'GRAND', color: '#ffd27a', y: 12, w: 5 },
   });
   addBuilding(24, 24, 14, 28, 14, facadeMats[2], {
-    face: '-x', balconies: true, ac: true,
+    face: '-x', balconies: true, ac: true, roof: 'plant',
     sign: { text: 'CITY', color: '#00e5ff', y: 10, w: 4 },
   });
   counts.landmarks = 2;
@@ -346,7 +621,8 @@ export function buildBuildings(ctx) {
         const shop = nextShopSign();
         addBuilding(x, z, w, h, d, nextFacade(), {
           face: zs > 0 ? '-z' : '+z', awning: true, ac: true,
-          sign: ewIdx % 2 === 0 ? { text: shop.t, color: shop.c, y: 4.2 } : null,
+          shopfront: 'full', roof: roofFor(ewIdx, h),
+          sign: { text: shop.t, color: shop.c, y: 4.2 },
         });
         counts.ewFrontage++;
         ewIdx++;
@@ -369,12 +645,24 @@ export function buildBuildings(ctx) {
       const d = 9 + ((bazaarSignIdx * 5) % 3);
       const h = variedHeight(bazaarSignIdx, 5, 9);
       const s = bazaarSigns[bazaarSignIdx % bazaarSigns.length];
-      addBuilding(gx + ctx.rand(-1, 1), gz + ctx.rand(-1, 1), w, h, d,
+      const bx = gx + ctx.rand(-1, 1);
+      const bz = gz + ctx.rand(-1, 1);
+      addBuilding(bx, bz, w, h, d,
         nextFacade(), {
           face: gx > -125 ? '-x' : '+x', awning: true, ac: true,
-          sign: bazaarSignIdx % 3 !== 2
-            ? { text: s.t, color: s.c, y: 3.6, w: 3.0 } : null,
+          shopfront: 'light', roof: roofFor(bazaarSignIdx, h),
+          sign: { text: s.t, color: s.c, y: 3.6, w: 3.0 },
         });
+      // Setback second storey on every third bazaar building —
+      // height variety on a low street, with its own lit window.
+      // (Skipped on gabled roofs — the box would poke through the
+      // roof slopes.)
+      if (bazaarSignIdx % 3 === 0 && roofFor(bazaarSignIdx, h) !== 'gable') {
+        bucketAdd(capMat, boxGeo, xform(bx, h + 1.1, bz, 0, w * 0.55, 2.2, d * 0.55),
+          { castShadow: true });
+        bucketAdd(M.warmWindowMat, winGeo,
+          xform(bx, h + 1.1, bz + (d * 0.55) / 2 + 0.02, 0));
+      }
       counts.bazaarBuildings++;
       bazaarSignIdx++;
     }
@@ -430,12 +718,15 @@ export function buildBuildings(ctx) {
     const s = beachSigns[i];
     const w = 12 + (i % 2) * 3;
     const h = 5 + (i % 3);
-    // Open front to the boardwalk: glass + awning + tables.
+    // Open front to the boardwalk: glass + door (via 'light'
+    // shopfront) + awning + tables + a low terrace wall.
     addBuilding(bx, 100, w, h, 10, beachMat, {
       face: '+z', awning: true, awningMat: shopAwningMat,
+      shopfront: 'light', roof: i % 2 === 0 ? 'gable' : 'parapet',
       sign: { text: s.t, color: s.c, y: 4.2, w: 3.2 },
     });
-    bucketAdd(shopGlassMat, shopFrontGeo, xform(bx, 1.4, 105.15, 0));
+    bucketAdd(houseStepMat, boxGeo, xform(bx, 0.25, 105.6, 0, w, 0.5, 0.25),
+      { receiveShadow: true });
     // Cafe table + chairs on the boardwalk side.
     bucketAdd(stallCounterMat, tableTopGeo, xform(bx - 2, 0.75, 107.5),
       { castShadow: true });
@@ -481,6 +772,20 @@ export function buildBuildings(ctx) {
   bucketAdd(mallServiceMat, new T.PlaneGeometry(3, 3.5),
     xform(101.8, 1.8, -30, -Math.PI / 2));
   bucketAdd(M.curbMat, boxGeo, xform(100, 0.15, -30, 0, 6, 0.3, 8));
+  // Round 2: corner pilasters (vertical ribs so the big box reads
+  // as a built facade, not a slab), a horizontal band across the
+  // front above the glass, and rooftop plant boxes.
+  for (const px of [102.4, 157.6]) {
+    for (const pz of [-15.4, -44.6]) {
+      bucketAdd(mallServiceMat, boxGeo, xform(px, 7, pz, 0, 0.7, 14, 0.7),
+        { castShadow: true });
+    }
+  }
+  bucketAdd(mallServiceMat, boxGeo, xform(130, 12.6, -15.1, 0, 56, 0.5, 0.35));
+  for (const px of [112, 148]) {
+    bucketAdd(mallServiceMat, boxGeo, xform(px, 15, -30, 0, 6, 2, 4),
+      { castShadow: true });
+  }
   // Planters (concrete box + shrub) along the whole front.
   const shrubGeo = new T.IcosahedronGeometry(0.9, 0); // icosahedron only
   for (const px of [100, 108, 122, 138, 152]) {
@@ -499,18 +804,35 @@ export function buildBuildings(ctx) {
     const gry = rotY;
     const w = 6 + (idx % 3);
     const d = 6 + ((idx + 1) % 3);
-    const h = 3.4 + (idx % 4) * 0.3;
-    const roofH = 1.8 + (idx % 3) * 0.4;
+    const h = 3.2 + (idx % 5) * 0.35;
+    const roofH = 1.6 + (idx % 5) * 0.25;
     bucketAdd(ctx.pick(M.houseWallMats), boxGeo,
       place(x, z, gry, 1, 0, h / 2, 0, 0, w, h, d),
       { castShadow: true, receiveShadow: true });
-    // Pitched roof (4-sided pyramid) overhanging the walls + eave slab.
-    bucketAdd(M.roofMat, new T.ConeGeometry((w + 0.8) * 0.72, roofH, 4),
-      place(x, z, gry, 1, 0, h + roofH / 2, 0, Math.PI / 4, 1, 1, (d + 0.8) / (w + 0.8)),
-      { castShadow: true });
+    // Roofline (round 2): gabled prism on every other house,
+    // pitched pyramid on the rest — no two neighbours alike.
+    // Eave slab under either roof + gutters front/back + downpipe.
+    if (idx % 2 === 1) {
+      const [pry, psx, psy, psz, pcy] = gableXform(w, d, h, roofH);
+      bucketAdd(M.roofMat, prismGeo,
+        place(x, z, gry, 1, 0, pcy, 0, pry, psx, psy, psz),
+        { castShadow: true });
+    } else {
+      // Pitched roof (4-sided pyramid) overhanging the walls.
+      bucketAdd(M.roofMat, new T.ConeGeometry((w + 0.8) * 0.72, roofH, 4),
+        place(x, z, gry, 1, 0, h + roofH / 2, 0, Math.PI / 4, 1, 1, (d + 0.8) / (w + 0.8)),
+        { castShadow: true });
+    }
     bucketAdd(M.roofMat, boxGeo,
       place(x, z, gry, 1, 0, h + 0.05, 0, 0, w + 0.9, 0.18, d + 0.9),
       { castShadow: true });
+    // Gutters along both eaves + a downpipe at the front corner.
+    for (const gs of [-1, 1]) {
+      bucketAdd(gutterMat, boxGeo,
+        place(x, z, gry, 1, 0, h + 0.02, gs * (d / 2 + 0.48), 0, w + 0.9, 0.12, 0.12));
+    }
+    bucketAdd(gutterMat, boxGeo,
+      place(x, z, gry, 1, w / 2 + 0.48, h / 2, d / 2 + 0.48, 0, 0.1, h, 0.1));
     // Lit windows: front (with shutters + sills), back, and one each side.
     for (const wx of [-1.2, 1.2]) {
       bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.02));
@@ -542,6 +864,12 @@ export function buildBuildings(ctx) {
       { castShadow: true });
     bucketAdd(houseChimneyMat, boxGeo,
       place(x, z, gry, 1, w / 4, h + 2.45, -d / 5, 0, 0.9, 0.15, 0.9));
+    // Chimney pot on every third house.
+    if (idx % 3 === 0) {
+      bucketAdd(houseChimneyMat, potGeo,
+        place(x, z, gry, 1, w / 4, h + 2.75, -d / 5, 0, 1, 1, 1),
+        { castShadow: true });
+    }
     // Porch: slab + roof + posts.
     bucketAdd(housePorchMat, boxGeo,
       place(x, z, gry, 1, 0, 0.09, d / 2 + 0.7, 0, 2.6, 0.18, 1.4),
@@ -587,15 +915,35 @@ export function buildBuildings(ctx) {
   // -112 clears the road by 4 m; -126 keeps the 14 m row gap clean
   // (no fence overlap with the -112 row).
   let houseIdx = 0;
+  const houseSpots = []; // {x, z, ry, w, d, h} — for washing lines
   for (let ri = 0; ri < HOUSE_ROWS.length; ri++) {
     for (let ci = 0; ci < HOUSE_COLS.length; ci++) {
       if ((ci + ri) % 5 === 0) continue; // gaps = yards / gardens
       // North of the EW path: door faces south (+z, ry=0).
       // South of it: door faces north (ry=PI).
       const ry = HOUSE_ROWS[ri] < -145 ? 0 : Math.PI;
-      addHouse(HOUSE_COLS[ci], HOUSE_ROWS[ri], ry, houseIdx);
+      const hs = addHouse(HOUSE_COLS[ci], HOUSE_ROWS[ri], ry, houseIdx);
+      houseSpots.push({ x: HOUSE_COLS[ci], z: HOUSE_ROWS[ri], ry, ...hs });
       counts.villageHouses++;
       houseIdx++;
+    }
+  }
+  // Washing lines in 3 gardens (round 2): two posts + a line +
+  // bright cloth, behind the house (opposite the door), inside
+  // the garden fences, clear of every path.
+  for (const spot of [houseSpots[2], houseSpots[7], houseSpots[12]]) {
+    if (!spot) continue;
+    const back = spot.ry === 0 ? -1 : 1; // back of the house
+    const bz = spot.z + back * (spot.d / 2 + 1.2);
+    for (const s of [-1, 1]) {
+      bucketAdd(M.poleMat, postGeo,
+        place(spot.x, bz, 0, 1, s * 1.2, 1.1, 0), { castShadow: true });
+    }
+    bucketAdd(M.poleMat, boxGeo,
+      place(spot.x, bz, 0, 1, 0, 2.0, 0, 0, 2.4, 0.05, 0.05));
+    for (let k = 0; k < 3; k++) {
+      bucketAdd(stallGoodsMats[k % stallGoodsMats.length], boxGeo,
+        place(spot.x, bz, 0, 1, -0.7 + k * 0.7, 1.62, 0, 0, 0.5, 0.7, 0.05));
     }
   }
   // Village square: well + bench near (0,-145), OFF both paths
@@ -618,11 +966,13 @@ export function buildBuildings(ctx) {
     }
   })(-7, -137, Math.PI / 2);
   // Overhead VILLAGE gateway sign across the NS avenue, on poles.
+  // z=-106: clear of the ring road surface (z -104..-96) — the
+  // round-1 poles at z=-104 stood 0.3 m inside it.
   for (const px of [-5.6, 5.6]) {
-    bucketAdd(M.poleMat, gantryPoleGeo, xform(px, 3.75, -104), { castShadow: true });
-    addCollider(px - 0.3, px + 0.3, -104.3, -103.7);
+    bucketAdd(M.poleMat, gantryPoleGeo, xform(px, 3.75, -106), { castShadow: true });
+    addCollider(px - 0.3, px + 0.3, -106.3, -105.7);
   }
-  mySign('VILLAGE', '#ffd27a', 0, 7.5, -104, 0, 8);
+  mySign('VILLAGE', '#ffd27a', 0, 7.5, -106, 0, 8);
 
   // SAFEHOUSE — the player's home at (-12, 72), door facing the
   // road (ry = PI/2, door local +z -> world +x toward the avenue),
@@ -648,11 +998,18 @@ export function buildBuildings(ctx) {
     const fry = s.face === '-x' ? -Math.PI / 2 : Math.PI / 2;
     bucketAdd(shopKioskMat, boxGeo, xform(s.x, 1.5, s.z, 0, 2.5, 3, 3.5),
       { castShadow: true, receiveShadow: true });
-    bucketAdd(shopGlassMat, shopFrontGeo, xform(s.x + fx, 1.4, s.z, fry));
+    // Gabled mini-roof (red tile) + glass + door + step.
+    bucketAdd(M.roofMat, prismGeo, xform(s.x, 3.27, s.z, 0, 1.79, 0.53, 4.1),
+      { castShadow: true });
+    bucketAdd(shopGlassMat, shopFrontGeo, xform(s.x + fx, 1.4, s.z - 0.85, fry));
+    bucketAdd(mallDoorMat, doorGeo, xform(s.x + fx, 1.0, s.z + 0.85, fry));
+    bucketAdd(houseStepMat, boxGeo,
+      xform(s.x + (s.face === '-x' ? -1.45 : 1.45), 0.09, s.z + 0.85, 0, 0.5, 0.18, 1.2),
+      { receiveShadow: true });
     bucketAdd(shopAwningMat, shopAwningGeo,
       xform(s.x + (s.face === '-x' ? -1.4 : 1.4), 3.1, s.z, 0, 1, 1, 1, -Math.PI / 2 + 0.3, 0));
     const sx = s.face === '-x' ? s.x - 1.45 : s.x + 1.45;
-    mySign(s.text, s.color, sx, 3.9, s.z, fry, 3.2, s.sub);
+    bucketSign(s.text, s.color, sx, 3.9, s.z, fry, 3.2, s.sub);
     addCollider(s.x - 1.25, s.x + 1.25, s.z - 1.75, s.z + 1.75);
     counts.streetShops++;
   }
