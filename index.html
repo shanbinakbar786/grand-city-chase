@@ -117,7 +117,10 @@
   /* Bottom-right: driving cluster */
   #driveCol { position:fixed; right:14px; bottom:14px; z-index:11; display:none;
     flex-direction:column; align-items:flex-end; gap:10px; }
-  #speedo { width:112px; height:112px; border-radius:50%; text-align:center;
+  /* ROUND 3 (driving layout): speedo is its own fixed dial above the
+     driving cluster — out of the #driveCol flow, so it can never push
+     BRAKE up or crowd it. */
+  #speedo { position:fixed; right:14px; bottom: calc(150px + env(safe-area-inset-bottom, 0px)); z-index:11; width:112px; height:112px; border-radius:50%; text-align:center;
     background:rgba(8,8,16,.7); border:3px solid rgba(255,210,122,.6);
     box-shadow:0 4px 16px rgba(0,0,0,.55); color:#fff;
     display:flex; flex-direction:column; align-items:center; justify-content:center; }
@@ -129,7 +132,9 @@
   .brakeBtn { border-color:rgba(255,90,90,.7); color:#ff9a9a; }
   .accelBtn { border-color:rgba(90,255,140,.7); color:#8aff9d; }
 
-  #enterBtn { position:fixed; right:150px; bottom:24px; z-index:11; width:86px; height:86px;
+  /* ROUND 3 (driving layout): ENTER/EXIT lives above the minimap (left),
+     clear of the BRAKE row — the old right:150px spot overlapped BRAKE. */
+  #enterBtn { position:fixed; left:12px; bottom:170px; z-index:11; width:86px; height:86px;
     border-radius:50%; border:3px solid #ffd27a; background:rgba(255,210,122,.85); color:#201400;
     font-size:15px; font-weight:bold; display:none; cursor:pointer;
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
@@ -295,9 +300,9 @@
     #joy { left:140px; bottom:18px; width:100px; height:100px; }
     #stick { left:29px; top:29px; width:42px; height:42px; }
     .actBtn { min-width:96px; padding:9px 12px; font-size:14px; }
-    #speedo { width:92px; height:92px; }
+    #speedo { width:92px; height:92px; bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }
     #speedNum { font-size:28px; }
-    #enterBtn { width:70px; height:70px; right:122px; font-size:13px; }
+    #enterBtn { width:70px; height:70px; left:12px; font-size:13px; }
     #toast { font-size:13px; top:56px; }
   }
   /* MOBILE FIRST (item 3): safe-area — keep HUD + controls out of notches
@@ -307,7 +312,7 @@
   #mission { top: calc(10px + env(safe-area-inset-top, 0px)); }
   .btnCol, #driveCol { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
   #joy { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
-  #enterBtn { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+  #enterBtn { bottom: calc(170px + env(safe-area-inset-bottom, 0px)); }
   /* MOBILE FIRST (item 11): real RTL for Urdu menus. letter-spacing must
      be 0 for Urdu — it breaks the joining of Arabic-script letters. */
   #screens[dir="rtl"] .gcc-screen, #screens[dir="rtl"] .gcc-btn { font-family:'Noto Nastaliq Urdu','Noto Naskh Arabic',system-ui,sans-serif; }
@@ -409,8 +414,9 @@
   <button class="actBtn" id="crouchBtn">🧎 CROUCH</button>
 </div>
 
+<div id="speedo" style="display:none"><div class="spdLabel">SPEED</div><div id="speedNum">0</div><div class="spdUnit">km/h</div></div>
+
 <div id="driveCol">
-  <div id="speedo"><div class="spdLabel">SPEED</div><div id="speedNum">0</div><div class="spdUnit">km/h</div></div>
   <div class="btnRow">
     <button class="actBtn" id="handbrakeBtn" style="border-color:rgba(255,210,122,.7);color:#ffd27a">HANDBRAKE</button>
   </div>
@@ -450,6 +456,8 @@ import * as THREE from 'three';
 import { createWorld } from './modules/world.js';
 import { createPlayer, createCharacterSelect, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY } from './modules/characters.js';
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST } from './modules/vehicles.js';
+// ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
+import { enterPlane, exitPlane } from './modules/city-plane.js';
 // CAR_SHOP is an ARRAY of {id, name, model, price, topSpeed, accel, handling}.
 const CAR_BY_ID = Object.fromEntries(CAR_SHOP.map((c) => [c.id, c]));
 import {
@@ -485,7 +493,8 @@ camera.position.set(0, 4, 12);
 
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
 const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
-const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±195
+const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±215
+const plane = world.plane; // ROUND 3 (owner item 6): the flyable plane
 
 /* Player fill / rim light (FIX 1): a soft warm light that follows the player
    so Arslan / Sara are never a black silhouette at night. */
@@ -549,6 +558,35 @@ markerGroup.visible = false;
 scene.add(markerGroup);
 let missionTargetPos = null;
 
+// ROUND 3 (owner item 11): SELECTABLE MAP LOCATIONS — tap a district,
+// shop, safehouse or the airstrip on the full-screen map (or any point)
+// and a waypoint is set: gold marker on both maps + this 3D beacon in
+// the world, so the player can drive/walk to it. Simple: select ->
+// yellow marker + guide, no new systems.
+let waypoint = null; // { x, z, name }
+const waypointGroup = new THREE.Group();
+const waypointBeam = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.5, 0.5, 12, 12, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+);
+waypointBeam.position.y = 6;
+const waypointRing = new THREE.Mesh(
+  new THREE.RingGeometry(1.0, 1.7, 24),
+  new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false })
+);
+waypointRing.rotation.x = -Math.PI / 2; waypointRing.position.y = 0.06;
+waypointGroup.add(waypointBeam); waypointGroup.add(waypointRing);
+waypointGroup.visible = false;
+scene.add(waypointGroup);
+function setWaypoint(x, z, name) {
+  waypoint = { x, z, name: name || 'Waypoint' };
+  waypointGroup.position.set(x, 0, z);
+  waypointGroup.visible = true;
+  const d = Math.hypot(x - player.group.position.x, z - player.group.position.z);
+  showToast('Waypoint: ' + waypoint.name + ' — ' + Math.round(d) + ' m (follow the gold beam)', 3600);
+}
+function clearWaypoint() { waypoint = null; waypointGroup.visible = false; }
+
 const missionWorld = {
   districts: {
     downtown: { position: DISTRICT_CENTERS.downtown.clone(), name: 'Downtown' },
@@ -605,7 +643,13 @@ function persistCars() {
   try { localStorage.setItem(CARS_KEY, JSON.stringify({ owned: ownedCars, current: currentCarModel })); } catch (e) {}
 }
 const GARAGE_SPOTS = [
-  { x: 3.1, z: 20, rotY: 0.25 },   // starter spot (Test 1)
+  // ROUND 3 (owner item 6, Worker E diagnosis): the starter car sat at
+  // (3.1, 20) IN the northbound traffic lane, 28 m from spawn, with no
+  // marker — a new player met the bike first and never found the car.
+  // It now parks on the east sidewalk at (6.5, -20): 13.6 m NE of spawn,
+  // in the player's initial north-facing view, off the road (so moving
+  // traffic can no longer drive through it), nose toward the street.
+  { x: 6.5, z: -20, rotY: 0.35 },  // starter spot — YOUR CAR (see label below)
   { x: 7.5, z: 24, rotY: 0.25 },
   { x: 11.5, z: 28, rotY: 0.25 },
   { x: 3.1, z: 30, rotY: 0.25 },
@@ -632,6 +676,8 @@ ownedCars.forEach((m, i) => {
   } else spawnCar(m, i);
 });
 let activeCar = cars[currentCarModel] || cars.sports;
+let planeThrottle = 0; // ROUND 3 (owner item 6): held throttle 0..1 while flying
+let lastLandingKind = ''; // latch so a landing toast fires once, not every frame
 
 /* ================= Police, guards, audio ================= */
 const audio = new AudioSystem();
@@ -776,6 +822,12 @@ addZoneLabel('SHOP', ZONES.storeMall.x, ZONES.storeMall.z, '#00e5ff');
 addZoneLabel('SHOP', ZONES.storeBazaar.x, ZONES.storeBazaar.z, '#00e5ff');
 addZoneLabel('SPRAY', ZONES.spray.x, ZONES.spray.z, '#ff2d95');
 addZoneLabel('GARAGE', ZONES.garage.x, ZONES.garage.z, '#7dff5e');
+// ROUND 3 (owner item 6): the starter car gets its own gold label + ring
+// (same pattern as the zones above) so a new player can SEE where it is.
+addZoneLabel('YOUR CAR', 6.5, -20, '#ffd27a');
+// ROUND 3 (owner item 12): the mall clothes-shop room (x 124..136,
+// z -25..-15, just inside the mall door). Walking in shows the shop prompt.
+const MALL_SHOP_ROOM = { x: 130, z: -20, r: 6 };
 
 // M3 collectible shop items (3 glowing boxes near the Mall centre).
 const collectibles = [];
@@ -809,7 +861,10 @@ let camYaw = 0, camPitch = 0.25;
 let aimAssist = true;    // ON = weapon auto-targets the nearest person in range
 let autoAccel = false;   // ON = the car drives itself, brake to slow down
 let lookSensitivity = 1; // 0.5-2, from the Settings slider
-let steerSensitivity = 1; // 0.5-2, from the Settings slider (scales steering input)
+let steerSensitivity = 0.8; // 0.5-2, from the Settings slider (scales steering input)
+// ROUND 3 (owner: steering still too sensitive): default 1.0 -> 0.8 —
+// Worker A's probe: at 0.8 a half-press drops ~40% while full-press
+// authority is nearly kept. Saved settings still override this.
 let camDistance = 1; // 0.7-1.4, from the Settings slider (chase-camera distance)
 let vibrationOn = true; // Settings toggle — gates navigator.vibrate in buzz()
 // ROUND 2 (Settings): minimap size — CSS size only (the 140x140 backing
@@ -823,7 +878,7 @@ function applyMinimapSize(size) {
 }
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
-let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' };
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' };
 let mode = 'walk';               // 'walk' | 'drive'
 let screenPhase = 'splash';      // 'splash' | 'select' | 'story' | 'menu' | 'play'
 let shopOpen = false;
@@ -860,7 +915,12 @@ checkOrientation();
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (screenPhase !== 'play' || shopOpen) return;
-  if (e.code === 'KeyE') { if (!tryZoneAction()) tryToggleVehicle(); }
+  // ROUND 3 (owner item 12): E inside the mall clothes-shop room opens
+  // the shop (buy clothes) instead of entering a vehicle.
+  if (e.code === 'KeyE') {
+    if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
+    if (!tryZoneAction()) tryToggleVehicle();
+  }
   if (e.code === 'Space') jumpQueued = true;
   if (e.code === 'KeyF' || e.code === 'KeyG') useCurrentWeapon();
   if (e.code === 'KeyC') doPunch(); // desktop punch (touch uses the PUNCH button)
@@ -965,7 +1025,9 @@ const enterBtn = document.getElementById('enterBtn');
 const missionEl = document.getElementById('missionText');
 const footCol = document.getElementById('footCol');
 const driveCol = document.getElementById('driveCol');
+const speedoEl = document.getElementById('speedo');
 const speedNum = document.getElementById('speedNum');
+const speedUnitEl = document.querySelector('#speedo .spdUnit'); // ROUND 3: ALT readout while flying
 const toastEl = document.getElementById('toast');
 const bigMsgEl = document.getElementById('bigMsg');
 let toastTimer = null, bigTimer = null;
@@ -986,6 +1048,9 @@ function showBig(title, sub, ms) {
 /* ================= Health / gear / weapons ================= */
 let health = 100;
 let maxHealth = 100;
+let outfitOwned = false; // ROUND 3 fix: persistGear() used to write
+// outfit:true unconditionally, so anyone cycling weapons "owned" the
+// gold outfit for free on the next load. Ownership is now tracked here.
 let ownedWeapons = ['water-blaster'];
 let currentWeapon = 'water-blaster';
 const GEAR_KEY = 'gcc_gear_v1';
@@ -995,14 +1060,14 @@ try {
     if (Array.isArray(g.weapons) && g.weapons.length) ownedWeapons = g.weapons.filter((w) => getWeapon(w));
     if (g.current && getWeapon(g.current)) currentWeapon = g.current;
     if (g.armour) { maxHealth = 150; health = 150; }
-    if (g.outfit) player.setOutfit(0xffd27a);
+    if (g.outfit) { outfitOwned = true; player.setOutfit(0xffd27a); }
   }
 } catch (e) { /* keep defaults */ }
 function persistGear() {
   try {
     localStorage.setItem(GEAR_KEY, JSON.stringify({
       weapons: ownedWeapons, current: currentWeapon,
-      armour: maxHealth > 100, outfit: true,
+      armour: maxHealth > 100, outfit: outfitOwned,
     }));
   } catch (e) {}
 }
@@ -1116,35 +1181,81 @@ function nearestCar() {
 function inZone(zone, pos) {
   return Math.hypot(pos.x - zone.x, pos.z - zone.z) < zone.r;
 }
+function nearestPlane() {
+  if (!plane || !plane.group) return null;
+  const pp = player.getPosition();
+  const gp = plane.group.position;
+  const d = Math.hypot(gp.x - pp.x, gp.z - pp.z);
+  return d < ENTER_DISTANCE ? plane : null;
+}
 function tryToggleVehicle() {
   if (enterCooldown > 0) return;
   if (mode === 'walk') {
     const car = nearestCar();
-    if (!car) return;
-    // vehicles.js enterVehicle(playerGroup, vehicle): distance gate,
-    // hides the player, turns the headlights on.
-    const entered = enterVehicle(player.group, car);
-    if (!entered) return;
-    activeCar = car;
-    currentCarModel = car.model;
-    persistCars();
-    mode = 'drive';
-    if (police.wanted > 0) police.driveAway();
-    showToast('Driving! WASD / joystick to drive, Space = handbrake', 2600);
-    enterBtn.textContent = 'EXIT';
-  } else {
-    // Exit on the driver side, clamped to the FULL city bounds.
-    mode = 'walk';
-    const car = activeCar;
-    const off = new THREE.Vector3(-2.2, 0, 0)
-      .applyAxisAngle(new THREE.Vector3(0, 1, 0), car.group.rotation.y);
-    player.group.position.copy(car.group.position).add(off);
-    player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
-    player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
-    player.group.visible = true;
-    car.setHeadlights(false);
-    enterBtn.textContent = 'ENTER';
+    if (car) {
+      // vehicles.js enterVehicle(playerGroup, vehicle): distance gate,
+      // hides the player, turns the headlights on.
+      const entered = enterVehicle(player.group, car);
+      if (!entered) return;
+      activeCar = car;
+      currentCarModel = car.model;
+      persistCars();
+      mode = 'drive';
+      // ROUND 3 (owner item 12): the bought gold outfit carries onto
+      // the bike rider (vehicles.js applyOutfit) — without this the
+      // rider reset to the default jacket on every entry.
+      if (outfitOwned && car.model === 'bike' && car.rider &&
+          car.rider.userData.applyOutfit) car.rider.userData.applyOutfit(0xffd27a);
+      if (police.wanted > 0) police.driveAway();
+      showToast('Driving! WASD / joystick to drive, Space = handbrake', 2600);
+      enterBtn.textContent = 'EXIT';
+      enterCooldown = 0.4;
+      return;
+    }
+    // ROUND 3 (owner item 6): no car nearby — try the plane (airstrip,
+    // same 4.2 m gate as the cars).
+    if (nearestPlane()) {
+      const entered = enterPlane(player.group, plane);
+      if (!entered) return;
+      mode = 'fly';
+      planeThrottle = 0;
+      enterBtn.textContent = 'EXIT';
+      showToast('Flying! GAS / W = throttle, joystick / arrows = steer + climb, land to exit', 3400);
+      enterCooldown = 0.4;
+      return;
+    }
+    return;
   }
+  if (mode === 'fly') {
+    // Exit the plane — only on the ground (landing first). Exiting
+    // mid-air would drop the player out of the sky.
+    const st = plane.getState();
+    if (st.airborne) {
+      showToast('Land the plane first — throttle down and descend onto the runway', 2600);
+      return;
+    }
+    exitPlane();
+    // If the player landed far from the strip, park the plane back so
+    // it is never lost in a field (city-plane.js contract).
+    const pp = plane.getPosition();
+    if (Math.hypot(pp.x - 182, pp.z + 150) > 60) plane.resetToPark();
+    player.group.visible = true;
+    mode = 'walk';
+    enterBtn.textContent = 'ENTER';
+    enterCooldown = 0.4;
+    return;
+  }
+  // Exit on the driver side, clamped to the FULL city bounds.
+  mode = 'walk';
+  const car = activeCar;
+  const off = new THREE.Vector3(-2.2, 0, 0)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), car.group.rotation.y);
+  player.group.position.copy(car.group.position).add(off);
+  player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
+  player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
+  player.group.visible = true;
+  car.setHeadlights(false);
+  enterBtn.textContent = 'ENTER';
   enterCooldown = 0.4;
 }
 function tryZoneAction() {
@@ -1180,11 +1291,13 @@ function tryZoneAction() {
   return false;
 }
 promptEl.addEventListener('click', () => {
+  if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
 enterBtn.addEventListener('click', () => {
   buzz();
+  if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
@@ -1264,6 +1377,14 @@ function handleBusted() {
     missionPhaseLabel = '';
     hideCollectibles();
   }
+  // ROUND 3 (owner item 6): busted while flying — land the plane back
+  // on the strip and put the player on foot (same as busted in a car).
+  if (mode === 'fly' && plane) {
+    try { exitPlane(); plane.resetToPark(); } catch (e) {}
+    planeThrottle = 0;
+    mode = 'walk';
+    player.group.visible = true;
+  }
   if (mode === 'drive' && activeCar) {
     activeCar.setHeadlights(false);
     mode = 'walk';
@@ -1330,7 +1451,7 @@ function renderShop() {
         ownedWeapons.push('water-blaster');
       }
       if (res.item.id === 'body-armour') { maxHealth = 150; health = 150; }
-      if (res.item.id === 'new-outfit') player.setOutfit(0xffd27a);
+      if (res.item.id === 'new-outfit') { outfitOwned = true; player.setOutfit(0xffd27a); }
       if (res.item.id === 'faster-car') grantCar('coupe');
       persistGear();
       missionSystem.save();
@@ -1606,8 +1727,35 @@ function toggleMap() { mapOpen ? closeMap() : openMap(); }
 document.getElementById('mapBtn').addEventListener('click', toggleMap);
 document.getElementById('mapClose').addEventListener('click', closeMap);
 document.getElementById('mapWrap').addEventListener('click', toggleMap);
+// ROUND 3 (owner item 11): tap a place on the full-screen map to set a
+// waypoint there. Tapping near a district / shop / safehouse / airstrip
+// snaps to it by name; anywhere else sets a plain waypoint at that point.
+bigMap.addEventListener('click', (e) => {
+  if (!mapOpen) return;
+  const rect = bigMap.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (900 / rect.width);
+  const cy = (e.clientY - rect.top) * (620 / rect.height);
+  const R = 225, k = Math.min(900, 620) / (R * 2);
+  const ox = (900 - R * 2 * k) / 2, oy = (620 - R * 2 * k) / 2;
+  const wx = (cx - ox) / k - R, wz = (cy - oy) / k - R;
+  const targets = [
+    ...MAP_FULL_DISTRICTS.map((d) => ({ x: d.x, z: d.z, name: d.name })),
+    { x: ZONES.storeMall.x, z: ZONES.storeMall.z, name: 'Mall Shop' },
+    { x: ZONES.storeBazaar.x, z: ZONES.storeBazaar.z, name: 'Bazaar Shop' },
+    { x: ZONES.safehouse.x, z: ZONES.safehouse.z, name: 'Safehouse' },
+    { x: 145, z: -150, name: 'Airstrip' },
+  ];
+  let best = null, bestD = 30;
+  for (const t of targets) {
+    const d = Math.hypot(t.x - wx, t.z - wz);
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  if (best) setWaypoint(best.x, best.z, best.name);
+  else setWaypoint(Math.max(-215, Math.min(215, wx)), Math.max(-215, Math.min(215, wz)), 'Waypoint');
+  drawBigMap();
+});
 function drawBigMap() {
-  const W = 900, H = 620, R = 205; // world ±205
+  const W = 900, H = 620, R = 225; // world ±225 (ROUND 3: bounds ±215 + margin)
   const k = Math.min(W, H) / (R * 2);
   const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
   const mx = (x) => ox + (x + R) * k;
@@ -1671,9 +1819,32 @@ function drawBigMap() {
     g.strokeStyle = '#ffd700'; g.lineWidth = 2;
     g.beginPath(); g.arc(tx, tz, 11 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
   }
+  // ROUND 3 (owner item 11): waypoint (pulsing gold star + name) + the
+  // plane (white-blue dot) so the map shows everything selectable.
+  if (waypoint) {
+    const wx = mx(waypoint.x), wz = mz(waypoint.z);
+    g.fillStyle = '#ffd700';
+    g.beginPath(); g.arc(wx, wz, 8, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffd700'; g.lineWidth = 2;
+    g.beginPath(); g.arc(wx, wz, 13 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = '#fff';
+    g.font = 'bold 15px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 4;
+    g.fillText('★ ' + waypoint.name, wx, wz - 22);
+    g.shadowBlur = 0;
+  }
+  if (plane && plane.group) {
+    g.fillStyle = '#bfe8ff';
+    g.beginPath(); g.arc(mx(plane.group.position.x), mz(plane.group.position.z), 5, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff';
+    g.font = 'bold 13px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14);
+  }
   // Player (white arrow, rotated by facing).
-  const track = mode === 'drive' && activeCar ? activeCar.group.position : player.group.position;
-  const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y : player.group.rotation.y;
+  const track = mode === 'drive' && activeCar ? activeCar.group.position
+    : mode === 'fly' && plane ? plane.group.position : player.group.position;
+  const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y
+    : mode === 'fly' && plane ? plane.group.rotation.y : player.group.rotation.y;
   const px = mx(track.x), pz = mz(track.z);
   g.save();
   g.translate(px, pz);
@@ -1694,7 +1865,7 @@ const MAP_DISTRICTS = [
   { x: 0, z: -145, r: 50, c: 'rgba(255,255,255,.10)', l: 'V' },
 ];
 function drawMinimap() {
-  const S = 140, k = S / 400; // world ±195 -> map
+  const S = 140, k = S / 430; // world ±215 -> map (ROUND 3: bounds extended)
   const mx = (x) => S / 2 + x * k;
   const mz = (z) => S / 2 + z * k;
   mapCtx.clearRect(0, 0, S, S);
@@ -1760,12 +1931,26 @@ function drawMinimap() {
     if (!v) continue;
     mapCtx.beginPath(); mapCtx.arc(mx(v.group.position.x), mz(v.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
   }
+  // ROUND 3: the plane (white-blue dot) + the waypoint (pulsing gold dot).
+  if (plane && plane.group) {
+    mapCtx.fillStyle = '#bfe8ff';
+    mapCtx.beginPath(); mapCtx.arc(mx(plane.group.position.x), mz(plane.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
+  }
+  if (waypoint) {
+    mapCtx.fillStyle = '#ffd700';
+    const wx = mx(waypoint.x), wz = mz(waypoint.z);
+    mapCtx.beginPath(); mapCtx.arc(wx, wz, 4, 0, Math.PI * 2); mapCtx.fill();
+    mapCtx.strokeStyle = '#ffd700'; mapCtx.lineWidth = 1.5;
+    mapCtx.beginPath(); mapCtx.arc(wx, wz, 7 + Math.sin(performance.now() / 300) * 2, 0, Math.PI * 2); mapCtx.stroke();
+  }
   // Player (white dot + direction tick)
-  const track = mode === 'drive' && activeCar ? activeCar.group.position : player.group.position;
+  const track = mode === 'drive' && activeCar ? activeCar.group.position
+    : mode === 'fly' && plane ? plane.group.position : player.group.position;
   const px = mx(track.x), pz = mz(track.z);
   mapCtx.fillStyle = '#ffffff';
   mapCtx.beginPath(); mapCtx.arc(px, pz, 4, 0, Math.PI * 2); mapCtx.fill();
-  const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y : player.group.rotation.y;
+  const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y
+    : mode === 'fly' && plane ? plane.group.rotation.y : player.group.rotation.y;
   mapCtx.strokeStyle = '#ffffff'; mapCtx.lineWidth = 2;
   mapCtx.beginPath(); mapCtx.moveTo(px, pz);
   mapCtx.lineTo(px + Math.sin(yaw) * 8, pz + Math.cos(yaw) * 8); mapCtx.stroke();
@@ -1790,6 +1975,16 @@ function enterPlay(fromSave) {
     player.setPosition(spawn.x, spawn.z);
   }
   enterBtn.textContent = 'ENTER';
+  // ROUND 3 (owner item 6): one-time hint so a new player actually
+  // finds the starter car (it moved to the east sidewalk, 13.6 m away,
+  // with a gold YOUR CAR label — but a first-time player still needs
+  // the words once).
+  try {
+    if (!localStorage.getItem('gcc_car_hint_v1')) {
+      localStorage.setItem('gcc_car_hint_v1', '1');
+      setTimeout(() => showToast('Your red sports car is parked on your right — walk up and press E to drive it!', 5200), 1200);
+    }
+  } catch (e) {}
 }
 function showMenu() {
   screenPhase = 'menu';
@@ -1893,7 +2088,7 @@ function showCharacterSelect() {
     buildPlayer(characterName);
     try {
       const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
-      if (gg && gg.outfit) player.setOutfit(0xffd27a);
+      if (gg && gg.outfit) { outfitOwned = true; player.setOutfit(0xffd27a); }
     } catch (e) {}
     showStoryThenMenu();
   });
@@ -1994,17 +2189,30 @@ function animate() {
   const timeScale = focusActive ? 0.45 : 1;
   const gdt = dt * timeScale; // game-world time (slows in Driving Focus)
   const driving = mode === 'drive';
-  const speedKmh = driving && activeCar ? activeCar.speedKmh : 0;
+  const flying = mode === 'fly'; // ROUND 3 (owner item 6): plane mode
+  const speedKmh = driving && activeCar ? activeCar.speedKmh
+    : flying && plane ? (plane.getState().speedKmh || 0) : 0;
 
   // Show the right button set for the current mode
   if (mode !== lastModeShown) {
     lastModeShown = mode;
     footCol.style.display = (mode === 'walk' && isTouch) ? 'flex' : 'none';
-    driveCol.style.display = mode === 'drive' ? 'flex' : 'none';
+    // ROUND 3 (owner item 6): the driving cluster (GAS/BRAKE = throttle)
+    // and the speedo also show while flying.
+    driveCol.style.display = (mode === 'drive' || mode === 'fly') ? 'flex' : 'none';
+    // ROUND 3: speedo is its own dial now (out of #driveCol) — show it
+    // only while driving or flying, like the rest of the driving cluster.
+    speedoEl.style.display = (mode === 'drive' || mode === 'fly') ? 'flex' : 'none';
+    // ROUND 3: leaving fly mode restores the speedo unit to km/h.
+    if (mode !== 'fly' && speedUnitEl) speedUnitEl.textContent = 'km/h';
+    // ROUND 3 (driving layout): entering a vehicle closes the OPTIONS
+    // panel — its buttons hang down the right side and can cover BRAKE.
+    if (mode === 'drive' || mode === 'fly') closeOptions();
   }
 
-  // Player / car position as a Vector3 for missions + police + guards.
+  // Player / car / plane position as a Vector3 for missions + police + guards.
   if (driving && activeCar) playerPosVec.copy(activeCar.group.position);
+  else if (flying && plane) playerPosVec.copy(plane.group.position);
   else playerPosVec.copy(player.group.position);
   playerPosVec.y = 0;
 
@@ -2016,7 +2224,7 @@ function animate() {
   if (world && world.setFocus) world.setFocus(playerPosVec.x, playerPosVec.z);
   if (world && world.setPlayerPosition) world.setPlayerPosition(playerPosVec.x, playerPosVec.z);
 
-  if (!driving) {
+  if (mode === 'walk') {
     // ---- On foot ----
     const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
     const mx = (-sin * smInp.y) + (cos * smInp.x);
@@ -2042,6 +2250,9 @@ function animate() {
       const tc = world.checkTrafficCollision(player.group.position, 0.45);
       if (tc.hit) { player.group.position.x = tc.x; player.group.position.z = tc.z; }
     }
+    // ROUND 3 (§1 mistake #6): NPC pedestrians are solid on foot — the
+    // player can no longer walk through a paused pedestrian.
+    if (world && world.checkNPCCollision) world.checkNPCCollision(player.group.position, 0.45);
     // Footsteps
     if (moving) {
       stepTimer += dt;
@@ -2059,11 +2270,83 @@ function animate() {
     camera.lookAt(camTarget);
     // Prompt: enter vehicle? (FIX: bike says "bike", cars say "car" —
     // the old text always said "car" even for the bike.)
+    // ROUND 3: the mall clothes-shop room shows its own prompt, and the
+    // plane shows "plane" — the shop takes precedence (a car cannot be
+    // inside the room, so there is no conflict).
     const car = nearestCar();
-    promptEl.style.display = car ? 'block' : 'none';
-    const enterLabel = (car && car.model === 'bike') ? 'bike' : 'car';
-    promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
-    enterBtn.style.display = (car && isTouch) ? 'block' : 'none';
+    const inMallShop = inZone(MALL_SHOP_ROOM, player.group.position);
+    const nearPlane = !car && !inMallShop && nearestPlane();
+    promptEl.style.display = (car || inMallShop || nearPlane) ? 'block' : 'none';
+    if (inMallShop) {
+      promptEl.textContent = isTouch ? 'TAP — Clothes Shop (buy clothes)' : 'Press E — Clothes Shop (buy clothes)';
+    } else if (nearPlane) {
+      promptEl.textContent = isTouch ? 'TAP to enter plane' : 'Press E to enter plane';
+    } else {
+      const enterLabel = (car && car.model === 'bike') ? 'bike' : 'car';
+      promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
+    }
+    enterBtn.style.display = ((car || inMallShop || nearPlane) && isTouch) ? 'block' : 'none';
+  } else if (mode === 'fly' && plane) {
+    // ---- Flying (ROUND 3, owner item 6: simple arcade flight) ----
+    // Each control is its own, like the real thing: GAS / W spools the
+    // throttle up, BRAKE / S spools it down; joystick forward (or
+    // ArrowUp) climbs, pull back (ArrowDown) descends; joystick / A,D
+    // steers (banked turns, sign verified — right = right).
+    crouchHeld = false;
+    if (accelHeld.v || keys['KeyW']) planeThrottle = Math.min(1, planeThrottle + dt * 0.5);
+    if (brakeHeld.v || keys['KeyS']) planeThrottle = Math.max(0, planeThrottle - dt * 0.7);
+    const joyMagFly = Math.hypot(joyVec.x, joyVec.y);
+    const joyClimb = joyMagFly >= 0.12 ? -joyVec.y : 0; // push stick up = climb
+    const climb = THREE.MathUtils.clamp(
+      (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0) + joyClimb, -1, 1);
+    plane.update(dt, {
+      throttle: planeThrottle,
+      steer: THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1),
+      climb,
+      brake: !!(brakeHeld.v || keys['KeyS']),
+    });
+    // Ground collision while taxiing (same push-out as the cars).
+    if (world && world.resolveCollision && !plane.getState().airborne) {
+      world.resolveCollision(plane.group.position, 1.2);
+    }
+    // Shadow frustum + traffic braking follow the plane, not the player.
+    if (world && world.setFocus) world.setFocus(plane.group.position.x, plane.group.position.z);
+    if (world && world.setPlayerPosition) world.setPlayerPosition(plane.group.position.x, plane.group.position.z);
+    // Camera: chase behind the plane, higher as it climbs.
+    const pp = plane.group.position;
+    const pBack = 10 * camDistance, pCh = 3.2 + pp.y * 0.25;
+    tmpV.set(
+      pp.x - Math.sin(plane.group.rotation.y) * pBack,
+      pp.y + pCh,
+      pp.z - Math.cos(plane.group.rotation.y) * pBack
+    );
+    camera.position.lerp(tmpV, 1 - Math.exp(-4.5 * dt));
+    camTarget.set(
+      pp.x + Math.sin(plane.group.rotation.y) * 6,
+      pp.y + 1,
+      pp.z + Math.cos(plane.group.rotation.y) * 6
+    );
+    camera.lookAt(camTarget);
+    // Prompt: land first, then exit (no mid-air exits).
+    const pst = plane.getState();
+    if (pst.airborne) {
+      promptEl.style.display = 'block';
+      promptEl.textContent = 'Flying — land on the runway to exit (ALT ' + Math.round(pst.altitude) + ' m)';
+    } else {
+      promptEl.style.display = 'block';
+      promptEl.textContent = isTouch ? 'TAP — Exit plane' : 'Press E — Exit plane';
+    }
+    enterBtn.style.display = isTouch ? 'block' : 'none';
+    // Speedo unit line shows altitude while flying (speed number stays).
+    if (speedUnitEl) speedUnitEl.textContent = 'ALT ' + Math.round(pst.altitude) + ' m';
+    // Landing callouts — latched, so each landing toasts once, not every frame.
+    const landingKind = pst.smoothLanding ? 'smooth' : pst.roughLanding ? 'rough' : pst.hardLanding ? 'hard' : '';
+    if (landingKind && landingKind !== lastLandingKind) {
+      lastLandingKind = landingKind;
+      if (landingKind === 'smooth') showToast('Smooth landing! ✈️', 2200);
+      else if (landingKind === 'rough') showToast('Rough landing — on the ground, plane is fine', 2200);
+      else showToast('Hard landing! The plane stopped — no damage in v1', 2200);
+    } else if (!landingKind) lastLandingKind = '';
   } else {
     // ---- Driving ----
     crouchHeld = false; // no crouching in a car
@@ -2074,7 +2357,11 @@ function animate() {
     const handbrake = !!(keys['Space'] || handbrakeHeld.v);
     jumpQueued = false;
     // ROUND 2 (Settings): steering sensitivity scales the steering input.
-    activeCar.update(dt, { accel, brake, steer: THREE.MathUtils.clamp(-smInp.x * steerSensitivity, -1, 1), handbrake });
+    // ROUND 3 (steering reversed — owner bug): joystick/keyboard right is
+    // +x and vehicles.js steer +1 IS a screen-right turn from the chase
+    // camera, so pass +smInp.x. The old minus sign reversed it (right
+    // went left). Do not re-add the minus.
+    activeCar.update(dt, { accel, brake, steer: THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1), handbrake });
     // STEP A/D collision: the car/bike stops at walls (never drives through a house).
     if (world && world.resolveCollision) {
       const hitWall = world.resolveCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
@@ -2195,7 +2482,7 @@ function animate() {
   for (const { guard, mesh } of guards) {
     guard.update(gdt, playerPosVec, {
       // Crouched + still = hard to spot: guards lose the trail.
-      hidden: inStore || inSafehouse || crouchHidden, inStore, inSafehouse, inVehicle: driving,
+      hidden: inStore || inSafehouse || crouchHidden, inStore, inSafehouse, inVehicle: driving || flying,
     });
     mesh.position.copy(guard.position);
     if (guard.isDown()) {
@@ -2213,7 +2500,7 @@ function animate() {
   // ---- Police ----
   police.update(gdt, playerPosVec, {
     hidden: inStore || inSafehouse,
-    inVehicle: driving,
+    inVehicle: driving || flying,
     speed: speedKmh,
     inStore, inSafehouse,
     inSprayShop: false,
@@ -2255,6 +2542,12 @@ function animate() {
     markerRing.scale.set(pulse, pulse, 1);
     markerBeam.material.opacity = 0.22 + Math.sin(performance.now() / 300) * 0.08;
   }
+  // ROUND 3 (owner item 11): waypoint beacon pulses with the mission marker.
+  if (waypointGroup.visible) {
+    const wpulse = 1 + Math.sin(performance.now() / 300) * 0.12;
+    waypointRing.scale.set(wpulse, wpulse, 1);
+    waypointBeam.material.opacity = 0.18 + Math.sin(performance.now() / 300) * 0.07;
+  }
   const nowSec = performance.now() / 1000;
   for (const c of collectibles) {
     if (c.mesh.visible) {
@@ -2266,7 +2559,7 @@ function animate() {
   // ---- Audio ----
   if (audioReady) {
     try {
-      if (driving) audio.engine(Math.min(1, speedKmh / 200));
+      if (driving || flying) audio.engine(Math.min(1, speedKmh / 200));
       else audio.engineOff();
       audio.siren(police.wanted > 0);
       audio.setRain(world.getWeather() === 'rain');
@@ -2376,7 +2669,7 @@ if (save && save.settings) {
   aimAssist = st.aimAssist !== false;
   autoAccel = !!st.autoAccel;
   lookSensitivity = st.sensitivity || 1;
-  steerSensitivity = st.steerSensitivity || 1;
+  steerSensitivity = st.steerSensitivity || 0.8;
   camDistance = st.cameraDistance || 1;
   vibrationOn = st.vibration !== false;
   try { audio.setMuted(!!st.muted); } catch (e) {}

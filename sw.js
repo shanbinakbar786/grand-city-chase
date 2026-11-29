@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v2';
+const CACHE = 'gcc-v3'; // ROUND 3: city-plane.js joined CORE, so the cache name bumps
 const CORE = [
   './',
   './index.html',
@@ -24,6 +24,7 @@ const CORE = [
   './modules/city-people.js',
   './modules/city-traffic.js',
   './modules/city-hills.js',
+  './modules/city-plane.js', // ROUND 3: flyable plane (offline/APK)
   './assets/logo.webp',
 ];
 
