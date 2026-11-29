@@ -170,6 +170,11 @@
     font-size:16px; font-weight:bold; color:#ffd27a; background:rgba(8,8,16,.78);
     padding:9px 20px; border-radius:16px; border:1px solid rgba(255,210,122,.5);
     display:none; max-width:86vw; line-height:1.35; }
+  /* ROUND 5 (Worker C — mini-games): live timer/score line under the toast */
+  #miniHud { top:118px; left:50%; transform:translateX(-50%); text-align:center;
+    font-size:14px; font-weight:bold; color:#ffd27a; background:rgba(8,8,16,.78);
+    padding:7px 16px; border-radius:14px; border:1px solid rgba(255,210,122,.5);
+    display:none; max-width:86vw; line-height:1.35; }
   #bigMsg { position:fixed; inset:0; z-index:40; display:none; align-items:center;
     justify-content:center; text-align:center; pointer-events:none; }
   #bigMsg .bigInner { background:rgba(8,8,16,.82); border:2px solid rgba(255,210,122,.6);
@@ -386,6 +391,7 @@
 
 <div class="hud" id="prompt">TAP to enter vehicle</div>
 <div class="hud" id="toast"></div>
+<div class="hud" id="miniHud"></div>
 <div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
 <div class="hud" id="fps">FPS --</div>
 
@@ -488,10 +494,15 @@ import { createPlayer, createCharacterSelect, getAbility, isAbilityUnlocked, STO
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST } from './modules/vehicles.js';
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
 import { enterPlane, exitPlane } from './modules/city-plane.js';
+// ROUND 5 (Worker B — random events; Worker C — mini-games). Both are
+// session-only modules; the coordinator wires them below (gameHooks).
+import { createEvents } from './modules/city-events.js';
+import { createMiniGames } from './modules/city-minigames.js';
 // CAR_SHOP is an ARRAY of {id, name, model, price, topSpeed, accel, handling}.
 const CAR_BY_ID = Object.fromEntries(CAR_SHOP.map((c) => [c.id, c]));
 import {
   MissionSystem, MISSIONS, SHOP_ITEMS, buyItem, loadGame, saveGame,
+  STREET_SHOPS, STREET_SHOP_ITEMS, buyStreetItem,
   getUnlockedLocations, updateHUD, createSplash, createStoryIntro, createMainMenu, createHowToPlay,
   setLanguage, getLanguage, t,
 } from './modules/missions.js';
@@ -975,7 +986,9 @@ window.addEventListener('keydown', (e) => {
   // ROUND 3 (owner item 12): E inside the mall clothes-shop room opens
   // the shop (buy clothes) instead of entering a vehicle.
   if (e.code === 'KeyE') {
+    eInteractEdge = true; // ROUND 5 (Worker B): random events read the E edge
     if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
+    if (mode === 'walk') { const ss = streetShopNear(); if (ss) { openStreetShop(ss); return; } }
     if (!tryZoneAction()) tryToggleVehicle();
   }
   if (e.code === 'Space') jumpQueued = true;
@@ -1086,6 +1099,7 @@ const speedoEl = document.getElementById('speedo');
 const speedNum = document.getElementById('speedNum');
 const speedUnitEl = document.querySelector('#speedo .spdUnit'); // ROUND 3: ALT readout while flying
 const toastEl = document.getElementById('toast');
+const miniHudEl = document.getElementById('miniHud'); // ROUND 5 (C): mini-game timer/score line
 const bigMsgEl = document.getElementById('bigMsg');
 let toastTimer = null, bigTimer = null;
 function showToast(text, ms) {
@@ -1106,6 +1120,7 @@ function showBig(title, sub, ms) {
 let health = 100;
 let maxHealth = 100;
 let outfitOwned = false; // ROUND 3 fix: persistGear() used to write
+let currentOutfitId = null; // ROUND 5 (E): which outfit id is owned/applied (persisted in persistGear)
 // outfit:true unconditionally, so anyone cycling weapons "owned" the
 // gold outfit for free on the next load. Ownership is now tracked here.
 let ownedWeapons = ['water-blaster'];
@@ -1117,14 +1132,14 @@ try {
     if (Array.isArray(g.weapons) && g.weapons.length) ownedWeapons = g.weapons.filter((w) => getWeapon(w));
     if (g.current && getWeapon(g.current)) currentWeapon = g.current;
     if (g.armour) { maxHealth = 150; health = 150; }
-    if (g.outfit) { outfitOwned = true; player.setOutfit(0xffd27a); }
+    if (g.outfit) { outfitOwned = true; currentOutfitId = g.outfitId || 'new-outfit'; const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); player.setOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
   }
 } catch (e) { /* keep defaults */ }
 function persistGear() {
   try {
     localStorage.setItem(GEAR_KEY, JSON.stringify({
       weapons: ownedWeapons, current: currentWeapon,
-      armour: maxHealth > 100, outfit: outfitOwned,
+      armour: maxHealth > 100, outfit: outfitOwned, outfitId: currentOutfitId,
     }));
   } catch (e) {}
 }
@@ -1133,6 +1148,71 @@ function weaponLabel() {
   document.getElementById('weaponBtn').textContent = '🔫 ' + (w ? w.name : 'Fists');
 }
 weaponLabel();
+
+/* ================= ROUND 5 integration: events + mini-games + plane =================
+   Worker B (modules/city-events.js): 5 random events, session-only.
+   Worker C (modules/city-minigames.js): Coin Rush + Parking Master.
+   Worker D (modules/city-plane.js): air building-collision + generated
+   sounds + crash model — wired here (colliders, events, sounds).
+   Worker E: traffic/NPC braking + step-aside need no index.html wiring
+   (live inside city-traffic.js / city-people.js / vehicles.js); the
+   street shops + outfits are wired below (streetShopNear, openStreetShop,
+   renderShop buy handler, persistGear). */
+let simNow = 0; // game-time clock (s) — freezes when gameplay pauses
+let eInteractEdge = false; // E pressed this frame (keyboard or ENTER tap)
+const r5Toast = (en, ur) => showToast(getLanguage() === 'ur' ? ur : en, 2600);
+const gameHooks = {
+  addCoins: (n) => {
+    missionSystem.coins = Math.max(0, (missionSystem.coins || 0) + n);
+    missionSystem.save();
+  },
+  showToast: (en, ur) => r5Toast(en, ur),
+  getPlayerPos: () => (player ? player.getPosition() : null),
+  getPlayerMode: () => mode,
+  getPlayerSpeedKmh: () => (mode === 'drive' && activeCar ? (activeCar.speedKmh || 0)
+    : mode === 'fly' && plane ? (plane.getState().speedKmh || 0) : 0),
+  getCoins: () => missionSystem.coins,
+  checkCarCollision: (x, z, r) => (world && world.checkTrafficCollision
+    ? world.checkTrafficCollision({ x, z }, r) : null),
+  now: () => simNow,
+};
+let eventsSys = null;
+let miniGames = null;
+try { eventsSys = createEvents({ THREE, group: scene }, gameHooks); } catch (e) { eventsSys = null; }
+try { miniGames = createMiniGames({ THREE, group: scene }, gameHooks, { language: getLanguage() }); } catch (e) { miniGames = null; }
+// ROUND 5 (Worker D): air collision uses the LIVE world collider list;
+// plane events carry EN+UR text (building + reset toast here — landing
+// damage is covered by the landing callouts, so no double toast).
+try {
+  plane.setBuildingColliders(world.colliders);
+  plane.setEventHandler((ev) => {
+    if (ev.type === 'building' || ev.type === 'reset') r5Toast(ev.textEn, ev.textUr);
+  });
+  plane.enableSounds(() => audio.ctx, () => audio.muted);
+} catch (e) { /* plane sounds/collision are optional — the plane still flies */ }
+function startCoinRushGame() {
+  if (!miniGames) return;
+  if (activeMissionId) { showToast(getLanguage() === 'ur' ? 'پہلے مشن ختم کرو — پھر منی گیم کھیلو' : 'Finish the mission first — then play a mini-game', 2600); return; }
+  const res = miniGames.startCoinRush();
+  // Success already toasts inside the module — only toast failures here.
+  if (!res.ok) {
+    if (res.reason === 'cooldown') showToast((getLanguage() === 'ur' ? 'سکے رش — دوبارہ ' : 'Coin Rush — again in ') + (res.secondsLeft || 0) + (getLanguage() === 'ur' ? ' سیکنڈ بعد' : 's'), 2600);
+    else if (res.reason === 'busy') showToast(getLanguage() === 'ur' ? 'پہلے سے ایک منی گیم چل رہی ہے' : 'A mini-game is already running', 2600);
+  }
+}
+function startParkingGame() {
+  if (!miniGames) return;
+  if (activeMissionId) { showToast(getLanguage() === 'ur' ? 'پہلے مشن ختم کرو — پھر منی گیم کھیلو' : 'Finish the mission first — then play a mini-game', 2600); return; }
+  const res = miniGames.startParking();
+  if (!res.ok) {
+    // 'need-car' is already toasted by the module itself — don't toast twice.
+    if (res.reason === 'busy') showToast(getLanguage() === 'ur' ? 'پہلے سے ایک منی گیم چل رہی ہے' : 'A mini-game is already running', 2600);
+    return;
+  }
+  // Overwrite the module's generic start toast with the location hint:
+  // the bay is in the mall lot, far from the spawn point.
+  showToast(getLanguage() === 'ur' ? 'پارکنگ ماسٹر! مال کے پارکنگ لاٹ میں سنہری لکیروں والی جگہ پر گاڑی پارک کرو — 90 سیکنڈ!' : 'Parking Master! Drive to the mall lot and park in the gold-lined bay — 90 seconds!', 3400);
+}
 function cycleWeapon() {
   if (!ownedWeapons.length) return;
   const i = ownedWeapons.indexOf(currentWeapon);
@@ -1238,6 +1318,14 @@ function nearestCar() {
 function inZone(zone, pos) {
   return Math.hypot(pos.x - zone.x, pos.z - zone.z) < zone.r;
 }
+// ROUND 5 (Worker E — enterable street shops): the street shop the
+// player is standing inside, or null. Same 1.2 m buy-zone radius as the
+// shop interiors (missions.js STREET_SHOPS).
+function streetShopNear() {
+  if (mode !== 'walk') return null;
+  const pp = player.getPosition();
+  return STREET_SHOPS.find((s) => inZone({ x: s.x, z: s.z, r: 1.2 }, pp)) || null;
+}
 function nearestPlane() {
   if (!plane || !plane.group) return null;
   const pp = player.getPosition();
@@ -1262,7 +1350,7 @@ function tryToggleVehicle() {
       // the bike rider (vehicles.js applyOutfit) — without this the
       // rider reset to the default jacket on every entry.
       if (outfitOwned && car.model === 'bike' && car.rider &&
-          car.rider.userData.applyOutfit) car.rider.userData.applyOutfit(0xffd27a);
+          car.rider.userData.applyOutfit) { const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); car.rider.userData.applyOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
       if (police.wanted > 0) police.driveAway();
       showToast('Driving! WASD / joystick to drive, Space = handbrake', 2600);
       enterBtn.textContent = 'EXIT';
@@ -1348,13 +1436,17 @@ function tryZoneAction() {
   return false;
 }
 promptEl.addEventListener('click', () => {
+  eInteractEdge = true; // ROUND 5 (Worker B): random events read the E edge
   if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
+  if (mode === 'walk') { const ss = streetShopNear(); if (ss) { openStreetShop(ss); return; } }
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
 enterBtn.addEventListener('click', () => {
   buzz();
+  eInteractEdge = true; // ROUND 5 (Worker B): random events read the E edge
   if (mode === 'walk' && inZone(MALL_SHOP_ROOM, player.getPosition())) { openShop(); return; }
+  if (mode === 'walk') { const ss = streetShopNear(); if (ss) { openStreetShop(ss); return; } }
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
@@ -1513,7 +1605,7 @@ function renderShop() {
         ownedWeapons.push('water-blaster');
       }
       if (res.item.id === 'body-armour') { maxHealth = 150; health = 150; }
-      if (res.item.id === 'new-outfit') { outfitOwned = true; player.setOutfit(0xffd27a); }
+      if (res.item.kind === 'outfit') { outfitOwned = true; currentOutfitId = res.item.id; player.setOutfit(res.item.outfitColor); }
       if (res.item.id === 'faster-car') grantCar('coupe');
       persistGear();
       missionSystem.save();
@@ -1578,6 +1670,45 @@ document.getElementById('shopBtn').addEventListener('click', openShop);
 document.getElementById('shopClose').addEventListener('click', closeShop);
 document.getElementById('menuBtn').addEventListener('click', openMenu);
 
+/* ================= ROUND 5 (Worker E): street-shop buy panel =================
+   Reuses the main shop panel (#shopPanel / #shopItems) — one item per
+   shop (missions.js STREET_SHOP_ITEMS + buyStreetItem). The player must
+   be standing inside the shop to open it (streetShopNear, E / ENTER). */
+function openStreetShop(shop) {
+  if (screenPhase !== 'play') return;
+  closeOptions();
+  closePhone();
+  shopOpen = true;
+  const item = STREET_SHOP_ITEMS.find((s) => s.id === shop.itemId);
+  if (!item) { shopOpen = false; return; }
+  const lang = getLanguage();
+  document.getElementById('shopCoins').textContent = '◉ $' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+  const box = document.getElementById('shopItems');
+  box.innerHTML = '<h3>' + (lang === 'ur' ? shop.nameUr : shop.name) + '</h3>' +
+    '<div class="shopRow"><span class="sName">' + (lang === 'ur' ? item.nameUr : item.name) +
+    '<br><span class="sSub">' + (lang === 'ur' ? item.descriptionUr : item.description) + '</span></span>' +
+    '<button class="sBuy" data-street="' + item.id + '" data-price="' + item.price + '"' +
+    (missionSystem.coins < item.price ? ' disabled' : '') + '>$' + item.price + '</button></div>';
+  box.querySelectorAll('[data-street]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const res = buyStreetItem(btn.getAttribute('data-street'), {
+        coins: missionSystem.coins, health,
+        phoneCredit: missionSystem.saveData.phoneCredit || 0,
+      });
+      if (!res.ok) { showToast('Cannot buy: ' + res.reason, 2400); return; }
+      missionSystem.coins = res.coins;
+      health = res.health;
+      missionSystem.saveData.health = res.health;
+      missionSystem.saveData.phoneCredit = res.phoneCredit;
+      missionSystem.save();
+      try { audio.coin(); } catch (err) {}
+      showToast(lang === 'ur' ? res.toastUr : res.toast, 2400);
+      closeShop();
+    });
+  });
+  shopPanel.style.display = 'flex';
+}
+
 /* ================= Options panel (FIX 2: collapsible, clean sides) =================
    ☰ opens the panel (SHOP / MENU / PUNCH / weapon); tapping ☰ again or
    anywhere outside the top-right column closes it. During gameplay the
@@ -1612,7 +1743,18 @@ function renderPhone() {
       '<span class="pStatus">' + status + '</span>' +
       '<span class="pReward">$' + m.reward + '</span></div>';
   });
+  // ROUND 5 (Worker C): mini-games on the phone too.
+  html += '<div style="margin-top:12px;text-align:center">' +
+    '<button class="gcc-btn small" data-game="coinrush" style="display:inline-block;width:auto;margin:2px">🪙 ' + (getLanguage() === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
+    '<button class="gcc-btn small" data-game="parking" style="display:inline-block;width:auto;margin:2px">🅿️ ' + (getLanguage() === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button></div>';
   document.getElementById('phoneMissions').innerHTML = html;
+  document.getElementById('phoneMissions').querySelectorAll('[data-game]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closePhone();
+      if (btn.getAttribute('data-game') === 'coinrush') startCoinRushGame();
+      else startParkingGame();
+    });
+  });
 }
 function openPhone() {
   if (screenPhase !== 'play' || shopOpen || phoneOpen) return;
@@ -2100,8 +2242,13 @@ function showMenu() {
       missionSystem.save();
     },
     onSelectMission: (id) => { clearScreens(); enterPlay(false); startMission(id); },
+    // ROUND 5 (Worker C): mini-games start from the main menu too.
+    onCoinRush: () => { clearScreens(); enterPlay(false); startCoinRushGame(); },
+    onParking: () => { clearScreens(); enterPlay(false); startParkingGame(); },
     onLanguage: (lang) => {
       try { setLanguage(lang); } catch (e) {}
+      // ROUND 5 (Worker C): keep the mini-games module in the same language.
+      if (miniGames) { try { miniGames.setLanguage(lang); } catch (e) {} }
       // MOBILE FIRST (item 11): real RTL layout for Urdu menus.
       try {
         screensEl.dir = lang === 'ur' ? 'rtl' : 'ltr';
@@ -2176,7 +2323,7 @@ function showCharacterSelect() {
     buildPlayer(characterName);
     try {
       const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
-      if (gg && gg.outfit) { outfitOwned = true; player.setOutfit(0xffd27a); }
+      if (gg && gg.outfit) { outfitOwned = true; currentOutfitId = gg.outfitId || 'new-outfit'; const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); player.setOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
     } catch (e) {}
     showStoryThenMenu();
   });
@@ -2380,17 +2527,21 @@ function animate() {
     // inside the room, so there is no conflict).
     const car = nearestCar();
     const inMallShop = inZone(MALL_SHOP_ROOM, player.group.position);
-    const nearPlane = !car && !inMallShop && nearestPlane();
-    promptEl.style.display = (car || inMallShop || nearPlane) ? 'block' : 'none';
+    const streetShop = !inMallShop ? streetShopNear() : null;
+    const nearPlane = !car && !inMallShop && !streetShop && nearestPlane();
+    promptEl.style.display = (car || inMallShop || streetShop || nearPlane) ? 'block' : 'none';
     if (inMallShop) {
       promptEl.textContent = isTouch ? 'TAP — Clothes Shop (buy clothes)' : 'Press E — Clothes Shop (buy clothes)';
+    } else if (streetShop) {
+      const sName = getLanguage() === 'ur' ? streetShop.nameUr : streetShop.name;
+      promptEl.textContent = isTouch ? 'TAP — ' + sName + ' (buy)' : 'Press E — ' + sName + ' (buy)';
     } else if (nearPlane) {
       promptEl.textContent = isTouch ? 'TAP to enter plane' : 'Press E to enter plane';
     } else {
       const enterLabel = (car && car.model === 'bike') ? 'bike' : 'car';
       promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
     }
-    enterBtn.style.display = ((car || inMallShop || nearPlane) && isTouch) ? 'block' : 'none';
+    enterBtn.style.display = ((car || inMallShop || streetShop || nearPlane) && isTouch) ? 'block' : 'none';
   } else if (mode === 'fly' && plane) {
     // ---- Flying (ROUND 3, owner item 6: simple arcade flight) ----
     // Each control is its own, like the real thing: GAS / W spools the
@@ -2436,7 +2587,7 @@ function animate() {
     const pst = plane.getState();
     if (pst.airborne) {
       promptEl.style.display = 'block';
-      promptEl.textContent = 'Flying — land on the runway to exit (ALT ' + Math.round(pst.altitude) + ' m)';
+      promptEl.textContent = 'Flying — land on the runway to exit (ALT ' + Math.round(pst.altitude) + ' m' + (pst.damage > 0 ? ' — DMG ' + Math.round(pst.damage) + '%' : '') + ')';
     } else {
       promptEl.style.display = 'block';
       promptEl.textContent = isTouch ? 'TAP — Exit plane' : 'Press E — Exit plane';
@@ -2450,7 +2601,7 @@ function animate() {
       lastLandingKind = landingKind;
       if (landingKind === 'smooth') showToast('Smooth landing! ✈️', 2200);
       else if (landingKind === 'rough') showToast('Rough landing — on the ground, plane is fine', 2200);
-      else showToast('Hard landing! The plane stopped — no damage in v1', 2200);
+      else showToast('Hard landing! Plane damaged — DMG ' + Math.round(pst.damage) + '%', 2200);
     } else if (!landingKind) lastLandingKind = '';
   } else {
     // ---- Driving ----
@@ -2643,6 +2794,35 @@ function animate() {
   world.update(gdt);
   updateNeon(gdt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
   applyExposure();
+  // ROUND 5 (Worker B — random events; Worker C — mini-games): per-frame
+  // updates + E-edge consumption. This block is after the pause
+  // early-returns, so simNow is game time (it freezes when paused).
+  simNow += gdt;
+  if (eventsSys) { try { eventsSys.update(gdt, { interact: eInteractEdge, hold: !!keys['KeyE'] }); } catch (e) {} }
+  if (miniGames) {
+    let mgRes = null;
+    try { mgRes = miniGames.update(gdt); } catch (e) {}
+    if (mgRes && mgRes.type === 'coin-rush-finished') {
+      try { audio.coin(); } catch (err) {}
+      showToast((getLanguage() === 'ur' ? 'سکے رش ختم! ' : 'Coin Rush finished! ') + mgRes.collected + (getLanguage() === 'ur' ? ' سکے — انعام +$' : ' coins — reward +$') + mgRes.payout, 3400);
+    } else if (mgRes && mgRes.type === 'parking-finished') {
+      try { audio.coin(); } catch (err) {}
+      showToast((getLanguage() === 'ur' ? 'پارکنگ ماسٹر مکمل! ' : 'Parking Master done! ') + (getLanguage() === 'ur' ? 'گریڈ ' : 'Grade ') + mgRes.grade + ' — +$' + mgRes.reward, 3400);
+    } else if (mgRes && mgRes.type === 'parking-failed') {
+      showToast(getLanguage() === 'ur' ? 'پارکنگ ناکام — دوبارہ کوشش کرو' : 'Parking failed — try again', 2600);
+    }
+    const ms = miniGames.getState();
+    if (ms.active === 'coin-rush') {
+      miniHudEl.style.display = 'block';
+      miniHudEl.textContent = '🪙 Coin Rush — ' + ms.coinRush.collected + ' coins — ' + fmtMMSS(ms.coinRush.timeLeft);
+    } else if (ms.active === 'parking') {
+      miniHudEl.style.display = 'block';
+      miniHudEl.textContent = '🅿️ Parking Master — ' + fmtMMSS(ms.parking.timeLeft) + (ms.parking.inside !== 'none' ? ' — inside!' : '');
+    } else {
+      miniHudEl.style.display = 'none';
+    }
+  }
+  eInteractEdge = false; // consume the E edge each frame
   if (markerGroup.visible) {
     const pulse = 1 + Math.sin(performance.now() / 300) * 0.12;
     markerRing.scale.set(pulse, pulse, 1);

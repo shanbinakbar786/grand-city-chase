@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v4'; // ROUND 4: photo textures + HDRI + mixamo.js + hd-lighting.js joined CORE
+const CACHE = 'gcc-v5'; // ROUND 5: city-events.js + city-minigames.js joined CORE
 const CORE = [
   './',
   './index.html',
@@ -27,6 +27,8 @@ const CORE = [
   './modules/city-plane.js', // ROUND 3: flyable plane (offline/APK)
   './modules/mixamo.js', // ROUND 4 (D): Mixamo animation pipeline
   './modules/hd-lighting.js', // ROUND 4 (E): HDRI env + neon pulse
+  './modules/city-events.js', // ROUND 5 (B): random events
+  './modules/city-minigames.js', // ROUND 5 (C): Coin Rush + Parking Master
   './assets/logo.webp',
   // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
   // first and repaints with the photo when it arrives, so offline play
