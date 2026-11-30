@@ -79,19 +79,26 @@
 //      bones (Spine1, Neck, Foot, Hand, Shoulder, ToeBase) are dropped
 //      with a count, not an error — a Mixamo clip has ~65 bones and our
 //      rig has 10 pivots, so dropping is the normal case.
-//   3. RELATIVE ROTATION: a Mixamo clip is authored on a T-pose bind
-//      (arms out sideways); our rig's rest pose is arms DOWN. Copying
-//      the clip's quaternions verbatim would hold the arms out sideways
-//      at rest. So each kept track is re-based on its OWN first
-//      keyframe: q'(t) = q(0)^-1 * q(t). The first frame becomes our
-//      rest pose (identity) and every later frame is the motion
-//      RELATIVE to the clip's start — the walk swing, the run pump,
-//      the jump tuck — which is exactly what our pivots need. Loop
-//      continuity is preserved (a seamless source loop stays seamless:
-//      q'(end) == q'(start) whenever q(end) == q(0)). This also means a
-//      clip authored directly in OUR rig space (the harness dummy clip)
-//      is unaffected: its first frame is already identity, so the
-//      re-base is a no-op.
+//   3. RELATIVE ROTATION (locomotion clips) / ABSOLUTE POSE (pose
+//      clips): a Mixamo clip is authored on a T-pose bind (arms out
+//      sideways); our rig's rest pose is arms DOWN. Copying the clip's
+//      quaternions verbatim would hold the arms out sideways at rest.
+//      So each kept track is re-based on a REFERENCE pose and the
+//      result is conjugated into our rig's frame — the exact reference
+//      and conjugation per track are the ROUND 6 frame maps (see the
+//      note above retargetClip): frame 0 for spine/head/arms and the
+//      STRAIGHTEST keyframe for the four leg tracks, conjugated by
+//      RotY(+90) for arms and RotZ(180) for legs. Loop continuity is
+//      preserved (a seamless source loop stays seamless: q'(end) ==
+//      q'(start) whenever q(end) == q(0)). A clip authored directly in
+//      OUR rig space (the harness dummy clip) is unaffected: its thigh
+//      quaternions sit at identity, so isMixamoClip() reads it as
+//      rig-space and it gets the old behaviour — frame-0 re-base, no
+//      conjugation — and its first frame is already identity, so the
+//      re-base is a no-op. POSE clips (drive, sit —
+//      relative:false in MIXAMO_CLIP_LIST) are NOT re-based on frame 0:
+//      they are re-based on the SKELETON REST pose, so their absolute
+//      seated pose survives, with the pose-mode frame maps.
 //   4. The result is a NEW THREE.AnimationClip with the same name and
 //      duration, whose tracks are named after our pivots — so a plain
 //      THREE.AnimationMixer bound to the rig root plays it with no
@@ -245,6 +252,214 @@ export function getRigMap(owner) {
 }
 
 // ---------------------------------------------------------------------------
+// ROUND 6 (Worker E) — RETARGET FRAME MAPS (why the conjugations exist)
+// ---------------------------------------------------------------------------
+// Worker B measured (harness check-clip-plausibility, round 6) that the
+// round-4 retargeter played 6 of the 8 clips wrong on the player rig.
+// The causes are all frame mismatches between the Mixamo skeleton and
+// our pivot rig, and the fixes are conjugations / re-base choices in
+// retargetClip() below — no per-clip constants, no re-downloads:
+//   * ARMS flap sideways (wrist X-span >> Z-span), elbows never flex
+//     forward — the Mixamo arm-bone flexion axis is the bone's LOCAL Z,
+//     our pivots flex about X. FIX (locomotion clips): conjugate the
+//     four arm-track relative quaternions by RotY(+90 deg):
+//     q' = Ry(+90) . q . Ry(-90). B verified on walk: wrist Z-span
+//     0.50-0.56 vs X-span 0.09, LeftArm.x [-0.42, +0.37],
+//     contralateral phase corr +0.85, elbows flex forward to -0.34.
+//     RotY(-90) is WRONG (mirrored phase) — never use it.
+//   * KNEES invert (one leg's shin forward) — per-track first-frame
+//     re-basing shifts each leg's zero apart: at t=0 the two knees sit
+//     in different poses. FIX: re-base each LEG track on its
+//     STRAIGHTEST keyframe (straightestKeyframeIndex: the keyframe
+//     where the limb points straightest — a shin closest to the thigh
+//     direction, a thigh closest to straight down), AND conjugate the
+//     leg relative quaternions by RotZ(180 deg). The conjugation is the
+//     frame map: the Mixamo thigh's rest orientation IS a 180 deg
+//     rotation about Z (measured from the GLB skeleton), so the Mixamo
+//     leg-local X axis points opposite our pivot X — without it the
+//     re-based knee reads backwards (verified: straightest re-base
+//     alone gives knee ranges [-1.04, 0] — fully inverted; with the
+//     conjugation they read [0, +1.04]). NOTE on B's prescription: B
+//     wrote "straightest = quaternion closest to identity", but that
+//     does NOT measure straightness for the thighs — a thigh's absolute
+//     quaternion sits ~pi from identity at EVERY keyframe (its rest IS
+//     a pi rotation), so "closest to identity" picks an arbitrary
+//     keyframe (verified: it leaves the jump thigh max at 0.646 rad,
+//     failing the harness's 0.5 tuck check, and its keyframe sits
+//     0.27-1.47 rad off straight). The implementation measures
+//     straightness directly as limb-axis deflection. For the shins
+//     both rules pick the same keyframe, so nothing changes there.
+//   * POSE clips (drive, sit) lose their pose — re-basing on frame 0
+//     zeroes a seated pose (sit hips/knees max 0.073 rad: the NPC
+//     "sits" standing up). FIX: relative:false (see MIXAMO_CLIP_LIST)
+//     keeps the ABSOLUTE pose: each track is re-based on the SKELETON
+//     REST pose (q_rest^-1 . q(t), rest quaternions read from the GLB
+//     by useLoadedClip) instead of frame 0. A verbatim copy of the
+//     absolute quaternions is WRONG (thigh Euler z ~ +/-3.0 rad — the
+//     pi rest flip — trips the range check and points the leg
+//     backwards); the rest-relative rotation plus the frame maps below
+//     reproduces the true seated pose on the rig (verified in the
+//     harness: sit thighs forward, knees 1.55/1.60 rad, arms in the
+//     lap, elbows -1.09/-0.72).
+//   * ELBOWS in locomotion clips: frame-0 re-basing erases the elbow's
+//     base bend, because the elbow's zero is STRAIGHT and in a run the
+//     elbow never straightens — the source run elbow stays bent
+//     1.32-2.13 rad for the whole clip (unsigned segment angle,
+//     measured on the raw GLB). Frame-0 re-basing plays only the
+//     deviation from frame 0 (played run elbow max 0.39 rad vs source
+//     1.84, and the residual reads as hyperextension to +0.38). FIX:
+//     the FOREARMS (only) re-base on the SKELETON REST pose in
+//     locomotion clips too — rest is straight, so the true bend
+//     survives — with the same mirror conjugation as the pose clips
+//     (Ry(-90) left / Ry(+90) right), because the reference is the
+//     same. The SHOULDERS stay on frame 0 + Ry+90: a shoulder swing
+//     is a relative rotation, so any fixed reference preserves it,
+//     and frame 0 of a clip IS the natural stance (arms down — the
+//     T-pose is only the bind, not frame 0). Without a rest pose the
+//     forearms fall back to frame 0 + Ry+90 and the report says so
+//     ('rest-missing-frame0').
+//     relative rotation is expressed in the bone's local frame AT THE
+//     REFERENCE POSE. Locomotion clips re-base on a frame-0 /
+//     straightest pose, whose local frame needs only the axis remap
+//     (arms Ry+90 both sides, legs Rz180). Pose clips re-base on the
+//     T-pose rest, whose local frame is 90 deg off ours: the SHOULDERS
+//     need the T-pose -> arms-down map (RotZ(-90) left / RotZ(+90)
+//     right) and the ELBOWS need the mirror flexion-axis map
+//     (RotY(-90) left / RotY(+90) right — the two forearms' local Z
+//     axes are mirrored, so one conjugation cannot flex both forward;
+//     verified: Ry+90 on both leaves the left elbow hyperextended at
+//     +1.09). Spine/Head need no conjugation in either mode (their
+//     accumulated rest is ~0.15 rad).
+//   * Clips NOT from Mixamo (their thigh quaternions sit at identity
+//     — e.g. the harness dummy createTestClip, authored in OUR rig
+//     space) get the old behaviour: frame-0 re-base, no conjugation.
+//     The frame maps above are Mixamo-skeleton facts, not general ones.
+//     Detection is by DATA (isMixamoClip, below), not by track name:
+//     the GLB track names carry no 'mixamorig:' prefix — Blender
+//     strips it on FBX -> GLB conversion — so a prefix check reads
+//     every Mixamo clip as rig-authored and silently skips all maps.
+// ---------------------------------------------------------------------------
+
+// Frame-map conjugations (see the ROUND 6 note above). Created once.
+const _RY90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);
+const _RYM90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
+const _RZ180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI);
+const _RZM90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2);
+const _RZP90 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+
+const LEG_PIVOTS = new Set(['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg']);
+const ARM_PIVOTS = new Set(['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm']);
+const SHOULDER_PIVOTS = new Set(['LeftArm', 'RightArm']);
+const ELBOW_PIVOTS = new Set(['LeftForeArm', 'RightForeArm']);
+const _UP = new THREE.Vector3(0, 1, 0);
+const _DOWN = new THREE.Vector3(0, -1, 0);
+
+// Straightest keyframe for a leg track: the keyframe where the limb
+// points straightest. The limb direction at keyframe i is q_i . (+Y)
+// (the child joint sits at +Y in the bone's local frame — verified
+// from the GLB skeleton). A shin is straight when that direction
+// aligns with the thigh direction (+Y in the thigh frame); a thigh is
+// straight when it points straight down (-Y in the hips frame).
+// Returns the keyframe index (0 when the track is too short to choose).
+function straightestKeyframeIndex(values, isThigh) {
+  const n = Math.floor(values.length / 4);
+  if (n < 2) return 0;
+  const target = isThigh ? _DOWN : _UP;
+  const q = new THREE.Quaternion();
+  const d = new THREE.Vector3();
+  let best = 0, bestScore = Infinity;
+  for (let i = 0; i < n; i++) {
+    q.set(values[i * 4], values[i * 4 + 1], values[i * 4 + 2], values[i * 4 + 3]);
+    d.copy(_UP).applyQuaternion(q);
+    const score = Math.acos(THREE.MathUtils.clamp(d.dot(target), -1, 1));
+    if (score < bestScore) { bestScore = score; best = i; }
+  }
+  return best;
+}
+
+// Is this clip authored in Mixamo's bind frame? The GLB track names
+// carry NO 'mixamorig:' prefix — Blender strips it on the FBX -> GLB
+// conversion, so the prefix cannot answer this (a prefix check reads
+// every one of our 8 GLBs as rig-authored and silently skips every
+// frame map — which is exactly what the first ROUND 6 run did: walk/
+// run/jump numbers came back byte-identical to the broken retargeter
+// while only the pose clips changed). The DATA can: a Mixamo thigh's
+// quaternions sit ~pi from identity at EVERY keyframe, because its
+// bind orientation is RotZ(pi) relative to our rig (measured on all
+// 8 GLBs: UpLeg min angle-to-identity 2.46–3.14 rad — jump's right
+// thigh is the lowest, still far above pi/2). A clip authored in our
+// rig space starts at its rest pose, so its thigh passes through
+// identity (min angle ~0), and an already-retargeted clip does too
+// (its straightest keyframe maps to identity) — so this test is also
+// safe against double-retargeting: a second pass reads rig-space and
+// skips the maps. The SHINS cannot decide this (a Mixamo shin's bind
+// is only ~0.08 rad from identity), and neither can the arms
+// (~0.21 rad) — the THIGHS are the signal. Threshold pi/2 sits
+// halfway between the two populations (0 and ~2.5+), so it is not a
+// tuned constant.
+const _IDENTITY_Q = new THREE.Quaternion();
+function isMixamoClip(clip) {
+  const q = new THREE.Quaternion();
+  for (const track of clip.tracks || []) {
+    let parsed = null;
+    try { parsed = THREE.PropertyBinding.parseTrackName(track.name); } catch (e) { /* fall through */ }
+    const bone = normaliseBoneName(parsed ? parsed.nodeName : track.name.split('.')[0]);
+    if (!bone.includes('UpLeg')) continue; // thighs only — see above
+    if (!track.values || track.values.length < 4) continue;
+    let minAngle = Infinity;
+    for (let i = 0; i < track.values.length; i += 4) {
+      q.set(track.values[i], track.values[i + 1], track.values[i + 2], track.values[i + 3]);
+      const a = q.angleTo(_IDENTITY_Q);
+      if (a < minAngle) minAngle = a;
+    }
+    if (minAngle > Math.PI / 2) return true;
+  }
+  return false;
+}
+
+// Read the skeleton rest pose (bone node local quaternions) out of a
+// loaded GLB. Only the mapped pivots are kept. Returns null when the
+// GLB has no usable skeleton (the pose-clip fallback in retargetClip
+// then applies). The rest pose is what a relative:false clip is
+// re-based on: q_rest^-1 . q(t) is the pose relative to the T-pose
+// bind, which is the absolute seated pose in our rig's terms once the
+// frame conjugations in retargetClip are applied.
+export function extractRestPose(gltf) {
+  if (!gltf || !gltf.scene || !gltf.scene.traverse) return null;
+  const rest = {};
+  gltf.scene.traverse((obj) => {
+    if (!obj || !obj.name || !obj.quaternion) return;
+    const bone = normaliseBoneName(obj.name);
+    if (JOINT_MAP[bone] && !rest[bone]) rest[bone] = obj.quaternion.clone();
+  });
+  return Object.keys(rest).length ? rest : null;
+}
+
+// Resolve the `relative` flag for a clip: an explicit option wins, then
+// the manifest entry for the clip name (drive/sit are absolute poses —
+// the manifest is the source of truth for the 8 known ids), then the
+// flag stashed on the clip by useLoadedClip (covers a custom clip
+// whose load knew the flag), then the default (relative). The manifest
+// MUST come before the stash: a clip loaded without a name (the NPC
+// harness path) is stashed as relative by default, and only the
+// manifest entry for its name at addClip time knows it is a pose clip.
+export function resolveClipRelative(name, options = {}, clip = null) {
+  if (options && options.relative !== undefined) return options.relative !== false;
+  if (name) {
+    const entry = MIXAMO_CLIP_LIST.find((c) => c.id === name);
+    if (entry && entry.relative !== undefined) return entry.relative !== false;
+  }
+  if (clip && clip.userData && clip.userData.clipRelative !== undefined) return clip.userData.clipRelative !== false;
+  return true;
+}
+
+function manifestEntryForFile(url) {
+  if (!url) return null;
+  const base = String(url).split('/').pop();
+  return MIXAMO_CLIP_LIST.find((c) => c.file === base) || null;
+}
+
+// ---------------------------------------------------------------------------
 // Clip retargeting
 // ---------------------------------------------------------------------------
 function normaliseBoneName(rawName) {
@@ -259,16 +474,44 @@ function normaliseBoneName(rawName) {
 }
 
 // Retarget a clip onto a rig map. Returns a NEW AnimationClip (the
-// input clip is never mutated) whose tracks are named after our pivots
-// and re-based on each track's first keyframe (see the header note on
-// T-pose vs arms-down). Also returns a report of what was kept/dropped
-// on clip.userData.retarget — useful in the harness and in the console
-// the first time a real clip loads.
+// input clip is never mutated) whose tracks are named after our pivots.
+// See the ROUND 6 note above for the frame maps. In short:
+//   * RELATIVE clips (walk/run/idle/jump/talk, the default): each kept
+//     track is re-based on a reference pose — frame 0 for spine/head/
+//     arms, the STRAIGHTEST keyframe for the four leg tracks — and the
+//     relative rotation is conjugated into our rig's frame (arms
+//     Ry+90, legs Rz180). A clip authored directly in OUR rig space
+//     (no pi-bound thigh, e.g. the harness dummy clip) skips the
+//     Mixamo frame maps: its first frame is already identity, so the
+//     frame-0 re-base is a no-op and it plays unchanged.
+//   * POSE clips (drive/sit, relative:false): each track is re-based
+//     on the SKELETON REST pose (options.restPose, read from the GLB
+//     by useLoadedClip), so the absolute seated pose is kept, with the
+//     pose-mode frame maps (shoulders Rz-/+90, elbows mirror Ry-/+90,
+//     legs Rz180). Without a rest pose the clip falls back to a frame-0
+//     re-base (the pose is lost, and the report below says so) rather
+//     than copying absolute quaternions verbatim, which would point
+//     the legs backwards (thigh Euler z ~ +/-3.0 rad).
+// The report on clip.userData.retarget records what was kept/dropped,
+// which reference each track was re-based on, and whether the clip is
+// relative — useful in the harness and in the console the first time a
+// real clip loads.
 export function retargetClip(clip, rigMap, options = {}) {
   const relative = options.relative !== false; // re-base on first frame
+  // ROUND 6 (Worker A — NPC sit clip): pivot keys to skip entirely
+  // (e.g. the sitter's legs — the procedural -1.35 fold in world.js
+  // must survive, or the clip would hang the legs straight down and
+  // the feet would clip under the ground).
+  const exclude = new Set(Array.isArray(options.exclude) ? options.exclude : []);
+  const restPose = options.restPose || null; // { bone: Quaternion } from the GLB skeleton
+  // A Mixamo clip is detected by DATA (isMixamoClip, above): its
+  // thigh quaternions sit ~pi from identity. Clips authored in OUR
+  // rig space (no pi-bound thigh) skip the Mixamo frame maps.
+  const isMixamo = isMixamoClip(clip);
   const kept = [];
   const dropped = [];
   const tracks = [];
+  const rebase = {};
   for (const track of clip.tracks || []) {
     let parsed = null;
     try { parsed = THREE.PropertyBinding.parseTrackName(track.name); } catch (e) { /* fall through */ }
@@ -279,24 +522,98 @@ export function retargetClip(clip, rigMap, options = {}) {
       dropped.push(track.name);
       continue;
     }
+    if (exclude.has(pivotKey)) {
+      dropped.push(track.name + ' (excluded)');
+      continue;
+    }
     if (property !== 'quaternion') {
       // Position/scale tracks are root motion — the game owns movement.
       dropped.push(track.name + ' (' + property + ')');
       continue;
     }
-    // Clone the track and rename it to the pivot it drives. Our pivots
-    // are named with the Mixamo bone name, so the name is usually
-    // unchanged — the rename matters when the source bone was e.g.
-    // 'mixamorig:LeftArm'.
     const values = track.values.slice();
-    if (relative && track.values.length >= 4) {
-      const q0 = new THREE.Quaternion(
-        track.values[0], track.values[1], track.values[2], track.values[3]);
-      q0.invert();
+    const isLeg = LEG_PIVOTS.has(pivotKey);
+    const isArm = ARM_PIVOTS.has(pivotKey);
+    const isLeft = pivotKey.startsWith('Left');
+    // --- reference pose for this track (see the ROUND 6 note) ---
+    // A malformed track (< 1 keyframe) keeps identity as its reference
+    // and is copied unchanged below.
+    const hasKeyframe = track.values.length >= 4;
+    let qRef = new THREE.Quaternion();
+    let rebaseKind = 'frame0';
+    let elbowRestRef = false; // forearm re-based on the skeleton rest pose
+    if (!relative) {
+      // POSE CLIP: absolute pose, re-based on the skeleton rest pose.
+      if (restPose && restPose[bone]) {
+        qRef = restPose[bone];
+        rebaseKind = 'rest';
+      } else if (hasKeyframe) {
+        // No skeleton rest available (raw clip, no GLB) — fall back to
+        // frame 0 so the clip still plays instead of exploding; the
+        // pose is lost, and the report says so (see below).
+        qRef = new THREE.Quaternion(track.values[0], track.values[1], track.values[2], track.values[3]);
+        rebaseKind = 'rest-missing-frame0';
+      } else {
+        rebaseKind = 'rest-missing-empty';
+      }
+    } else if (isMixamo && isLeg) {
+      // LOCOMOTION, leg track: re-base on the straightest keyframe.
+      const idx = straightestKeyframeIndex(track.values, bone.includes('UpLeg'));
+      if (hasKeyframe) {
+        qRef = new THREE.Quaternion(
+          track.values[idx * 4], track.values[idx * 4 + 1], track.values[idx * 4 + 2], track.values[idx * 4 + 3]);
+      }
+      rebaseKind = 'straightest:' + idx;
+    } else if (isMixamo && ELBOW_PIVOTS.has(pivotKey)) {
+      // LOCOMOTION, ELBOW: the elbow's zero is STRAIGHT, and in a run
+      // the elbow never straightens — the source run elbow stays bent
+      // 1.32–2.13 rad for the whole clip — so NO keyframe in the clip
+      // can serve as the zero. Re-basing on frame 0 erases the base
+      // bend (played run elbow max 0.39 rad vs source 1.84, and the
+      // residual reads as hyperextension to +0.38). Re-base on the
+      // skeleton rest pose instead (straight, like the pose clips);
+      // fall back to frame 0 when no rest pose is available, flagged
+      // in the report ('rest-missing-frame0').
+      if (restPose && restPose[bone]) {
+        qRef = restPose[bone];
+        rebaseKind = 'rest';
+        elbowRestRef = true;
+      } else if (hasKeyframe) {
+        qRef = new THREE.Quaternion(track.values[0], track.values[1], track.values[2], track.values[3]);
+        rebaseKind = 'rest-missing-frame0';
+      } else {
+        rebaseKind = 'rest-missing-empty';
+      }
+    } else if (hasKeyframe) {
+      qRef = new THREE.Quaternion(track.values[0], track.values[1], track.values[2], track.values[3]);
+    }
+    rebase[pivotKey] = rebaseKind;
+    // --- frame map for this track (Mixamo only, see ROUND 6 note) ---
+    let K = null;
+    if (isMixamo) {
+      if (!relative) {
+        if (SHOULDER_PIVOTS.has(pivotKey)) K = isLeft ? _RZM90 : _RZP90;
+        else if (ELBOW_PIVOTS.has(pivotKey)) K = isLeft ? _RYM90 : _RY90;
+        else if (isLeg) K = _RZ180;
+      } else if (ELBOW_PIVOTS.has(pivotKey) && elbowRestRef) {
+        // Elbow re-based on the rest pose: same reference as the pose
+        // clips, so the same mirror conjugation (Ry-/+90).
+        K = isLeft ? _RYM90 : _RY90;
+      } else {
+        if (isArm) K = _RY90;
+        else if (isLeg) K = _RZ180;
+      }
+    }
+    // --- apply: q'(t) = K . (qRef^-1 . q(t)) . K^-1 ---
+    // A malformed track (< 1 keyframe) is copied unchanged.
+    if (hasKeyframe) {
+      const qRefInv = qRef.clone().invert();
+      const Kinv = K ? K.clone().invert() : null;
       const q = new THREE.Quaternion();
       for (let i = 0; i < values.length; i += 4) {
         q.set(values[i], values[i + 1], values[i + 2], values[i + 3]);
-        q.premultiply(q0);
+        q.premultiply(qRefInv);
+        if (K) { q.premultiply(K); q.multiply(Kinv); }
         values[i] = q.x; values[i + 1] = q.y; values[i + 2] = q.z; values[i + 3] = q.w;
       }
     }
@@ -314,6 +631,9 @@ export function retargetClip(clip, rigMap, options = {}) {
     keptTracks: tracks.length,
     kept,
     dropped,
+    relative,
+    isMixamo,
+    rebase,
   };
   return out;
 }
@@ -333,7 +653,11 @@ const _loader = new GLTFLoader();
 // The GLB is expected to carry exactly one animation (the Mixamo clip,
 // converted FBX -> GLB in Blender — see MIXAMO_CLIP_LIST). If it
 // carries several, the first is used and the rest are reported.
-export async function loadMixamoClip(url, { targetRig = null, onReady = null, onError = null } = {}) {
+// `name` / `relative`: the clip's manifest id and its relative flag.
+// When omitted they are resolved from the file name against
+// MIXAMO_CLIP_LIST (so drive/sit load as absolute poses); pass them
+// explicitly when the caller knows the clip (loadAllClips does).
+export async function loadMixamoClip(url, { targetRig = null, onReady = null, onError = null, name = null, relative = undefined, exclude = null } = {}) {
   const resolved = url && url.includes('/') ? url : ANIMATIONS_DIR + url;
   let gltf;
   try {
@@ -342,46 +666,66 @@ export async function loadMixamoClip(url, { targetRig = null, onReady = null, on
     if (typeof onError === 'function') onError(err);
     throw err;
   }
-  const result = useLoadedClip(gltf, targetRig);
+  const entry = manifestEntryForFile(url);
+  const clipName = name || (entry ? entry.id : null);
+  const result = useLoadedClip(gltf, targetRig, { name: clipName, relative, exclude });
   if (typeof onReady === 'function') onReady(result);
   return result;
 }
 
 // Parse a GLB from an ArrayBuffer (the harness path, and the path a
 // future file-picker / drag-drop import would use). Same return shape
-// as loadMixamoClip.
-export async function loadMixamoClipFromBuffer(buffer, { targetRig = null, onReady = null } = {}) {
+// as loadMixamoClip. Pass `name` (the manifest id) when the caller
+// knows it — that is how a pose clip (drive/sit) is recognised as
+// absolute; without it the clip loads as relative motion.
+export async function loadMixamoClipFromBuffer(buffer, { targetRig = null, onReady = null, name = null, relative = undefined, exclude = null } = {}) {
   const gltf = await _loader.parseAsync(buffer, '');
-  const result = useLoadedClip(gltf, targetRig);
+  const result = useLoadedClip(gltf, targetRig, { name, relative, exclude });
   if (typeof onReady === 'function') onReady(result);
   return result;
 }
 
 // Shared tail of the two loaders: pick the clip, retarget it.
-export function useLoadedClip(gltf, targetRig) {
+// The skeleton rest pose is read out of the GLB here (extractRestPose)
+// and passed to retargetClip — it is what a relative:false clip is
+// re-based on — and stashed on the returned clip's userData, so a
+// later addClip() (NPC path: clips are loaded once without a rig and
+// retargeted per NPC) can retarget the absolute pose clips without
+// re-reading the GLB.
+export function useLoadedClip(gltf, targetRig, options = {}) {
   const animations = (gltf && gltf.animations) || [];
   if (!animations.length) throw new Error('mixamo: GLB has no animations');
   const source = animations[0];
+  const restPose = extractRestPose(gltf);
+  const relative = resolveClipRelative(options.name || null, options);
   const rigMap = targetRig ? getRigMap(targetRig) : null;
-  const clip = rigMap ? retargetClip(source, rigMap) : source;
+  const clip = rigMap ? retargetClip(source, rigMap, { relative, restPose, exclude: options.exclude }) : source;
+  clip.userData = clip.userData || {};
+  if (restPose) clip.userData.restPose = restPose;
+  clip.userData.clipRelative = relative;
   return {
     clip,
     gltf,
     name: source.name || 'mixamo',
     sourceTrackCount: source.tracks.length,
     extraAnimations: animations.slice(1).map((a) => a.name),
+    restPose,
+    relative,
   };
 }
 
 // Load a whole manifest — [{ name, file }] — skipping any file that
 // fails (missing file, bad GLB) and reporting it, so one missing clip
 // never takes the game down. Returns { clips: Map<name, clip>, missing: [] }.
+// Each entry's `relative` flag (when present) is passed through, so a
+// pose clip loads as an absolute pose even without a target rig — the
+// flag is stashed on the clip for the later per-NPC retarget.
 export async function loadAllClips(manifest, { targetRig = null } = {}) {
   const clips = new Map();
   const missing = [];
   for (const entry of manifest || []) {
     try {
-      const { clip } = await loadMixamoClip(entry.file, { targetRig });
+      const { clip } = await loadMixamoClip(entry.file, { targetRig, name: entry.name, relative: entry.relative });
       clips.set(entry.name, clip);
     } catch (err) {
       missing.push({ name: entry.name, file: entry.file, error: String(err && err.message || err) });
@@ -396,11 +740,21 @@ export async function loadAllClips(manifest, { targetRig = null } = {}) {
 // mixer (or on a fresh mixer over the rig root when mixer is null),
 // starts it, and returns the action. The caller owns crossfading
 // (see MixamoClipPlayer, which wraps this with fade in/out).
-export function applyClipToRig(mixer, clip, rigMap) {
+// `options` passes through to retargetClip (e.g. { relative: false }
+// for a pose clip, with `restPose` from the clip's userData when the
+// clip came from useLoadedClip).
+export function applyClipToRig(mixer, clip, rigMap, options = {}) {
   const rig = rigMap && rigMap.root ? rigMap : getRigMap(rigMap);
   if (!rig || !rig.root) throw new Error('mixamo: applyClipToRig needs a rig with a root group');
   const useMixer = mixer || new THREE.AnimationMixer(rig.root);
-  const retargeted = retargetClip(clip, rig);
+  const opts = { ...options };
+  if (opts.relative === undefined && clip && clip.userData && clip.userData.clipRelative !== undefined) {
+    opts.relative = clip.userData.clipRelative;
+  }
+  if (!opts.restPose && clip && clip.userData && clip.userData.restPose) {
+    opts.restPose = clip.userData.restPose;
+  }
+  const retargeted = retargetClip(clip, rig, opts);
   const action = useMixer.clipAction(retargeted);
   action.play();
   return action;
@@ -425,23 +779,34 @@ export class MixamoClipPlayer {
   }
 
   // Add an already-loaded clip (AnimationClip) under a name.
-  addClip(clip, name) {
+  // options passes through to retargetClip — e.g. { exclude:
+  // ['LeftUpLeg', 'RightUpLeg'] } keeps the sitter's procedural leg
+  // fold (see retargetClip). The input clip is never mutated.
+  // `relative` resolves from options, then the flag stashed on the
+  // clip by useLoadedClip, then the manifest entry for `name` (so a
+  // 'sit'/'drive' clip added by name retargets as an absolute pose),
+  // then the default (relative). `restPose` resolves from options,
+  // then the clip's userData (stashed by useLoadedClip).
+  addClip(clip, name, options = {}) {
     const key = name || clip.name || 'clip';
-    const retargeted = retargetClip(clip, this.rigMap);
+    const relative = resolveClipRelative(key, options, clip);
+    const restPose = options.restPose || (clip.userData && clip.userData.restPose) || null;
+    const retargeted = retargetClip(clip, this.rigMap, { ...options, relative, restPose });
     this.clips.set(key, retargeted);
     return retargeted;
   }
 
-  // Load one local .glb file and register it under `name`.
+  // Load one local .glb file and register it under `name`. The name
+  // is passed through so a pose clip (drive/sit) loads as absolute.
   async loadClip(url, name) {
-    const { clip } = await loadMixamoClip(url, { targetRig: this.rigMap });
+    const { clip } = await loadMixamoClip(url, { targetRig: this.rigMap, name });
     this.clips.set(name || clip.name, clip);
     return clip;
   }
 
   // Load one GLB from an ArrayBuffer (harness / import path).
   async loadClipFromBuffer(buffer, name) {
-    const { clip } = await loadMixamoClipFromBuffer(buffer, { targetRig: this.rigMap });
+    const { clip } = await loadMixamoClipFromBuffer(buffer, { targetRig: this.rigMap, name });
     this.clips.set(name || clip.name, clip);
     return clip;
   }
@@ -639,13 +1004,18 @@ export const MIXAMO_CLIP_LIST = Object.freeze([
     url: 'https://www.mixamo.com/#/?page=1&query=driving',
     usedBy: 'Player rig seated pose on the bike (hands on grips); bike rider reference',
     inPlace: false,
+    relative: false, // ROUND 6 (Worker E): a seated pose, not a motion —
+    // re-basing on frame 0 would zero it (arms at rest, legs straight).
+    // Loaded as an absolute pose (re-based on the skeleton rest pose).
     notes: 'Search "driving" and pick the seated clip with hands forward (if the library shows a motorcycle/driving clip, take that one; otherwise take the seated "Sitting" clip and use the procedural applySeatedPose() fallback in this file). Loop: yes (hold pose).',
   },
   {
     id: 'sit', file: 'sit.glb', pick: 'Sitting',
     url: 'https://www.mixamo.com/#/?page=1&query=sitting',
     usedBy: 'NPC sitting on the downtown bench (and chat-pair sitters later)',
-    inPlace: false, notes: 'Seated idle. Loop: yes.',
+    inPlace: false,
+    relative: false, // ROUND 6 (Worker E): absolute seated pose — see drive.
+    notes: 'Seated idle. Loop: yes.',
   },
   {
     id: 'talk', file: 'talk.glb', pick: 'Talking',
@@ -663,6 +1033,9 @@ export const MIXAMO_CLIP_LIST = Object.freeze([
 ]);
 
 // Default manifest for loadAllClips(): name + file per clip above.
+// `relative` is true except for the pose clips (drive/sit), which are
+// absolute poses — loadAllClips passes it through, and useLoadedClip
+// stashes it on the clip for the later per-NPC retarget.
 export const MIXAMO_MANIFEST = Object.freeze(
-  MIXAMO_CLIP_LIST.map((c) => ({ name: c.id, file: c.file })),
+  MIXAMO_CLIP_LIST.map((c) => ({ name: c.id, file: c.file, relative: c.relative !== false })),
 );

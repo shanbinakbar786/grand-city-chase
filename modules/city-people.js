@@ -1,4 +1,5 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MixamoClipPlayer } from './mixamo.js';
 
 // ============================================================================
 // Grand City Chase — city-people.js (Worker E — HUMANS)
@@ -256,6 +257,70 @@ export function stepAside(npc, awayDir) {
   npc.group.position.x += ux * STEP_ASIDE_DIST;
   npc.group.position.z += uz * STEP_ASIDE_DIST;
   return true;
+}
+
+// ------------------------------------------------------------------
+// ROUND 6 (Worker A) — MIXAMO CLIP WIRING FOR NPCs.
+// One MixamoClipPlayer per NPC, one clip per NPC; the source clips are
+// loaded ONCE by the caller (index.html: loadAllClips with no targetRig)
+// and shared — addClip retargets each clip onto that NPC's rig, a
+// one-time cost per NPC. Assignment is deterministic (walker index
+// parity, not random), so the same NPC always gets the same walk:
+//   walkers alternate 'walk' / 'walk2' (walk-casual) by walker index;
+//   chat pairs get 'talk'; the sitter gets 'sit' — with the leg tracks
+//   EXCLUDED, so the clip drives Head + arms only and the procedural
+//   -1.35 leg fold from world.js survives (the sit clip's straight
+//   legs would hang 0.75 m from a hip 0.47 m above the ground and clip
+//   under the floor). A clip missing from the map skips that NPC
+//   silently — it keeps its procedural animation. Each NPC is wrapped
+//   in its own try/catch, so one bad NPC never breaks the rest.
+// The player is wired separately (index.html buildPlayer); this only
+// touches NPC records. 0 tris / 0 meshes / 0 draw calls — clips only.
+// ------------------------------------------------------------------
+export function attachNPCClips(npcs, clips) {
+  const get = (name) => {
+    if (!clips) return null;
+    if (typeof clips.get === 'function') return clips.get(name) || null;
+    return clips[name] || null;
+  };
+  let attached = 0;
+  let walkIndex = 0;
+  for (const n of npcs || []) {
+    try {
+      let clipName = null;
+      let exclude = null;
+      if (n.mode === 'walk') {
+        clipName = (walkIndex % 2 === 0) ? 'walk' : 'walk2';
+        walkIndex++;
+      } else if (n.mode === 'chat') {
+        clipName = 'talk';
+      } else if (n.mode === 'sit') {
+        clipName = 'sit';
+        exclude = ['LeftUpLeg', 'RightUpLeg'];
+      } else {
+        continue;
+      }
+      const clip = get(clipName);
+      if (!clip) continue; // clip missing — NPC stays procedural
+      const player = new MixamoClipPlayer(n);
+      player.addClip(clip, clipName, exclude ? { exclude } : undefined);
+      if (!player.play(clipName)) continue;
+      n._clipPlayer = player;
+      attached++;
+    } catch (e) { /* one bad NPC never breaks the rest */ }
+  }
+  return attached;
+}
+
+// Advance every attached NPC clip ONE frame. Call AFTER world.update()
+// each frame, so the clip pose overwrites the procedural pose (same
+// order as the player: player.update() then animPlayer.update()).
+// Never throws — a broken player is skipped, the frame goes on.
+export function updateNPCClips(npcs, dt) {
+  for (const n of npcs || []) {
+    if (!n._clipPlayer) continue;
+    try { n._clipPlayer.update(dt); } catch (e) { /* never break a frame */ }
+  }
 }
 
 // ------------------------------------------------------------------
