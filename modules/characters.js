@@ -41,6 +41,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { makeBlobShadow } from './world.js';
+import { tintMaterials } from './skinned.js';
 
 export const STORAGE_KEY = 'gcc_character';
 
@@ -863,8 +864,31 @@ const RUN_SPEED = 9.5; // Test 1 sprint speed
 export function createPlayer(scene, options = {}) {
   const name = options.name === 'sara' ? 'sara' : 'arslan';
   const def = CHARACTER_DEFS[name];
-  const { group, parts } = buildCharacter(def);
-  if (name === 'sara') group.scale.setScalar(0.96); // Sara ~1.91 m vs Arslan ~1.99 m
+  // ROUND 7 — real human: options.skinned is a cloneCharacter()
+  // instance (Mixamo Remy/Claire GLB). When present it replaces the
+  // procedural buildCharacter() mesh entirely — the real face replaces
+  // the canvas face plate, and the clip player (index.html) owns the
+  // pose. The procedural pose block below is skipped for skinned rigs
+  // (direct rotation writes would destroy the bind pose); movement,
+  // jump physics and the blob shadow still apply unchanged.
+  const skinned = options.skinned || null;
+  let group;
+  let parts;
+  if (skinned) {
+    group = skinned.group;
+    parts = {
+      torsoPivot: skinned.rig.Spine, headPivot: skinned.rig.Head,
+      legs: { L: { hip: skinned.rig.LeftUpLeg, knee: skinned.rig.LeftLeg },
+              R: { hip: skinned.rig.RightUpLeg, knee: skinned.rig.RightLeg } },
+      arms: { L: { shoulder: skinned.rig.LeftArm, elbow: skinned.rig.LeftForeArm },
+              R: { shoulder: skinned.rig.RightArm, elbow: skinned.rig.RightForeArm } },
+      phone: null, faceMat: null, faceTextures: null, ponytail: null,
+      blob: skinned.blob, jacketMat: null, trimMat: null,
+    };
+  } else {
+    ({ group, parts } = buildCharacter(def));
+    if (name === 'sara') group.scale.setScalar(0.96); // Sara ~1.91 m vs Arslan ~1.99 m
+  }
   scene.add(group);
 
   const state = {
@@ -903,7 +927,7 @@ export function createPlayer(scene, options = {}) {
     state.action = action;
     state.actionTime = 0;
     if (action === 'jump' && state.py === 0) state.vy = 7.5; // Test 1 hop
-    parts.phone.visible = action === 'phone';
+    if (parts.phone) parts.phone.visible = action === 'phone';
     return true;
   }
 
@@ -926,6 +950,22 @@ export function createPlayer(scene, options = {}) {
   // character's own (Sara keeps her pink top). Verified in the harness:
   // jacket 0x0d0d12 -> 0xffd27a on buy, trim follows.
   function setOutfit(color) {
+    // ROUND 7 (skinned): tint the CLONED clothing materials (per
+    // instance — one outfit never tints every NPC). Arslan's
+    // Top/Bottom/Shoes tint visibly (the black t-shirt texture barely
+    // shows it; the grey shorts and shoes do). Sara's dress + skin +
+    // leggings + hair share ONE texture atlas, so tinting it would
+    // tint her skin too — her outfit stays a recorded variable only
+    // (known limitation; splitting the atlas is a future step).
+    if (skinned) {
+      if (name === 'arslan') {
+        tintMaterials(skinned.materials, ['Topmat', 'Bottommat', 'Shoesmat'],
+          new THREE.Color(color).getHex());
+      }
+      const c = new THREE.Color(color);
+      state.outfitColor = c.getHex();
+      return state.outfitColor;
+    }
     const c = new THREE.Color(color);
     parts.jacketMat.color.copy(c);
     parts.trimMat.color.copy(c).multiplyScalar(0.42);
@@ -954,7 +994,7 @@ export function createPlayer(scene, options = {}) {
     if (defAction && !defAction.loop && state.actionTime >= defAction.duration) {
       state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
       state.actionTime = 0;
-      parts.phone.visible = false;
+      if (parts.phone) parts.phone.visible = false;
     }
     // Direct action request via the shared input object.
     if (input.action && input.action !== state.action) playAction(input.action);
@@ -965,12 +1005,11 @@ export function createPlayer(scene, options = {}) {
     }
     if (input.jump) playAction('jump');
 
-    // ROUND 3 — face expression: punch/push/aim read determined (stern),
-    // eat/change read pleased (smile); everything else neutral. The swap
-    // is one material.map assignment between pre-painted textures.
+    // ROUND 3 — face expression (procedural only: a skinned rig has a
+    // real face, no canvas face plate to swap).
     const wantExpr = (state.action === 'punch' || state.action === 'push' || state.action === 'aim')
       ? 'stern' : ((state.action === 'eat' || state.action === 'change') ? 'smile' : 'neutral');
-    if (wantExpr !== state.expr) {
+    if (parts.faceMat && wantExpr !== state.expr) {
       state.expr = wantExpr;
       parts.faceMat.map = parts.faceTextures[wantExpr];
       parts.faceMat.needsUpdate = true;
@@ -1014,6 +1053,11 @@ export function createPlayer(scene, options = {}) {
     if (parts.blob) parts.blob.position.y = 0.02 - state.py;
 
     // --- Procedural animation ---
+    // ROUND 7: SKIPPED for skinned rigs — the clip player owns the
+    // pose (a direct rotation write would destroy the bind pose, and
+    // resetPose() zeroes bone rotations). Movement + jump physics
+    // above still apply; the clip player is updated from index.html.
+    if (skinned) return state.action;
     const t = state.actionTime;
     const p = parts;
     const speedFactor = state.action === 'run' ? 1.6 : 1;
@@ -1198,7 +1242,10 @@ export function createPlayer(scene, options = {}) {
   // Mixamo rig map (modules/mixamo.js): the named pivots above, exposed
   // so a clip player can retarget onto this player. Additive only —
   // every existing field below is unchanged.
-  const rig = {
+  // ROUND 7: a skinned player already carries its rig (bones by Mixamo
+  // name, from cloneCharacter); the procedural rig is built from the
+  // pivots. Both expose the same keys, so the caller treats them alike.
+  const rig = skinned ? skinned.rig : {
     root: group,
     Spine: parts.torsoPivot,
     Head: parts.headPivot,
@@ -1222,6 +1269,11 @@ export function createPlayer(scene, options = {}) {
     setOutfit,
     rig,
     ability: getAbility(name),
+    // ROUND 7: skinned flag + the measured Hips / rest pose the
+    // SkinnedClipPlayer needs (index.html builds it from these).
+    skinned: !!skinned,
+    modelHips: skinned ? skinned.modelHips : null,
+    restPose: skinned ? skinned.restPose : null,
     // Introspection helpers (handy for the checker / HUD).
     get action() { return state.action; },
     get triangleCount() { return countTriangles(group); },

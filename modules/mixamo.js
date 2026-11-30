@@ -242,8 +242,20 @@ export function buildRigMapFromGroup(root) {
 // Resolve "anything that can be a rig" to a rig map: player, NPC
 // record, parts object, or a bare group. Returns null when nothing
 // usable was passed (caller keeps the procedural animation).
+// ROUND 7 (Job 1 fix — the round-6 frozen player): an ALREADY-BUILT
+// rig map ({ root, Spine, Head, LeftUpLeg, ... }) must be recognised
+// as one. Before this, getRigMap(rigMap) fell through every branch
+// (a rig map has no .rig/.parts/.legL and no .traverse) and returned
+// null — so useLoadedClip stored the RAW Mixamo clip for the player,
+// the round-6 retargeter was bypassed entirely, and the player played
+// Mixamo bind-frame quaternions verbatim (arms stuck ~70 deg forward,
+// elbows/knees never flexing on X — the "robot" look the owner
+// reported). Proved by the console: PropertyBinding "No target node
+// found" warnings for Hips/Spine1/Neck/Hand tracks that retargetClip
+// would have dropped.
 export function getRigMap(owner) {
   if (!owner) return null;
+  if (owner.root && (owner.Spine || owner.Head || owner.LeftUpLeg || owner.LeftArm)) return owner;
   if (owner.rig) return owner.rig;
   if (owner.parts) return buildRigMapFromParts(owner.parts, owner.group);
   if (owner.legL || owner.armL || owner.head) return buildRigMapFromNPC(owner);
@@ -642,6 +654,7 @@ export function retargetClip(clip, rigMap, options = {}) {
 // Loading (local .glb files only — offline game, no external URLs)
 // ---------------------------------------------------------------------------
 const _loader = new GLTFLoader();
+const _v3 = new THREE.Vector3(); // scratch for scaleHipsPositionTrack
 
 // Load one clip file and retarget it onto a rig. `url` may be a full
 // path ('assets/animations/walk.glb') or a bare file name ('walk.glb',
@@ -703,6 +716,21 @@ export function useLoadedClip(gltf, targetRig, options = {}) {
   clip.userData = clip.userData || {};
   if (restPose) clip.userData.restPose = restPose;
   clip.userData.clipRelative = relative;
+  // ROUND 7 — the clip skeleton's STANDING Hips height (clip units),
+  // read off the GLB's Hips node: the skinned player needs it to scale
+  // the Hips position track (the track's first keyframe is NOT the
+  // standing height for sit/jump, which start posed). Same for all 8
+  // clips (one Mixamo skeleton, 104.3 cm) — measured, not assumed.
+  if (gltf && gltf.scene) {
+    let hipsNode = null;
+    gltf.scene.traverse((o) => { if (!hipsNode && o.name === 'Hips') hipsNode = o; });
+    if (hipsNode) clip.userData.hipsRestY = hipsNode.position.y;
+    // ROUND 7 (lying-flat fix): the clip skeleton's bind quaternions,
+    // so a skinned player can re-base the rotation tracks into the
+    // character's bone frame (convertClipRotations).
+    const bind = extractClipBind(gltf);
+    if (bind) clip.userData.clipBind = bind;
+  }
   return {
     clip,
     gltf,
@@ -866,6 +894,372 @@ export class MixamoClipPlayer {
     this.mixer.update(dt || 0);
     // Deactivate a faded-out action once its weight is ~0, so the
     // procedural pose owns the pivots again (see stop()).
+    if (this._stopping) {
+      try {
+        if (this._stopping.getEffectiveWeight() <= 0.01) {
+          this._stopping.stop();
+          this._stopping = null;
+        }
+      } catch (e) { this._stopping = null; }
+    }
+    return this.currentClipName;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// ROUND 7 — SKINNED RIGS: play a Mixamo clip VERBATIM on a Mixamo
+// character GLB (Remy / Claire). The procedural pivot rig needed
+// retargetClip (its rest pose is arms-down, its frame maps are the
+// round-6 conjugations); a skinned Mixamo character IS the Mixamo
+// skeleton (same bone names, same T-pose bind), so the clip tracks
+// already live in the skeleton's own frame and retargeting them would
+// MANGLE the pose. SkinnedClipPlayer therefore stores clips raw and
+// plays them with a plain mixer — with ONE correction, the Hips
+// POSITION track (see scaleHipsPositionTrack below): the clip GLBs
+// carry Hips positions in CENTIMETRES (Hips rest Y ~104) while the
+// character GLBs are in metres, and the two characters are different
+// heights (Remy ~2x the clip rig). Applied verbatim, the Hips track
+// would park the hips at Y=104 m. The track is re-based on its first
+// keyframe and scaled into the model's own units, so only the bob /
+// sway survives, at the right size. ROTATION tracks DO need a frame
+// conversion (found 30 Nov, the round-7 "lying flat" fault — see
+// convertClipRotations below): the Blender character GLBs carry the
+// Mixamo Y-up -> Z-up axis conversion in the Hips bone's REST rotation
+// (Arslan Hips rest [-0.707, 0, 0, 0.707] = RotX(-90 deg); the clip's
+// Hips bind is ~identity). Applying a clip's absolute quaternions
+// verbatim OVERWRITES that rest rotation, so the whole body pitches
+// 90 deg and lies flat on the road while the limbs still swing (the
+// harness missed it: it measured leg swing + Hips HEIGHT, and the Hips
+// stays at ~0.85 m when the body rotates about it).
+// convertClipRotations re-bases every rotation track rest-relative
+// (q' = qRestChar x qBind^-1 x q), which preserves the Hips rest.
+// Same public surface as MixamoClipPlayer (loadClip/addClip/play/
+// stop/useProcedural/update/hasClip/currentClipName/isMixamoActive/
+// procedural) so index.html / city-people.js call either player the
+// same way; the player is chosen by rig type (skinned vs procedural).
+// ---------------------------------------------------------------------------
+
+// Re-base + scale a clip's Hips translation track into a skinned
+// model's own units — VERTICAL (Y) COMPONENT ONLY. Why Y-only, and
+// why the conversion is not a plain scale (measured 30 Nov):
+//   * The clip GLBs carry Hips positions in CENTIMETRES (clip Hips
+//     rest Y = 104.3, node translation (0, 104.3, 0), Y-up, parent
+//     unscaled). The character GLBs (Blender export) carry the Hips
+//     bone at local (-0.04, -1.42, -209.15) under an Armature node
+//     scaled 0.01 — the bone's local axes are PERMUTED relative to
+//     the clip's (local +Y moves the hips sideways, not up; measured:
+//     Arslan local +0.5 Y -> world delta -0.002). Applying the clip's
+//     X/Y/Z deltas to the model's local axes would bob the character
+//     sideways. The vertical is the only component that matters
+//     (walk bob ±2.4 cm, sit drop 46.8 cm, jump rise — game-owned);
+//     the X/Z sway (±3 cm) is dropped, the game owns root motion.
+//   * The vertical delta is therefore converted in WORLD space:
+//     clipDeltaY (cm) -> metres (unit) -> scaled to the model's
+//     proportions (ratio = rendered Hips height / clip standing
+//     height) -> a world-space Y offset -> into the bone's local
+//     space via the Hips parent's world quaternion + scale (both
+//     measured from the loaded model at clone time — no constants;
+//     the mapping is facing-independent because the group only ever
+//     rotates about Y, which leaves the Y axis fixed).
+//   * The reference height is the clip SKELETON's standing Hips
+//     height (clip.userData.hipsRestY, stashed by useLoadedClip from
+//     the GLB's Hips node — 104.3 cm for all 8 clips), NOT the
+//     track's first keyframe: the sit clip's first keyframe is
+//     already seated (57.5 cm), so re-basing on it would lose the
+//     47 cm drop and the sitter would crouch in mid-air. Fallback
+//     when hipsRestY is absent: the track's first keyframe Y.
+// `modelHips` = { rest: {x,y,z}, worldY (rendered Hips height, m),
+// parentQuat: {x,y,z,w}, parentScale } from skinned.js measureHips.
+// Returns a NEW clip (input never mutated). A clip with no Hips
+// translation track is returned unchanged.
+export function scaleHipsPositionTrack(clip, modelHips) {
+  if (!clip || !clip.tracks || !modelHips) return clip;
+  const tracks = [];
+  let fixed = false;
+  const pq = modelHips.parentQuat || { x: 0, y: 0, z: 0, w: 1 };
+  const parentQuat = new THREE.Quaternion(pq.x, pq.y, pq.z, pq.w).invert();
+  const parentScale = modelHips.parentScale || 1;
+  const rest = modelHips.rest || { x: 0, y: 0, z: 0 };
+  for (const track of clip.tracks) {
+    let parsed = null;
+    try { parsed = THREE.PropertyBinding.parseTrackName(track.name); } catch (e) { /* fall through */ }
+    const bone = normaliseBoneName(parsed ? parsed.nodeName : track.name.split('.')[0]);
+    const property = parsed ? parsed.propertyName : (track.name.split('.').pop() || '');
+    if (bone !== 'Hips' || property !== 'position' || !track.values || track.values.length < 3) {
+      tracks.push(track);
+      continue;
+    }
+    // Standing reference: the skeleton's Hips height, not the first
+    // keyframe (sit/jump start posed, not standing).
+    const standingY = (clip.userData && Number.isFinite(clip.userData.hipsRestY))
+      ? clip.userData.hipsRestY : track.values[1];
+    const unit = Math.abs(standingY) > 10 ? 0.01 : 1; // cm (104) vs m (1.04)
+    const clipStandingM = standingY * unit;
+    const ratio = (modelHips.worldY && clipStandingM) ? modelHips.worldY / clipStandingM : 1;
+    const values = track.values.slice();
+    for (let i = 0; i < values.length; i += 3) {
+      // Vertical delta from standing, in world metres.
+      const dYworld = (track.values[i + 1] - standingY) * unit * ratio;
+      // World Y offset -> bone-local offset (parent frame permutation
+      // + armature scale handled by the measured parent transform).
+      _v3.set(0, dYworld, 0).applyQuaternion(parentQuat).divideScalar(parentScale);
+      values[i] = rest.x + _v3.x;
+      values[i + 1] = rest.y + _v3.y;
+      values[i + 2] = rest.z + _v3.z;
+    }
+    const TrackCtor = track.constructor;
+    tracks.push(new TrackCtor(track.name, track.times.slice(), values));
+    fixed = true;
+  }
+  if (!fixed) return clip;
+  const out = new THREE.AnimationClip(clip.name || 'mixamo', clip.duration, tracks);
+  out.userData = { ...(clip.userData || {}), hipsPositionScaled: true };
+  return out;
+}
+
+// Strip the Hips position track from a clip (rotations untouched).
+// Used for jump/drive on skinned rigs: the game owns the jump height
+// (physics) and the driver's seat position, so a clip rise would
+// double-count. Returns a NEW clip; a clip with no such track is
+// returned unchanged.
+export function stripHipsPositionTrack(clip) {
+  if (!clip || !clip.tracks) return clip;
+  const tracks = [];
+  let stripped = false;
+  for (const track of clip.tracks) {
+    let parsed = null;
+    try { parsed = THREE.PropertyBinding.parseTrackName(track.name); } catch (e) { /* fall through */ }
+    const bone = normaliseBoneName(parsed ? parsed.nodeName : track.name.split('.')[0]);
+    const property = parsed ? parsed.propertyName : (track.name.split('.').pop() || '');
+    if (bone === 'Hips' && property === 'position') { stripped = true; continue; }
+    tracks.push(track);
+  }
+  if (!stripped) return clip;
+  const out = new THREE.AnimationClip(clip.name || 'mixamo', clip.duration, tracks);
+  out.userData = { ...(clip.userData || {}), hipsPositionStripped: true };
+  return out;
+}
+
+// Read the clip skeleton's BIND quaternions out of a loaded clip GLB
+// (every named node — NOT filtered by JOINT_MAP, because the Hips
+// bind is what the rotation conversion needs and JOINT_MAP has no
+// Hips). Returns { boneName: Quaternion } or null. Stashed on the
+// clip's userData as `clipBind` by useLoadedClip and by
+// SkinnedClipPlayer._stashHipsRestY, so addClip can convert the
+// rotation tracks without re-reading the GLB.
+export function extractClipBind(gltf) {
+  if (!gltf || !gltf.scene || !gltf.scene.traverse) return null;
+  const bind = {};
+  gltf.scene.traverse((obj) => {
+    if (!obj || !obj.name || !obj.quaternion) return;
+    const bone = normaliseBoneName(obj.name);
+    if (bone && !bind[bone]) bind[bone] = obj.quaternion.clone();
+  });
+  return Object.keys(bind).length ? bind : null;
+}
+
+// Accept a Quaternion or a plain {x,y,z,w} (a clip cloned via
+// AnimationClip.clone() JSON-round-trips userData, so stashed
+// quaternions may arrive as plain objects). Returns a Quaternion or
+// null.
+function toQuat(v) {
+  if (!v) return null;
+  if (v.isQuaternion) return v;
+  if (Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) && Number.isFinite(v.w)) {
+    return new THREE.Quaternion(v.x, v.y, v.z, v.w);
+  }
+  return null;
+}
+
+// Re-base a clip's ROTATION tracks into a skinned character's bone
+// frame, rest-relative: q' = qRestChar x qBind^-1 x q, per keyframe.
+//   * qRestChar — the character bone's rest quaternion (this rig's
+//     restPose, from cloneCharacter — includes Hips).
+//   * qBind — the clip skeleton's bind quaternion for that bone
+//     (clip.userData.clipBind, stashed at load time).
+//   * q — the track's keyframe value (absolute, clip frame).
+// The product qBind^-1 x q is the clip's rotation RELATIVE to its
+// bind; composing it on the character's rest reproduces the same
+// physical motion in the character's frame. Without this, the Hips
+// track (~identity in the clip) overwrites the character's Hips rest
+// (RotX(-90 deg)) and the whole body pitches 90 deg and lies flat.
+// For every bone except Hips the two rests agree to a few degrees,
+// so those tracks come out near-verbatim. Bones missing either side
+// are left unchanged. Returns a NEW clip (input never mutated — the
+// NPC path shares one source clip across 45 players).
+export function convertClipRotations(clip, restPose) {
+  if (!clip || !clip.tracks || !restPose) return clip;
+  const clipBind = (clip.userData && clip.userData.clipBind) || null;
+  if (!clipBind) return clip;
+  const tracks = [];
+  let fixed = false;
+  for (const track of clip.tracks) {
+    let parsed = null;
+    try { parsed = THREE.PropertyBinding.parseTrackName(track.name); } catch (e) { /* fall through */ }
+    const bone = normaliseBoneName(parsed ? parsed.nodeName : track.name.split('.')[0]);
+    const property = parsed ? parsed.propertyName : (track.name.split('.').pop() || '');
+    if (property !== 'quaternion' || !track.values || track.values.length < 4) {
+      tracks.push(track);
+      continue;
+    }
+    const qRest = toQuat(restPose[bone]);
+    const qBind = toQuat(clipBind[bone]);
+    if (!qRest || !qBind) { tracks.push(track); continue; }
+    // T = qRest x qBind^-1 (constant per bone) — then q' = T x q.
+    const T = qRest.clone().multiply(qBind.clone().invert());
+    // Skip the work when T is ~identity (rests agree — most bones).
+    if (Math.abs(T.x) < 1e-4 && Math.abs(T.y) < 1e-4 && Math.abs(T.z) < 1e-4 && Math.abs(Math.abs(T.w) - 1) < 1e-4) {
+      tracks.push(track);
+      continue;
+    }
+    const values = track.values.slice();
+    const q = new THREE.Quaternion();
+    for (let i = 0; i < values.length; i += 4) {
+      q.set(values[i], values[i + 1], values[i + 2], values[i + 3]);
+      q.premultiply(T);
+      values[i] = q.x; values[i + 1] = q.y; values[i + 2] = q.z; values[i + 3] = q.w;
+    }
+    const TrackCtor = track.constructor;
+    tracks.push(new TrackCtor(track.name, track.times.slice(), values));
+    fixed = true;
+  }
+  if (!fixed) return clip;
+  const out = new THREE.AnimationClip(clip.name || 'mixamo', clip.duration, tracks);
+  out.userData = { ...(clip.userData || {}), rotationsConverted: true };
+  return out;
+}
+
+export class SkinnedClipPlayer {
+  // owner: a player object (createPlayer, skinned), an NPC record with
+  // .rig of bones, a rig map, or a bare group — anything getRigMap()
+  // accepts. The mixer is bound to the rig root; the skeleton bones
+  // are found by name under it.
+  constructor(owner, options = {}) {
+    this.rigMap = getRigMap(owner);
+    if (!this.rigMap || !this.rigMap.root) {
+      throw new Error('mixamo: SkinnedClipPlayer needs a rig (player.rig / npc.rig / group)');
+    }
+    this.mixer = new THREE.AnimationMixer(this.rigMap.root);
+    this.clips = new Map();
+    this.current = null;
+    this.fadeDuration = options.fadeDuration ?? 0.3;
+    this.procedural = true;
+    // Hips measurements for the Hips position track — { rest, worldY
+    // (rendered Hips height, m), parentQuat, parentScale } from the
+    // loaded model (skinned.js measureHips); used to scale the track.
+    // Null = leave position tracks alone.
+    this.modelHips = options.modelHips || null;
+    // The character's bone rest quaternions (from cloneCharacter —
+    // includes Hips). Used to re-base the clip's rotation tracks
+    // into this rig's bone frame (convertClipRotations — the
+    // lying-flat fix). Null = leave rotation tracks alone.
+    this.restPose = options.restPose || null;
+  }
+
+  // Add an already-loaded clip (AnimationClip) under a name. The clip
+  // is stored VERBATIM except for two frame conversions (neither is a
+  // retarget — the skeleton IS the Mixamo skeleton, but the Blender
+  // character GLBs carry the axis conversion in the bone rests):
+  //   (1) rotation tracks are re-based rest-relative
+  //       (convertClipRotations — q' = qRest x qBind^-1 x q), which
+  //       preserves the Hips rest (RotX(-90 deg)); without it the
+  //       body pitches 90 deg and lies flat while the limbs swing.
+  //   (2) the Hips position track: options.hipsMode 'y' (default)
+  //       converts the track's vertical component into model units
+  //       (scaleHipsPositionTrack — the walk bob, the sit drop);
+  //       'drop' strips the track entirely (jump/drive — the game
+  //       owns the jump height and the seat, so a clip rise would
+  //       double-count). The input clip is never mutated.
+  addClip(clip, name, options = {}) {
+    const key = name || clip.name || 'clip';
+    const hips = options.modelHips || this.modelHips || null;
+    let stored = clip;
+    const rest = options.restPose || this.restPose || null;
+    if (rest) stored = convertClipRotations(stored, rest);
+    if (options.hipsMode === 'drop') stored = stripHipsPositionTrack(stored);
+    else if (hips) stored = scaleHipsPositionTrack(stored, hips);
+    this.clips.set(key, stored);
+    return stored;
+  }
+
+  // The clip skeleton's standing Hips height (clip units) is read off
+  // the loaded GLB's Hips node and stashed on the clip, so
+  // scaleHipsPositionTrack can re-base the Hips track on the STANDING
+  // height (sit/jump start posed — their first keyframe is not it).
+  // The clip skeleton's bind quaternions are stashed alongside
+  // (clipBind), so addClip can convert the rotation tracks.
+  _stashHipsRestY(gltf, clip) {
+    if (!gltf || !gltf.scene || !clip) return;
+    let hipsNode = null;
+    gltf.scene.traverse((o) => { if (!hipsNode && o.name === 'Hips') hipsNode = o; });
+    if (hipsNode) {
+      clip.userData = clip.userData || {};
+      clip.userData.hipsRestY = hipsNode.position.y;
+    }
+    const bind = extractClipBind(gltf);
+    if (bind) {
+      clip.userData = clip.userData || {};
+      clip.userData.clipBind = bind;
+    }
+  }
+
+  async loadClip(url, name, options = {}) {
+    const resolved = url && url.includes('/') ? url : ANIMATIONS_DIR + url;
+    const gltf = await _loader.loadAsync(resolved);
+    const animations = (gltf && gltf.animations) || [];
+    if (!animations.length) throw new Error('mixamo: GLB has no animations');
+    this._stashHipsRestY(gltf, animations[0]);
+    const clip = this.addClip(animations[0], name || animations[0].name, options);
+    return clip;
+  }
+
+  async loadClipFromBuffer(buffer, name, options = {}) {
+    const gltf = await _loader.parseAsync(buffer, '');
+    const animations = (gltf && gltf.animations) || [];
+    if (!animations.length) throw new Error('mixamo: GLB has no animations');
+    this._stashHipsRestY(gltf, animations[0]);
+    return this.addClip(animations[0], name || animations[0].name, options);
+  }
+
+  hasClip(name) { return this.clips.has(name); }
+  get currentClipName() { return this.current ? this.current.name : null; }
+  isMixamoActive() { return !this.procedural && !!this.current; }
+
+  play(name, { fadeDuration = this.fadeDuration, loop = true } = {}) {
+    const clip = this.clips.get(name);
+    if (!clip) return false;
+    if (this.current && this.current.name === name && this.current.action.isRunning()) return true;
+    const next = this.mixer.clipAction(clip);
+    next.reset();
+    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop;
+    next.fadeIn(fadeDuration).play();
+    if (this.current && this.current.action !== next) {
+      this.current.action.fadeOut(fadeDuration);
+    }
+    this.current = { name, action: next };
+    this.procedural = false;
+    return true;
+  }
+
+  crossfadeTo(name, fadeDuration = this.fadeDuration) {
+    return this.play(name, { fadeDuration });
+  }
+
+  stop({ fadeDuration = this.fadeDuration } = {}) {
+    if (this.current) {
+      this.current.action.fadeOut(fadeDuration);
+      this._stopping = this.current.action;
+      this.current = null;
+    }
+    this.procedural = true;
+    return true;
+  }
+
+  useProcedural(options) { return this.stop(options); }
+
+  update(dt) {
+    this.mixer.update(dt || 0);
     if (this._stopping) {
       try {
         if (this._stopping.getEffectiveWeight() <= 0.01) {

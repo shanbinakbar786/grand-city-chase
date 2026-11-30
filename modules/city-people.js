@@ -1,5 +1,6 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { MixamoClipPlayer } from './mixamo.js';
+import { MixamoClipPlayer, SkinnedClipPlayer } from './mixamo.js';
+import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkinnedPlayer } from './skinned.js';
 
 // ============================================================================
 // Grand City Chase — city-people.js (Worker E — HUMANS)
@@ -302,6 +303,24 @@ export function attachNPCClips(npcs, clips) {
       }
       const clip = get(clipName);
       if (!clip) continue; // clip missing — NPC stays procedural
+      if (n.skinned) {
+        // ROUND 7: a skinned NPC plays the clip on its own skeleton
+        // (no retarget — the skeleton IS the Mixamo skeleton), with
+        // the frame conversions in SkinnedClipPlayer.addClip: the
+        // rotation tracks are re-based rest-relative (the Hips rest
+        // carries the axis conversion — without it the body lies
+        // flat) and the Hips position track is scaled into model
+        // units. No leg exclusion for sit: the sit clip's full seated
+        // pose is correct on a real skeleton; the exclusion was only
+        // for the procedural rig's -1.35 fold.
+        const sp = makeSkinnedPlayer(n);
+        if (!sp) continue;
+        sp.addClip(clip, clipName, { hipsMode: 'y' });
+        if (!sp.play(clipName)) continue;
+        n._clipPlayer = sp;
+        attached++;
+        continue;
+      }
       const player = new MixamoClipPlayer(n);
       player.addClip(clip, clipName, exclude ? { exclude } : undefined);
       if (!player.play(clipName)) continue;
@@ -321,6 +340,51 @@ export function updateNPCClips(npcs, dt) {
     if (!n._clipPlayer) continue;
     try { n._clipPlayer.update(dt); } catch (e) { /* never break a frame */ }
   }
+}
+
+// ROUND 7 — the per-frame update for a SKINNED NPC (real human GLB).
+// Called from world.js instead of the procedural pose writes: direct
+// `bone.rotation.x = v` would DESTROY the bind pose, so the fallback
+// pose is applied rest-relative (applySkinnedProceduralPose) and only
+// when no clip is playing — a playing clip owns the limbs (the mixer
+// overwrites them after this, same order as the procedural path).
+// The walk advance (position / direction / facing) is identical to
+// the procedural loop. The group bob is skipped while a clip plays
+// (the clip's Hips track already bobs); the fallback keeps it.
+export function poseSkinnedNPC(n, step, elapsed) {
+  if (!n || !n.skinned) return;
+  const clipActive = !!(n._clipPlayer && !n._clipPlayer.procedural);
+  const pose = (spec) => {
+    if (!clipActive) applySkinnedProceduralPose(n.rig, n._restPose, spec);
+  };
+  if (n.mode === 'sit') {
+    // Sitting on a bench: legs folded, gentle idle sway.
+    const sway = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
+    pose({ legL: -1.35, legR: -1.35, armL: sway, armR: -sway });
+    return;
+  }
+  if (n.mode === 'chat') {
+    // Standing face-to-face, chatting: small arm gestures + head nods.
+    const ch = Math.sin(elapsed * 1.5 + n.phase);
+    pose({ armL: -0.3 + ch * 0.25, armR: -0.3 - ch * 0.25,
+           headY: Math.sin(elapsed * 0.7 + n.phase) * 0.2 });
+    return;
+  }
+  n.pos += n.dir * n.speed * step;
+  if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
+  if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
+  if (n.axis === 'z') {
+    n.group.position.set(n.fixed, 0, n.pos);
+    n.group.rotation.y = n.dir > 0 ? 0 : Math.PI;
+  } else {
+    n.group.position.set(n.pos, 0, n.fixed);
+    n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+  }
+  n.phase += step * n.speed * 4.2;
+  const swing = Math.sin(n.phase) * 0.55;
+  pose({ legL: swing, legR: -swing, armL: -swing * 0.8, armR: swing * 0.8,
+         headY: Math.sin(n.phase * 0.5) * 0.12 });
+  if (!clipActive) n.group.position.y = Math.abs(Math.sin(n.phase)) * 0.03;
 }
 
 // ------------------------------------------------------------------
@@ -604,8 +668,40 @@ export function buildPeople(ctx) {
   // into the part matrices, and the head pivot sits at y 1.51 so the
   // head-look rotation in world.js turns about the head centre.
   function makeNPC(shirtHex) {
-    const npc = new THREE.Group();
     const variant = pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
+    // ROUND 7 — real humans: when the preloaded character GLBs are
+    // available (ctx.characters, preloaded in index.html), NPCs are
+    // skinned Mixamo models (the decimated -npc variants) instead of
+    // the procedural boxes. Female variants use Sara, the rest Arslan.
+    // The record keeps the procedural shape (legL/armL/head are now
+    // BONES) plus the skinned flag + rest pose, so world.js and the
+    // clip code can tell the two rigs apart. The procedural build
+    // below stays as the fallback when the GLBs failed to load.
+    const chars = ctx.characters;
+    if (chars && (chars.arslanNpc || chars.saraNpc)) {
+      const female = variant === 'female';
+      const gltf = female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc);
+      const charName = (gltf === chars.saraNpc) ? 'sara' : 'arslan';
+      const heightScale = rand(0.93, 1.07);
+      const inst = cloneCharacter(gltf, charName, { npc: true, scaleJitter: heightScale });
+      if (inst) {
+        inst.group.add(makeBlobShadow(0.45, 0.45, 0.9));
+        varyNPCAppearance(inst, Math.random);
+        return {
+          group: inst.group,
+          legL: inst.bones.LeftUpLeg, legR: inst.bones.RightUpLeg,
+          armL: inst.bones.LeftArm, armR: inst.bones.RightArm,
+          head: inst.bones.Head,
+          phase: rand(0, Math.PI * 2),
+          variant, hairStyle: female ? 'long' : 'short',
+          skinHex: 0xc98d64, heightScale,
+          rig: inst.rig, skinned: true, _restPose: inst.restPose,
+          modelHips: inst.modelHips, _clipPlayer: null,
+        };
+      }
+      // clone failed — fall through to the procedural build below.
+    }
+    const npc = new THREE.Group();
     const skinIdx = Math.floor(Math.random() * npcSkinColors.length);
     const skinHex = npcSkinColors[skinIdx];
     const pantsHex = pick(npcPantsHex);
@@ -984,5 +1080,5 @@ export function buildPeople(ctx) {
   // live-registry note at the top of this file).
   liveNPCs = npcs;
 
-  return { npcs, setPlayerPosition, separateNPCs };
+  return { npcs, setPlayerPosition, separateNPCs, poseSkinnedNPC };
 }

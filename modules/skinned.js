@@ -1,0 +1,346 @@
+// ============================================================================
+// Grand City Chase — modules/skinned.js (ROUND 7 — real human characters)
+// ----------------------------------------------------------------------------
+// The procedural box/sphere characters (modules/characters.js) read as
+// robots — the owner said so, and the live check proved it. Round 7
+// replaces them with real Mixamo humans: Remy (young man, short hair,
+// black t-shirt, grey shorts) as Arslan, Claire (long dark ponytail,
+// red dress, black leggings) as Sara. Both were downloaded from Mixamo
+// (FBX Binary, T-pose), converted FBX -> GLB in Blender 4.0.2 with
+// textures (convert-fbx-to-glb-blender.py), then texture-optimised
+// (optimize-character-glb.py: >1024px -> 1024, opaque -> JPEG q85).
+//
+// FILES (assets/characters/):
+//   arslan-opt.glb  5,324,312 B  35,196 tris — PLAYER Arslan (full res)
+//   sara-opt.glb    1,471,972 B   8,181 tris — PLAYER Sara (full res)
+//   arslan-npc.glb  4,326,872 B   7,035 tris — NPC Arslan (decimated 0.2)
+//   sara-npc.glb    1,281,472 B   4,905 tris — NPC Sara (decimated 0.6)
+// The player keeps full resolution (one instance, always on screen);
+// NPCs get decimated variants — 45 NPCs at full res would be ~950k
+// tris; decimated they are ~270k total, and frustum culling means
+// only the ~15 on screen are rendered (~90k). Decimation preserves
+// the skeleton + bone names, so the SAME 8 Mixamo clips play on all
+// four files (verified: 0 missing nodes in every clip, both rigs).
+//
+// SCALE (measured from the mesh POSITION bounds, not guessed):
+//   Remy is 3.78 m tall in the file (FBX unit difference between the
+//   two downloads), Claire 1.81 m. Rendered heights target the old
+//   procedural sizes (Arslan ~1.99 m, Sara ~1.90 m), so the group
+//   scales are arslan 0.53, sara 1.05. Feet sit at y=0 in both files,
+//   so nothing floats or sinks.
+//
+// HAIR (Arslan's locked look is BLACK hair; Remy's is blond): the
+// Hair mesh has its own material (Hairmat), tinted near-black at
+// clone time (0x17110c) — no new character download. Verified by
+// screenshot in the round-7 check. Sara's hair lives inside her
+// single body texture atlas, so it cannot be tinted separately.
+//
+// OUTFITS: the 3-outfit system tints CLONED materials per instance
+// (SkeletonUtils shares materials across clones — materials are
+// re-cloned per instance here, or one tint would tint all 45 NPCs).
+// Arslan's Topmat/Bottommat/Shoesmat tint visibly (grey shorts and
+// shoes show colour; the black t-shirt texture barely does). Sara's
+// dress + skin + leggings + hair share ONE atlas, so tinting it would
+// tint her skin too — Sara's outfit stays a recorded variable only
+// (known limitation; a future step could split the atlas). See
+// setOutfit in characters.js.
+//
+// CLIPS: the 8 Mixamo clips play on these skeletons (the skeleton IS
+// the Mixamo skeleton — same bone names, same T-pose bind). NO
+// retargeting: the round-6 retargeter would mangle them. TWO frame
+// corrections only, both in SkinnedClipPlayer (modules/mixamo.js):
+// (1) the Hips POSITION track is in centimetres in the clip GLBs
+// while the character GLBs are in metres: it is re-based + scaled
+// from the model's measured Hips rest; (2) the ROTATION tracks are
+// re-based rest-relative (q' = qRest x qBind^-1 x q) — the Blender
+// export carries the axis conversion in the Hips REST rotation
+// (RotX(-90 deg)), and applying the clip's quaternions verbatim
+// overwrites it and lays the whole body flat (round-7 fault, found
+// 30 Nov in the close-up screenshots: the player rendered, the limbs
+// swung, but the body lay horizontal on the road).
+//
+// FALLBACK: if a GLB fails to load, the caller keeps the procedural
+// buildCharacter() mesh — buildCharacter is never deleted.
+// ============================================================================
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { SkinnedClipPlayer } from './mixamo.js';
+
+// Player (full-res) and NPC (decimated) character files.
+export const CHARACTER_GLBS = Object.freeze({
+  arslan: 'assets/characters/arslan-opt.glb',
+  sara: 'assets/characters/sara-opt.glb',
+});
+export const NPC_CHARACTER_GLBS = Object.freeze({
+  arslan: 'assets/characters/arslan-npc.glb',
+  sara: 'assets/characters/sara-npc.glb',
+});
+
+// Group scale so the rendered height matches the old procedural size.
+export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05 });
+
+// Arslan's locked hair is BLACK; Remy's model hair is blond.
+export const ARSLAN_HAIR_COLOR = 0x17110c;
+
+// The 10 pivots the game drives (player + NPC pose code). Bone names
+// are the Mixamo names (Blender stripped the `mixamorig:` prefix).
+export const SKINNED_PIVOTS = Object.freeze([
+  'Spine', 'Head', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm',
+  'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg',
+]);
+
+const _loader = new GLTFLoader();
+const _q = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+
+// Load all four character GLBs once (player + NPC variants). Returns
+// { arslan, sara, arslanNpc, saraNpc } — a missing file leaves its
+// slot null and the caller falls back to procedural; never throws.
+export async function preloadCharacters(base = '') {
+  const out = { arslan: null, sara: null, arslanNpc: null, saraNpc: null };
+  const jobs = [
+    ['arslan', CHARACTER_GLBS.arslan], ['sara', CHARACTER_GLBS.sara],
+    ['arslanNpc', NPC_CHARACTER_GLBS.arslan], ['saraNpc', NPC_CHARACTER_GLBS.sara],
+  ];
+  await Promise.all(jobs.map(async ([key, file]) => {
+    try {
+      out[key] = await _loader.loadAsync(base + file);
+      console.log('[skinned] loaded', file);
+    } catch (e) {
+      console.warn('[skinned] FAILED to load', file, e && e.message);
+      out[key] = null;
+    }
+  }));
+  return out;
+}
+
+// Measure the Hips bone of a freshly cloned model, AFTER the group
+// scale is applied (worldY is the RENDERED Hips height in metres)
+// and BEFORE any clip plays. `rest` is the Hips bone's LOCAL rest
+// position (its parent frame is offset in the Blender export — the
+// track must be re-expressed around it, not around the clip's
+// absolute values). `parentQuat` / `parentScale` are the Hips parent
+// node's WORLD orientation + uniform scale (Armature node, 0.01):
+// the clip's vertical Hips delta is converted into the bone's local
+// space through them (scaleHipsPositionTrack). The mapping is
+// facing-independent (the group only rotates about Y).
+export function measureHips(group, bones) {
+  const hips = bones && bones.Hips;
+  if (!hips) return null;
+  group.updateMatrixWorld(true);
+  const rest = { x: hips.position.x, y: hips.position.y, z: hips.position.z };
+  const worldY = hips.getWorldPosition(_v).y;
+  let parentQuat = { x: 0, y: 0, z: 0, w: 1 };
+  let parentScale = 1;
+  if (hips.parent) {
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    hips.parent.matrixWorld.decompose(p, q, s);
+    parentQuat = { x: q.x, y: q.y, z: q.z, w: q.w };
+    parentScale = s.x;
+  }
+  return { rest, worldY, parentQuat, parentScale };
+}
+
+// Clone one material and register it by name for tinting.
+function cloneMat(m, materials) {
+  const c = m.clone();
+  if (m.name) {
+    if (!materials.has(m.name)) materials.set(m.name, []);
+    materials.get(m.name).push(c);
+  }
+  return c;
+}
+
+// Clone a preloaded character GLTF into an independent instance:
+// own skeleton (SkeletonUtils.clone), own materials (cloned per
+// instance, or one tint would tint every clone), own blob shadow.
+// Returns null if gltf is null (caller falls back to procedural).
+// opts: { npc (bool — NPC variant scale + no blob), hairColor,
+//        outfitTint (hex, Arslan top/bottom tint), scaleJitter }.
+export function cloneCharacter(gltf, name, opts = {}) {
+  if (!gltf || !gltf.scene) return null;
+  const group = cloneSkinned(gltf.scene);
+  const bones = {};
+  const meshes = [];
+  const materials = new Map(); // material name -> [cloned materials]
+  group.traverse((o) => {
+    if (o.isBone) bones[o.name] = o;
+    if (o.isMesh || o.isSkinnedMesh) {
+      meshes.push(o);
+      // Clone materials per instance (SkeletonUtils shares materials
+      // across clones — one tint would tint every clone). CRITICAL:
+      // preserve single-material-ness. A mesh whose geometry has NO
+      // groups but whose .material is an ARRAY draws NOTHING:
+      // WebGLRenderer.projectObject only pushes draws for an array
+      // material inside `for (group of geometry.groups)` — zero
+      // groups = zero draws. The Blender GLBs have one material per
+      // mesh and no groups, so wrapping it in [m] made the whole
+      // character invisible while every other check passed (poses,
+      // skeleton, textures, geometry all fine). This was the
+      // round-7 render fault (found 30 Nov, exp6).
+      if (Array.isArray(o.material)) {
+        o.material = o.material.map((m) => cloneMat(m, materials));
+      } else if (o.material) {
+        o.material = cloneMat(o.material, materials);
+      }
+      o.castShadow = true;
+    }
+  });
+  // Rest pose of the driven pivots, captured BEFORE any clip plays.
+  // Captured for EVERY bone, not just the driven pivots: the clip
+  // rotation conversion (convertClipRotations in mixamo.js) needs the
+  // Hips rest above all — the Blender export carries the Mixamo Y-up
+  // -> Z-up axis conversion there (Arslan Hips rest RotX(-90 deg)),
+  // and without it a playing clip overwrites the rest and the whole
+  // body pitches 90 deg and lies flat (round-7 fault, found 30 Nov).
+  const restPose = {};
+  for (const bname of Object.keys(bones)) {
+    restPose[bname] = bones[bname].quaternion.clone();
+  }
+  // Group scale: measured render height (see header). Applied BEFORE
+  // measureHips so worldY is the RENDERED Hips height in metres.
+  const scale = CHARACTER_SCALE[name] || 1;
+  const jitter = opts.scaleJitter || 1;
+  group.scale.setScalar(scale * jitter);
+  const modelHips = measureHips(group, bones);
+  // Arslan: black hair (Remy's is blond). The Hair material is
+  // separate, so only the hair darkens — the face is untouched.
+  if (name === 'arslan') {
+    const hairCol = opts.hairColor !== undefined ? opts.hairColor : ARSLAN_HAIR_COLOR;
+    tintMaterials(materials, ['Hairmat', 'Hair'], hairCol);
+  }
+  if (opts.outfitTint !== undefined && name === 'arslan') {
+    tintMaterials(materials, ['Topmat', 'Bottommat', 'Shoesmat'], opts.outfitTint);
+  }
+  // Blob contact shadow (player only — NPCs add their own in
+  // city-people.js, and two blobs z-fight).
+  let blob = null;
+  if (!opts.npc) {
+    blob = makeSkinnedBlob();
+    group.add(blob);
+  }
+  const rig = { root: group };
+  for (const key of SKINNED_PIVOTS) if (bones[key]) rig[key] = bones[key];
+  if (bones.Head) rig.Head = bones.Head;
+  // Initial pose: arms DOWN. The Mixamo rest is a T-pose (arms out
+  // horizontal), which looks wrong in the ~1 s before the idle clip
+  // loads. The clip player overwrites the pose as soon as a clip
+  // plays, and restPose above stays the T-pose bind (the fallback +
+  // the clip player both re-base on it). Verified in the harness:
+  // rotX +1.35 on both arms points them down (0.17, -0.99, 0).
+  // Legs need nothing — they already point down in the T-pose.
+  applySkinnedProceduralPose(rig, restPose, { armL: 1.35, armR: 1.35 });
+  return {
+    group, bones, rig, restPose, modelHips, materials, meshes,
+    name, scale: scale * jitter, skinned: true, blob,
+  };
+}
+
+// Set .color on every cloned material whose name is in `names`.
+// (material.color multiplies the texture map, so a dark tint darkens
+// blond hair / grey shorts; a black t-shirt texture barely shows it.)
+export function tintMaterials(materials, names, hex) {
+  if (!materials || hex === undefined || hex === null) return;
+  for (const n of names) {
+    const list = materials.get(n);
+    if (!list) continue;
+    for (const m of list) {
+      if (m && m.color) m.color.setHex(hex);
+    }
+  }
+}
+
+// NPC variety: 45 NPCs share 2 models. Arslan NPCs get varied shirt /
+// trouser / shoe tints + varied hair tints; Sara NPCs share one body
+// atlas (tinting it would tint the skin), so they get scale jitter
+// (applied at clone) + a subtle brightness jitter only. Called after
+// cloneCharacter with the instance's materials.
+export function varyNPCAppearance(instance, rand) {
+  if (!instance || !instance.materials) return;
+  const r = rand || Math.random;
+  if (instance.name === 'arslan') {
+    const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0xd8d8d8, 0x222222,
+      0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 8)];
+    const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x4a3a4a, 0x33404d,
+      0x6b6b52][Math.floor(r() * 6)];
+    tintMaterials(instance.materials, ['Topmat'], shirtHex);
+    tintMaterials(instance.materials, ['Bottommat'], pantsHex);
+    tintMaterials(instance.materials, ['Shoesmat'],
+      [0x222222, 0x6b4a2f, 0xd8d8d8, 0x3a3f4a][Math.floor(r() * 4)]);
+    // Hair: mostly near-black (Arslan's locked look), some dark brown.
+    tintMaterials(instance.materials, ['Hairmat', 'Hair'],
+      r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e);
+  } else {
+    // Sara: brightness jitter only (±10%) — never a hue shift, the
+    // atlas holds skin + dress + hair together.
+    const b = 0.9 + r() * 0.2;
+    for (const list of instance.materials.values()) {
+      for (const m of list) {
+        if (m && m.color) m.color.multiplyScalar(b);
+      }
+    }
+  }
+}
+
+// Rest-relative procedural pose for a skinned rig. Direct
+// `bone.rotation.x = v` would DESTROY the bind pose (the rest
+// orientation is not identity); every angle is applied as
+// restQuaternion x RotX(angle), exactly like the retargeter's
+// rest-relative handling. spec: { legL, legR, armL, armR, headY,
+// headX, spineX } in radians.
+export function applySkinnedProceduralPose(rig, restPose, spec = {}) {
+  if (!rig || !restPose) return;
+  const setX = (key, angle) => {
+    const bone = rig[key];
+    const rest = restPose[key];
+    if (!bone || !rest || angle === undefined || angle === null) return;
+    _q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle);
+    bone.quaternion.copy(rest).multiply(_q);
+  };
+  const setY = (key, angle) => {
+    const bone = rig[key];
+    const rest = restPose[key];
+    if (!bone || !rest || angle === undefined || angle === null) return;
+    _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    bone.quaternion.copy(rest).multiply(_q);
+  };
+  setX('LeftUpLeg', spec.legL);
+  setX('RightUpLeg', spec.legR);
+  setX('LeftArm', spec.armL);
+  setX('RightArm', spec.armR);
+  setX('Spine', spec.spineX);
+  setX('Head', spec.headX);
+  setY('Head', spec.headY);
+}
+
+// Build a SkinnedClipPlayer for an instance (player or NPC). The
+// player carries the model's measured Hips so the Hips position track
+// is scaled into model units (mixamo.js scaleHipsPositionTrack).
+export function makeSkinnedPlayer(instance) {
+  if (!instance || !instance.rig) return null;
+  return new SkinnedClipPlayer(instance.rig, {
+    modelHips: instance.modelHips || null,
+    // The instance's bone rest pose (cloneCharacter — ALL bones incl.
+    // Hips). The rotation conversion needs it; without it a playing
+    // clip lays the body flat (round-7 fault). NPC records carry it
+    // as _restPose, the player as restPose.
+    restPose: instance.restPose || instance._restPose || null,
+  });
+}
+
+// Blob contact shadow for the skinned player (same look as the NPC
+// blobs in city-people.js: a soft dark disc under the feet).
+function makeSkinnedBlob() {
+  const geo = new THREE.CircleGeometry(0.45, 20);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.02;
+  mesh.name = 'blobShadow';
+  return mesh;
+}

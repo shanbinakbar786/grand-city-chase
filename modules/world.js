@@ -435,6 +435,9 @@ export function createWorld(scene, opts = {}) {
     },
     addSign,
     makeBlobShadow,
+    // ROUND 7: preloaded real-human character GLBs (index.html ->
+    // createWorld opts -> ctx -> buildPeople). Null = procedural NPCs.
+    characters: opts.characters || null,
     lampLights: [],
     BOUNDS,
     DISTRICTS: {
@@ -850,6 +853,12 @@ export function createWorld(scene, opts = {}) {
     peopleResult.separateNPCs(npcs, step);
     // --- NPC pedestrians: walk / chat / sit, with torso bob + head look ---
     for (const n of npcs) {
+      // ROUND 7: skinned NPCs (real human GLBs) are posed by
+      // city-people.js — the direct rotation writes below would
+      // destroy their bind pose. The clip player owns the limbs;
+      // the pose function advances the walk + applies the
+      // rest-relative fallback when no clip is playing.
+      if (n.skinned) { peopleResult.poseSkinnedNPC(n, step, elapsed); continue; }
       if (n.mode === 'sit') {
         // Sitting on a bench: legs folded, gentle idle sway.
         n.legL.rotation.x = -1.35; n.legR.rotation.x = -1.35;
