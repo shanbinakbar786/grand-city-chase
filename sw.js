@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v5'; // ROUND 5: city-events.js + city-minigames.js joined CORE
+const CACHE = 'gcc-v6'; // ROUND 6: 8 Mixamo animation clips joined CORE
 const CORE = [
   './',
   './index.html',
@@ -50,6 +50,16 @@ const CORE = [
   './assets/textures/marble-tiles-512.jpg',
   // ROUND 4 (E): 1K CC0 HDRI (Poly Haven, Kloppenheim 06 Pure Sky).
   './assets/textures/kloppenheim_06_puresky_1k.hdr',
+  // ROUND 6: 8 Mixamo animation clips (GLB) — the game loads these at
+  // runtime for the character animation pipeline (see modules/mixamo.js).
+  './assets/animations/walk.glb',
+  './assets/animations/run.glb',
+  './assets/animations/idle.glb',
+  './assets/animations/jump.glb',
+  './assets/animations/drive.glb',
+  './assets/animations/sit.glb',
+  './assets/animations/talk.glb',
+  './assets/animations/walk-casual.glb',
 ];
 
 self.addEventListener('install', (e) => {

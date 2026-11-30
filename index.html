@@ -511,7 +511,11 @@ import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from 
 // No clips exist yet (assets/animations/ is empty until the owner signs
 // in to Mixamo with his Adobe ID) — every load fails quietly and the
 // procedural animation plays exactly as before.
-import { MixamoClipPlayer, MIXAMO_MANIFEST } from './modules/mixamo.js';
+import { MixamoClipPlayer, MIXAMO_MANIFEST, loadAllClips } from './modules/mixamo.js';
+// ROUND 6 (Worker A — NPC Mixamo wiring): one clip per NPC, attached
+// once the clips load; updateNPCClips runs after world.update() so the
+// clip pose overwrites the procedural pose.
+import { attachNPCClips, updateNPCClips } from './modules/city-people.js';
 // ROUND 4 (Worker E — HD lighting): neon pulse, called after
 // world.update() in both animate branches.
 import { updateNeon } from './modules/hd-lighting.js';
@@ -691,6 +695,21 @@ function buildPlayer(name) {
   return player;
 }
 buildPlayer(characterName);
+
+// ROUND 6 (Worker A — NPC Mixamo wiring): fire-and-forget, never blocks
+// the menu. Loads the 8 clips ONCE as source clips (no targetRig — each
+// NPC retargets its own copy in attachNPCClips; the browser fetches each
+// GLB once and the HTTP cache serves the repeat for the player loads
+// above), then attaches one clip per NPC. Any failure — whole load or
+// per-clip — leaves those NPCs on their procedural animation; nothing
+// here ever throws.
+let npcClipsAttached = 0;
+(async () => {
+  try {
+    const { clips } = await loadAllClips(MIXAMO_MANIFEST);
+    npcClipsAttached = attachNPCClips(world.npcs, clips);
+  } catch (e) { /* NPCs stay procedural — Mixamo is optional */ }
+})();
 
 /* ================= Cars =================
    Starter = the red sports car from Test 1 (free, owned).
@@ -2389,6 +2408,10 @@ function animate() {
   // ---- Screens (splash / select / menu): ambient world behind the overlay ----
   if (screenPhase !== 'play') {
     world.update(dt);
+    // ROUND 6 (Worker A): NPC Mixamo clips after world.update(), so the
+    // clip pose overwrites the procedural pose — NPCs animate behind
+    // the menu too. Guarded: NPC animation can never break a frame.
+    try { updateNPCClips(world.npcs, dt); } catch (e) {}
     updateNeon(dt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
     applyExposure();
     playerLight.position.set(player.group.position.x, 2.8, player.group.position.z);
@@ -2792,6 +2815,10 @@ function animate() {
 
   // ---- World, marker pulse, collectibles bob ----
   world.update(gdt);
+  // ROUND 6 (Worker A): NPC Mixamo clips after world.update(), same dt
+  // (gdt, so Driving Focus slow-mo slows NPCs consistently). Guarded:
+  // NPC animation can never break a frame.
+  try { updateNPCClips(world.npcs, gdt); } catch (e) {}
   updateNeon(gdt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
   applyExposure();
   // ROUND 5 (Worker B — random events; Worker C — mini-games): per-frame
