@@ -6,13 +6,14 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v6'; // ROUND 6: 8 Mixamo animation clips joined CORE
+const CACHE = 'gcc-v7'; // ROUND 7: real human characters joined CORE
 const CORE = [
   './',
   './index.html',
   './manifest.json',
   './modules/world.js',
   './modules/characters.js',
+  './modules/skinned.js', // ROUND 7: real human character loading/cloning
   './modules/vehicles.js',
   './modules/missions.js',
   './modules/police.js',
@@ -60,6 +61,13 @@ const CORE = [
   './assets/animations/sit.glb',
   './assets/animations/talk.glb',
   './assets/animations/walk-casual.glb',
+  // ROUND 7: 4 real human character GLBs (Remy/Claire, Blender GLB,
+  // texture-optimised) — the player uses the full-res -opt files, the
+  // NPCs the decimated -npc files (see modules/skinned.js).
+  './assets/characters/arslan-opt.glb',
+  './assets/characters/sara-opt.glb',
+  './assets/characters/arslan-npc.glb',
+  './assets/characters/sara-npc.glb',
 ];
 
 self.addEventListener('install', (e) => {

@@ -511,7 +511,9 @@ import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from 
 // No clips exist yet (assets/animations/ is empty until the owner signs
 // in to Mixamo with his Adobe ID) — every load fails quietly and the
 // procedural animation plays exactly as before.
-import { MixamoClipPlayer, MIXAMO_MANIFEST, loadAllClips } from './modules/mixamo.js';
+import { MixamoClipPlayer, SkinnedClipPlayer, MIXAMO_MANIFEST, loadAllClips } from './modules/mixamo.js';
+// ROUND 7 (real human characters): preload + clone the Mixamo GLBs.
+import { preloadCharacters, cloneCharacter } from './modules/skinned.js';
 // ROUND 6 (Worker A — NPC Mixamo wiring): one clip per NPC, attached
 // once the clips load; updateNPCClips runs after world.update() so the
 // clip pose overwrites the procedural pose.
@@ -545,7 +547,20 @@ const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerH
 camera.position.set(0, 4, 12);
 
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
-const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
+// ROUND 7 — real humans: preload the character GLBs BEFORE the world
+// (the NPCs are built inside createWorld) and the player are built.
+// Top-level await is fine in a module. The race caps the wait at 8 s —
+// a stalled download falls back to the procedural characters instead
+// of hanging the boot. A failed file leaves its slot null and the
+// caller falls back per character (player / NPCs independently).
+const _screensEl = document.getElementById('screens');
+if (_screensEl) _screensEl.innerHTML = '<div style="color:#fff;text-align:center;padding-top:40vh;font-family:Arial,Helvetica,sans-serif">Loading Grand City…</div>';
+const characterGLBs = await Promise.race([
+  preloadCharacters(),
+  new Promise((resolve) => setTimeout(() => resolve({ arslan: null, sara: null, arslanNpc: null, saraNpc: null }), 8000)),
+]);
+console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc);
+const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±215
 const plane = world.plane; // ROUND 3 (owner item 6): the flyable plane
 
@@ -675,20 +690,55 @@ let player = null;
 let animPlayer = null;
 let mixamoLoadAttempted = false;
 function buildPlayer(name) {
+  const prevSkinned = animPlayer ? !!animPlayer.isSkinned : false;
   if (player) { scene.remove(player.group); }
-  player = createPlayer(scene, { name });
+  // ROUND 7: a preloaded human GLB replaces the procedural mesh. The
+  // clone is per player (own skeleton + own materials); a missing GLB
+  // falls back to the procedural character for that name only.
+  const gltf = name === 'sara' ? characterGLBs.sara : characterGLBs.arslan;
+  const skinned = gltf ? cloneCharacter(gltf, name, { npc: false }) : null;
+  console.log(skinned
+    ? '[skinned] player is a real human (' + name + ')'
+    : '[skinned] player fell back to procedural (' + name + ') — GLB missing');
+  player = createPlayer(scene, { name, skinned });
   const spawn = world.getSpawnPoint('downtown');
   player.setPosition(spawn.x, spawn.z);
   try {
-    // (Re)create the clip player for this rig, keeping any clips already
-    // loaded (both characters share the same pivot names).
+    // (Re)create the clip player for this rig, keeping clips already
+    // loaded when the rig type AND the character match (a skinned clip
+    // is NOT interchangeable with a retargeted one — the Hips track is
+    // scaled for the rig it was built on — so the map is NOT carried
+    // across a rig-type change, and the clips reload instead; and the
+    // rotation tracks are converted for the character's own rest pose
+    // — Arslan's and Sara's rests differ — so the map is NOT carried
+    // across a character change either).
     const prevClips = animPlayer ? animPlayer.clips : null;
-    animPlayer = new MixamoClipPlayer(player);
-    if (prevClips) animPlayer.clips = prevClips;
+    const prevName = animPlayer ? animPlayer.playerName : null;
+    const isSkinned = !!player.skinned;
+    animPlayer = isSkinned
+      ? new SkinnedClipPlayer(player, { modelHips: player.modelHips, restPose: player.restPose })
+      : new MixamoClipPlayer(player);
+    animPlayer.isSkinned = isSkinned;
+    animPlayer.playerName = name;
+    if (prevClips && prevSkinned === isSkinned && prevName === name) animPlayer.clips = prevClips;
     if (!mixamoLoadAttempted) {
       mixamoLoadAttempted = true;
       for (const entry of MIXAMO_MANIFEST) {
-        animPlayer.loadClip(entry.file, entry.name).catch(() => {});
+        // ROUND 7: log every load (success AND failure — the round-6
+        // silent .catch(()=>{}) hid whether the clips ever arrived),
+        // and start the walk clip when it lands even if the mode-change
+        // block already ran play('walk') before it was loaded (and got
+        // false, never retried — the round-6 frozen-player cause).
+        // Jump/drive play with the Hips position track stripped (the
+        // game owns the jump height and the seat — a clip rise would
+        // double-count); the rest keep the vertical Hips conversion.
+        const hipsMode = (entry.name === 'jump' || entry.name === 'drive') ? 'drop' : 'y';
+        animPlayer.loadClip(entry.file, entry.name, isSkinned ? { hipsMode } : undefined)
+          .then(() => {
+            console.log('[mixamo] player clip loaded: ' + entry.name);
+            if (mode === 'walk' && animPlayer) animPlayer.play('walk');
+          })
+          .catch((err) => { console.log('[mixamo] player clip FAILED: ' + entry.name + ' — ' + (err && err.message)); });
       }
     }
   } catch (e) { animPlayer = null; /* Mixamo is optional — procedural keeps working */ }
@@ -704,12 +754,66 @@ buildPlayer(characterName);
 // per-clip — leaves those NPCs on their procedural animation; nothing
 // here ever throws.
 let npcClipsAttached = 0;
+let npcClipLoadReport = null; // { loaded, missing[] } — read by window.__gcc (debug)
 (async () => {
   try {
-    const { clips } = await loadAllClips(MIXAMO_MANIFEST);
+    const { clips, missing } = await loadAllClips(MIXAMO_MANIFEST);
+    npcClipLoadReport = { loaded: clips.size, missing: missing.map((m) => m.name + ':' + m.error) };
     npcClipsAttached = attachNPCClips(world.npcs, clips);
-  } catch (e) { /* NPCs stay procedural — Mixamo is optional */ }
+    // ROUND 7: say out loud what loaded (round 6 swallowed this).
+    console.log('[mixamo] NPC clips loaded ' + clips.size + '/8, missing: ' + (missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
+  } catch (e) { console.log('[mixamo] NPC clip load failed: ' + (e && e.message)); }
 })();
+
+// ROUND 7 (debug): window.__gcc exposes live state for harness / live
+// checks — clip load status, NPC + player pivot rotations, screen
+// phase. Read-only handle; no gameplay effect. The round-6 freeze was
+// only diagnosable from the outside by screenshots; this makes the
+// animation state inspectable directly.
+window.__gcc = {
+  get world() { return world; },
+  get player() { return player; },
+  get camera() { return camera; },
+  get renderer() { return renderer; },
+  get animPlayer() { return animPlayer; },
+  get npcClipsAttached() { return npcClipsAttached; },
+  get npcClipLoadReport() { return npcClipLoadReport; },
+  get screenPhase() { return screenPhase; },
+  get mode() { return mode; },
+  enterPlay: (fromSave) => enterPlay(!!fromSave),
+  showMenu: () => showMenu(),
+  npcPose() {
+    const out = [];
+    for (const n of (world && world.npcs) || []) {
+      if (n.mode !== 'walk') continue;
+      out.push({
+        mode: n.mode,
+        legL: n.legL ? +n.legL.rotation.x.toFixed(3) : null,
+        legR: n.legR ? +n.legR.rotation.x.toFixed(3) : null,
+        armL: n.armL ? +n.armL.rotation.x.toFixed(3) : null,
+        armR: n.armR ? +n.armR.rotation.x.toFixed(3) : null,
+        clip: n._clipPlayer ? n._clipPlayer.currentClipName : null,
+        procedural: n._clipPlayer ? n._clipPlayer.procedural : null,
+      });
+      if (out.length >= 6) break;
+    }
+    return out;
+  },
+  playerPose() {
+    if (!player || !player.rig) return null;
+    const rotX = {};
+    for (const k of Object.keys(player.rig)) {
+      const o = player.rig[k];
+      if (o && o.rotation) rotX[k] = +o.rotation.x.toFixed(3);
+    }
+    return {
+      clip: animPlayer ? animPlayer.currentClipName : null,
+      procedural: animPlayer ? animPlayer.procedural : null,
+      skinned: !!player.skinned,
+      rotX,
+    };
+  },
+};
 
 /* ================= Cars =================
    Starter = the red sports car from Test 1 (free, owned).
@@ -2473,12 +2577,14 @@ function animate() {
     // on foot (any device — desktop has the C key too, the button is the
     // touch affordance); hidden while driving/flying.
     document.getElementById('punchBtn').style.display = (mode === 'walk') ? 'flex' : 'none';
-    // ROUND 4 (D): drive pose while driving/flying, walk pose on foot.
-    // play() returns false (procedural keeps playing) until the clips
-    // are downloaded — safe to call unconditionally.
+    // ROUND 4 (D): drive pose while driving/flying. play() returns
+    // false (procedural keeps playing) until the clips are downloaded
+    // — safe to call unconditionally. On-foot clips are selected
+    // per-frame from player.action in the walk branch below (ROUND 7:
+    // the round-6 mode-change block only ever played 'walk', so a
+    // standing player kept swinging the walk cycle).
     if (animPlayer) {
       if (mode === 'drive' || mode === 'fly') animPlayer.play('drive');
-      else if (mode === 'walk') animPlayer.play('walk');
     }
   }
 
@@ -2511,6 +2617,21 @@ function animate() {
     wasCrouching = crouchHeld;
     crouchHidden = crouchHeld && !moving;
     player.update(dt, { moveX: mx, moveZ: mz, run: sprint, jump: jumpQueued });
+    // ROUND 7 (fix the round-6 "always walk" defect): the clip follows
+    // the player's ACTION state every frame — run/idle/jump were never
+    // selected, so a standing player kept swinging the walk cycle.
+    // play() is a no-op when the requested clip is already playing (or
+    // not loaded yet), so calling it every frame is cheap. Actions
+    // without a clip (crouch/aim/phone/punch/push/cover/...) fall back
+    // to idle until their clips exist.
+    if (animPlayer) {
+      const a = player.action;
+      if (a === 'run') animPlayer.play('run');
+      else if (a === 'jump') animPlayer.play('jump');
+      else if (a === 'idle') animPlayer.play('idle');
+      else if (a === 'walk') animPlayer.play('walk');
+      else animPlayer.play('idle');
+    }
     // ROUND 4 (D): Mixamo clip pose overwrites the procedural pose —
     // call AFTER player.update(); no-op while no clip is playing.
     if (animPlayer) animPlayer.update(dt);
