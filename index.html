@@ -3199,6 +3199,14 @@ function markR8SettingsRows(box) {
 const r8MenuObserver = new MutationObserver(() => { try { injectR8MenuUI(); } catch (e) {} });
 r8MenuObserver.observe(screensEl, { childList: true, subtree: true });
 
+// ROUND 8 FIX (charbtn, 1 Dec 2026): tracks whether the menu was opened
+// from play (Esc pause) or from the boot flow. The pause menu's CHANGE
+// CHARACTER pick returns straight to play at the saved position; the
+// boot/main menu's pick returns to the menu (unchanged). Set only in
+// openMenu() — the sole path out of play — and cleared when the pick
+// consumes it.
+let menuFromPause = false;
+
 // Capture-phase interception of the menu buttons (runs BEFORE
 // missions.js's own bubble-phase handlers on the same buttons).
 screensEl.addEventListener('click', (e) => {
@@ -3223,12 +3231,25 @@ screensEl.addEventListener('click', (e) => {
   } else if (act === 'changechar-r8') {
     e.stopPropagation();
     e.preventDefault();
-    // Changeable from the pause menu only when no mission is active.
-    if (activeMissionId || activeTaskId) {
-      showToast('Finish the mission / task first — then change character', 2600);
-      return;
-    }
-    showCharacterSelect(() => { showMenu(); });
+    // ROUND 8 FIX (charbtn, 1 Dec 2026): the old guard blocked the select
+    // while a mission/task was active (toast only, 2.6 s) — the button
+    // highlighted on click but nothing opened, which the live play check
+    // (1 Dec 14:38 PKT) reported as a dead button. The select now ALWAYS
+    // opens; an active mission simply continues with the new character
+    // (missions are position-based; nothing ties them to the old rig).
+    // From the pause menu the pick returns straight to play at the saved
+    // position (enterPlay(true) restores save.playerPosition, written by
+    // openMenu); from the boot/main menu it returns to the menu.
+    const fromPause = menuFromPause;
+    showCharacterSelect(() => {
+      if (fromPause) {
+        menuFromPause = false;
+        clearScreens();
+        enterPlay(true);
+      } else {
+        showMenu();
+      }
+    });
   }
 }, true);
 
@@ -3256,6 +3277,10 @@ function openMenu() {
   missionSystem.save({ playerPos: player.getPosition() });
   save = missionSystem.saveData;
   showSavedToast();
+  // ROUND 8 FIX (charbtn): the menu opened from play is the PAUSE menu —
+  // a character pick from it returns straight to play (see the
+  // changechar-r8 handler). The boot/main menu never sets this flag.
+  menuFromPause = true;
   showMenu();
 }
 // Graphics quality (missions.js settings buttons) — applied live.
