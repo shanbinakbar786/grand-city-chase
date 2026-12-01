@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v8'; // ROUND 8: 5 new districts + interiors + handheld + online + 10 photo textures
+const CACHE = 'gcc-v9'; // ROUND 8 FIX: dispatch/overlay + sign + tram + night-control fixes — new install replaces the gcc-v8 cache
 const CORE = [
   './',
   './index.html',

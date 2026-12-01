@@ -678,13 +678,28 @@ const DISTRICT_CENTERS = {
   industrial: new THREE.Vector3(-300, 0, 280),
 };
 const MISSION_MARKERS = {
-  'm1-deliver': new THREE.Vector3(3, 0, -50),
+  // ROUND 8 FIX (missions audit): was 'm1-deliver' — a typo. M1 phase 0
+  // carries markerKey 'm1-meet' (missions.js:663) with baked target
+  // (3,0,-50); the entry existed under a key no phase references, so the
+  // meet-your-friend target fell through to the downtown centre (0,0).
+  'm1-meet': new THREE.Vector3(3, 0, -50),
   'm2-pickup': new THREE.Vector3(-3, 0, 30),
   'm4-cp1': new THREE.Vector3(0, 0, -55),
   'm4-cp2': new THREE.Vector3(0, 0, 55),
   'm4-cp4': new THREE.Vector3(0, 0, 0),
   'm5-plan': new THREE.Vector3(-3, 0, -30),
   'm5-job': new THREE.Vector3(4, 0, 40),
+  // ROUND 8 FIX (missions audit): 'm5-safehouse' was missing — the M5
+  // finale ("reach the safehouse") fell through to the VILLAGE district
+  // centre (0,-145), 217 m from the actual safehouse at (-9,72), so the
+  // player was sent to the wrong district entirely. The safehouse is a
+  // specific building (ZONES.safehouse); pin it like the other markers.
+  'm5-safehouse': new THREE.Vector3(-9, 0, 72),
+  // ROUND 8 FIX (missions audit, child final report): 'm6-pickup-port'
+  // was missing — M6 phase 0 (missions.js:797, baked (350,0,0)) fell
+  // through to the port centre (360,0), 10 m off. Low impact, added for
+  // consistency with the other markers.
+  'm6-pickup-port': new THREE.Vector3(350, 0, 0),
 };
 
 // Yellow pulsing mission marker (beam + ring on the ground)
@@ -774,7 +789,6 @@ let player = null;
 // Mixamo with his Adobe ID first). Until they land, every load fails
 // quietly and the procedural animation plays exactly as before.
 let animPlayer = null;
-let mixamoLoadAttempted = false;
 function buildPlayer(name) {
   const prevSkinned = animPlayer ? !!animPlayer.isSkinned : false;
   if (player) { scene.remove(player.group); }
@@ -808,8 +822,23 @@ function buildPlayer(name) {
     animPlayer.isSkinned = isSkinned;
     animPlayer.playerName = name;
     if (prevClips && prevSkinned === isSkinned && prevName === name) animPlayer.clips = prevClips;
-    if (!mixamoLoadAttempted) {
-      mixamoLoadAttempted = true;
+    // ROUND 8 FIX (play-test found it — Sara frozen after a character
+    // switch): the clips must load for EVERY character, not just the
+    // first. The old mixamoLoadAttempted flag blocked the reload on a
+    // switch, and the clips map is NOT carried across a character
+    // change (correctly — the Hips track is scaled for the rig it was
+    // built on and the rotation tracks are converted for the
+    // character's own rest pose, and Arslan's and Sara's rests differ),
+    // so the new character ended up with an EMPTY clips map: no
+    // current clip, the action overlays early-returned (punchT/eatT
+    // never advanced), and the player glided in bind pose — frozen.
+    // Reload whenever the clips were not carried over. The load is
+    // async; the .then starts the walk clip when it lands (the
+    // instance is captured so a later switch can't start the walk
+    // clip on the wrong player).
+    const needLoad = !(prevClips && prevSkinned === isSkinned && prevName === name);
+    if (needLoad) {
+      const ap = animPlayer;
       for (const entry of MIXAMO_MANIFEST) {
         // ROUND 7: log every load (success AND failure — the round-6
         // silent .catch(()=>{}) hid whether the clips ever arrived),
@@ -820,10 +849,10 @@ function buildPlayer(name) {
         // game owns the jump height and the seat — a clip rise would
         // double-count); the rest keep the vertical Hips conversion.
         const hipsMode = (entry.name === 'jump' || entry.name === 'drive') ? 'drop' : 'y';
-        animPlayer.loadClip(entry.file, entry.name, isSkinned ? { hipsMode } : undefined)
+        ap.loadClip(entry.file, entry.name, isSkinned ? { hipsMode } : undefined)
           .then(() => {
             console.log('[mixamo] player clip loaded: ' + entry.name);
-            if (mode === 'walk' && animPlayer) animPlayer.play('walk');
+            if (mode === 'walk' && animPlayer === ap) ap.play('walk');
           })
           .catch((err) => { console.log('[mixamo] player clip FAILED: ' + entry.name + ' — ' + (err && err.message)); });
       }
@@ -1108,12 +1137,17 @@ function zoneLabelTexture(text, color) {
 }
 function addZoneLabel(text, x, z, color) {
   const tex = zoneLabelTexture(text, color);
-  const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.4, 1.6),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false })
-  );
-  sign.position.set(x, 4.2, z);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.FrontSide, toneMapped: false });
+  // ROUND 8 FIX (mirrored signs): the old DoubleSide plane read
+  // backwards ("EGARAG") from the street side. A FrontSide twin,
+  // rotated 180 deg and 0.04 m behind, reads correctly from both sides.
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.6), mat);
+  sign.position.set(x, 4.2, z + 0.02);
   scene.add(sign);
+  const twin = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 1.6), mat);
+  twin.position.set(x, 4.2, z - 0.02);
+  twin.rotation.y = Math.PI;
+  scene.add(twin);
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(3.4, 4.2, 28),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false })
@@ -1705,7 +1739,11 @@ function doPush() {
   ensureAudio();
   player.playAction('push');
   const target = nearestTarget(3.2);
-  if (target && target.isDown && typeof target.scare === 'function') {
+  // ROUND 8 FIX (audit): isDown is a METHOD — the bare reference was
+  // always truthy, so the first branch fired for every target (wrong
+  // toast, direct scare instead of the push path). Call it properly,
+  // like police.js does everywhere else.
+  if (target && typeof target.isDown === 'function' && target.isDown() && typeof target.scare === 'function') {
     target.scare();
     showToast('Pushed back! Run!', 2000);
     police.pushAndRun();
@@ -2045,6 +2083,12 @@ lifePanelEl.addEventListener('click', (e) => {
   }
   if (!res) return;
   if (!res.ok) { showToast(isUr ? (res.toastUr || res.toast) : res.toast, 2600); return; }
+  // ROUND 8 FIX (audit B3): eating a meal / changing outfit never
+  // played their poses. Trigger them so the animation shows (the
+  // dispatch routes them to the overlays on skinned players and to
+  // the procedural poses on Danish/Ayesha).
+  if (kind === 'meal' && res.ok) { try { player.playAction('eat'); } catch (e) {} }
+  if (kind === 'outfit' && res.ok) { try { player.playAction('change'); } catch (e) {} }
   applyLifeResult(res);
   showToast(isUr ? (res.toastUr || res.toast) : res.toast, 2600);
   try { audio.coin(); } catch (err) {}
@@ -2676,6 +2720,14 @@ bigMap.addEventListener('click', (e) => {
   const R = 440, k = Math.min(900, 620) / (R * 2);
   const ox = (900 - R * 2 * k) / 2, oy = (620 - R * 2 * k) / 2;
   const wx = (cx - ox) / k - R, wz = (cy - oy) / k - R;
+  // ROUND 8 FIX (audit): a waypoint could never be cleared —
+  // clearWaypoint() had no callers. Tapping on/near the existing
+  // waypoint (within 10 m) now removes it instead of re-setting it.
+  if (waypoint && Math.hypot(waypoint.x - wx, waypoint.z - wz) < 10) {
+    clearWaypoint();
+    drawBigMap();
+    return;
+  }
   const targets = [
     ...MAP_FULL_DISTRICTS.map((d) => ({ x: d.x, z: d.z, name: d.name })),
     { x: ZONES.storeMall.x, z: ZONES.storeMall.z, name: 'Mall Shop' },
@@ -3077,6 +3129,11 @@ function injectR8MenuUI() {
       '<button class="gcc-btn small" data-r8-quality="1">Medium</button>' +
       '<button class="gcc-btn small" data-r8-quality="2">High</button>' +
       '<button class="gcc-btn small" data-r8-quality="3">Ultra</button>' +
+      '</div>' +
+      '<div class="gcc-h">Time of day</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-time="day">☀️ Day</button>' +
+      '<button class="gcc-btn small" data-r8-time="night">🌙 Night</button>' +
       '</div>';
     if (resetBtn && resetBtn.parentNode) resetBtn.parentNode.insertBefore(box, resetBtn);
     else screensEl.appendChild(box);
@@ -3091,6 +3148,15 @@ function injectR8MenuUI() {
     }));
     box.querySelectorAll('[data-r8-quality]').forEach((b) => b.addEventListener('click', () => {
       applyR8SettingPatch({ qualityLevel: parseInt(b.getAttribute('data-r8-quality'), 10) });
+      markR8SettingsRows(box);
+    }));
+    // ROUND 8 FIX (night verification): there was no way to reach night
+    // except waiting ~3 real hours for the 27-min cycle. Day jumps the
+    // clock to noon (0.5), Night to midnight (0.0); the cycle keeps
+    // running from there, and the HUD DAY/NIGHT label follows.
+    box.querySelectorAll('[data-r8-time]').forEach((b) => b.addEventListener('click', () => {
+      const t = b.getAttribute('data-r8-time') === 'night' ? 0.0 : 0.5;
+      try { if (world && world.setTimeOfDay) world.setTimeOfDay(t); } catch (e) {}
       markR8SettingsRows(box);
     }));
   }
@@ -3122,6 +3188,13 @@ function markR8SettingsRows(box) {
   root.querySelectorAll('[data-r8-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-view') === currentSettings.viewMode));
   root.querySelectorAll('[data-r8-hd]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-hd') === 'on') === !!currentSettings.hd));
   root.querySelectorAll('[data-r8-quality]').forEach((b) => b.classList.toggle('on', parseInt(b.getAttribute('data-r8-quality'), 10) === currentSettings.qualityLevel));
+  // ROUND 8 FIX: highlight the Day/Night button matching the live clock
+  // (day = 0.22..0.85, same bounds as world.js DAY_START/DAY_END).
+  try {
+    const tod = (world && world.getTimeOfDay) ? world.getTimeOfDay() : 0.5;
+    const isDay = tod >= 0.22 && tod <= 0.85;
+    root.querySelectorAll('[data-r8-time]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-time') === 'night') === !isDay));
+  } catch (e) {}
 }
 const r8MenuObserver = new MutationObserver(() => { try { injectR8MenuUI(); } catch (e) {} });
 r8MenuObserver.observe(screensEl, { childList: true, subtree: true });
@@ -3417,15 +3490,25 @@ function animate() {
     // the player's ACTION state every frame — run/idle/jump were never
     // selected, so a standing player kept swinging the walk cycle.
     // play() is a no-op when the requested clip is already playing (or
-    // not loaded yet), so calling it every frame is cheap. Actions
-    // without a clip (crouch/aim/phone/punch/push/cover/...) fall back
-    // to idle until their clips exist.
+    // not loaded yet), so calling it every frame is cheap.
+    // ROUND 8 FIX (audit: the punch was invisible): actions without a
+    // Mixamo clip must NOT fall back to idle — play() routes them to
+    // the procedural overlays (skinned: strike/held/eat/change overlays
+    // in mixamo.js; procedural rigs: the pose is handed back to
+    // characters.js). Routing punch/push to 'idle' is what made the
+    // punch invisible while the combo HUD counted.
     if (animPlayer) {
       const a = player.action;
       if (a === 'run') animPlayer.play('run');
       else if (a === 'jump') animPlayer.play('jump');
       else if (a === 'idle') animPlayer.play('idle');
       else if (a === 'walk') animPlayer.play('walk');
+      else if (a === 'punch') animPlayer.play('punch');
+      else if (a === 'push') animPlayer.play('push');
+      else if (a === 'crouch') animPlayer.play('crouch');
+      else if (a === 'aim') animPlayer.play('aim');
+      else if (a === 'eat') animPlayer.play('eat');
+      else if (a === 'change') animPlayer.play('change');
       else animPlayer.play('idle');
     }
     // ROUND 4 (D): Mixamo clip pose overwrites the procedural pose —
@@ -3869,7 +3952,14 @@ function animate() {
       ? missionPhaseLabel + (missionHint ? ' — ' + missionHint : '')
       : missionSystem.active ? missionSystem.active.title
       : 'Free roam — M: missions • SHOP: gear & cars',
-    timeLeft: activeMissionId ? missionTimeLeft : 0,
+    // ROUND 8 FIX (missions audit, child final report): #missionTimer
+    // was hidden during side tasks — the gate passed 0 unless a LONG
+    // mission was active, even though missionTimeLeft already holds the
+    // task countdown (side-task update writes it at :3767, same as the
+    // mission path at :3743). The #gtaTimer branch above already uses
+    // (activeMissionId || activeTaskId); match it here so the big timer
+    // shows the side-task countdown too.
+    timeLeft: (activeMissionId || activeTaskId) ? missionTimeLeft : 0,
     speedKmh,
     missionTarget: missionTargetPos,
   });
