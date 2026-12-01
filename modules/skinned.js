@@ -89,11 +89,11 @@ export const NPC_CHARACTER_GLBS = Object.freeze({
 });
 
 // Group scale so the rendered height matches the old procedural size.
-// danish / ayesha are ESTIMATES (same Mixamo pipeline as Remy /
-// Claire: athletic young man ~Remy height, young woman ~Claire
-// height) — verify the rendered height with verify-characters-json.mjs
-// when the GLBs land and adjust these two numbers if needed.
-export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05, danish: 0.53, ayesha: 1.05 });
+// VERIFIED 1 Dec 2026 (conversion report): Adam is natively ~1.78 m
+// (Remy is 3.785 units, ~2.1x larger — the old 0.53 estimate would have
+// rendered Danish at HALF height). danish 1.12 -> ~1.99 m, ayesha 1.09
+// -> ~1.90 m, matching Arslan (~1.99 m) and Sara (~1.90 m).
+export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05, danish: 1.12, ayesha: 1.09 });
 
 // Arslan's locked hair is BLACK; Remy's model hair is blond.
 export const ARSLAN_HAIR_COLOR = 0x17110c;

@@ -1304,16 +1304,29 @@ export class SkinnedClipPlayer {
   }
 
   play(name, { fadeDuration = this.fadeDuration, loop = true } = {}) {
+    // 5 ACTION CLIPS (Danish/Ayesha deploy): when the real clip is
+    // loaded, play it INSTEAD of the procedural overlay — the overlay
+    // branches below only run when the clip file is missing (hasClip
+    // false), so a missing file never breaks the action. One-shot
+    // actions (punch/push/aim) play once and hold the final pose
+    // (clampWhenFinished); crouch/phone loop while held. The generic
+    // clip path below already guards re-triggering (a running clip is
+    // never restarted by the per-frame play() calls from the dispatch).
+    if (name === 'punch' && this.hasClip('punch')) { loop = false; }
+    else if (name === 'push' && this.hasClip('push')) { loop = false; }
+    else if (name === 'aim' && this.hasClip('aim')) { loop = false; }
+    else if (name === 'crouch' && this.hasClip('crouch')) { /* looped clip */ }
+    else if (name === 'phone' && this.hasClip('phone')) { /* looped clip */ }
     // ROUND 8 FIX — strikes have no clip: start the procedural
     // strike overlay and report handled, so the base clip keeps
     // playing underneath and the arm visibly extends. A strike
     // already in flight is NOT restarted (play() runs every frame
     // while state.action is 'punch' / 'push').
-    if (name === 'punch') {
+    if (name === 'punch' && !this.hasClip('punch')) {
       if (this.punchT === null) this.punchT = 0;
       return true;
     }
-    if (name === 'push') {
+    if (name === 'push' && !this.hasClip('push')) {
       if (this.pushT === null) this.pushT = 0;
       return true;
     }
@@ -1322,8 +1335,10 @@ export class SkinnedClipPlayer {
     // (cleared as soon as a locomotion clip is requested); eat/change
     // are one-shot timers like punch/push. Routing them to 'idle'
     // made crouch/aim/eat/change invisible on skinned players.
-    if (name === 'crouch') { this.heldPose = 'crouch'; return true; }
-    if (name === 'aim') { this.heldPose = 'aim'; return true; }
+    // (5 action clips: crouch/aim use the real clip when loaded —
+    // the heldPose flag is only the fallback when the file is missing.)
+    if (name === 'crouch' && !this.hasClip('crouch')) { this.heldPose = 'crouch'; return true; }
+    if (name === 'aim' && !this.hasClip('aim')) { this.heldPose = 'aim'; return true; }
     if (name === 'eat') {
       if (this.eatT === null) this.eatT = 0;
       return true;
@@ -1664,7 +1679,9 @@ export function createTestClip(name = 'test-walk', duration = 1) {
 //   commercial projects. The downloaded .fbx/.glb files live in OUR
 //   repo (assets/animations/) and are NOT re-shared or re-sold.
 //
-//   8 clips total. Walk / run / idle / jump are the player core;
+//   13 clips total (8 original + 5 action clips added 1 Dec 2026:
+//   punch / push / crouch / aim / phone — see the entries at the end
+//   of MIXAMO_CLIP_LIST). Walk / run / idle / jump are the player core;
 //   drive is the seated bike pose; sit + talk are the NPC variations
 //   (chat pairs + the sitting NPC), and the 8th is a second walk so
 //   NPCs do not all walk identically.
@@ -1723,6 +1740,49 @@ export const MIXAMO_CLIP_LIST = Object.freeze([
     usedBy: 'NPC walkers — second walk variant so not all 40 walkers move identically',
     inPlace: true,
     notes: 'On the search page pick a DIFFERENT walk from clip 1 (e.g. one listed as a casual / relaxed walk). If no second walk reads well, skip this clip — the game works with 7. Loop: yes.',
+  },
+  // --- 5 ACTION CLIPS (Danish/Ayesha deploy, 1 Dec 2026) ---
+  // Downloaded against the Jody rig (all 5 share the Mixamo skeleton,
+  // so they retarget onto all 4 characters — verified 0 missing nodes
+  // on every skeleton). Converted FBX -> GLB with the Node converter
+  // (gcc-r5-harness/convert-5clips.mjs — NOT Blender): the old
+  // converter's /^mixamorig/ strip left "6Hips" (these clips use the
+  // "mixamorig6:" prefix), so the strip is /^mixamorig\d*/ on bones
+  // AND tracks. push + aim are TRIMMED to the action phase (see notes)
+  // because the game's punch/push/aim actions last 0.45/0.5/0.8 s and
+  // the raw clips only move late. SkinnedClipPlayer.play() routes
+  // these 5 to the real clips when loaded and falls back to the
+  // procedural overlays when a file is missing — a missing file never
+  // breaks the action.
+  {
+    id: 'punch', file: 'punch.glb', pick: 'Hook Punch With The Rear Hand',
+    url: 'https://www.mixamo.com/#/?page=1&query=punch',
+    usedBy: 'Player punch (C key / PUNCH button) — replaces the procedural arm swing',
+    inPlace: false, notes: '1.00 s, 31 frames. Motion is in the first 0.45 s (arm + 92deg torso twist), so the 0.45 s action window shows the strike. Loop: no — one-shot, holds the final pose.',
+  },
+  {
+    id: 'push', file: 'push.glb', pick: 'Pushing An Object Forward',
+    url: 'https://www.mixamo.com/#/?page=1&query=pushing',
+    usedBy: 'Player push / shove (V key / PUSH button) — replaces the procedural shove',
+    inPlace: false, notes: 'TRIMMED at conversion: raw clip is 3.97 s but the shove only happens at 2.0-3.97 s (arms surge 32deg->97deg); the first 2 s is walking up + placing hands. Trimmed to 1.93 s starting at the shove — the 0.5 s action window shows arms extending to full push. Loop: no — one-shot.',
+  },
+  {
+    id: 'crouch', file: 'crouch.glb', pick: 'Crouch Walk Forward',
+    url: 'https://www.mixamo.com/#/?page=1&query=crouch',
+    usedBy: 'Player crouch / stealth (Ctrl held / CROUCH button) — replaces the static procedural bend while moving',
+    inPlace: true, notes: '1.13 s crouch-walk cycle. Loop: yes — plays looped while crouched (a still crouch reads as shifting weight, never frozen).',
+  },
+  {
+    id: 'aim', file: 'aim.glb', pick: 'Turning Around To Aim Gun',
+    url: 'https://www.mixamo.com/#/?page=1&query=aim',
+    usedBy: 'Player aim / use weapon (USE button) — replaces the procedural aim pose',
+    inPlace: false, notes: 'TRIMMED at conversion: raw clip is 2.00 s; the arms only rise in the second half while the Hips turn peaks at 178deg (the character spins around). Trimmed to 1.0-1.8 s (0.80 s = the 0.8 s aim action) AND the Hips rotation track stripped — the body stays facing the target while the arms hold the raised aim pose. Loop: no — one-shot, holds the final pose.',
+  },
+  {
+    id: 'phone', file: 'phone.glb', pick: 'Female Standing Talking On Phone',
+    url: 'https://www.mixamo.com/#/?page=1&query=talking+on+phone',
+    usedBy: 'Player phone pose (P key / PHONE button opens the panel) — the character talks on the phone while the panel is open',
+    inPlace: false, notes: '38.83 s, 1166 frames — the arm stays raised (phone to ear) for most of the clip, so it loops cleanly as a held phone call. Loop: yes.',
   },
 ]);
 
