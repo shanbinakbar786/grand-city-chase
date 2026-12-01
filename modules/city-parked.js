@@ -52,6 +52,14 @@ export function buildParkedVehicles(ctx) {
   const { THREE, group, bucketAdd, place } = ctx;
   const darkWindowMat = ctx.mats.darkWindowMat;
 
+  /* ROUND 8 tri accounting for the NEW items only (row-3 cars counted
+     analytically — see ROW3_CAR_TRIS below; district bikes + the
+     rickshaw counted live via pAdd). The harness verifies these
+     numbers independently by summing bucketAdd tris by position. */
+  let addedTris = 0;
+  function triOfG(g) { return (g.index ? g.index.count : g.attributes.position.count) / 3; }
+  function pAdd(mat, geo, matrix, opts) { addedTris += triOfG(geo); bucketAdd(mat, geo, matrix, opts); }
+
   /* ================= Parked cars =================
      Proportions match the drivable cars in modules/vehicles.js:
      body 1.8 x 0.55 x 4.0 (centre y 0.5), sloped hood at the nose,
@@ -173,6 +181,20 @@ export function buildParkedVehicles(ctx) {
   addParkedCar(134, 38, 0x7a1fa2, Math.PI - 0.08);
   addParkedCar(142, 38, 0xffc400, Math.PI + 0.12);
   addParkedCar(150, 38, 0x00e5ff, Math.PI - 0.05);
+  // --- ROUND 8: mall lot, row 3 (z = 48, nose south) — the lot now
+  // reads FULL at a glance (row 1 z 28 + row 2 z 38 already existed;
+  // this is the extra row the Round-8 mall upgrade asked for).
+  // z 48 + car half-length 2.0 = 46..50, inside the lot pad (z 5..51);
+  // the 130 bay stays the link-road aisle gap, as in row 1.
+  // Per car: roof 12 + 4 wheels x48 + 4 spokes x2 + 2 mirrors x12 +
+  // 2 headlights x2 + 2 door lines x2 + plate 2 + bumper 12 = 258
+  // bucketed + 24 instanced (body 12 + hood 12) = 282 tris.
+  addParkedCar(106, 48, 0xff2d95, 0.05);
+  addParkedCar(114, 48, 0x21e04c, -0.06);
+  addParkedCar(122, 48, 0x1a5cff, 0.04);
+  addParkedCar(138, 48, 0xffd27a, -0.05);
+  addParkedCar(146, 48, 0x8a5a44, 0.06);
+  addedTris += 5 * 282; // 5 row-3 cars (see arithmetic above)
   // --- Mall link road shoulders (x = 130 road, cars just off it). ---
   addParkedCar(124, -10, 0x8a5a44, 0);
   addParkedCar(136, 10, 0x2f6fd0, 0.1);
@@ -322,6 +344,66 @@ export function buildParkedVehicles(ctx) {
   // and the shop-building column at x = -110, clear of the stalls (z = 13).
   addParkedBike(-118, 20, 0.5);
 
+  /* ================= ROUND 8 — district motorcycles + rickshaw ================
+     LIVING WORLD (expansion 4): 2–3 parked MOTORCYCLES in the new
+     districts + 1 static parked RICKSHAW prop near the Bazaar.
+     The bikes are a CHEAPER build than addParkedBike above (cylinder
+     wheels, 32 tris each, instead of torus wheels, 224 each — ~136
+     tris per bike instead of ~590), because 3 of them are pure street
+     props. The rickshaw is a STATIC prop only — another worker builds
+     the DRIVABLE rickshaw; this one never moves and has no logic. */
+  const distBikeWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.12, 8);
+  const districtBikeSpecs = []; // { x, z, rotY } — colliders added below
+  let rickshawSpec = null; // { x, z, rotY } — collider added below
+  function addDistrictBike(x, z, rotY) {
+    districtBikeSpecs.push({ x, z, rotY });
+    for (const wz of [-0.85, 0.85]) {
+      pAdd(parkedBikeTyreMat, distBikeWheelGeo,
+        place(x, z, rotY, 1, 0, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+    }
+    pAdd(parkedBikeBodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.62, 0, 0, 0.12, 0.12, 1.5),
+      { castShadow: true });
+    pAdd(parkedBikeTyreMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, -0.45, 0, 0.3, 0.08, 0.55));
+    pAdd(parkedBikeBodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, 0.15, 0, 0.34, 0.22, 0.5));
+    pAdd(parkedBikeTyreMat, parkedBikeBarGeo,
+      place(x, z, rotY, 1, 0, 0.95, 0.8, 0, 1, 1, 1, 0, Math.PI / 2));
+    pAdd(parkedBikeBodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, 1.0, 0, 0.16, 0.16, 0.16));
+  }
+  addDistrictBike(118, -180, 0.4);   // airport, west of the terminal
+  addDistrictBike(268, 318, -0.3);   // stadium parking lot
+  addDistrictBike(-272, -262, 0.5);  // university, by the walk's north end
+  // Static RICKSHAW prop (yellow/black auto-rickshaw): body + canopy
+  // roof on 4 posts + front cowl + windshield + seat + 3 wheels.
+  // Parked on the EW avenue south shoulder at (-100,-10), nose east,
+  // like the parked cars there — clear of the road (z -5..5), the bus
+  // stop (x 18..22), the bazaar building at (-110,-16) and every tree.
+  const rickYellowMat = new THREE.MeshStandardMaterial({ color: 0xffc400, roughness: 0.6 });
+  const rickBlackMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.7 });
+  const rickWheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.12, 8);
+  (function addRickshaw(x, z, rotY) {
+    pAdd(rickYellowMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.75, 0, 0, 1.4, 0.9, 2.2),
+      { castShadow: true });
+    pAdd(rickBlackMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 1.7, 0, 0, 1.5, 0.1, 2.0),
+      { castShadow: true });
+    for (const [px, pz] of [[-0.65, 0.9], [0.65, 0.9], [-0.65, -0.9], [0.65, -0.9]]) {
+      pAdd(rickBlackMat, ctx.boxGeo, place(x, z, rotY, 1, px, 1.3, pz, 0, 0.08, 0.8, 0.08));
+    }
+    pAdd(rickYellowMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.65, 1.25, 0, 0.9, 0.7, 0.8),
+      { castShadow: true });
+    pAdd(darkWindowMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 1.25, 0.95, 0, 1.1, 0.6, 0.08));
+    pAdd(rickBlackMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.95, -0.4, 0, 1.2, 0.25, 0.9));
+    pAdd(rickBlackMat, rickWheelGeo,
+      place(x, z, rotY, 1, 0, 0.3, 1.0, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+    for (const s of [-1, 1]) {
+      pAdd(rickBlackMat, rickWheelGeo,
+        place(x, z, rotY, 1, s * 0.65, 0.3, -0.8, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+    }
+    pAdd(rickBlackMat, parkedBikeBarGeo,
+      place(x, z, rotY, 1, 0, 1.15, 0.6, 0, 1, 1, 1, 0, Math.PI / 2));
+    pAdd(parkedBikeLightMat, parkedBikeLightGeo, place(x, z, rotY, 1, 0, 0.85, 1.68));
+    rickshawSpec = { x, z, rotY };
+  })(-100, -10, Math.PI / 2);
+
   /* ================= Colliders (D2, CITY-PLAN §10.1) =================
      One AABB { minX, maxX, minZ, maxZ } per parked vehicle, for the
      coordinator's world.colliders + resolveCollision() (circle-vs-AABB
@@ -342,5 +424,8 @@ export function buildParkedVehicles(ctx) {
   const colliders = [];
   for (const spec of parkedCarSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.9, 2.0));
   for (const spec of parkedBikeSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.25, 1.05));
-  return { colliders };
+  // ROUND 8: district motorcycles + static rickshaw colliders.
+  for (const spec of districtBikeSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.25, 1.05));
+  if (rickshawSpec) colliders.push(aabbFor(rickshawSpec.x, rickshawSpec.z, rickshawSpec.rotY, 0.75, 1.3));
+  return { colliders, addedTris: Math.round(addedTris) };
 }

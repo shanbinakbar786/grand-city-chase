@@ -102,12 +102,20 @@
 //     timeLeft, inside:'none'|'partial'|'full', grade, reward,
 //     lastResult:{grade,reward,seconds}|null }
 //   getState() -> { active:null|'coin-rush'|'parking', coinRush, parking,
+//     basketball:{ court, basketsToday, basketsLeft, reward, dailyMax,
+//       lastShotScored },
 //     bay:{...PARKING.bay}, coinRushCooldownLeft }
+//   shoot() -> { ok, scored, coins, basketsToday, basketsLeft, reason? }
+//     Street basketball at the Stadium court (280, 260): +5 coins per
+//     basket, max 3 per day. isInBasketballZone(pos) /
+//     getBasketballState() for the HUD prompt.
 //
-// BUDGETS (measured by the harness, /tmp/gcc-r5/check-c-minigames.mjs):
+// BUDGETS (measured by the harness, check-r8-worker-g.mjs, Round 8):
 //   8 coins (40 tris each) + 1 merged bay mesh (3 lines + 2 posts,
-//   60 tris) + 1 PARKING sign plane (2 tris) = 382 tris, 10 meshes,
-//   10 draw calls. Allowance was <=2,000 tris / <=50 meshes.
+//   60 tris) + 1 PARKING sign plane (2 tris) + basketball court
+//   (pole + backboard + rim + ball + ring, ~286 tris, 5 meshes)
+//   = 668 tris, 14 meshes, 14 draw calls.
+//   (Was 382 tris / 10 meshes before basketball.)
 //   No new textures (plain PBR colours only, 0 MB).
 // ============================================================================
 
@@ -134,6 +142,25 @@ export const PARKING = {
   carHalfWidth: 0.9,   // drivable car body 1.8 wide (vehicles.js)
   carHalfLength: 2.0,  // drivable car body 4.0 long
   trafficHitDist: 2.5, // car circle 1.6 m + player car 0.9 m
+};
+
+/**
+ * STREET BASKETBALL (Round 8) — Stadium concourse court.
+ * Hoop + ball trigger zone; SHOOT action: +5 coins per basket, max
+ * 3 baskets per day (day key = calendar date; resets at midnight).
+ * ROUND 8 VERIFIED (Worker G): Coin Rush + Parking Master still work
+ * on the bigger map — the mall is unchanged (city-parked.js row-1
+ * cars still end at x 146, z 28; row-2 at z 38; the bay 152.6–155.4 /
+ * 25.5–30.5 is still clear), and Coin Rush spawns from ctx.BOUNDS,
+ * so it follows any map expansion automatically. The harness test
+ * (check-r8-worker-g.mjs) re-runs both games end to end.
+ */
+export const BASKETBALL = {
+  court: { cx: 280, cz: 260, r: 6 }, // Stadium concourse (new district)
+  hoop: { x: 280, z: 254.5 },        // pole at the court's north edge
+  reward: 5,                        // coins per basket
+  dailyMax: 3,                      // baskets per day
+  scoreChance: 0.7,                 // 70% of shots score (fun, not a grind)
 };
 
 /** Payout for a Coin Rush run: exactly the coins collected, capped. */
@@ -171,6 +198,12 @@ export const MINIGAME_STRINGS = {
     parkingFailLeft: 'You left the bay — Parking Master failed!',
     parkingFailTime: "Time's up — Parking Master failed!",
     parkingFailCar: 'You got out of the car — Parking Master failed!',
+    basketball: 'Street Basketball',
+    basketballDesc: 'Shoot hoops at the Stadium court — 5 coins per basket, up to 3 a day!',
+    basketballScore: 'Basket! +5 coins!',
+    basketballMiss: 'Missed — try again!',
+    basketballLimit: 'Daily limit reached — 3 baskets today. Come back tomorrow!',
+    basketballZone: 'Street Basketball! Press SHOOT to take a shot.',
     coins: 'coins',
   },
   ur: {
@@ -190,6 +223,12 @@ export const MINIGAME_STRINGS = {
     parkingFailLeft: 'آپ جگہ سے باہر نکل گئے — پارکنگ ماسٹر ناکام!',
     parkingFailTime: 'وقت ختم — پارکنگ ماسٹر ناکام!',
     parkingFailCar: 'آپ گاڑی سے باہر نکل گئے — پارکنگ ماسٹر ناکام!',
+    basketball: 'اسٹریٹ باسکٹ بال',
+    basketballDesc: 'اسٹیڈیم کورٹ پر باسکٹ بال کھیلیں — ہر باسکٹ پر 5 سکے، دن میں 3 تک!',
+    basketballScore: 'باسکٹ! +5 سکے!',
+    basketballMiss: 'چھوٹ گیا — دوبارہ کوشش کریں!',
+    basketballLimit: 'آج کی حد پوری — آج 3 باسکٹ ہو گئیں۔ کل دوبارہ آئیں!',
+    basketballZone: 'اسٹریٹ باسکٹ بال! شاٹ لگانے کے لیے SHOOT دبائیں۔',
     coins: 'سکے',
   },
 };
@@ -346,11 +385,48 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     } catch (e) { signMesh = null; }
   }
 
+  // --- Street basketball (Round 8): hoop + ball at the Stadium court.
+  // Pole + backboard + rim at the court's north edge, a gold ground
+  // ring marking the shoot zone, and a ball waiting at centre court.
+  const COURT = BASKETBALL.court;
+  const HOOP = BASKETBALL.hoop;
+  const basketballMeshes = [];
+  {
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x8a8a92, roughness: 0.5, metalness: 0.5 });
+    const boardMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.4, metalness: 0.6 });
+    const ballMat = new THREE.MeshStandardMaterial({ color: 0xe07b28, roughness: 0.7 });
+    const ringMatB = new THREE.MeshBasicMaterial({
+      color: 0xffd27a, transparent: true, opacity: 0.55,
+      side: THREE.DoubleSide, toneMapped: false, depthWrite: false,
+    });
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.6, 0.18), poleMat);
+    pole.position.set(HOOP.x, 1.8, HOOP.z);
+    group.add(pole); basketballMeshes.push(pole);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 0.08), boardMat);
+    board.position.set(HOOP.x, 3.45, HOOP.z + 0.25);
+    group.add(board); basketballMeshes.push(board);
+    const rimGeo = new THREE.TorusGeometry(0.45, 0.05, 6, 12);
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(HOOP.x, 3.05, HOOP.z + 0.75);
+    group.add(rim); basketballMeshes.push(rim);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), ballMat);
+    ball.position.set(COURT.cx, 0.24, COURT.cz);
+    group.add(ball); basketballMeshes.push(ball);
+    const ringGeo = new THREE.RingGeometry(COURT.r - 0.25, COURT.r, 20);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ring = new THREE.Mesh(ringGeo, ringMatB);
+    ring.position.set(COURT.cx, 0.06, COURT.cz);
+    group.add(ring); basketballMeshes.push(ring);
+  }
+
   let tris = 0;
   for (const m of coinMeshes) tris += triCount(m.geometry);
   tris += triCount(bayGeo);
   if (signMesh) tris += triCount(signMesh.geometry);
-  const meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0);
+  for (const m of basketballMeshes) tris += triCount(m.geometry);
+  const meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0) + basketballMeshes.length;
 
   // --- State (SESSION-ONLY — nothing here is ever saved) ---------------
   let simNow = 0;           // sim clock, advanced by update(dt)
@@ -379,6 +455,14 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     reward: 0,
     lastResult: null,       // { grade, reward, seconds }
     failReason: null,
+  };
+
+  // Street basketball state (session-only; the per-day count is keyed
+  // by calendar date and resets at midnight).
+  const basketball = {
+    basketsToday: 0,
+    basketDay: '',
+    lastShotScored: null, // true / false after a shot, null before any shot
   };
 
   function coinRushCooldownLeft() {
@@ -500,6 +584,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     bay: { ...BAY },
     coinRush: { ...COIN_RUSH },
     parking: { ...PARKING },
+    basketball: { ...BASKETBALL },
 
     get active() {
       if (coinRush.status === 'active') return 'coin-rush';
@@ -602,9 +687,68 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
         active: api.active,
         coinRush: api.getCoinRushState(),
         parking: api.getParkingState(),
+        basketball: api.getBasketballState(),
         bay: { ...BAY },
         coinRushCooldownLeft: Math.ceil(coinRushCooldownLeft()),
       };
+    },
+
+    // --- Street basketball (Round 8) -----------------------------------
+    // The shoot zone is the gold ring at the Stadium court (280, 260).
+    isInBasketballZone(pos) {
+      if (!pos || typeof pos.x !== 'number' || typeof pos.z !== 'number') return false;
+      return Math.hypot(pos.x - COURT.cx, pos.z - COURT.cz) <= COURT.r;
+    },
+
+    getBasketballState() {
+      const today = new Date().toDateString();
+      const scored = basketball.basketDay === today ? basketball.basketsToday : 0;
+      return {
+        court: { ...COURT },
+        basketsToday: scored,
+        basketsLeft: Math.max(0, BASKETBALL.dailyMax - scored),
+        reward: BASKETBALL.reward,
+        dailyMax: BASKETBALL.dailyMax,
+        lastShotScored: basketball.lastShotScored,
+      };
+    },
+
+    /**
+     * Take a shot at the Stadium court.
+     * @returns {{ ok: boolean, scored: boolean, coins: number,
+     *   basketsToday: number, basketsLeft: number, reason?: string }}
+     *   ok false + reason 'not-in-zone' (not on the court) or
+     *   'daily-limit' (3 baskets already scored today) or 'no-player'.
+     *   A scored shot pays +5 coins through addCoins (once, at once).
+     */
+    shoot() {
+      const pos = getPlayerPos();
+      if (!pos) return { ok: false, reason: 'no-player', scored: false, coins: 0, basketsToday: 0, basketsLeft: BASKETBALL.dailyMax };
+      if (!api.isInBasketballZone(pos)) {
+        return { ok: false, reason: 'not-in-zone', scored: false, coins: 0, basketsToday: basketball.basketsToday, basketsLeft: Math.max(0, BASKETBALL.dailyMax - basketball.basketsToday) };
+      }
+      const today = new Date().toDateString();
+      if (basketball.basketDay !== today) {
+        basketball.basketDay = today;
+        basketball.basketsToday = 0;
+      }
+      if (basketball.basketsToday >= BASKETBALL.dailyMax) {
+        toast(tMiniGame('basketballLimit'), MINIGAME_STRINGS.ur.basketballLimit);
+        return { ok: false, reason: 'daily-limit', scored: false, coins: 0, basketsToday: basketball.basketsToday, basketsLeft: 0 };
+      }
+      const scored = rand(0, 1) < BASKETBALL.scoreChance;
+      basketball.lastShotScored = scored;
+      if (scored) {
+        basketball.basketsToday += 1;
+        pay(BASKETBALL.reward);
+        toast(
+          `${tMiniGame('basketballScore')} (${basketball.basketsToday}/${BASKETBALL.dailyMax} today)`,
+          `${MINIGAME_STRINGS.ur.basketballScore} (${basketball.basketsToday}/${BASKETBALL.dailyMax})`,
+        );
+        return { ok: true, scored: true, coins: BASKETBALL.reward, basketsToday: basketball.basketsToday, basketsLeft: BASKETBALL.dailyMax - basketball.basketsToday };
+      }
+      toast(tMiniGame('basketballMiss'), MINIGAME_STRINGS.ur.basketballMiss);
+      return { ok: true, scored: false, coins: 0, basketsToday: basketball.basketsToday, basketsLeft: BASKETBALL.dailyMax - basketball.basketsToday };
     },
 
     setLanguage(lang) { return setMiniGameLanguage(lang); },
@@ -693,6 +837,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
       parking.status = 'idle';
       for (const m of coinMeshes) group.remove(m);
       group.remove(bayMesh);
+      for (const m of basketballMeshes) group.remove(m);
       if (signMesh) group.remove(signMesh);
       coinGeo.dispose();
       bayGeo.dispose();

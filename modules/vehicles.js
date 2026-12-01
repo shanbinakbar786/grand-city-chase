@@ -10,7 +10,8 @@
 //   } from './modules/vehicles.js';
 //
 //   createVehicle(scene, { model, color, bounds })
-//       model: 'sports' | 'sedan' | 'taxi' | 'coupe' | 'truck'
+//       model: 'sports' | 'sedan' | 'taxi' | 'coupe' | 'truck' | 'bike'
+//              | 'bus' | 'rickshaw'  (8 vehicles from round 8)
 //       color: hex number / CSS string (optional — each model has a default)
 //       bounds: { minX, maxX, minZ, maxZ } (optional — defaults to the
 //               Test 1 street bounds, x ±8, z ±61)
@@ -45,7 +46,8 @@
 //
 //   CAR_SHOP — [ { id, name, model, price, topSpeed, accel, handling } ]
 //       Prices (coins): sedan 0 (owned at start), taxi 400, sports 600,
-//       coupe 800 ("Faster Car" in the v1 plan), truck 1200.
+//       coupe 800 ("Faster Car" in the v1 plan), truck 1200, bike 0 (free),
+//       bus 0 (free — public bus at its stop), rickshaw 0 (free — Bazaar).
 //
 //   buyCar(id, coins, ownedIds = [])
 //       Pure data logic, no DOM. → { ok, coins, car } on success;
@@ -69,6 +71,13 @@
 //       (-2.2 m, as in Test 1), headlights off. Returns the player, or null
 //       if nobody is driving.
 //   isDriving() / getActiveVehicle() — driving state helpers.
+//
+//   ROUND 8: BUS_STOP + RICKSHAW_SPOT — the fixed spawn points
+//       ({ x, z, rotY }, both facing west) for the free City Bus and the
+//       free City Rickshaw; the coordinator spawns them there in index.html.
+//       Spots were verified clear of the real world colliders (see the
+//       comment above the constants); the brief's first choices were both
+//       occupied (tree trunk / bazaar building face).
 //
 //   ROUND 5 (Worker E): setPedestrians(npcs) — override the NPC list the
 //       driven vehicle steps aside for (default: the live registry from
@@ -134,6 +143,23 @@ export const STREET_BOUNDS = { minX: -8, maxX: 8, minZ: -61, maxZ: 61 };
 // Test 1 "near car" distance for the E-key / ENTER button.
 export const ENTER_DISTANCE = 4.2;
 
+/* ================= ROUND 8 — fixed spawn spots (verified clear) ========
+   BUS_STOP / RICKSHAW_SPOT are the coordinator's spawn points (index.html
+   creates the vehicles; this file only builds them). Both face west
+   (rotY -PI/2) — nose to the kerb, like the other south-shoulder parked
+   cars on the EW avenue. Verified 1 Dec 2026 against the real world
+   colliders (createWorld, 555 colliders — see harness probe-spots.mjs):
+   - the brief's bus bay (60, 8) sits ON a street-tree trunk
+     (59.6..60.4, 7.8..8.6), and its (70, 8) fallback sits on a lamp
+     pole (69.75..70.25, 7.95..8.45) + the parked car (70, 10). The
+     nearest clear bay on the same kerb is (50, 8): 1 m clear of the
+     parked car (42, 10) and 4.6 m clear of the tree at x = 60.
+   - the brief's rickshaw bay (-110, 10) sits against the bazaar
+     building face (z = 10.0, x -115.5..-104.5); its (-100, 10)
+     fallback is clear. */
+export const BUS_STOP = { x: 50, z: 8, rotY: -Math.PI / 2 };
+export const RICKSHAW_SPOT = { x: -100, z: 10, rotY: -Math.PI / 2 };
+
 // Garage / spray-shop pricing (coins).
 export const REPAIR_COST_PER_DAMAGE = 2; // coins per damage point (max 200)
 export const REPAINT_COST = 150;         // flat spray-shop repaint price
@@ -159,6 +185,28 @@ function plateTexture(text) {
   _plateTexCache.set(text, t);
   return t;
 }
+
+/* ROUND 8 — destination/name signs ("CITY BUS", "RICKSHAW"): dark LED-style
+   board, amber text, painted on canvas once and cached (same pattern as
+   plateTexture above). Our own texts, never a copied sign. */
+const _signTexCache = new Map();
+function signTexture(text) {
+  let t = _signTexCache.get(text);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#101010'; g.fillRect(0, 0, 256, 64);
+  g.strokeStyle = '#ffb400'; g.lineWidth = 4; g.strokeRect(3, 3, 250, 58);
+  g.fillStyle = '#ffb400'; g.font = 'bold 36px Arial';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, 34);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  _signTexCache.set(text, t);
+  return t;
+}
+
 let _spokeTex = null;
 function spokeTexture() {
   if (_spokeTex) return _spokeTex;
@@ -214,6 +262,16 @@ export const VEHICLE_STATS = {
     color: 0x1a1a1a, // black
     topSpeed: 170, accel: 22, handling: 0.95, price: 0, // free — parked at the start
   },
+  bus: {
+    name: 'City Bus', model: 'bus',
+    color: 0x1e5fd6, // city blue
+    topSpeed: 70, accel: 4.5, handling: 0.3, price: 0, // free — public bus at its stop
+  },
+  rickshaw: {
+    name: 'City Rickshaw', model: 'rickshaw',
+    color: 0xf7b500, // yellow
+    topSpeed: 50, accel: 8, handling: 0.85, price: 0, // free — parked at the Bazaar
+  },
 };
 
 /* ================= Car shop ================= */
@@ -230,7 +288,8 @@ export const CAR_SHOP = Object.values(VEHICLE_STATS).map((s) => ({
 
 /**
  * Buy a car with coins. Pure data logic — no DOM, no scene changes.
- * @param {string} id — shop id ('sedan' | 'taxi' | 'sports' | 'coupe' | 'truck')
+ * @param {string} id — shop id ('sedan' | 'taxi' | 'sports' | 'coupe' |
+ *   'truck' | 'bike' | 'bus' | 'rickshaw')
  * @param {number} coins — coins the player currently has
  * @param {string[]} [ownedIds=[]] — ids the player already owns
  * @returns {{ok:true, coins:number, car:Object} |
@@ -726,6 +785,84 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
   }
 
+  if (model === 'bus') {
+    // ROUND 8 — CITY BUS. Our own design: long 10 m city bus, blue/white
+    // livery (blue body, white roof), glass window band + windshield,
+    // "CITY BUS" destination sign, kerb-side door, 4 wheels (front steer).
+    // Slow pull-off (accel 4.5 in VEHICLE_STATS), wide turning radius
+    // (handling 0.3 — the lowest of any vehicle, via the shared physics).
+    // Same helpers as the cars, so repair/repaint/enter/exit/collision
+    // all work unchanged: repaint re-tints bodyMat (roof stays white).
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 });
+    addBox(2.5, 1.1, 10, bodyMat, 0, 0.85, 0);                 // blue lower body
+    addBox(2.52, 0.9, 8.8, glassMat, 0, 1.95, -0.3);           // window band
+    addBox(2.5, 0.18, 10, whiteMat, 0, 2.5, 0);                // white roof
+    addBox(2.2, 1.0, 0.08, glassMat, 0, 1.95, 4.96, true, -0.12); // windshield
+    addBox(2.2, 0.9, 0.08, glassMat, 0, 1.95, -4.96);          // rear window
+    // Destination sign above the windshield (amber on dark, own text).
+    const busSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.7, 0.42),
+      new THREE.MeshBasicMaterial({ map: signTexture('CITY BUS') }));
+    busSign.position.set(0, 2.42, 5.03);
+    group.add(busSign);
+    // Kerb-side door (local +x = world south when facing west) + mirrors.
+    addBox(0.06, 1.85, 1.5, glassMat, 1.26, 1.3, 3.4, false);
+    addMirrorsDoorLines(1.32, 2.15, 4.7, 1.26, 1.0, 0, 7);
+    addWheel(-1.05, 3.2, 0.45, true);
+    addWheel(1.05, 3.2, 0.45, true);
+    addWheel(-1.05, -3.2, 0.45, false);
+    addWheel(1.05, -3.2, 0.45, false);
+    addArch(-1.05, 3.2, 0.45); addArch(1.05, 3.2, 0.45);
+    addArch(-1.05, -3.2, 0.45); addArch(1.05, -3.2, 0.45);
+    addLights(5.02, -5.02, 0.75);
+    addBumpers(5.02, -5.02, 0.55, 2.4);
+    addExhaust(-5.02, 0.8, 0.35);
+    addPlate('GCC 606', -5.02);
+    return { group, wheels, frontPivots, wheelRadius: 0.45, beam: addHeadlightBeam(5.0) };
+  }
+
+  if (model === 'rickshaw') {
+    // ROUND 8 — CITY RICKSHAW (Pakistani auto-rickshaw). Our own design:
+    // yellow front cowl + tub, black canvas canopy on posts, bench seat,
+    // single round headlight, "RICKSHAW" nose sign, 3 wheels (one front
+    // steer, two rear). Slow top speed (50 in VEHICLE_STATS) but nimble
+    // (handling 0.85). Same helpers as the cars, so enter/exit, repair,
+    // repaint and collision all work unchanged.
+    const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
+    const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    addBox(0.9, 0.5, 0.7, bodyMat, 0, 0.55, 0.75);             // yellow front cowl
+    addBox(0.85, 0.45, 0.06, glassMat, 0, 1.05, 0.55, true, -0.15); // windshield
+    addBox(1.1, 0.35, 1.5, bodyMat, 0, 0.45, -0.45);           // rear passenger tub
+    addBox(1.0, 0.12, 0.45, darkMat, 0, 0.72, -0.75);          // bench seat
+    addBox(1.0, 0.5, 0.1, darkMat, 0, 0.95, -1.0);             // bench back
+    addBox(0.55, 0.1, 0.4, darkMat, 0, 0.7, 0.15);             // driver seat
+    addBox(0.7, 0.05, 0.05, darkMat, 0, 1.0, 0.35);            // handlebar
+    addBox(1.15, 0.08, 1.6, darkMat, 0, 1.65, -0.45);          // black canopy roof
+    for (const px of [-0.52, 0.52]) {
+      for (const pz of [0.3, -1.2]) {
+        addBox(0.05, 0.85, 0.05, darkMat, px, 1.2, pz, false); // canopy posts
+      }
+    }
+    addBox(1.1, 0.7, 0.06, darkMat, 0, 1.25, -1.22);           // canopy rear panel
+    // Single round headlight (a rickshaw has one, not a pair).
+    const rickHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), headMat);
+    rickHead.position.set(0, 0.68, 1.12);
+    group.add(rickHead);
+    addBox(0.18, 0.1, 0.05, tailMat, -0.35, 0.55, -1.23, false); // tail lights
+    addBox(0.18, 0.1, 0.05, tailMat, 0.35, 0.55, -1.23, false);
+    // "RICKSHAW" nose sign (amber on dark, own text).
+    const rickSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.8, 0.2),
+      new THREE.MeshBasicMaterial({ map: signTexture('RICKSHAW') }));
+    rickSign.position.set(0, 0.62, 1.12);
+    group.add(rickSign);
+    addWheel(0, 1.05, 0.3, true);                              // front (steers)
+    addWheel(-0.55, -0.95, 0.3, false);                        // rear pair
+    addWheel(0.55, -0.95, 0.3, false);
+    addPlate('GCC 707', -1.25);
+    return { group, wheels, frontPivots, wheelRadius: 0.3, beam: addHeadlightBeam(1.1) };
+  }
+
   if (model === 'bike') {
     // ROUND 3 — CG125-STYLE REBUILD (29 Nov 2026, owner: "the bike is a
     // very light/weak design — rebuild it like a REAL motorcycle").
@@ -972,7 +1109,9 @@ export function createVehicle(scene, options = {}) {
 
   // HD: blob contact shadow under the car/bike (grounds it off the map).
   const blobSize = model === 'bike' ? [0.5, 1.1]
-    : model === 'truck' ? [1.2, 2.8] : [1.1, 2.3];
+    : model === 'truck' ? [1.2, 2.8]
+    : model === 'bus' ? [1.5, 5.2]
+    : model === 'rickshaw' ? [0.8, 1.4] : [1.1, 2.3];
   group.add(makeBlobShadow(blobSize[0], blobSize[1], 0.9));
 
   // --- Driving state (speed in m/s; forward = +sin/+cos of rotY, as in Test 1) ---

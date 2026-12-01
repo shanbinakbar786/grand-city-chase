@@ -68,17 +68,32 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { SkinnedClipPlayer } from './mixamo.js';
 
 // Player (full-res) and NPC (decimated) character files.
+// ROUND 8: Danish + Ayesha GLBs are NOT downloaded yet (the parent
+// downloads them via a browser task — see the Mixamo brief in the
+// Round-8 report). Their paths are wired here NOW, so the loader
+// ATTEMPTS them and falls back to procedural when the file is
+// missing (same pattern as Round 7: a null slot -> procedural). When
+// the parent drops danish-opt.glb / ayesha-opt.glb (+ -npc variants)
+// into assets/characters/, they just work with zero code changes.
 export const CHARACTER_GLBS = Object.freeze({
   arslan: 'assets/characters/arslan-opt.glb',
   sara: 'assets/characters/sara-opt.glb',
+  danish: 'assets/characters/danish-opt.glb',
+  ayesha: 'assets/characters/ayesha-opt.glb',
 });
 export const NPC_CHARACTER_GLBS = Object.freeze({
   arslan: 'assets/characters/arslan-npc.glb',
   sara: 'assets/characters/sara-npc.glb',
+  danish: 'assets/characters/danish-npc.glb',
+  ayesha: 'assets/characters/ayesha-npc.glb',
 });
 
 // Group scale so the rendered height matches the old procedural size.
-export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05 });
+// danish / ayesha are ESTIMATES (same Mixamo pipeline as Remy /
+// Claire: athletic young man ~Remy height, young woman ~Claire
+// height) — verify the rendered height with verify-characters-json.mjs
+// when the GLBs land and adjust these two numbers if needed.
+export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05, danish: 0.53, ayesha: 1.05 });
 
 // Arslan's locked hair is BLACK; Remy's model hair is blond.
 export const ARSLAN_HAIR_COLOR = 0x17110c;
@@ -94,14 +109,20 @@ const _loader = new GLTFLoader();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 
-// Load all four character GLBs once (player + NPC variants). Returns
-// { arslan, sara, arslanNpc, saraNpc } — a missing file leaves its
-// slot null and the caller falls back to procedural; never throws.
+// Load all character GLBs once (player + NPC variants). Returns
+// { arslan, sara, danish, ayesha, arslanNpc, saraNpc, danishNpc,
+// ayeshaNpc } — a missing file leaves its slot null and the caller
+// falls back to procedural; never throws. (Round 8: danish / ayesha
+// GLBs do not exist yet, so their slots are null until the parent
+// downloads them — the game plays on with procedural Danish/Ayesha.)
 export async function preloadCharacters(base = '') {
-  const out = { arslan: null, sara: null, arslanNpc: null, saraNpc: null };
+  const out = { arslan: null, sara: null, danish: null, ayesha: null,
+    arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null };
   const jobs = [
     ['arslan', CHARACTER_GLBS.arslan], ['sara', CHARACTER_GLBS.sara],
+    ['danish', CHARACTER_GLBS.danish], ['ayesha', CHARACTER_GLBS.ayesha],
     ['arslanNpc', NPC_CHARACTER_GLBS.arslan], ['saraNpc', NPC_CHARACTER_GLBS.sara],
+    ['danishNpc', NPC_CHARACTER_GLBS.danish], ['ayeshaNpc', NPC_CHARACTER_GLBS.ayesha],
   ];
   await Promise.all(jobs.map(async ([key, file]) => {
     try {
@@ -253,15 +274,19 @@ export function tintMaterials(materials, names, hex) {
   }
 }
 
-// NPC variety: 45 NPCs share 2 models. Arslan NPCs get varied shirt /
-// trouser / shoe tints + varied hair tints; Sara NPCs share one body
-// atlas (tinting it would tint the skin), so they get scale jitter
-// (applied at clone) + a subtle brightness jitter only. Called after
-// cloneCharacter with the instance's materials.
+// NPC variety: NPCs share 2-4 models. Male NPCs (Arslan / Danish)
+// get varied shirt / trouser / shoe tints + varied hair tints; female
+// NPCs (Sara / Ayesha) share one body atlas (tinting it would tint
+// the skin), so they get scale jitter (applied at clone) + a subtle
+// brightness jitter only. Called after cloneCharacter with the
+// instance's materials. Tinting is by material NAME and no-ops when
+// a name is absent, so a future Danish/Ayesha GLB with different
+// material names simply keeps its own colours.
 export function varyNPCAppearance(instance, rand) {
   if (!instance || !instance.materials) return;
   const r = rand || Math.random;
-  if (instance.name === 'arslan') {
+  const male = instance.name === 'arslan' || instance.name === 'danish';
+  if (male) {
     const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0xd8d8d8, 0x222222,
       0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 8)];
     const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x4a3a4a, 0x33404d,
@@ -274,7 +299,7 @@ export function varyNPCAppearance(instance, rand) {
     tintMaterials(instance.materials, ['Hairmat', 'Hair'],
       r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e);
   } else {
-    // Sara: brightness jitter only (±10%) — never a hue shift, the
+    // Sara / Ayesha: brightness jitter only (±10%) — never a hue shift, the
     // atlas holds skin + dress + hair together.
     const b = 0.9 + r() * 0.2;
     for (const list of instance.materials.values()) {
@@ -319,7 +344,10 @@ export function applySkinnedProceduralPose(rig, restPose, spec = {}) {
 // Build a SkinnedClipPlayer for an instance (player or NPC). The
 // player carries the model's measured Hips so the Hips position track
 // is scaled into model units (mixamo.js scaleHipsPositionTrack).
-export function makeSkinnedPlayer(instance) {
+// opts (Round 8, all optional, passed through to SkinnedClipPlayer):
+// swingScale (per-NPC walk amplitude 0.8-1.3), idlePhase (per-NPC
+// idle look-around offset), idleLife, fadeDuration.
+export function makeSkinnedPlayer(instance, opts = {}) {
   if (!instance || !instance.rig) return null;
   return new SkinnedClipPlayer(instance.rig, {
     modelHips: instance.modelHips || null,
@@ -328,6 +356,10 @@ export function makeSkinnedPlayer(instance) {
     // clip lays the body flat (round-7 fault). NPC records carry it
     // as _restPose, the player as restPose.
     restPose: instance.restPose || instance._restPose || null,
+    swingScale: opts.swingScale ?? 1,
+    idlePhase: opts.idlePhase || 0,
+    idleLife: opts.idleLife,
+    fadeDuration: opts.fadeDuration,
   });
 }
 

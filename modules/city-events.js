@@ -1,7 +1,7 @@
 // ============================================================================
 // Grand City Chase — RANDOM CITY EVENTS (Worker B, round 5)
 // ----------------------------------------------------------------------------
-// 5 small random events that make the city feel alive. Each one is
+// 7 small random events that make the city feel alive. Each one is
 // SESSION-ONLY: no save data, no localStorage, nothing written into
 // the missions save format (SAVE_KEY 'gcc_save_v1'). A reward is paid
 // at most ONCE per session per event — after a reward is paid the event
@@ -16,6 +16,15 @@
 //                     OR fetch the spare tyre from the marked spot.
 //   5. performer    — tip the street performer 10 coins, watch the short
 //                     performance (8 s), get 25 coins back.
+//   6. food-festival (Round 8) — Beach food stall: buy a snack for
+//                     10 coins, enjoy the cooking show (6 s), get 40 back.
+//   7. campus-performer (Round 8) — Village street performer: tip
+//                     10 coins, watch the show (8 s), get 25 coins back.
+//   Events 6–7 reuse the performer pattern (pay → watch → reward) and
+//   sit in Beach / Village, the two districts that had no event yet.
+//   (No University / Port district exists in world.js yet — if the
+//   world worker adds them, move the two triggers by changing only
+//   the x/z in EVENT_DEFS below.)
 //
 // Every event: a visible trigger zone (gold beacon + ground ring in the
 // world), an EN+UR prompt when the player enters it, a clear completion
@@ -56,16 +65,17 @@
 //   Returned handle:
 //     { events, update(dt, input), getEvent(id), getStatus(),
 //       tris, meshes, drawCalls }
-//       events    — array of the 5 live event state objects
+//       events    — array of the 7 live event state objects
 //                   { id, name, reward, state, ... } (see EVENT_DEFS).
 //       getEvent(id) — the state object for one event (or null).
 //       getStatus()  — session-only snapshot for HUD/debug. DO NOT save
 //                      this into the save file — it is session-only.
 //       tris/meshes/drawCalls — what this module added to the scene.
 //
-// BUDGETS (measured by the harness, /tmp/gcc-r5/check-b-events.mjs):
-//   ~580 tris (cap 1,500), ~18 meshes (cap 40), ~18 draw calls.
+// BUDGETS (measured by the harness, check-r8-worker-g.mjs, Round 8):
+//   ~1,112 tris (cap 1,500), ~26 meshes (cap 40), ~26 draw calls.
 //   Zero new textures (vertex colours only), zero colliders.
+//   (Was ~580 tris / 18 meshes for 5 events; +2 events in Round 8.)
 //   Scene total stays <100k tris: round-5 Worker A left 77,716.
 //
 // STANDING RULES: no copied assets (no GTA names/characters/map/music,
@@ -126,6 +136,24 @@ export const EVENT_DEFS = [
     tipCost: 10, performSeconds: 8,
     timeLimit: 120, cooldownSeconds: 600,
   },
+  {
+    // Round 8 — Beach food festival (Beach centre (0,145) r50; (12,132)
+    // is inside the district, on open beach ground).
+    id: 'food-festival', name: 'Food Festival', reward: 40,
+    trigger: { x: 12, z: 132, r: 4 },
+    performer: { x: 12, z: 132 },
+    tipCost: 10, performSeconds: 6,
+    timeLimit: 120, cooldownSeconds: 600,
+  },
+  {
+    // Round 8 — Village campus performer (Village centre (0,-145) r50;
+    // (8,-138) is inside the district, on open village ground).
+    id: 'campus-performer', name: 'Campus Performer', reward: 25,
+    trigger: { x: 8, z: -138, r: 4 },
+    performer: { x: 8, z: -138 },
+    tipCost: 10, performSeconds: 8,
+    timeLimit: 120, cooldownSeconds: 600,
+  },
 ];
 
 export const EVENT_COOLDOWN_SECONDS = 600; // 10 minutes, every event
@@ -153,6 +181,15 @@ export const EVENT_STRINGS = {
     performerPlaying: 'Enjoy the show!',
     performerDone: 'Great show! +25 coins!',
     performerFail: 'The performer packed up. Try again later.',
+    foodPrompt: 'A food festival! Press E to buy a snack for 10 coins and enjoy the cooking show.',
+    foodNoCoins: 'Not enough coins for a snack (need 10).',
+    foodPlaying: 'Enjoy the cooking show!',
+    foodDone: 'Delicious! +40 coins!',
+    foodFail: 'The food stall closed. Try again later.',
+    campusPrompt: 'A campus performer! Press E to tip 10 coins and enjoy the show.',
+    campusPlaying: 'Enjoy the show!',
+    campusDone: 'Great show! +25 coins!',
+    campusFail: 'The performer packed up. Try again later.',
   },
   ur: {
     racePrompt: 'اسٹریٹ ریس! وقت ختم ہونے سے پہلے سنہری فنش مارکر تک پہنچیں!',
@@ -174,6 +211,15 @@ export const EVENT_STRINGS = {
     performerPlaying: 'شو کا لطف اٹھائیں!',
     performerDone: 'بہت اچھا شو! +25 سکے!',
     performerFail: 'پرفارمر چلا گیا۔ بعد میں دوبارہ کوشش کریں۔',
+    foodPrompt: 'فوڈ فیسٹیول! 10 سکوں میں ناشتہ خریدنے اور کھانا پکانے کا شو دیکھنے کے لیے E دبائیں۔',
+    foodNoCoins: 'ناشتے کے لیے سکے کم ہیں (10 چاہییں)۔',
+    foodPlaying: 'کھانا پکانے کے شو کا لطف اٹھائیں!',
+    foodDone: 'مزیدار! +40 سکے!',
+    foodFail: 'کھانے کا اسٹال بند ہو گیا۔ بعد میں دوبارہ کوشش کریں۔',
+    campusPrompt: 'کیمپس پرفارمر! 10 سکے دینے اور شو دیکھنے کے لیے E دبائیں۔',
+    campusPlaying: 'شو کا لطف اٹھائیں!',
+    campusDone: 'بہت اچھا شو! +25 سکے!',
+    campusFail: 'پرفارمر چلا گیا۔ بعد میں دوبارہ کوشش کریں۔',
   },
 };
 
@@ -181,14 +227,27 @@ export const EVENT_STRINGS = {
 const PROMPT_KEY = {
   'street-race': 'racePrompt', 'lost-wallet': 'walletPrompt',
   'runaway-pet': 'petPrompt', 'flat-tyre': 'tyrePrompt', 'performer': 'performerPrompt',
+  'food-festival': 'foodPrompt', 'campus-performer': 'campusPrompt',
 };
 const DONE_KEY = {
   'street-race': 'raceDone', 'lost-wallet': 'walletDone',
   'runaway-pet': 'petDone', 'flat-tyre': 'tyreDone', 'performer': 'performerDone',
+  'food-festival': 'foodDone', 'campus-performer': 'campusDone',
 };
 const FAIL_KEY = {
   'street-race': 'raceFail', 'lost-wallet': 'walletFail',
   'runaway-pet': 'petFail', 'flat-tyre': 'tyreFail', 'performer': 'performerFail',
+  'food-festival': 'foodFail', 'campus-performer': 'campusFail',
+};
+
+// Events that run the pay → watch → reward pattern (performer + the two
+// Round 8 additions). Their runtime branch is shared (see update()).
+const PERFORMER_LIKE = new Set(['performer', 'food-festival', 'campus-performer']);
+const PLAYING_KEY = {
+  'performer': 'performerPlaying', 'food-festival': 'foodPlaying', 'campus-performer': 'campusPlaying',
+};
+const NO_COINS_KEY = {
+  'performer': 'performerNoCoins', 'food-festival': 'foodNoCoins', 'campus-performer': 'performerNoCoins',
 };
 
 /* ================= Small helpers ================= */
@@ -257,7 +316,7 @@ function mat4(THREE, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1) {
 /* ================= Builder ================= */
 
 /**
- * Build the 5 random events into the world.
+ * Build the 7 random events into the world.
  * @param {Object} ctx — frozen world ctx; only THREE + group are required.
  * @param {Object} [hooks] — { addCoins(n), showToast(en, ur),
  *   getPlayerPos(), now(), getCoins()? } (see header contract).
@@ -466,6 +525,58 @@ export function createEvents(ctx, hooks = {}) {
     });
   }
 
+  /* ---------- 6. Food festival (Round 8, Beach) ---------- */
+  {
+    const def = EVENT_DEFS[5];
+    const beacon = makeBeacon(def.trigger.x, def.trigger.z, def.trigger.r);
+    // Food stall: striped awning + counter + food boxes, one merged mesh.
+    makeProp([
+      { geo: box(2.2, 0.1, 1.4), color: 0xff5a5a, pos: [0, 2.3, 0] }, // awning
+      { geo: box(0.12, 2.3, 0.12), color: 0x6b4a2f, pos: [-1.0, 1.15, 0.6] },
+      { geo: box(0.12, 2.3, 0.12), color: 0x6b4a2f, pos: [1.0, 1.15, 0.6] },
+      { geo: box(0.12, 2.3, 0.12), color: 0x6b4a2f, pos: [-1.0, 1.15, -0.6] },
+      { geo: box(0.12, 2.3, 0.12), color: 0x6b4a2f, pos: [1.0, 1.15, -0.6] },
+      { geo: box(2.0, 0.9, 1.0), color: 0x2f6fd0, pos: [0, 0.45, 0] }, // counter
+      { geo: box(0.4, 0.25, 0.3), color: 0xffd27a, pos: [-0.5, 1.0, 0] }, // food box
+      { geo: box(0.4, 0.25, 0.3), color: 0x21e04c, pos: [0.4, 1.0, 0] },  // food box
+    ], def.performer.x, def.performer.z, 0);
+    // Chef: white hat + apron, bobs while the cooking show runs.
+    const performerMesh = makeProp([
+      { geo: box(0.5, 0.85, 0.3), color: 0xf2f2f2, pos: [0, 1.05, 0] }, // apron
+      { geo: box(0.42, 0.6, 0.26), color: 0x22222c, pos: [0, 0.32, 0] },
+      { geo: box(0.3, 0.3, 0.28), color: 0x8a5a3b, pos: [0, 1.65, 0] },
+      { geo: cyl(0.22, 0.24, 0.22, 8), color: 0xffffff, pos: [0, 1.92, 0] }, // chef hat
+      { geo: box(0.3, 0.08, 0.3), color: 0xd8a928, pos: [0.35, 1.0, 0.3] }, // pan
+    ], def.performer.x, def.performer.z + 1.2, Math.PI);
+    events.push({
+      ...def, state: 'idle', cooldownUntil: 0, rewardPaid: false,
+      timeLeft: 0, performing: false, performT: 0,
+      beacon, performerMesh,
+    });
+  }
+
+  /* ---------- 7. Campus performer (Round 8, Village) ---------- */
+  {
+    const def = EVENT_DEFS[6];
+    const beacon = makeBeacon(def.trigger.x, def.trigger.z, def.trigger.r);
+    // Performer + guitar + tip jar — same pattern as the downtown
+    // performer, teal jacket so the two are easy to tell apart.
+    const performerMesh = makeProp([
+      { geo: box(0.5, 0.85, 0.3), color: 0x0e7a6b, pos: [0, 1.05, 0] }, // teal jacket
+      { geo: box(0.42, 0.6, 0.26), color: 0x22222c, pos: [0, 0.32, 0] },
+      { geo: box(0.3, 0.3, 0.28), color: 0xc98d64, pos: [0, 1.65, 0] },
+      { geo: box(0.36, 0.1, 0.32), color: 0xd8a928, pos: [0, 1.86, 0] }, // hat
+      { geo: box(0.35, 0.45, 0.1), color: 0xd8a928, pos: [0.25, 1.0, 0.25] }, // guitar body
+      { geo: box(0.08, 0.5, 0.06), color: 0x6b4a2f, pos: [0.45, 1.25, 0.25] }, // guitar neck
+      { geo: cyl(0.22, 0.18, 0.18, 8), color: 0x9a9a92, pos: [0.7, 0.09, 0.6] }, // tip jar
+    ], def.performer.x, def.performer.z, Math.PI);
+    events.push({
+      ...def, state: 'idle', cooldownUntil: 0, rewardPaid: false,
+      timeLeft: 0, performing: false, performT: 0,
+      beacon, performerMesh,
+    });
+  }
+
   /* ================= Runtime ================= */
 
   let internalNow = 0; // fallback clock (only when hooks.now is missing)
@@ -530,7 +641,7 @@ export function createEvents(ctx, hooks = {}) {
     }
     if (ev.id === 'lost-wallet') { ev.stage = 'pickup'; ev.walletMesh.visible = true; }
     if (ev.id === 'flat-tyre') { ev.holdT = 0; ev.hasSpare = false; ev.spareMesh.visible = true; }
-    if (ev.id === 'performer') { ev.performing = false; ev.performT = 0; }
+    if (PERFORMER_LIKE.has(ev.id)) { ev.performing = false; ev.performT = 0; }
     toast(PROMPT_KEY[ev.id]);
   }
 
@@ -580,8 +691,8 @@ export function createEvents(ctx, hooks = {}) {
       }
 
       // --- active: countdown (performing pauses the clock — the show
-      // always finishes once the player has tipped).
-      if (ev.id !== 'performer' || !ev.performing) {
+      // always finishes once the player has paid).
+      if (!PERFORMER_LIKE.has(ev.id) || !ev.performing) {
         ev.timeLeft -= dt;
         if (ev.timeLeft <= 0) { fail(ev, now); continue; }
       }
@@ -641,7 +752,7 @@ export function createEvents(ctx, hooks = {}) {
         } else {
           ev.holdT = 0; // letting go of E restarts the 3-second fix
         }
-      } else if (ev.id === 'performer') {
+      } else if (PERFORMER_LIKE.has(ev.id)) {
         if (ev.performing) {
           ev.performT -= dt;
           // The show: the performer bobs and turns while playing.
@@ -656,12 +767,12 @@ export function createEvents(ctx, hooks = {}) {
         }
         if (interact && dist2D(player.x, player.z, ev.performer.x, ev.performer.z) <= 3.5) {
           if (h.getCoins && h.getCoins() < ev.tipCost) {
-            h.showToast(EVENT_STRINGS.en.performerNoCoins, EVENT_STRINGS.ur.performerNoCoins);
+            h.showToast(EVENT_STRINGS.en[NO_COINS_KEY[ev.id]], EVENT_STRINGS.ur[NO_COINS_KEY[ev.id]]);
           } else {
-            h.addCoins(-ev.tipCost); // the tip: 10 coins
+            h.addCoins(-ev.tipCost); // the tip / snack price: 10 coins
             ev.performing = true;
             ev.performT = ev.performSeconds;
-            h.showToast(EVENT_STRINGS.en.performerPlaying, EVENT_STRINGS.ur.performerPlaying);
+            h.showToast(EVENT_STRINGS.en[PLAYING_KEY[ev.id]], EVENT_STRINGS.ur[PLAYING_KEY[ev.id]]);
           }
         }
       }

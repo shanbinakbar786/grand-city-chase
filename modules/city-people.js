@@ -13,14 +13,17 @@ import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkin
 //   export function buildPeople(ctx) → { npcs, setPlayerPosition,
 //                                        separateNPCs }
 //
-// NPCs (45 total — DENSITY, CITY-PLAN.md §9: the 28-NPC count is the
-// floor; 17 more walkers were added so every district and the outer
-// avenue stretches have people in them, not just the centre avenues):
-//   40 walking — NS avenue sidewalks x = ±6.5 (incl. outer stretches
+// NPCs (54 total — ROUND 8: 45 + 5 new-district adults + 4 children.
+// DENSITY, CITY-PLAN.md §9: the 28-NPC count is the floor; 17 more
+// walkers were added so every district and the outer avenue stretches
+// have people in them, not just the centre avenues):
+//   49 walking — NS avenue sidewalks x = ±6.5 (incl. outer stretches
 //     z ±100..190), EW avenue sidewalks z = ±6.5 (incl. outer stretches
 //     x ±100..190), bazaar street, beach boardwalk, mall forecourt,
 //     village paths (same from/to ranges as world.js, plus the outer
-//     stretches, which are the same sidewalks extended to the edges).
+//     stretches, which are the same sidewalks extended to the edges),
+//     + 5 new-district lines (Airport / University / Port / Stadium /
+//     Industrial, one walker each) + 4 children (University 2, Village 2).
 //    2 chatting pairs — downtown (-20, 40) and bazaar (-135, -20).
 //    1 sitting — downtown bench (-9, 30), facing the road.
 // Look (round 2 — owner: "must look like REAL humans, not clones"):
@@ -145,18 +148,14 @@ const PLAYER_CLEAR = 1.6; // ... and walks on once the player is this far
 const WALKER_PATHS = [
   // NS avenue sidewalks (x = ±6.5).
   ['z', -6.5, -170, 170], ['z', 6.5, -170, 170],
-  ['z', -6.5, -160, 160], ['z', 6.5, -160, 160],
   // EW avenue sidewalks (z = ±6.5).
   ['x', -6.5, -170, 170], ['x', 6.5, -170, 170],
-  ['x', -6.5, -160, 160], ['x', 6.5, -160, 160],
   // One each: bazaar street, beach boardwalk, mall forecourt, village path.
   ['z', -125, -28, 28],   // bazaar street
   ['x', 112, -50, 50],    // beach boardwalk
   ['x', 10, 100, 122],    // mall forecourt, WEST of the mall link road
   ['z', -24, -178, -112], // village path
   // 11 more walkers so the streets feel full (23 walking total).
-  ['z', -6.5, -150, 150], ['z', 6.5, -150, 150],
-  ['x', -6.5, -150, 150], ['x', 6.5, -150, 150],
   ['z', -140, -28, 28], ['z', -110, -28, 28], // bazaar
   ['x', 118, -50, 50], ['x', 106, -50, 50],   // beach
   ['x', 18, 138, 160],                          // mall forecourt, EAST of the link road
@@ -170,7 +169,6 @@ const WALKER_PATHS = [
   // walker on a line takes the next lane; if all three lanes are taken
   // the lane repeats and separateNPCs handles the pair — see below).
   // NS avenue outer stretches (x = ±6.5, z ±100..190).
-  ['z', -6.5, -190, -100], ['z', 6.5, 100, 190],
   ['z', -6.5, 100, 190], ['z', 6.5, -190, -100],
   // EW avenue outer stretches (z = ±6.5, x ±100..190).
   ['x', -6.5, -190, -100], ['x', 6.5, 100, 190],
@@ -183,6 +181,39 @@ const WALKER_PATHS = [
   ['x', 112, -50, 50], ['x', 106, -50, 50],   // beach
   ['x', 10, 138, 160], ['x', 18, 100, 122],   // mall forecourt (split by the link road)
   ['z', -24, -178, -112], ['z', 24, -178, -112], ['z', -40, -178, -112], // village
+  // ROUND 8 — 5 NEW DISTRICTS (one walker each, 45 -> 50 adults).
+  // FIXED walk lines from the round-8 brief — another worker builds
+  // the streets there, these lines must match. The 5th element is
+  // the skinned-model variant, ALTERNATING male/female so the new
+  // districts show both Arslan and Sara GLBs. NOTE: these lines sit
+  // outside the old ±195 map (the round-8 map is bigger) — the
+  // coordinator / roads worker owns the expanded bounds.
+  ['x', -175, 120, 170, 'male'],    // Airport: z=-175, x 120..170
+  ['z', -280, -300, -260, 'female'], // University: x=-280, z -300..-260
+  ['z', 340, -20, 20, 'male'],      // Port: x=340, z -20..20
+  ['x', 260, 260, 300, 'female'],   // Stadium: z=260, x 260..300
+  ['z', -280, 260, 300, 'male'],    // Industrial: x=-280, z 260..300
+  // COORDINATOR (Round 8 integration): 2 MORE walkers per new district
+  // (3 per district, 10 total) — repurposed from 10 near-duplicate
+  // avenue-sidewalk entries above (same NPC total, 54; no tri cost).
+  // Variants alternate so each district shows both Arslan and Sara GLBs.
+  ['x', -175, 120, 170, 'female'], ['x', -175, 120, 170, 'male'],   // Airport 2nd + 3rd
+  ['z', -280, -300, -260, 'male'], ['z', -280, -300, -260, 'female'], // University 2nd + 3rd
+  ['z', 340, -20, 20, 'female'], ['z', 340, -20, 20, 'male'],       // Port 2nd + 3rd
+  ['x', 260, 260, 300, 'male'], ['x', 260, 260, 300, 'female'],     // Stadium 2nd + 3rd
+  ['z', -280, 260, 300, 'female'], ['z', -280, 260, 300, 'male'],   // Industrial 2nd + 3rd
+];
+
+// ROUND 8 — 4 CHILD NPCs (procedural, scale ~0.65, 2 boys + 2 girls).
+// Same [axis, fixed, from, to, variant] shape as WALKER_PATHS. They
+// walk the University line (2) and the Village paths (2) on the
+// existing procedural pose path (mode 'walk', child: true — see
+// addNPC). Tri cost is tiny (a child is a scaled procedural NPC).
+const CHILD_WALKERS = [
+  ['z', -280, -295, -265, 'male'],   // University boy
+  ['z', -280, -290, -260, 'female'], // University girl
+  ['z', -24, -178, -112, 'male'],    // Village boy
+  ['z', 24, -178, -112, 'female'],   // Village girl
 ];
 
 // Chat pairs: [x, z, alongX] — same spots as world.js.
@@ -291,7 +322,11 @@ export function attachNPCClips(npcs, clips) {
       let clipName = null;
       let exclude = null;
       if (n.mode === 'walk') {
-        clipName = (walkIndex % 2 === 0) ? 'walk' : 'walk2';
+        // ROUND 8 — per-NPC walk style: 'walk' for most, 'walk2'
+        // (walk-casual) for ~30% (n.walkStyle, assigned at build).
+        // Falls back to the old walker-index parity when a record
+        // has no walkStyle (e.g. a record built before Round 8).
+        clipName = n.walkStyle || ((walkIndex % 2 === 0) ? 'walk' : 'walk2');
         walkIndex++;
       } else if (n.mode === 'chat') {
         clipName = 'talk';
@@ -313,7 +348,12 @@ export function attachNPCClips(npcs, clips) {
         // units. No leg exclusion for sit: the sit clip's full seated
         // pose is correct on a real skeleton; the exclusion was only
         // for the procedural rig's -1.35 fold.
-        const sp = makeSkinnedPlayer(n);
+        const sp = makeSkinnedPlayer(n, {
+          // ROUND 8: this NPC's own swing amplitude (0.8-1.3) and
+          // idle phase offset (so 50 NPCs never sway in lockstep).
+          swingScale: n.swingAmp || 1,
+          idlePhase: n.phase || 0,
+        });
         if (!sp) continue;
         sp.addClip(clip, clipName, { hipsMode: 'y' });
         if (!sp.play(clipName)) continue;
@@ -381,7 +421,10 @@ export function poseSkinnedNPC(n, step, elapsed) {
     n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
   }
   n.phase += step * n.speed * 4.2;
-  const swing = Math.sin(n.phase) * 0.55;
+  // ROUND 8: this NPC's own swing amplitude (0.8-1.3) scales the
+  // fallback walk swing, so the crowd does not march in lockstep.
+  const sw = n.swingAmp || 1;
+  const swing = Math.sin(n.phase) * 0.55 * sw;
   pose({ legL: swing, legR: -swing, armL: -swing * 0.8, armR: swing * 0.8,
          headY: Math.sin(n.phase * 0.5) * 0.12 });
   if (!clipActive) n.group.position.y = Math.abs(Math.sin(n.phase)) * 0.03;
@@ -667,8 +710,8 @@ export function buildPeople(ctx) {
   // changed. Head scale 0.78 x / 0.86 y (round 3 proportions) is baked
   // into the part matrices, and the head pivot sits at y 1.51 so the
   // head-look rotation in world.js turns about the head centre.
-  function makeNPC(shirtHex) {
-    const variant = pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
+  function makeNPC(shirtHex, opts = {}) {
+    const variant = opts.variant || pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
     // ROUND 7 — real humans: when the preloaded character GLBs are
     // available (ctx.characters, preloaded in index.html), NPCs are
     // skinned Mixamo models (the decimated -npc variants) instead of
@@ -678,7 +721,10 @@ export function buildPeople(ctx) {
     // clip code can tell the two rigs apart. The procedural build
     // below stays as the fallback when the GLBs failed to load.
     const chars = ctx.characters;
-    if (chars && (chars.arslanNpc || chars.saraNpc)) {
+    // ROUND 8 — children are ALWAYS procedural (small, scale ~0.65),
+    // never a skinned GLB: a decimated adult model scaled to 0.65
+    // would read as a shrunken adult, and there is no child GLB.
+    if (!opts.child && chars && (chars.arslanNpc || chars.saraNpc)) {
       const female = variant === 'female';
       const gltf = female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc);
       const charName = (gltf === chars.saraNpc) ? 'sara' : 'arslan';
@@ -777,8 +823,10 @@ export function buildPeople(ctx) {
     npc.add(makeBlobShadow(0.45, 0.45, 0.9));
     // Heights: real crowds are not all the same height — 0.93..1.07 in
     // height (≈1.63..1.87 m on the 1.75 m base), shoulders 0.96..1.04.
+    // ROUND 8 — children: the whole NPC scaled ~0.65 (≈1.14 m tall).
     const heightScale = rand(0.93, 1.07);
-    npc.scale.set(rand(0.96, 1.04), heightScale, rand(0.96, 1.04));
+    const childScale = opts.child ? 0.65 : 1;
+    npc.scale.set(rand(0.96, 1.04) * childScale, heightScale * childScale, rand(0.96, 1.04) * childScale);
     // Mixamo rig map (modules/mixamo.js): NPCs have head + shoulders +
     // hips only — no torso, elbow or knee pivots, so those clip tracks
     // are dropped for NPCs. Additive only.
@@ -800,10 +848,23 @@ export function buildPeople(ctx) {
     return LANES[n % LANES.length];
   }
 
-  function addNPC(axis, pathFixed, from, to) {
-    const npc = makeNPC(pick(npcShirtHex));
+  // ROUND 8 — deterministic walker counter: walkStyle is 'walk2'
+  // (walk-casual) for walker indices % 10 in {2, 5, 8} — 30% of
+  // walkers (15 of every 50) — so the crowd's walk mix is stable run
+  // to run instead of re-rolled per build.
+  let walkerIndex = 0;
+  function addNPC(axis, pathFixed, from, to, opts = {}) {
+    const npc = makeNPC(pick(npcShirtHex), opts);
     const lane = nextLane(axis, pathFixed);
-    const speed = rand(0.8, 1.5);
+    // ROUND 8 — per-NPC variety: walk speed 0.8-1.2x (a multiplier on
+    // the base speed), swing amplitude 0.8-1.3x, phase offset (n.phase,
+    // already random per NPC). Children walk a little slower.
+    const baseSpeed = opts.child ? rand(0.7, 1.1) : rand(0.8, 1.5);
+    const speedMult = rand(0.8, 1.2);
+    const speed = baseSpeed * speedMult;
+    const walkStyle = ([2, 5, 8].includes(walkerIndex % 10)) ? 'walk2' : 'walk';
+    const swingAmp = rand(0.8, 1.3);
+    walkerIndex++;
     const dir = Math.random() < 0.5 ? 1 : -1;
     let pos = rand(from, to);
     // DENSITY: with 40 walkers, two on the same line + lane must not
@@ -828,6 +889,10 @@ export function buildPeople(ctx) {
       fixed: pathFixed + lane, // the line actually walked (lane baked in)
       from, to,
       speed,
+      speedMult, // ROUND 8: walk-speed multiplier (0.8-1.2x)
+      walkStyle, // ROUND 8: 'walk' (~70%) or 'walk2' walk-casual (~30%)
+      swingAmp, // ROUND 8: walk swing amplitude (0.8-1.3x)
+      child: !!opts.child, // ROUND 8: child NPC (procedural, scale ~0.65)
       dir,
       pos,
       _baseSpeed: speed,
@@ -848,7 +913,13 @@ export function buildPeople(ctx) {
     return rec;
   }
 
-  for (const [axis, fixed, from, to] of WALKER_PATHS) addNPC(axis, fixed, from, to);
+  for (const [axis, fixed, from, to, variant] of WALKER_PATHS) {
+    addNPC(axis, fixed, from, to, variant ? { variant } : undefined);
+  }
+  // ROUND 8 — 4 child NPCs (University 2, Village 2 — see CHILD_WALKERS).
+  for (const [axis, fixed, from, to, variant] of CHILD_WALKERS) {
+    addNPC(axis, fixed, from, to, { child: true, variant });
+  }
 
   // Chatting pairs — two NPCs standing face-to-face, idle sway.
   function addChatPair(x, z, alongX) {

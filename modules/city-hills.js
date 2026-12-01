@@ -8,16 +8,15 @@
  * the roadside; nothing is copied from it.
  *
  *   export function buildHills(ctx) { ... }  ->  { counts }
- *   counts: { hills, tufts }
+ *   counts: { hills, tufts, skylineTowers }
  *
  * (a) HORIZON HILLS — 14 large low-poly hills in a ring OUTSIDE the
- *     playable map. Every hill centre sits at radius 300–336 (never
- *     inside ±195, and behind worker C's skyline ring at 202–245:
- *     each hill's ground footprint starts at radius >= ~252, so no
- *     hill touches a skyline tower's ground line). Taller + denser
- *     on the NORTH side (Village direction, z < 0 — the natural
- *     place for hills) and on the west/east flanks; lower + fewer
- *     toward the SOUTH (beach/sea, z > 0 — the sea stays open).
+ *     playable map. ROUND 8: radii moved out to 500–670 (was 300–336)
+ *     so every hill footprint clears the new +/-430 square (worst-case
+ *     inner edge >= ~433, checked in the harness with max width +
+ *     max squash + min radius). Taller + denser on the NORTH side
+ *     (Village direction, z < 0) and on the west/east flanks; lower +
+ *     fewer toward the SOUTH (beach/sea, z > 0 — the sea stays open).
  *     Heights 28–68 m (north tallest, avg ~58 m; south avg ~32 m),
  *     base widths 70–135 m. Two-tone per hill: grassy green-brown
  *     lower slope + grey rock summit (2 shared materials). Shape:
@@ -26,8 +25,25 @@
  *     upper slope — they read as HILLS/MOUNTAINS, not pyramids or
  *     towers. Slight random rotation, anisotropic scale and tilt.
  *     All static, merged into 2 buckets. NO collision: every hill
- *     footprint lies entirely outside the ±195 playable square, so
+ *     footprint lies entirely outside the +/-430 playable square, so
  *     the player/bike can never reach one.
+ *     HONEST NOTE (round 8): at the unchanged day fog density
+ *     (0.0045) hills at 500–670 m are heavily fog-hazed — the visible
+ *     horizon is now the boundary frontage + the far skyline below.
+ *     Lowering day fog would bring them back, but that changes the
+ *     day look, which this round must not do.
+ *
+ * (a2) FAR SKYLINE (ROUND 8) — 24 towers at radius 520–630, the
+ *     distant-city layer behind the boundary ring: the edge reads as
+ *     the city continuing, hazed by fog, never a void. Angles sit in
+ *     the GAPS between hill angles (checked: every tower is >= ~8 deg
+ *     from the nearest hill centre, so no tower is buried in a hill).
+ *     Facade materials shared with the boundary rows (no new material
+ *     except one cap material), merged into buckets — 2 draw calls.
+ *     NOTE: this is the FAR ring only. The nature module's own skyline
+ *     (30 towers at radius 215–262) now sits INSIDE the playable map
+ *     and must be moved outward by its owner/coordinator — see the
+ *     round-8 report.
  *
  * (b) DRY-GRASS TUFTS — 120 small dry-grass tufts (crossed planes,
  *     tan/dry-green, 0.3–0.6 m tall), the roadside feel from the
@@ -55,11 +71,11 @@
  * Budgets: hills + tufts ~3,400 tris, 3 draw calls (limits 8,000 / 6).
  *
  * @param {object} ctx — frozen coordinator context (CITY-PLAN.md §4)
- * @returns {{ counts: { hills: number, tufts: number } }}
+ * @returns {{ counts: { hills: number, tufts: number, skylineTowers: number } }}
  */
 export function buildHills(ctx) {
-  const { THREE, rand, bucketAdd, xform } = ctx;
-  const counts = { hills: 0, tufts: 0 };
+  const { THREE, rand, bucketAdd, xform, boxGeo, mats } = ctx;
+  const counts = { hills: 0, tufts: 0, skylineTowers: 0 };
 
   /* ---------- Own materials (one instance each, shared) ---------- */
   const slopeMat = new THREE.MeshStandardMaterial({
@@ -95,20 +111,20 @@ export function buildHills(ctx) {
 
   // [angleDeg, radius, height, baseWidth]
   // Angles: 270° = north (z<0), 90° = south (z>0), 0°/180° = flanks.
-  // Radii are chosen so each hill's whole footprint stays outside
-  // the ±195 square AND behind the skyline ring (footprint inner
-  // edge >= ~252): diagonal hills need a larger radius because the
-  // square's corner is 195*sqrt(2) ≈ 276 from the origin.
+  // ROUND 8: radii chosen per hill so the whole footprint stays outside
+  // the +/-430 square (worst case: radius -3, width +5, squash 1.15):
+  // axis hills need r - w/2*1.15 > 430; diagonal hills clear on their
+  // nearer axis (e.g. 205° clears on |x|, 125° clears on |z|).
   const HILLS = [
     // North — tallest + densest (Village direction).
-    [205, 330, 62, 120], [228, 335, 55, 90], [250, 336, 68, 135],
-    [270, 325, 58, 110], [292, 332, 64, 125], [325, 310, 50, 90],
-    [338, 310, 46, 90],
+    [205, 575, 62, 120], [228, 670, 55, 90], [250, 560, 68, 135],
+    [270, 510, 58, 110], [292, 565, 64, 125], [325, 615, 50, 90],
+    [338, 545, 46, 90],
     // West / east flanks.
-    [180, 320, 48, 105], [0, 315, 44, 100],
+    [180, 515, 48, 105], [0, 510, 44, 100],
     // South — lower + fewer (beach/sea stays open).
-    [25, 310, 34, 85], [65, 305, 30, 75], [90, 315, 38, 95],
-    [125, 300, 28, 70], [155, 310, 32, 80],
+    [25, 550, 34, 85], [65, 545, 30, 75], [90, 510, 38, 95],
+    [125, 595, 28, 70], [155, 550, 32, 80],
   ];
   for (const [angDeg, r0, h0, w0] of HILLS) {
     const a = ((angDeg + rand(-1.5, 1.5)) * Math.PI) / 180;
@@ -130,6 +146,39 @@ export function buildHills(ctx) {
       xform(cx, -0.5, cz, ry, ax, 1, az, rx, rz),
       { castShadow: false, receiveShadow: true });
     counts.hills++;
+  }
+
+  /* ---------- (a2) Far skyline ring (ROUND 8) ---------- */
+  // 24 towers at radius 520–630 — the distant city behind the boundary
+  // ring, hazed by fog. COORDINATOR FIX: radii were raised for the 4
+  // diagonal towers (37/45/137/313 deg) + 42/57 deg so every tower's
+  // FOOTPRINT clears the ±430 square (a circular ring cannot clear a
+  // square's corners — the old 520–600 band left 5 towers intruding).
+  // Angles sit in the gaps between hill angles
+  // (hills at 0, 25, 65, 90, 125, 155, 180, 205, 228, 250, 270, 292,
+  // 325, 338 — every tower below is >= ~8 deg from the nearest hill
+  // centre, so no tower is buried in a hill). Deterministic table (no
+  // rand: stable counts every run). Shared facade materials + one cap
+  // material, merged — 2 draw calls, 24 x 24 = 576 tris.
+  const skyCapMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
+  const SKYLINE = [
+    // [angleDeg, radius, height, width]
+    [12, 560, 52, 22], [37, 560, 34, 18], [42, 610, 62, 26], [45, 630, 44, 20],
+    [52, 580, 30, 16], [57, 540, 48, 22], [77, 560, 58, 24], [100, 600, 40, 18],
+    [105, 540, 66, 26], [112, 580, 32, 16], [137, 610, 54, 22], [142, 600, 38, 18],
+    [147, 560, 46, 20], [167, 520, 60, 24], [192, 580, 36, 18], [197, 540, 50, 22],
+    [216, 600, 42, 20], [239, 560, 64, 26], [260, 520, 30, 16], [281, 580, 56, 24],
+    [302, 540, 44, 20], [307, 600, 34, 18], [313, 620, 68, 26], [349, 520, 48, 22],
+  ];
+  for (let i = 0; i < SKYLINE.length; i++) {
+    const [deg, r, h, w] = SKYLINE[i];
+    const a = (deg * Math.PI) / 180;
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    const mat = mats.facadeMats[i % mats.facadeMats.length];
+    bucketAdd(mat, boxGeo, xform(cx, h / 2 - 2, cz, 0, w, h, w),
+      { castShadow: false, receiveShadow: true });
+    bucketAdd(skyCapMat, boxGeo, xform(cx, h - 2 + 0.15, cz, 0, w + 0.4, 0.3, w + 0.4));
+    counts.skylineTowers++;
   }
 
   /* ---------- (b) Dry-grass tufts ---------- */

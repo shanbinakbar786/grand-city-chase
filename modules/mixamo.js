@@ -655,6 +655,12 @@ export function retargetClip(clip, rigMap, options = {}) {
 // ---------------------------------------------------------------------------
 const _loader = new GLTFLoader();
 const _v3 = new THREE.Vector3(); // scratch for scaleHipsPositionTrack
+// Scratch objects for the Round-8 life overlay in SkinnedClipPlayer
+// (idle sway / head look / torso counter-rotation / swing scaling).
+// Module-level so the per-frame overlay allocates nothing.
+const _ovQ = new THREE.Quaternion();
+const _ovQ2 = new THREE.Quaternion();
+const _ovE = new THREE.Euler();
 
 // Load one clip file and retarget it onto a rig. `url` may be a full
 // path ('assets/animations/walk.glb') or a bare file name ('walk.glb',
@@ -1134,6 +1140,29 @@ export class SkinnedClipPlayer {
   // .rig of bones, a rig map, or a bare group — anything getRigMap()
   // accepts. The mixer is bound to the rig root; the skeleton bones
   // are found by name under it.
+  //
+  // ROUND 8 — NATURAL ANIMATION (owner: humans still look like
+  // robots). Two additions, both cheap (weight lerps + a few
+  // quaternion multiplies per frame, no extra mixers per NPC):
+  //   (a) CROSS-FADE: play() already used THREE's fadeIn/fadeOut;
+  //       the default fade is now 0.25 s, and EVERY superseded action
+  //       is tracked in _fadingOut and deactivated once its weight
+  //       reaches ~0 — the old single _stopping slot lost actions on
+  //       rapid switches, leaving weight-0 actions bound to the
+  //       pivots. getBlendWeights() exposes the live weights for the
+  //       harness (new weight 0 -> 1, old 1 -> 0, smoothly).
+  //   (b) LIFE OVERLAY (_applyLifeOverlay, run after mixer.update):
+  //       idle = gentle breathing (Spine) + slow head look-around
+  //       (Head Y +/-0.18 rad) + small nods; talk = head nods;
+  //       walk/run = torso counter-rotation driven by the ACTUAL leg
+  //       swing + a small head bob. The overlay is a post-multiply of
+  //       small delta quaternions AFTER the mixer wrote the clip pose,
+  //       so it never accumulates and never touches the bind pose.
+  //       swingScale (per character / per NPC, 0.8-1.3) scales limb
+  //       swing rest-relative (slerp toward the rest pose); 1.0 is a
+  //       no-op and is skipped entirely. getRigMap,
+  //       convertClipRotations, clipBind handling and the retargeter
+  //       are NOT touched by any of this (Round 7 proved them).
   constructor(owner, options = {}) {
     this.rigMap = getRigMap(owner);
     if (!this.rigMap || !this.rigMap.root) {
@@ -1142,8 +1171,15 @@ export class SkinnedClipPlayer {
     this.mixer = new THREE.AnimationMixer(this.rigMap.root);
     this.clips = new Map();
     this.current = null;
-    this.fadeDuration = options.fadeDuration ?? 0.3;
+    this.fadeDuration = options.fadeDuration ?? 0.25;
     this.procedural = true;
+    // Round 8 life overlay (see header above). idleLife off only when
+    // a caller explicitly passes idleLife: false.
+    this.idleLife = options.idleLife !== false;
+    this.idlePhase = options.idlePhase || 0;
+    this.swingScale = options.swingScale ?? options.armSwingScale ?? 1;
+    this.elapsed = 0;
+    this._fadingOut = []; // actions fading to weight 0 (deactivated on arrival)
     // Hips measurements for the Hips position track — { rest, worldY
     // (rendered Hips height, m), parentQuat, parentScale } from the
     // loaded model (skinned.js measureHips); used to scale the track.
@@ -1225,6 +1261,21 @@ export class SkinnedClipPlayer {
   get currentClipName() { return this.current ? this.current.name : null; }
   isMixamoActive() { return !this.procedural && !!this.current; }
 
+  // Live cross-fade weights (harness / debug): the current action's
+  // weight (0 -> 1 during a fade-in) and every fading-out action's
+  // weight (1 -> 0). Returns { current: { name, weight } | null,
+  // fading: [weights] }.
+  getBlendWeights() {
+    const out = { current: null, fading: [] };
+    if (this.current) {
+      try { out.current = { name: this.current.name, weight: this.current.action.getEffectiveWeight() }; } catch (e) { /* action gone */ }
+    }
+    for (const a of this._fadingOut) {
+      try { out.fading.push(a.getEffectiveWeight()); } catch (e) { /* action gone */ }
+    }
+    return out;
+  }
+
   play(name, { fadeDuration = this.fadeDuration, loop = true } = {}) {
     const clip = this.clips.get(name);
     if (!clip) return false;
@@ -1235,7 +1286,13 @@ export class SkinnedClipPlayer {
     next.clampWhenFinished = !loop;
     next.fadeIn(fadeDuration).play();
     if (this.current && this.current.action !== next) {
-      this.current.action.fadeOut(fadeDuration);
+      // ROUND 8: the superseded action fades out over the same
+      // ~0.25 s (a hard cut is what read as robotic) and is tracked
+      // so update() deactivates it at weight ~0 — no weight-0 action
+      // is left bound to the pivots.
+      const old = this.current.action;
+      old.fadeOut(fadeDuration);
+      if (!this._fadingOut.includes(old)) this._fadingOut.push(old);
     }
     this.current = { name, action: next };
     this.procedural = false;
@@ -1248,8 +1305,10 @@ export class SkinnedClipPlayer {
 
   stop({ fadeDuration = this.fadeDuration } = {}) {
     if (this.current) {
-      this.current.action.fadeOut(fadeDuration);
-      this._stopping = this.current.action;
+      const old = this.current.action;
+      old.fadeOut(fadeDuration);
+      if (!this._fadingOut.includes(old)) this._fadingOut.push(old);
+      this._stopping = old; // legacy field (kept for any reader of it)
       this.current = null;
     }
     this.procedural = true;
@@ -1259,16 +1318,110 @@ export class SkinnedClipPlayer {
   useProcedural(options) { return this.stop(options); }
 
   update(dt) {
-    this.mixer.update(dt || 0);
-    if (this._stopping) {
-      try {
-        if (this._stopping.getEffectiveWeight() <= 0.01) {
-          this._stopping.stop();
-          this._stopping = null;
-        }
-      } catch (e) { this._stopping = null; }
+    dt = dt || 0;
+    this.elapsed += dt;
+    this.mixer.update(dt);
+    // Deactivate faded-out actions once their weight is ~0, so the
+    // procedural pose (or the next clip) owns the pivots again.
+    if (this._fadingOut.length) {
+      this._fadingOut = this._fadingOut.filter((a) => {
+        try {
+          if (a.getEffectiveWeight() <= 0.01) {
+            a.stop();
+            if (this._stopping === a) this._stopping = null;
+            return false;
+          }
+        } catch (e) { return false; }
+        return true;
+      });
     }
+    // ROUND 8 life overlay (idle sway / head look / torso
+    // counter-rotation / head bob / swing scaling) — see
+    // _applyLifeOverlay. Runs after the mixer so it composes on top
+    // of the clip pose for exactly one frame.
+    this._applyLifeOverlay();
     return this.currentClipName;
+  }
+
+  // ROUND 8 — IDLE LIFE + WALK REALISM (skinned rigs). Only runs while
+  // a clip is playing (no clip = the procedural pose path in
+  // characters.js / city-people.js already sways the body). Every
+  // delta is a small post-multiplied quaternion applied AFTER the
+  // mixer wrote the clip pose, so it never accumulates frame to frame
+  // and never touches the bind pose. Cost: a few quaternion
+  // multiplies per rig per frame — no extra mixers, no allocations
+  // (module-level scratch _ovQ/_ovQ2/_ovE).
+  _applyLifeOverlay() {
+    if (!this.idleLife || !this.rigMap || !this.current) return;
+    const t = this.elapsed;
+    const ph = this.idlePhase;
+    const head = this.rigMap.Head;
+    const spine = this.rigMap.Spine;
+    const mode = this.current.name;
+    if (mode === 'idle') {
+      // Gentle idle sway + slow head look-around + breathing.
+      if (head) {
+        _ovE.set(0.04 * Math.sin(t * 0.9 + ph * 1.7), 0.18 * Math.sin(t * 0.45 + ph), 0);
+        head.quaternion.multiply(_ovQ.setFromEuler(_ovE));
+      }
+      if (spine) {
+        _ovE.set(0.015 * Math.sin(t * 1.8 + ph), 0, 0);
+        spine.quaternion.multiply(_ovQ.setFromEuler(_ovE));
+      }
+    } else if (mode === 'talk') {
+      // Chatting NPCs: head nods (the talk clip already gestures the
+      // arms; the nod is what sells "listening"). Verified playing in
+      // the Round-8 smoke test (chat NPC head moves, talk clip active).
+      if (head) {
+        _ovE.set(0.06 * Math.sin(t * 2.4 + ph), 0.05 * Math.sin(t * 1.1 + ph), 0);
+        head.quaternion.multiply(_ovQ.setFromEuler(_ovE));
+      }
+    } else if (mode === 'walk' || mode === 'walk2' || mode === 'run') {
+      // Natural walk: torso counter-rotates against the ACTUAL leg
+      // swing (read off the LeftUpLeg bone — no clock of our own, so
+      // it can never drift out of phase with the legs), plus a small
+      // head bob that grows with the stride.
+      let legX = 0;
+      const leg = this.rigMap.LeftUpLeg;
+      if (leg) {
+        _ovE.setFromQuaternion(leg.quaternion);
+        legX = _ovE.x;
+      }
+      if (spine) {
+        const yaw = THREE.MathUtils.clamp(-0.10 * legX, -0.06, 0.06);
+        _ovE.set(0, yaw, 0);
+        spine.quaternion.multiply(_ovQ.setFromEuler(_ovE));
+      }
+      if (head) {
+        _ovE.set(0.02 * Math.abs(legX), 0, 0);
+        head.quaternion.multiply(_ovQ.setFromEuler(_ovE));
+      }
+    }
+    // Per-character / per-NPC swing amplitude (0.8-1.3): scales the
+    // limb swing rest-relative. 1.0 (the default) skips the work.
+    if (this.swingScale !== 1 && this.restPose) this._applySwingScale();
+  }
+
+  // Scale every limb's clip rotation rest-relative:
+  //   q' = qRest * slerp(identity, qRest^-1 * qClip, scale)
+  // A scale of 1.15 swings the arms/legs 15% wider, 0.85 15%
+  // narrower — the walk still reads as the same clip, just with that
+  // character's / NPC's own amplitude. Needs the rest pose; without
+  // one it does nothing (never guesses a frame).
+  _applySwingScale() {
+    const s = this.swingScale;
+    const limbs = ['LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm',
+      'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'];
+    for (const key of limbs) {
+      const bone = this.rigMap[key];
+      const rest = this.restPose[key];
+      if (!bone || !rest) continue;
+      // qRel = rest^-1 * qClip
+      _ovQ.copy(rest).invert().multiply(bone.quaternion);
+      // scaled = slerp(identity, qRel, s)
+      _ovQ2.identity().slerp(_ovQ, s);
+      bone.quaternion.copy(rest).multiply(_ovQ2);
+    }
   }
 }
 

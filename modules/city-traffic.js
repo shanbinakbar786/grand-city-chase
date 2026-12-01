@@ -3,12 +3,16 @@ import { getLiveNPCs } from './city-people.js';
 // ============================================================================
 // Grand City Chase — MOVING TRAFFIC (Worker F)
 // ----------------------------------------------------------------------------
-// createTraffic(ctx) — 6 moving traffic cars on the two avenues.
+// createTraffic(ctx) — 8 moving traffic cars + 1 traffic MOTORCYCLE
+// (bike + rider) on the two avenues.
 //
 // v1, deliberately small and self-contained:
-//   - 6 cars, each ONE merged mesh (body + hood + roof + 4 wheels merged
+//   - 8 cars, each ONE merged mesh (body + hood + roof + 4 wheels merged
 //     at build into a single geometry with per-part vertex colours, one
-//     shared MeshStandardMaterial) — 1 draw call per car, 6 total.
+//     shared MeshStandardMaterial) — 1 draw call per car, 8 total.
+//   - 1 motorcycle (bike + seated rider, same merged-mesh pattern) —
+//     1 draw call. It uses the same lane system, braking and collision
+//     as the cars, with a smaller collision radius (1.2 m vs 1.6 m).
 //   - Same look/proportions as the parked cars in modules/city-parked.js
 //     (body 1.8 x 0.55 x 4.0, sloped hood at the nose, dark-glass roof
 //     top, 4 wheels r 0.34) and colours from the same parked palette —
@@ -17,9 +21,10 @@ import { getLiveNPCs } from './city-people.js';
 //     toward -z, the Village), southbound lane x = -2.5 (toward +z, the
 //     Beach). EW avenue: eastbound lane z = +2.5 (toward +x, the Mall),
 //     westbound lane z = -2.5 (toward -x, the Bazaar).
-//     2 NS northbound + 2 NS southbound + 1 EW eastbound + 1 EW westbound.
+//     3 NS northbound + 3 NS southbound + 1 EW eastbound + 1 EW westbound
+//     + 1 EW eastbound motorcycle (ROUND 8: 6 cars -> 8 cars + 1 bike).
 //   - Speed 30-45 km/h, steady, slight per-car variation.
-//   - Loop: a car reaching the map edge (+/-210) teleports back to the
+//   - Loop: a car reaching the map edge (+/-425) teleports back to the
 //     far start of its lane. Start positions are staggered so cars in
 //     the same lane never overlap; cars do NOT avoid each other (lanes
 //     are separate).
@@ -70,14 +75,14 @@ import { getLiveNPCs } from './city-people.js';
 //     village lanes, all off the avenues), while traffic lanes run at
 //     x/z = +/-2.5 with a car half-width of 0.9 m — a ~6.6 m gap, so no
 //     lane point ever meets a parked car. No lane offset was needed.
-//   - All cars stay inside +/-215 (lanes run to +/-210, car half-length
-//     2.0 m => +/-192 max). Lanes cross crosswalks along their length —
+//   - All cars stay inside +/-430 (lanes run to +/-425, car half-length
+//     2.0 m => +/-427 max). Lanes cross crosswalks along their length —
 //     that is correct, as real traffic does.
 //
 // Exports: createTraffic(ctx) -> { update, setPlayerPosition, setPedestrians,
 //   checkPlayerCollision, cars, tram, colliders } — `cars` and
 //   `tram` are exposed for the harness/coordinator to inspect (each car:
-//   { mesh, lane, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
+//   { mesh, lane, kind ('car'|'bike'), radius, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
 //   { mesh, x, z, dir, speed, target, dwellUntil, stoppedUntil }).
 //   `colliders` = 6 shelter-post AABBs for world.js to merge.
 //   ctx needs only THREE + group (the frozen
@@ -199,14 +204,16 @@ export function createTraffic(ctx) {
   // lane: 'NS' | 'EW'. dir: unit driving direction. rotY: nose heading
   // (local +z rotated to the driving direction). cruiseKmh: 30-45.
   // Start positions staggered per lane so same-lane cars never overlap.
-  const EDGE = 210; // ROUND 3: traffic lanes run to the new 00b1215 edge (was 190);
+  const EDGE = 425; // ROUND 8: traffic lanes run to the new +/-430 edge (was 210);
   const specs = [
     // NS northbound (x = +2.5, toward -z / Village), nose -z => rotY PI.
     { lane: 'NS-north', x: 2.5, z: 120, dx: 0, dz: -1, rotY: Math.PI, paint: 0xc40000, cruiseKmh: 41 },
     { lane: 'NS-north', x: 2.5, z: -40, dx: 0, dz: -1, rotY: Math.PI, paint: 0x1a5cff, cruiseKmh: 32 },
+    { lane: 'NS-north', x: 2.5, z: -260, dx: 0, dz: -1, rotY: Math.PI, paint: 0xe8e8e8, cruiseKmh: 36 }, // ROUND 8: 7th car
     // NS southbound (x = -2.5, toward +z / Beach), nose +z => rotY 0.
     { lane: 'NS-south', x: -2.5, z: -120, dx: 0, dz: 1, rotY: 0, paint: 0xffc400, cruiseKmh: 43 },
     { lane: 'NS-south', x: -2.5, z: 30, dx: 0, dz: 1, rotY: 0, paint: 0x00e5ff, cruiseKmh: 31 },
+    { lane: 'NS-south', x: -2.5, z: 260, dx: 0, dz: 1, rotY: 0, paint: 0x7a4a21, cruiseKmh: 39 }, // ROUND 8: 8th car
     // EW eastbound (z = +2.5, toward +x / Mall), nose +x => rotY PI/2.
     { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xff2d95, cruiseKmh: 38 },
     // EW westbound (z = -2.5, toward -x / Bazaar), nose -x => rotY -PI/2.
@@ -220,12 +227,71 @@ export function createTraffic(ctx) {
     group.add(mesh);
     const cruiseSpeed = s.cruiseKmh / 3.6; // km/h -> m/s
     return {
-      mesh, lane: s.lane, paint: s.paint,
+      mesh, lane: s.lane, paint: s.paint, kind: 'car', radius: 1.6,
       x: s.x, z: s.z, dx: s.dx, dz: s.dz, rotY: s.rotY,
       cruiseSpeed, speed: cruiseSpeed,
       stoppedUntil: 0, // sim-seconds; car brakes to a stop while now < this
     };
   });
+
+  // --- traffic motorcycle (ROUND 8) --------------------------------------
+  // One bike + seated rider on the EW eastbound lane, faster than the
+  // cars (50 km/h). Same merged-mesh pattern (one material, vertex
+  // colours), same lane/braking/collision code path as the cars — it
+  // IS an entry in `cars` (kind 'bike', radius 1.2 m). Local forward
+  // is +z (nose south), same as the cars.
+  function buildBikeMesh() {
+    const parts = [];
+    const FRAME = 0x22242c, TANK = 0xc40000, RIDER_JACKET = 0x1a3a5c,
+      RIDER_SKIN = 0xc98e6a, HELMET = 0xf2f2f2, DENIM = 0x2a4a6a;
+    // Two wheels r 0.34 at z +/-0.85, y 0.34; cylinder axis to X.
+    for (const wz of [0.85, -0.85]) {
+      const m = new THREE.Matrix4().makeTranslation(0, 0.34, wz)
+        .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+      parts.push(part(new THREE.CylinderGeometry(0.34, 0.34, 0.12, 12), TYRE, m));
+    }
+    // Frame spine + tank + seat + handlebar + headlight.
+    parts.push(part(new THREE.BoxGeometry(0.1, 0.1, 1.7), FRAME, xlate(0, 0.72, 0)));
+    parts.push(part(new THREE.BoxGeometry(0.34, 0.22, 0.5), TANK, xlate(0, 0.86, 0.25)));
+    parts.push(part(new THREE.BoxGeometry(0.3, 0.09, 0.5), 0x111111, xlate(0, 0.82, -0.45)));
+    parts.push(part(new THREE.BoxGeometry(0.62, 0.06, 0.06), FRAME, xlate(0, 1.02, 0.78)));
+    parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 0.06), 0xfff6c8, xlate(0, 0.78, 0.92)));
+    parts.push(part(new THREE.BoxGeometry(0.2, 0.1, 0.06), 0xff2020, xlate(0, 0.72, -0.92)));
+    // Rider, seated and leaning forward to the bars: legs bent to the
+    // pegs, torso forward, arms to the grips, helmeted head.
+    const legL = new THREE.Matrix4().makeTranslation(-0.14, 0.62, 0.05)
+      .multiply(new THREE.Matrix4().makeRotationX(0.9));
+    parts.push(part(new THREE.BoxGeometry(0.13, 0.55, 0.13), DENIM, legL));
+    const legR = new THREE.Matrix4().makeTranslation(0.14, 0.62, 0.05)
+      .multiply(new THREE.Matrix4().makeRotationX(0.9));
+    parts.push(part(new THREE.BoxGeometry(0.13, 0.55, 0.13), DENIM, legR));
+    const torso = new THREE.Matrix4().makeTranslation(0, 1.08, -0.28)
+      .multiply(new THREE.Matrix4().makeRotationX(0.55));
+    parts.push(part(new THREE.BoxGeometry(0.42, 0.55, 0.24), RIDER_JACKET, torso));
+    for (const ax of [-0.2, 0.2]) {
+      const arm = new THREE.Matrix4().makeTranslation(ax, 1.12, 0.42)
+        .multiply(new THREE.Matrix4().makeRotationX(1.0));
+      parts.push(part(new THREE.BoxGeometry(0.09, 0.5, 0.09), RIDER_JACKET, arm));
+      parts.push(part(new THREE.SphereGeometry(0.05, 6, 5), RIDER_SKIN, xlate(ax, 1.02, 0.72)));
+    }
+    parts.push(part(new THREE.SphereGeometry(0.14, 10, 8), HELMET, xlate(0, 1.42, -0.05)));
+    const geo = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    const mesh = new THREE.Mesh(geo, trafficMat);
+    mesh.castShadow = true;
+    return mesh;
+  }
+  {
+    const bikeMesh = buildBikeMesh();
+    bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
+    bikeMesh.position.set(-260, 0, 2.5);
+    group.add(bikeMesh);
+    cars.push({
+      mesh: bikeMesh, lane: 'EW-east', paint: 0xc40000, kind: 'bike', radius: 1.2,
+      x: -260, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2,
+      cruiseSpeed: 50 / 3.6, speed: 50 / 3.6, stoppedUntil: 0,
+    });
+  }
 
   // --- loop tram (round 2, research §5.2 #4) ---------------------------
   // One tram, 2.0 m wide x 7.0 m long, shuttling the NS avenue
@@ -494,7 +560,7 @@ export function createTraffic(ctx) {
   // to the returned x/z, and calls vehicle.stop() on a hit.
   // Returns { hit, car, x, z } — x/z are the (possibly pushed-out)
   // player position; on a miss they are the input px/pz unchanged.
-  const TRAFFIC_RADIUS = 1.6;
+  const TRAFFIC_RADIUS = 1.6; // default (cars); each entry may carry its own `radius` (bike 1.2)
   // Push-out for one solid circle: null on a miss, else the pushed-out
   // player position. Dead centre (d2 ~ 0) pushes along the solid's rear
   // (away from its nose) so the direction is still defined.
@@ -509,8 +575,8 @@ export function createTraffic(ctx) {
     return { x: cx - dx * minDist, z: cz - dz * minDist };
   }
   function checkPlayerCollision(px, pz, r) {
-    const minDist = TRAFFIC_RADIUS + r;
     for (const car of cars) {
+      const minDist = (car.radius || TRAFFIC_RADIUS) + r;
       const hit = circlePush(px, pz, car.x, car.z, car.dx, car.dz, minDist);
       if (hit) {
         car.stoppedUntil = now + 1;
@@ -520,10 +586,11 @@ export function createTraffic(ctx) {
     // Tram: two circles (front + rear) along its heading, same radius.
     // The tram is 7 m long, circles at +/-2 m cover -3.6..+3.6 m.
     // A hit stamps the tram stopped for 1 s, like a car.
+    const tramMinDist = TRAFFIC_RADIUS + r;
     for (const off of [2, -2]) {
       const cx = tram.x + tram.dx * off;
       const cz = tram.z + tram.dz * off;
-      const hit = circlePush(px, pz, cx, cz, tram.dx, tram.dz, minDist);
+      const hit = circlePush(px, pz, cx, cz, tram.dx, tram.dz, tramMinDist);
       if (hit) {
         tram.stoppedUntil = now + 1;
         return { hit: true, car: tram, x: hit.x, z: hit.z };

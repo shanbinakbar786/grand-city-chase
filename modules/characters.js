@@ -61,6 +61,11 @@ export const CHARACTER_DEFS = {
     shoes: 0x111116,
     shirt: 0x8a1a1a,
     hairStyle: 'short black hair',
+    jacketLabel: 'Black leather jacket',
+    scale: 1, // procedural height ~1.99 m
+    swingAmp: 1.0, // procedural arm-swing multiplier (walk/run)
+    runSpeedMult: 1,
+    jumpVel: 7.5,
     triangleEstimate: 1668,
     ability: {
       id: 'driving-focus',
@@ -81,6 +86,11 @@ export const CHARACTER_DEFS = {
     shoes: 0x1a1216,
     shirt: 0xd95f8e, // pink top under the jacket
     hairStyle: 'long black hair in a ponytail',
+    jacketLabel: 'Wine-red leather jacket',
+    scale: 0.96, // Sara ~1.91 m vs Arslan ~1.99 m
+    swingAmp: 0.95,
+    runSpeedMult: 1,
+    jumpVel: 7.5,
     triangleEstimate: 1728,
     ability: {
       id: 'police-fade',
@@ -89,7 +99,110 @@ export const CHARACTER_DEFS = {
       unlockAfterMission: 3,
     },
   },
+  // ROUND 8 — DANISH (new boy, SPRINTER). Athletic build: taller
+  // (scale 1.05, ~2.09 m), broader shoulders, green sportswear,
+  // white trainers, short spiky dark hair. Ability: run speed +25%
+  // and a higher jump (runSpeedMult 1.25, jumpVel 9.0 — applied in
+  // update()/playAction below). Until his Mixamo GLB is downloaded
+  // he plays as this procedural build (same face painter, distinct
+  // skin/hair/seed so he never reads as an Arslan clone).
+  danish: {
+    name: 'danish',
+    displayName: 'Danish',
+    tagline: 'Fastest feet in Grand City — a sprinter who never walks when he can run.',
+    skin: 0xb57a4e,
+    hair: 0x0a0a0a,
+    jacket: 0x1d5c2e, // green sportswear
+    jacketTrim: 0x2e8b47,
+    pants: 0x22262e,
+    shoes: 0xd8d8d8, // white trainers
+    shirt: 0xe8e8e8,
+    hairStyle: 'short spiky dark hair',
+    jacketLabel: 'Green sportswear',
+    scale: 1.05,
+    swingAmp: 1.15,
+    runSpeedMult: 1.25,
+    jumpVel: 9.0,
+    triangleEstimate: 1720,
+    ability: {
+      id: 'sprinter',
+      name: 'Sprinter',
+      description: 'Runs 25% faster and jumps higher than everyone else.',
+      unlockAfterMission: 4,
+    },
+  },
+  // ROUND 8 — AYESHA (new girl, HAGGLER). Long dark hair (loose, no
+  // ponytail — Sara keeps the ponytail), purple jacket, light top.
+  // Ability: shop prices -20% and guards spot her slower (the price
+  // / guard effects live in the shop + police systems — the
+  // coordinator wires them from getCharacterAbility('ayesha'); this
+  // file only defines the ability).
+  ayesha: {
+    name: 'ayesha',
+    displayName: 'Ayesha',
+    tagline: 'Sharp eyes, sharper bargains — every shopkeeper in Grand City knows her.',
+    skin: 0xe0aa7e,
+    hair: 0x140b06,
+    jacket: 0x5b2a86, // purple jacket
+    jacketTrim: 0x7d4bb0,
+    pants: 0x2a2438,
+    shoes: 0x3a2a4a,
+    shirt: 0xf2e6ff,
+    hairStyle: 'long dark hair',
+    jacketLabel: 'Purple jacket',
+    scale: 0.93, // ~1.85 m
+    swingAmp: 0.9,
+    runSpeedMult: 1,
+    jumpVel: 7.5,
+    triangleEstimate: 1750,
+    ability: {
+      id: 'haggler',
+      name: 'Haggler',
+      description: 'Shop prices 20% cheaper, and guards spot her slower.',
+      unlockAfterMission: 5,
+    },
+  },
 };
+
+// Urdu display strings for the character-select cards (the owner reads
+// Urdu — the English name stays the in-game name).
+export const CHARACTER_URDU = Object.freeze({
+  arslan: { nameUr: 'ارسلان', abilityUr: 'ڈرائیونگ فوکس', descriptionUr: 'گرینڈ سٹی میں نیا — اپنے خاندان کے لیے پیسے اور گھر چاہیے۔' },
+  sara: { nameUr: 'سارہ', abilityUr: 'پولیس اسٹار جلدی ختم', descriptionUr: 'ارسلان کی ساتھی — گرینڈ سٹی کے کاموں میں اس کے ساتھ۔' },
+  danish: { nameUr: 'دانش', abilityUr: 'تیز دوڑ (سپرنٹر)', descriptionUr: 'گرینڈ سٹی کا تیز ترین دوڑنے والا — چلنے کے بجائے دوڑتا ہے۔' },
+  ayesha: { nameUr: 'عائشہ', abilityUr: 'سودے بازی (ہیگلر)', descriptionUr: 'تیز نظر، تیز سودا — گرینڈ سٹی کا ہر دکاندار اسے جانتا ہے۔' },
+});
+
+export const CHARACTER_IDS = Object.freeze(['arslan', 'sara', 'danish', 'ayesha']);
+
+// ROUND 8 — the four playable characters, in select-screen order.
+// Returns [{ id, name, nameUr, ability, abilityId, abilityUr,
+// description, descriptionUr }] — `ability` is the ability's display
+// name; `abilityId` is the machine id the shop / police systems key
+// on ('driving-focus' | 'police-fade' | 'sprinter' | 'haggler').
+export function getCharacters() {
+  return CHARACTER_IDS.map((id) => {
+    const def = CHARACTER_DEFS[id];
+    const ur = CHARACTER_URDU[id] || {};
+    return {
+      id,
+      name: def.displayName,
+      nameUr: ur.nameUr || def.displayName,
+      ability: def.ability.name,
+      abilityId: def.ability.id,
+      abilityUr: ur.abilityUr || def.ability.name,
+      description: def.tagline,
+      descriptionUr: ur.descriptionUr || def.tagline,
+    };
+  });
+}
+
+// ROUND 8 — the ability of one character id (a copy — callers may
+// not mutate the def). Unknown id falls back to Arslan's ability.
+export function getCharacterAbility(id) {
+  const def = CHARACTER_DEFS[id] || CHARACTER_DEFS.arslan;
+  return { ...def.ability };
+}
 
 export function getAbility(player) {
   const name = typeof player === 'string' ? player : (player && player.name);
@@ -175,7 +288,7 @@ export function faceTexture(def, expression = 'neutral') {
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const g = c.getContext('2d');
-  const female = def.name === 'sara';
+  const female = def.name === 'sara' || def.name === 'ayesha';
   const stern = expression === 'stern';
   const smile = expression === 'smile';
   const u = S / 128; // all drawing coordinates are in 128-space, scaled up
@@ -473,7 +586,7 @@ function portraitDataURL(def) {
   c.width = 320; c.height = 400;
   const g = c.getContext('2d');
   g.scale(2, 2); // draw in the old 160x200 space, at 2x sharpness
-  const female = def.name === 'sara';
+  const female = def.name === 'sara' || def.name === 'ayesha';
   const grad = g.createLinearGradient(0, 0, 0, 200);
   grad.addColorStop(0, '#141428');
   grad.addColorStop(1, female ? '#3a1024' : '#0a2038');
@@ -517,7 +630,11 @@ function portraitDataURL(def) {
     g.quadraticCurveTo(42, 156, 38, 148); g.closePath(); g.fill();
     g.beginPath(); g.moveTo(122, 58); g.lineTo(112, 58); g.lineTo(114, 148);
     g.quadraticCurveTo(118, 156, 122, 148); g.closePath(); g.fill();
-    g.beginPath(); g.ellipse(125, 112, 9, 30, 0.15, 0, Math.PI * 2); g.fill();
+    // Sara only: the ponytail. Ayesha wears her long hair loose
+    // (same as her in-game build) — no ponytail in her portrait.
+    if (def.name === 'sara') {
+      g.beginPath(); g.ellipse(125, 112, 9, 30, 0.15, 0, Math.PI * 2); g.fill();
+    }
   }
   // Eyes — almond, lid-cut iris, warm off-white (never a white oval).
   for (const s of [-1, 1]) {
@@ -615,6 +732,11 @@ function limb(parent, material, w, h, d, px, py, seg = 2, name = '') {
 // pivot the animation code needs.
 // ---------------------------------------------------------------------------
 function buildCharacter(def) {
+  // ROUND 8: female build = Sara + Ayesha (slimmer torso, narrower
+  // stance, long hair); athletic build = Danish (broader shoulders /
+  // chest — his height comes from def.scale in createPlayer).
+  const female = def.name === 'sara' || def.name === 'ayesha';
+  const athletic = def.name === 'danish';
   const skin = mat(def.skin, 0.7);
   const jacket = mat(def.jacket, 0.55); // leather: slightly glossy
   const jacketTrim = mat(def.jacketTrim, 0.6);
@@ -630,8 +752,8 @@ function buildCharacter(def) {
 
   // --- Legs: thigh pivot at hip (y 0.92 — longer legs for a 1:7.5
   // head:body ratio, a real adult's proportions) -> knee pivot -> shin + shoe
-  // Sara stands slightly narrower than Arslan (female build).
-  const hipX = def.name === 'sara' ? 0.13 : 0.15;
+  // Sara / Ayesha stand slightly narrower than Arslan / Danish (female build).
+  const hipX = female ? 0.13 : 0.15;
   const legs = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -hipX : hipX;
@@ -665,10 +787,10 @@ function buildCharacter(def) {
   }
 
   // --- Torso pivot (lets the whole upper body lean / crouch) ---
-  // Sara has a slimmer torso + narrower shoulders (female build);
-  // Arslan is broader (male build).
-  const chestW = def.name === 'sara' ? 0.54 : 0.62;
-  const shoulderX = def.name === 'sara' ? 0.36 : 0.41;
+  // Female build: slimmer torso + narrower shoulders; athletic
+  // (Danish): broader chest + shoulders; Arslan: standard broad.
+  const chestW = female ? 0.54 : (athletic ? 0.68 : 0.62);
+  const shoulderX = female ? 0.36 : (athletic ? 0.45 : 0.41);
   const torsoPivot = new THREE.Group();
   torsoPivot.name = 'Spine'; // Mixamo bone name — see modules/mixamo.js
   torsoPivot.position.y = 0.92;
@@ -756,12 +878,20 @@ function buildCharacter(def) {
   headPivot.add(hairCap);
   // ROUND 3: the back-hair box used to poke 6-16 mm above the skull
   // silhouette (Sara's top was the tallest point of the whole character).
-  const hairBack = at(box(0.34, def.name === 'sara' ? 0.58 : 0.32, 0.09, hairM, 1), 0, def.name === 'sara' ? -0.02 : 0.10, -0.16);
+  const hairBack = at(box(0.34, female ? 0.58 : 0.32, 0.09, hairM, 1), 0, female ? -0.02 : 0.10, -0.16);
   headPivot.add(hairBack);
+  // ROUND 8 — Danish: short SPIKY hair — three small spikes on the
+  // cap so his silhouette never reads as Arslan's smooth short hair.
+  if (athletic) {
+    for (const [sx, sy] of [[-0.05, 0.26], [0, 0.29], [0.05, 0.26]]) {
+      const spike = at(box(0.04, 0.07, 0.04, hairM, 1), sx, sy, 0.01);
+      headPivot.add(spike);
+    }
+  }
   // Side strands frame the face (both characters) — hair that reads as
   // hair from the front, not just a cap from above.
   for (const s of [-1, 1]) {
-    const strand = at(box(0.05, def.name === 'sara' ? 0.3 : 0.18, 0.07, hairM, 1), s * 0.135, def.name === 'sara' ? 0.02 : 0.08, 0.1);
+    const strand = at(box(0.05, female ? 0.3 : 0.18, 0.07, hairM, 1), s * 0.135, female ? 0.02 : 0.08, 0.1);
     headPivot.add(strand);
   }
   let ponytail = null;
@@ -862,7 +992,8 @@ const WALK_SPEED = 5.5; // Test 1 walk speed
 const RUN_SPEED = 9.5; // Test 1 sprint speed
 
 export function createPlayer(scene, options = {}) {
-  const name = options.name === 'sara' ? 'sara' : 'arslan';
+  // ROUND 8: four playable characters. Unknown name falls back to Arslan.
+  const name = CHARACTER_IDS.includes(options.name) ? options.name : 'arslan';
   const def = CHARACTER_DEFS[name];
   // ROUND 7 — real human: options.skinned is a cloneCharacter()
   // instance (Mixamo Remy/Claire GLB). When present it replaces the
@@ -887,9 +1018,32 @@ export function createPlayer(scene, options = {}) {
     };
   } else {
     ({ group, parts } = buildCharacter(def));
-    if (name === 'sara') group.scale.setScalar(0.96); // Sara ~1.91 m vs Arslan ~1.99 m
+    // ROUND 8: per-character procedural height (Sara 0.96, Danish
+    // 1.05 taller, Ayesha 0.93 — Arslan 1.0).
+    group.scale.setScalar(def.scale || 1);
   }
   scene.add(group);
+
+  // ROUND 8 — HAND ANCHOR (for another worker's handheld.js): a
+  // THREE.Object3D parented to the right hand, so a weapon mesh can
+  // be attached in the hand. Skinned: the RightHand bone when the
+  // skeleton has one (Mixamo does), else the right forearm bone at
+  // the wrist. Procedural: the right elbow pivot (forearm), at the
+  // hand position. Exposed as player.getHandAnchor() + player.handAnchor.
+  const handAnchor = new THREE.Object3D();
+  handAnchor.name = 'handAnchor';
+  if (skinned) {
+    const hasHandBone = !!(skinned.bones && skinned.bones.RightHand);
+    const handBone = hasHandBone ? skinned.bones.RightHand : skinned.rig.RightForeArm;
+    if (handBone) {
+      handBone.add(handAnchor);
+      handAnchor.position.set(0, hasHandBone ? 0 : -0.38, 0);
+    }
+  } else if (parts.arms && parts.arms.R) {
+    parts.arms.R.elbow.add(handAnchor);
+    handAnchor.position.set(0, -0.42, 0.03);
+  }
+  function getHandAnchor() { return handAnchor; }
 
   const state = {
     action: 'idle',
@@ -926,7 +1080,7 @@ export function createPlayer(scene, options = {}) {
     // One-shot actions interrupt; persistent poses replace the current one.
     state.action = action;
     state.actionTime = 0;
-    if (action === 'jump' && state.py === 0) state.vy = 7.5; // Test 1 hop
+    if (action === 'jump' && state.py === 0) state.vy = def.jumpVel || 7.5; // Test 1 hop (Danish jumps higher: 9.0)
     if (parts.phone) parts.phone.visible = action === 'phone';
     return true;
   }
@@ -958,7 +1112,7 @@ export function createPlayer(scene, options = {}) {
     // tint her skin too — her outfit stays a recorded variable only
     // (known limitation; splitting the atlas is a future step).
     if (skinned) {
-      if (name === 'arslan') {
+      if (name === 'arslan' || name === 'danish') {
         tintMaterials(skinned.materials, ['Topmat', 'Bottommat', 'Shoesmat'],
           new THREE.Color(color).getHex());
       }
@@ -1025,7 +1179,7 @@ export function createPlayer(scene, options = {}) {
       // SMOOTHNESS: ease the actual speed toward the target speed, so
       // starting to run (or slowing to a walk) ramps instead of snapping.
       const targetSpeed = state.action === 'crouch' ? WALK_SPEED * 0.45
-        : sprint ? RUN_SPEED : WALK_SPEED;
+        : sprint ? RUN_SPEED * (def.runSpeedMult || 1) : WALK_SPEED; // Danish Sprinter: run +25%
       state.speedS += (targetSpeed - state.speedS) * (1 - Math.exp(-5 * dt));
       const speed = state.speedS;
       group.position.x += moveX * speed * dt;
@@ -1072,7 +1226,8 @@ export function createPlayer(scene, options = {}) {
       case 'walk':
       case 'run': {
         const amp = state.action === 'run' ? 0.75 : 0.55;
-        const armAmp = state.action === 'run' ? 0.85 : 0.45;
+        const swing = def.swingAmp || 1; // ROUND 8: per-character arm swing (Danish 1.15, Ayesha 0.9)
+        const armAmp = (state.action === 'run' ? 0.85 : 0.45) * swing;
         p.legs.L.hip.rotation.x = s * amp;
         p.legs.R.hip.rotation.x = -s * amp;
         p.legs.L.knee.rotation.x = Math.max(0, -c) * amp * 0.9;
@@ -1082,6 +1237,11 @@ export function createPlayer(scene, options = {}) {
         p.arms.L.elbow.rotation.x = -0.25;
         p.arms.R.elbow.rotation.x = -0.25;
         p.torsoPivot.rotation.x = state.action === 'run' ? 0.12 : 0.04;
+        // ROUND 8: torso counter-rotates against the legs (real walk
+        // mechanics — shoulders turn opposite the hips) and the head
+        // bobs a touch with the stride.
+        p.torsoPivot.rotation.y = -s * (state.action === 'run' ? 0.10 : 0.06);
+        p.headPivot.rotation.x = Math.abs(c) * 0.03;
         // HD: torso bob + head look while walking/running.
         p.torsoPivot.position.y = 0.92 + Math.abs(c) * 0.02;
         p.headPivot.rotation.y = Math.sin(state.walkPhase * 0.5) * 0.08;
@@ -1224,6 +1384,7 @@ export function createPlayer(scene, options = {}) {
       default: { // idle — gentle breathing + slight arm sway
         const b = Math.sin(t * 2) * 0.02;
         p.torsoPivot.rotation.x = b;
+        p.torsoPivot.position.y = 0.92 + Math.sin(t * 2) * 0.008; // ROUND 8: breathing bob
         // ROUND 3: a slow glance around while idle, so the face is alive
         // at rest and the eyes (painted looking at the viewer) meet the
         // camera as the head turns. No new geometry — headPivot only.
@@ -1269,6 +1430,11 @@ export function createPlayer(scene, options = {}) {
     setOutfit,
     rig,
     ability: getAbility(name),
+    // ROUND 8 — hand anchor for handheld.js (another worker): a
+    // THREE.Object3D parented to the right hand; attach a weapon mesh
+    // to it (player.getHandAnchor().add(mesh)).
+    getHandAnchor,
+    handAnchor,
     // ROUND 7: skinned flag + the measured Hips / rest pose the
     // SkinnedClipPlayer needs (index.html builds it from these).
     skinned: !!skinned,
@@ -1331,22 +1497,24 @@ export function createCharacterSelect(container, onSelect) {
         <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(64px,17vh,110px);height:clamp(80px,21vh,138px);border-radius:12px;border:2px solid ${accent}">
         <div style="font-size:clamp(15px,4.2vh,22px);font-weight:bold;margin-top:clamp(3px,1vh,8px)">${def.displayName}</div>
         <div style="font-size:clamp(11px,2.9vh,13px);color:#9fb3c8;margin-top:clamp(2px,0.8vh,6px);line-height:1.4">${def.tagline}</div>
-        <div style="font-size:clamp(11px,2.9vh,13px);color:#ddd;margin-top:clamp(4px,1.2vh,10px);line-height:1.4">🧥 Black leather jacket<br>💇 ${def.hairStyle}</div>
+        <div style="font-size:clamp(11px,2.9vh,13px);color:#ddd;margin-top:clamp(4px,1.2vh,10px);line-height:1.4">🧥 ${def.jacketLabel}<br>💇 ${def.hairStyle}</div>
         <div style="margin-top:clamp(4px,1.2vh,12px);font-size:clamp(12px,3.2vh,14px);color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
         <div style="font-size:clamp(11px,2.9vh,13px);color:#ccc;line-height:1.35">${ability.description}</div>
-        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Unlocks after Mission ${ability.unlockAfterMission}</div>
+        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Special ability unlocks after Mission ${ability.unlockAfterMission} — the character is playable from the start</div>
         <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
       </div>`;
   }
 
   overlay.innerHTML = `
-    <div style="margin:auto;width:100%;max-width:780px;padding:8px 12px;box-sizing:border-box">
+    <div style="margin:auto;width:100%;max-width:1080px;padding:8px 12px;box-sizing:border-box">
       <div style="font-size:clamp(16px,4.5vh,26px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">GRAND CITY CHASE</div>
       <div style="font-size:clamp(13px,3.6vh,17px);font-weight:bold;margin-top:clamp(2px,0.8vh,6px)">Choose your character</div>
       <div style="font-size:clamp(11px,3vh,13px);color:#9fb3c8;margin-top:2px">اپنا کردار چنیں &nbsp;•&nbsp; You can change outfits later in the shop.</div>
       <div style="display:flex;gap:clamp(8px,2vw,16px);justify-content:center;flex-wrap:wrap;margin-top:clamp(6px,1.6vh,14px)">
         ${cardHTML(CHARACTER_DEFS.arslan, '#00e5ff')}
         ${cardHTML(CHARACTER_DEFS.sara, '#ff2d95')}
+        ${cardHTML(CHARACTER_DEFS.danish, '#2ecc71')}
+        ${cardHTML(CHARACTER_DEFS.ayesha, '#b06bff')}
       </div>
     </div>`;
 
@@ -1364,4 +1532,15 @@ export function createCharacterSelect(container, onSelect) {
   function hide() { overlay.style.display = 'none'; }
 
   return { show, hide };
+}
+
+// ROUND 8 — coordinator entry point: the same select screen, called
+// from the start flow (index.html) as
+//   const sel = showCharacterSelect(screensEl, (name) => { ... });
+//   sel.show();
+// onPick receives one of 'arslan' | 'sara' | 'danish' | 'ayesha'.
+// The choice is saved to localStorage key 'gcc_character' by the
+// card button handler (same as before).
+export function showCharacterSelect(container, onPick) {
+  return createCharacterSelect(container, onPick);
 }

@@ -15,14 +15,21 @@
  * PUBLIC API
  * ----------
  * Constants:
- *   SAVE_KEY, MISSIONS, SHOP_ITEMS, LOCATIONS, STRINGS
+ *   SAVE_KEY, MISSIONS (8 missions), SHOP_ITEMS, LOCATIONS (10 districts),
+ *   SIDE_TASKS, VEHICLE_PRICES, STRINGS
  *   (STRINGS.en / STRINGS.ur — menu + mission strings, EN/UR)
  * Mission data / helpers:
  *   getUnlockedLocations(missionsDone) -> string[]  (location ids)
  *   getUnlockedAbilities(missionsDone, character) -> string[]
  *   rateStars(missionId, timeTakenSeconds) -> 1 | 2 | 3
  *   getStarBonus(missionId, stars) -> extra coins
+ *   isVehicleUnlocked(state, id) / getVehiclePrice(state, id) — garage UI
+ *   getDiscountedPrice(price, state) — Ayesha 20% haggler discount
  *   buyItem(itemId, state) -> { ok, reason?, item?, coins, ownedItems }
+ * Side tasks (repeatable):
+ *   getSideTask(id), new SideTaskSystem(save?, world?)
+ *     .start(id, gameState?, options?) / .update(dt, gameState)
+ *     .complete() / .fail(reason) / .getAvailableTasks()
  * Save:
  *   saveGame(state) -> saved object | null
  *   loadGame() -> saved object | null
@@ -217,6 +224,7 @@ export const STRINGS = {
       'SHIFT — run. SPACE — jump. E — enter / exit a car or bike. Drive with W/S (accelerate / brake) and A/D (steer).',
       'Follow the YELLOW marker on the map and in the world — that is your mission target.',
       'Finish missions fast for more stars: 3 stars pay a 50% coin bonus, 2 stars pay 25%.',
+      'Every mission takes 10–15 minutes — finish before the timer runs out to WIN. Each stage pays coins at once.',
       'Guards watch the shops. If they spot you, run away or hide — do not fight to hurt anyone.',
       'Weapons only scare or knock out (bayhosh). No killing, no blood — ever.',
       'Adults only (18+). Your progress auto-saves on this device. No sign-in, ever.',
@@ -230,6 +238,14 @@ export const STRINGS = {
       'E — enter / exit car or bike',
     ],
     missionComplete: 'Mission complete!',
+    missionWin: 'MISSION COMPLETE — YOU WIN!',
+    timeUpFail: "TIME'S UP — mission failed, try again",
+    stageDone: 'Stage complete',
+    needBus: 'You need the bus for this!',
+    needVehicle: 'You need the right vehicle for this!',
+    sideTasks: 'SIDE TASKS',
+    taskComplete: 'Task complete!',
+    taskFailed: 'Task failed — try again!',
     missionFailed: 'Mission failed — try again!',
     bigJobComplete: 'The Big Job is done — the house and garage are yours!',
     needPrev: 'Finish the previous mission first.',
@@ -304,6 +320,7 @@ export const STRINGS = {
       'SHIFT — دوڑیں۔ SPACE — چھلانگ۔ E — گاڑی میں بیٹھیں / باہر نکلیں۔ W/S سے گاڑی چلائیں، A/D سے موڑیں۔',
       'نقشے اور دنیا میں پیلے نشان کی طرف جائیں — وہی آپ کا مشن ہے۔',
       'مشن جلدی مکمل کریں تو زیادہ ستارے ملیں گے: 3 ستاروں پر 50٪ اضافی سکے، 2 ستاروں پر 25٪۔',
+      'ہر مشن 10–15 منٹ کا ہے — وقت ختم ہونے سے پہلے مکمل کریں تو جیت آپ کی۔ ہر مرحلے پر سکے فوراً ملتے ہیں۔',
       'گارڈ دکانوں پر نظر رکھتے ہیں۔ اگر وہ آپ کو دیکھ لیں تو بھاگ جائیں یا چھپ جائیں — کسی کو نقصان نہ پہنچائیں۔',
       'ہتھیار صرف ڈرانے یا بے ہوش کرنے کے لیے ہیں۔ کوئی قتل نہیں، کوئی خون نہیں — کبھی نہیں۔',
       'صرف بڑوں کے لیے (18+)۔ آپ کی ترقی اسی ڈیوائس پر خود بخود محفوظ ہوتی ہے۔ کوئی سائن ان نہیں۔',
@@ -317,6 +334,14 @@ export const STRINGS = {
       'E — گاڑی میں بیٹھنا / باہر نکلنا',
     ],
     missionComplete: 'مشن مکمل!',
+    missionWin: 'مشن مکمل — آپ جیت گئے!',
+    timeUpFail: 'وقت ختم — مشن ناکام، دوبارہ کوشش کریں',
+    stageDone: 'مرحلہ مکمل',
+    needBus: 'اس کے لیے بس چاہیے!',
+    needVehicle: 'اس کے لیے صحیح گاڑی چاہیے!',
+    sideTasks: 'اضافی کام',
+    taskComplete: 'کام مکمل!',
+    taskFailed: 'کام ناکام — دوبارہ کوشش کریں!',
     missionFailed: 'مشن ناکام — دوبارہ کوشش کریں!',
     bigJobComplete: 'بڑا کام ہو گیا — گھر اور گیراج آپ کے ہیں!',
     needPrev: 'پہلے پچھلا مشن مکمل کریں۔',
@@ -349,9 +374,10 @@ export function t(key) {
 }
 
 // ---------------------------------------------------------------------------
-// LOCATIONS — unlock with missions (plan §5)
+// LOCATIONS — unlock with missions (plan §5 + ROUND 8: 10 districts).
 // Downtown start; Bazaar after M1; Beach after M2; Mall after M3;
-// Village after M4.
+// Village after M4; Airport + Port after M6; University + Stadium +
+// Industrial after M7. Map is now ±430 (bigger map, Round 8).
 // ---------------------------------------------------------------------------
 export const LOCATIONS = [
   { id: 'downtown', name: 'Downtown', nameUr: 'ڈاؤن ٹاؤن', unlockAfter: null },
@@ -359,6 +385,11 @@ export const LOCATIONS = [
   { id: 'beach', name: 'Beach', nameUr: 'ساحل', unlockAfter: 'mission-2' },
   { id: 'mall', name: 'Shopping Mall', nameUr: 'شاپنگ مال', unlockAfter: 'mission-3' },
   { id: 'village', name: 'Village', nameUr: 'گاؤں', unlockAfter: 'mission-4' },
+  { id: 'airport', name: 'Airport', nameUr: 'ایئرپورٹ', unlockAfter: 'mission-6' },
+  { id: 'port', name: 'Port', nameUr: 'بندرگاہ', unlockAfter: 'mission-6' },
+  { id: 'university', name: 'University', nameUr: 'یونیورسٹی', unlockAfter: 'mission-7' },
+  { id: 'stadium', name: 'Stadium', nameUr: 'اسٹیڈیم', unlockAfter: 'mission-7' },
+  { id: 'industrial', name: 'Industrial Area', nameUr: 'صنعتی علاقہ', unlockAfter: 'mission-7' },
 ];
 
 export function getUnlockedLocations(missionsDone) {
@@ -379,8 +410,12 @@ export function getUnlockedAbilities(missionsDone, character) {
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — the 5 missions, unlock one by one (plan §6).
-// timer: 'short' = 3–5 min, 'medium' = 10 min, 'big' = 20–30 min.
+// MISSIONS — 8 missions, unlock one by one (plan §6 + ROUND 8).
+// ROUND 8 (owner order, Expansion 4): EVERY mission timer is 10–15 min
+// (timerSeconds 600–900). Finish before the timer runs out = WIN;
+// time-up = fail. Each mission is a LONG multi-stage chain (4–10
+// phases); every phase pays stageCoins at once via the 'stage-complete'
+// event (see missionAdvance). Targets use the bigger ±430 map.
 // Targets are fallback Vector3 positions; the world module overrides
 // them via world.markers / world.districts (see resolveTarget).
 // Each mission object carries start() / update() / complete() / fail().
@@ -391,15 +426,62 @@ function missionStart(mission, runtime) {
   runtime.timeTaken = 0;
   runtime.status = 'active';
   runtime.hint = null;
+  // ROUND 8 — character id comes from the coordinator (MissionSystem.start
+  // copies gameState.character / save character onto the runtime).
+  // 'ayesha' / 'danish' are defined in characters.js (another worker);
+  // anything unknown falls back to 'arslan'.
+  runtime.character = ['arslan', 'sara', 'ayesha', 'danish'].includes(runtime.character)
+    ? runtime.character : 'arslan';
+  // ROUND 8 — Ayesha in Store Run: guards must spot her 4 times, not 3.
+  runtime.spottedLimit = (runtime.character === 'ayesha') ? 4 : 3;
   const phase = mission.phases[0];
   runtime.target = resolveTarget(mission, phase, runtime.world);
   runtime.targetLabel = phase ? phase.label : '';
   showMarker(runtime.world, runtime.target, { missionId: mission.id, phase: 0 });
+  emitMissionAnim(runtime, mission, phase, 0);
   return runtime;
 }
 
+// ROUND 8 (Expansion 4) — animation hint at phase start. Only clips that
+// exist are ever named: 'walk' | 'run' | 'idle' | 'talk' | 'sit' | 'drive'.
+// There is NO celebrate/dance clip — never emit one. The coordinator's
+// index.html plays the clip (e.g. an NPC at the target plays 'talk').
+function emitMissionAnim(runtime, mission, phase, phaseIndex) {
+  if (!phase || !phase.anim) return;
+  const emit = (runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null;
+  if (!emit) return;
+  emit({
+    type: 'mission-anim',
+    anim: phase.anim,
+    missionId: mission.id,
+    phaseIndex,
+    phaseId: phase.id,
+    target: runtime.target || null,
+  });
+}
+
 function missionAdvance(mission, runtime, gameState) {
+  // ROUND 8 — STAGE REWARDS (GTA 5 way): the phase just finished pays its
+  // stageCoins AT ONCE. The coordinator awards them immediately on the
+  // 'stage-complete' event. missionComplete must NOT pay them again.
+  const completedPhase = mission.phases[runtime.phaseIndex];
+  const completedIndex = runtime.phaseIndex;
   runtime.phaseIndex += 1;
+  if (completedPhase && completedPhase.stageCoins > 0) {
+    const emit = (gameState && typeof gameState.onEvent === 'function')
+      ? gameState.onEvent
+      : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
+    if (emit) {
+      emit({
+        type: 'stage-complete',
+        missionId: mission.id,
+        phaseIndex: completedIndex,
+        phaseId: completedPhase.id,
+        phaseLabel: completedPhase.label,
+        coins: completedPhase.stageCoins,
+      });
+    }
+  }
   if (runtime.phaseIndex >= mission.phases.length) return true; // all phases done
   const phase = mission.phases[runtime.phaseIndex];
   runtime.target = resolveTarget(mission, phase, runtime.world);
@@ -408,6 +490,11 @@ function missionAdvance(mission, runtime, gameState) {
   if (gameState && typeof gameState.onObjective === 'function') {
     gameState.onObjective(phase.label);
   }
+  // ROUND 8 (Expansion 4) — animation hint for the new phase.
+  if (!runtime.onEvent && gameState && typeof gameState.onEvent === 'function') {
+    runtime.onEvent = gameState.onEvent;
+  }
+  emitMissionAnim(runtime, mission, phase, runtime.phaseIndex);
   return false;
 }
 
@@ -416,16 +503,23 @@ function missionUpdate(mission, dt, gameState, runtime) {
   runtime.timeTaken += dt;
   runtime.timeLeft -= dt;
   if (runtime.timeLeft <= 0) {
-    return missionFail(mission, runtime, 'time-up');
+    return missionFail(mission, runtime, 'time-up', gameState);
   }
   const phase = mission.phases[runtime.phaseIndex];
   const playerPos = getPlayerPos(gameState);
   const inCar = !!(gameState && gameState.inCar);
+  // ROUND 8 — the engine reports the driven vehicle id when it knows it
+  // (e.g. 'bus' on the bus route). When it does not report one, the plain
+  // inCar check below applies instead — never fail a phase for a missing id.
+  const vehicleId = (gameState && typeof gameState.vehicleId === 'string')
+    ? gameState.vehicleId : null;
   runtime.hint = null;
 
   // --- Mission-specific rules -------------------------------------------
   if (mission.id === 'mission-3') {
     // Store Run: count items the engine reports, count guard spots.
+    // Ayesha's limit is 4 spots (set in missionStart); everyone else 3.
+    const limit = runtime.spottedLimit || 3;
     const collected = (gameState && typeof gameState.itemsCollected === 'number')
       ? gameState.itemsCollected : (runtime.collected || 0);
     runtime.collected = collected;
@@ -434,18 +528,34 @@ function missionUpdate(mission, dt, gameState, runtime) {
       runtime.spottedCount = (runtime.spottedCount || 0) + 1;
       runtime.hint = t('spotted');
       if (typeof gameState.onEvent === 'function') {
-        gameState.onEvent({ type: 'spotted', count: runtime.spottedCount, missionId: mission.id });
+        gameState.onEvent({ type: 'spotted', count: runtime.spottedCount, limit, missionId: mission.id });
       }
     } else if (gameState && !gameState.spotted) {
       runtime._spottedLatched = false;
     }
-    if (runtime.spottedCount >= 3) return missionFail(mission, runtime, 'spotted');
-    if (runtime.collected >= 3) return missionComplete(mission, runtime, gameState);
-    // Still allow walking to the shop marker as the visible target.
-  } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5') {
-    // Driving legs: the target only counts while in a car.
+    if (runtime.spottedCount >= limit) return missionFail(mission, runtime, 'spotted', gameState);
+    if (phase.collectTarget) {
+      // Collect phase: advance once the engine reports enough items.
+      if (runtime.collected >= phase.collectTarget) {
+        if (missionAdvance(mission, runtime, gameState)) {
+          return missionComplete(mission, runtime, gameState);
+        }
+      }
+    } else if (playerPos && runtime.target && posDistance(playerPos, runtime.target) <= (phase.radius || 4)) {
+      // Later Store Run phases (dodge / deliver / report): reach the marker.
+      if (missionAdvance(mission, runtime, gameState)) {
+        return missionComplete(mission, runtime, gameState);
+      }
+    }
+  } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5' ||
+    mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8') {
+    // Driving legs: the target only counts while in a car (or, when a
+    // phase names one, in that exact vehicle). Phases without
+    // requiresCar (pickups, plan/meet) also count on foot.
     if (playerPos && runtime.target && posDistance(playerPos, runtime.target) <= (phase.radius || 4)) {
-      if (!inCar && phase.requiresCar) {
+      if (phase.requiresVehicle && vehicleId && vehicleId !== phase.requiresVehicle) {
+        runtime.hint = phase.requiresVehicle === 'bus' ? t('needBus') : t('needVehicle');
+      } else if (!inCar && phase.requiresCar) {
         runtime.hint = t('getInCar');
       } else if (missionAdvance(mission, runtime, gameState)) {
         return missionComplete(mission, runtime, gameState);
@@ -453,7 +563,8 @@ function missionUpdate(mission, dt, gameState, runtime) {
     }
     // Taxi Rush: passenger waits at phase 0 (on foot is fine); the
     // drive to the Bazaar (phase 1) requires the car — handled above.
-    // Street Race / Big Job escape: all phases require the car.
+    // Street Race / Big Job / Cargo Run / Night Shift / Grand Tour:
+    // all driving phases require the car.
   } else {
     // Mission 1 — First Delivery: reach the marker (on foot or driving).
     if (playerPos && runtime.target && posDistance(playerPos, runtime.target) <= (phase.radius || 4)) {
@@ -474,6 +585,8 @@ function missionUpdate(mission, dt, gameState, runtime) {
     hint: runtime.hint,
     collected: runtime.collected || 0,
     spottedCount: runtime.spottedCount || 0,
+    spottedLimit: runtime.spottedLimit || 3,
+    character: runtime.character || 'arslan',
   };
 }
 
@@ -481,6 +594,12 @@ function missionComplete(mission, runtime, gameState) {
   runtime.status = 'complete';
   const stars = rateStars(mission.id, runtime.timeTaken);
   const bonus = getStarBonus(mission.id, stars);
+  // ROUND 8 — STAGE COINS ARE ALREADY PAID. Every phase's stageCoins were
+  // awarded immediately by the coordinator when the 'stage-complete'
+  // event fired on missionAdvance. This total is ONLY mission.reward +
+  // star bonus. Do NOT add stageCoins here — that would pay twice.
+  // (Unlock bonus coins, e.g. M2's +100, are applied separately by
+  // MissionSystem._onComplete from mission.unlocks — also NOT in total.)
   const total = mission.reward + bonus;
   clearMarker(runtime.world);
   const result = {
@@ -491,6 +610,9 @@ function missionComplete(mission, runtime, gameState) {
     bonus,
     totalCoins: total,
     timeTaken: runtime.timeTaken,
+    unlocks: mission.unlocks || {},
+    message: t('missionWin'),
+    messageUr: STRINGS.ur.missionWin,
   };
   if (gameState && typeof gameState.onEvent === 'function') {
     gameState.onEvent({ type: 'mission-complete', ...result });
@@ -498,11 +620,26 @@ function missionComplete(mission, runtime, gameState) {
   return result;
 }
 
-function missionFail(mission, runtime, reason) {
+function missionFail(mission, runtime, reason, gameState) {
   runtime.status = 'failed';
   runtime.failReason = reason || 'failed';
   clearMarker(runtime.world);
-  return { status: 'failed', missionId: mission.id, reason: runtime.failReason, timeTaken: runtime.timeTaken };
+  // ROUND 8 (Expansion 4) — the win/lose rule is explicit: finish before
+  // the timer runs out = WIN; time-up = fail. The fail message says so.
+  const isTimeUp = runtime.failReason === 'time-up';
+  const result = {
+    status: 'failed',
+    missionId: mission.id,
+    reason: runtime.failReason,
+    timeTaken: runtime.timeTaken,
+    message: isTimeUp ? t('timeUpFail') : t('missionFailed'),
+    messageUr: isTimeUp ? STRINGS.ur.timeUpFail : STRINGS.ur.missionFailed,
+  };
+  const emit = (gameState && typeof gameState.onEvent === 'function')
+    ? gameState.onEvent
+    : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
+  if (emit) emit({ type: 'mission-failed', ...result });
+  return result;
 }
 
 export const MISSIONS = [
@@ -512,15 +649,22 @@ export const MISSIONS = [
     nameUr: 'پہلی ڈیلیوری',
     reward: 500,
     timer: 'short',
-    timerSeconds: 300, // 5 min
+    timerSeconds: 600, // 10 min (ROUND 8: every mission is 10–15 min)
     location: 'downtown',
     unlockAfter: null,
-    description: 'Arslan\'s friend gives him his first job: deliver a package to a marked point in Downtown. Walk or drive there — fast delivery earns more stars.',
-    descriptionUr: 'ارسلان کے دوست نے اسے پہلا کام دیا: ڈاؤن ٹاؤن میں نشان زدہ جگہ پر پارسل پہنچائیں۔ پیدل یا گاڑی سے جائیں — جلدی پہنچنے پر زیادہ ستارے ملیں گے۔',
-    objective: 'Deliver the package to the marked point in Downtown.',
-    objectiveUr: 'ڈاؤن ٹاؤن میں نشان زدہ جگہ پر پارسل پہنچائیں۔',
+    // ROUND 8 unlocks: { locations, vehicles, outfits, items, bonusCoins }.
+    // Applied once, on completion, by MissionSystem._onComplete.
+    unlocks: { locations: ['bazaar'], vehicles: ['taxi'] },
+    description: 'Arslan\'s friend gives him his first job: meet him in Downtown, deliver a package to the Bazaar, bring a return parcel back through the Mall, then report back. Walk or drive — finish before the timer runs out to WIN.',
+    descriptionUr: 'ارسلان کے دوست نے اسے پہلا کام دیا: ڈاؤن ٹاؤن میں ملیں، بازار پارسل پہنچائیں، مال سے واپسی پارسل لائیں، پھر رپورٹ کریں۔ پیدل یا گاڑی سے جائیں — وقت ختم ہونے سے پہلے مکمل کریں تو جیت آپ کی۔',
+    objective: 'Meet your friend, deliver to the Bazaar, bring the return parcel via the Mall, report back.',
+    objectiveUr: 'دوست سے ملیں، بازار پارسل پہنچائیں، مال سے واپسی پارسل لائیں، رپورٹ کریں۔',
     phases: [
-      { id: 'deliver', label: 'Deliver the package — Downtown', location: 'downtown', markerKey: 'm1-deliver', target: new Vector3(3, 0, -50), radius: 4 },
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm1-meet', target: new Vector3(3, 0, -50), radius: 4, stageCoins: 50, anim: 'talk' },
+      { id: 'deliver-bazaar', label: 'Deliver the package — Bazaar', labelUr: 'پارسل پہنچائیں — بازار', location: 'bazaar', target: new Vector3(-110, 0, 5), radius: 5, stageCoins: 75 },
+      { id: 'pickup-return', label: 'Pick up the return parcel — Bazaar', labelUr: 'واپسی پارسل اٹھائیں — بازار', location: 'bazaar', target: new Vector3(-140, 0, -8), radius: 5, stageCoins: 75 },
+      { id: 'deliver-mall', label: 'Deliver the return parcel — Mall', labelUr: 'واپسی پارسل پہنچائیں — مال', location: 'mall', target: new Vector3(120, 0, 8), radius: 5, stageCoins: 100 },
+      { id: 'report-back', label: 'Report back to your friend — Downtown', labelUr: 'دوست کو رپورٹ کریں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 30), radius: 4, stageCoins: 100 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -533,16 +677,20 @@ export const MISSIONS = [
     nameUr: 'ٹیکسی رش',
     reward: 300,
     timer: 'short',
-    timerSeconds: 240, // 4 min
+    timerSeconds: 600, // 10 min (ROUND 8: every mission is 10–15 min)
     location: 'bazaar',
     unlockAfter: 'mission-1',
-    description: 'Pick up a passenger waiting in Downtown, then drive them to the Bazaar before the timer runs out. The drop-off only counts while you are in the car.',
-    descriptionUr: 'ڈاؤن ٹاؤن میں انتظار کرتے مسافر کو اٹھائیں، پھر وقت ختم ہونے سے پہلے انہیں بازار پہنچائیں۔ مسافر تبھی پہنچے گا جب آپ گاڑی میں ہوں گے۔',
-    objective: 'Pick up the passenger, then drive them to the Bazaar.',
-    objectiveUr: 'مسافر کو اٹھائیں، پھر انہیں بازار لے جائیں۔',
+    unlocks: { locations: ['beach'], bonusCoins: 100 },
+    description: 'Three fares, one shift: pick up a passenger in Downtown, drive them to the Bazaar, then a Beach pickup to the Mall, then a last drop in Downtown. Drop-offs only count while you are in the car.',
+    descriptionUr: 'تین سواریاں، ایک شفٹ: ڈاؤن ٹاؤن سے مسافر اٹھا کر بازار لے جائیں، پھر ساحل سے مسافر اٹھا کر مال، پھر آخری مسافر ڈاؤن ٹاؤن۔ مسافر تبھی پہنچے گا جب آپ گاڑی میں ہوں گے۔',
+    objective: 'Three taxi fares: Downtown → Bazaar, Beach → Mall, then Downtown.',
+    objectiveUr: 'تین ٹیکسی سواریاں: ڈاؤن ٹاؤن ← بازار، ساحل ← مال، پھر ڈاؤن ٹاؤن۔',
     phases: [
-      { id: 'pickup', label: 'Pick up the passenger — Downtown', location: 'downtown', markerKey: 'm2-pickup', target: new Vector3(-3, 0, 30), radius: 4 },
-      { id: 'dropoff', label: 'Drive the passenger to the Bazaar', location: 'bazaar', target: new Vector3(45, 0, 10), radius: 5, requiresCar: true },
+      { id: 'pickup', label: 'Pick up the passenger — Downtown', labelUr: 'مسافر کو اٹھائیں — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm2-pickup', target: new Vector3(-3, 0, 30), radius: 4, stageCoins: 50, anim: 'talk' },
+      { id: 'dropoff-bazaar', label: 'Drive the passenger to the Bazaar', labelUr: 'مسافر کو بازار لے جائیں', location: 'bazaar', target: new Vector3(-115, 0, 0), radius: 5, requiresCar: true, stageCoins: 75 },
+      { id: 'pickup-beach', label: 'Pick up the next passenger — Beach', labelUr: 'اگلا مسافر اٹھائیں — ساحل', location: 'beach', target: new Vector3(0, 0, 130), radius: 5, requiresCar: true, stageCoins: 75, anim: 'talk' },
+      { id: 'dropoff-mall', label: 'Drive the passenger to the Mall', labelUr: 'مسافر کو مال لے جائیں', location: 'mall', target: new Vector3(120, 0, -8), radius: 5, requiresCar: true, stageCoins: 100 },
+      { id: 'dropoff-downtown', label: 'Drop the last passenger — Downtown', labelUr: 'آخری مسافر کو اتاریں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, 45), radius: 5, requiresCar: true, stageCoins: 100 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -555,15 +703,21 @@ export const MISSIONS = [
     nameUr: 'اسٹور رن',
     reward: 400,
     timer: 'medium',
-    timerSeconds: 600, // 10 min
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
     location: 'mall',
     unlockAfter: 'mission-2',
-    description: 'Collect 3 items from the shops. Guards are watching — if they spot you 3 times the job fails. Run away or hide; never hurt anyone.',
-    descriptionUr: 'دکانوں سے 3 چیزیں لیں۔ گارڈ نظر رکھ رہے ہیں — اگر انہوں نے آپ کو 3 بار دیکھ لیا تو کام ناکام ہو جائے گا۔ بھاگ جائیں یا چھپ جائیں؛ کسی کو نقصان نہ پہنچائیں۔',
-    objective: 'Collect 3 shop items. Avoid being spotted by guards (3 spots = fail).',
-    objectiveUr: 'دکانوں سے 3 چیزیں لیں۔ گارڈ سے بچیں (3 بار دیکھے جانا = ناکامی)۔',
+    unlocks: { locations: ['mall'], items: ['water-blaster'] },
+    description: 'Collect 3 items from the Mall shops, slip past the guards, deliver the goods to the Bazaar and report back. Guards are watching — if they spot you 3 times the job fails (4 times for Ayesha). Run away or hide; never hurt anyone.',
+    descriptionUr: 'مال کی دکانوں سے 3 چیزیں لیں، گارڈ سے بچ کر نکلیں، سامان بازار پہنچائیں اور رپورٹ کریں۔ گارڈ نظر رکھ رہے ہیں — اگر انہوں نے آپ کو 3 بار دیکھ لیا تو کام ناکام ہو جائے گا (عائشہ کے لیے 4 بار)۔ بھاگ جائیں یا چھپ جائیں؛ کسی کو نقصان نہ پہنچائیں۔',
+    objective: 'Collect 3 shop items, slip past the guards, deliver to the Bazaar, report back.',
+    objectiveUr: 'دکانوں سے 3 چیزیں لیں، گارڈ سے بچیں، سامان بازار پہنچائیں، رپورٹ کریں۔',
     phases: [
-      { id: 'collect', label: 'Collect 3 items from the shops', location: 'mall', target: new Vector3(-45, 0, -10), radius: 6 },
+      { id: 'collect-1', label: 'Collect item 1 — Mall', labelUr: 'پہلی چیز لیں — مال', location: 'mall', target: new Vector3(115, 0, 10), radius: 6, collectTarget: 1, stageCoins: 50 },
+      { id: 'collect-2', label: 'Collect item 2 — Mall', labelUr: 'دوسری چیز لیں — مال', location: 'mall', target: new Vector3(140, 0, -5), radius: 6, collectTarget: 2, stageCoins: 75 },
+      { id: 'collect-3', label: 'Collect item 3 — Mall', labelUr: 'تیسری چیز لیں — مال', location: 'mall', target: new Vector3(125, 0, 15), radius: 6, collectTarget: 3, stageCoins: 100 },
+      { id: 'dodge-guards', label: 'Slip past the guards — Downtown', labelUr: 'گارڈ سے بچ کر نکلیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, -40), radius: 5, stageCoins: 100, anim: 'run' },
+      { id: 'deliver-goods', label: 'Deliver the goods — Bazaar', labelUr: 'سامان پہنچائیں — بازار', location: 'bazaar', target: new Vector3(-110, 0, 0), radius: 5, stageCoins: 100 },
+      { id: 'report-back', label: 'Report back — Downtown', labelUr: 'واپس رپورٹ کریں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 30), radius: 4, stageCoins: 75 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -576,18 +730,21 @@ export const MISSIONS = [
     nameUr: 'اسٹریٹ ریس',
     reward: 800,
     timer: 'short',
-    timerSeconds: 300, // 5 min
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
     location: 'downtown',
     unlockAfter: 'mission-3',
-    description: 'Race to the checkpoints around the city, in order, in your car. Hit every checkpoint before the timer runs out.',
-    descriptionUr: 'گاڑی میں شہر کے چیک پوائنٹس تک ترتیب سے دوڑیں۔ وقت ختم ہونے سے پہلے ہر چیک پوائنٹ پار کریں۔',
+    unlocks: { vehicles: ['sports'] },
+    description: 'Race to the checkpoints around the whole city, in order, in your car: Downtown, Beach, Bazaar, Mall, Village, then back to Downtown to finish. Hit every checkpoint before the timer runs out.',
+    descriptionUr: 'گاڑی میں پورے شہر کے چیک پوائنٹس تک ترتیب سے دوڑیں: ڈاؤن ٹاؤن، ساحل، بازار، مال، گاؤں، پھر اختتام کے لیے واپس ڈاؤن ٹاؤن۔ وقت ختم ہونے سے پہلے ہر چیک پوائنٹ پار کریں۔',
     objective: 'Race through all checkpoints in order — in your car.',
     objectiveUr: 'تمام چیک پوائنٹس ترتیب سے پار کریں — گاڑی میں۔',
     phases: [
-      { id: 'cp1', label: 'Checkpoint 1 — Downtown', location: 'downtown', markerKey: 'm4-cp1', target: new Vector3(0, 0, -55), radius: 5, requiresCar: true },
-      { id: 'cp2', label: 'Checkpoint 2 — North End', location: 'downtown', markerKey: 'm4-cp2', target: new Vector3(0, 0, 55), radius: 5, requiresCar: true },
-      { id: 'cp3', label: 'Checkpoint 3 — Bazaar Road', location: 'bazaar', target: new Vector3(45, 0, -20), radius: 5, requiresCar: true },
-      { id: 'cp4', label: 'Checkpoint 4 — Finish, Downtown', location: 'downtown', markerKey: 'm4-cp4', target: new Vector3(0, 0, 0), radius: 5, requiresCar: true },
+      { id: 'cp1', label: 'Checkpoint 1 — Downtown', labelUr: 'چیک پوائنٹ 1 — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm4-cp1', target: new Vector3(0, 0, -55), radius: 5, requiresCar: true, stageCoins: 75 },
+      { id: 'cp2', label: 'Checkpoint 2 — Beach', labelUr: 'چیک پوائنٹ 2 — ساحل', location: 'beach', target: new Vector3(0, 0, 130), radius: 5, requiresCar: true, stageCoins: 100 },
+      { id: 'cp3', label: 'Checkpoint 3 — Bazaar', labelUr: 'چیک پوائنٹ 3 — بازار', location: 'bazaar', target: new Vector3(-110, 0, 0), radius: 5, requiresCar: true, stageCoins: 100 },
+      { id: 'cp4', label: 'Checkpoint 4 — Mall', labelUr: 'چیک پوائنٹ 4 — مال', location: 'mall', target: new Vector3(120, 0, 0), radius: 5, requiresCar: true, stageCoins: 100 },
+      { id: 'cp5', label: 'Checkpoint 5 — Village', labelUr: 'چیک پوائنٹ 5 — گاؤں', location: 'village', target: new Vector3(0, 0, -130), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'cp6', label: 'Finish — Downtown', labelUr: 'اختتام — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm4-cp6', target: new Vector3(0, 0, 0), radius: 5, requiresCar: true, stageCoins: 150 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -600,18 +757,106 @@ export const MISSIONS = [
     nameUr: 'بڑا کام',
     reward: 5000,
     timer: 'big',
-    timerSeconds: 1500, // 25 min
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
     location: 'village',
     unlockAfter: 'mission-4',
-    description: 'The heist-style final job. Plan with your friend, prep the gear, do the job — then escape the police and reach the safehouse in the Village. Sara is your partner now. Finish this and the house + garage are yours.',
-    descriptionUr: 'آخری بڑا کام۔ دوست کے ساتھ منصوبہ بنائیں، سامان تیار کریں، کام کریں — پھر پولیس سے بچ کر گاؤں کے محفوظ گھر پہنچیں۔ سارہ اب آپ کی ساتھی ہے۔ یہ مکمل کریں اور گھر + گیراج آپ کے ہیں۔',
-    objective: 'Plan → prep → job → escape the police to the Village safehouse.',
-    objectiveUr: 'منصوبہ → تیاری → کام → پولیس سے بچ کر گاؤں کے محفوظ گھر پہنچیں۔',
+    unlocks: { locations: ['village'], outfits: ['outfit-blue-jacket'] },
+    description: 'The heist-style final job. Plan with your friend, prep the gear at the Mall, recruit help in the Village, do the job — then escape the police through the Bazaar and reach the safehouse. Sara is your partner now. Finish this and the house + garage are yours.',
+    descriptionUr: 'آخری بڑا کام۔ دوست کے ساتھ منصوبہ بنائیں، مال سے سامان تیار کریں، گاؤں سے مدد لیں، کام کریں — پھر پولیس سے بچ کر بازار سے ہوتے ہوئے محفوظ گھر پہنچیں۔ سارہ اب آپ کی ساتھی ہے۔ یہ مکمل کریں اور گھر + گیراج آپ کے ہیں۔',
+    objective: 'Plan → prep → recruit → job → escape the police to the safehouse.',
+    objectiveUr: 'منصوبہ → تیاری → مدد → کام → پولیس سے بچ کر محفوظ گھر پہنچیں۔',
     phases: [
-      { id: 'plan', label: 'Plan: meet your friend — Downtown', location: 'downtown', markerKey: 'm5-plan', target: new Vector3(-3, 0, -30), radius: 4 },
-      { id: 'prep', label: 'Prep: collect the gear — Mall', location: 'mall', target: new Vector3(-45, 0, 10), radius: 5 },
-      { id: 'job', label: 'Job: the bank — Downtown', location: 'downtown', markerKey: 'm5-job', target: new Vector3(4, 0, 40), radius: 5 },
-      { id: 'escape', label: 'Escape: reach the safehouse — Village', location: 'village', target: new Vector3(-60, 0, 45), radius: 6, requiresCar: true },
+      { id: 'plan', label: 'Plan: meet your friend — Downtown', labelUr: 'منصوبہ: دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm5-plan', target: new Vector3(-3, 0, -30), radius: 4, stageCoins: 100, anim: 'talk' },
+      { id: 'prep', label: 'Prep: collect the gear — Mall', labelUr: 'تیاری: سامان لیں — مال', location: 'mall', target: new Vector3(120, 0, 10), radius: 5, stageCoins: 150 },
+      { id: 'recruit', label: 'Recruit help — Village', labelUr: 'مدد لیں — گاؤں', location: 'village', target: new Vector3(0, 0, -130), radius: 5, stageCoins: 150, anim: 'talk' },
+      { id: 'job', label: 'Job: the bank — Downtown', labelUr: 'کام: بینک — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm5-job', target: new Vector3(4, 0, 40), radius: 5, stageCoins: 200 },
+      { id: 'escape-1', label: 'Escape: lose the police — Bazaar', labelUr: 'فرار: پولیس سے بچیں — بازار', location: 'bazaar', target: new Vector3(-110, 0, 0), radius: 5, requiresCar: true, stageCoins: 200, anim: 'run' },
+      { id: 'escape-2', label: 'Escape: through the Village', labelUr: 'فرار: گاؤں سے ہوتے ہوئے', location: 'village', target: new Vector3(0, 0, -110), radius: 5, requiresCar: true, stageCoins: 200, anim: 'run' },
+      { id: 'safehouse', label: 'Escape: reach the safehouse', labelUr: 'فرار: محفوظ گھر پہنچیں', location: 'village', markerKey: 'm5-safehouse', target: new Vector3(-9, 0, 72), radius: 6, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-6',
+    name: 'Cargo Run',
+    nameUr: 'کارگو رن',
+    reward: 1500,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
+    location: 'port',
+    unlockAfter: 'mission-5',
+    unlocks: { locations: ['airport', 'port'], vehicles: ['truck'] },
+    description: 'Haul cargo across the big map: pick up a load at the Port, deliver it to the Airport, pick up a second load there and deliver it to the University, then return Downtown. Any car can haul it — finish the run and the Cargo Truck is yours, free.',
+    descriptionUr: 'بڑے نقشے پر کارگو لے جائیں: بندرگاہ سے سامان اٹھا کر ایئرپورٹ پہنچائیں، وہاں سے دوسرا سامان اٹھا کر یونیورسٹی پہنچائیں، پھر ڈاؤن ٹاؤن واپس آئیں۔ کوئی بھی گاڑی چلے گی — کام مکمل کریں اور کارگو ٹرک مفت آپ کا۔',
+    objective: 'Port → Airport → University, then return Downtown.',
+    objectiveUr: 'بندرگاہ ← ایئرپورٹ ← یونیورسٹی، پھر ڈاؤن ٹاؤن واپس۔',
+    phases: [
+      { id: 'pickup-port', label: 'Pick up the cargo — Port', labelUr: 'کارگو اٹھائیں — بندرگاہ', location: 'port', markerKey: 'm6-pickup-port', target: new Vector3(350, 0, 0), radius: 6, requiresCar: true, stageCoins: 150, anim: 'talk' },
+      { id: 'deliver-airport', label: 'Deliver the cargo — Airport', labelUr: 'کارگو پہنچائیں — ایئرپورٹ', location: 'airport', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'pickup-airport', label: 'Pick up the second load — Airport', labelUr: 'دوسرا سامان اٹھائیں — ایئرپورٹ', location: 'airport', target: new Vector3(155, 0, -195), radius: 6, requiresCar: true, stageCoins: 150, anim: 'talk' },
+      { id: 'deliver-university', label: 'Deliver the load — University', labelUr: 'سامان پہنچائیں — یونیورسٹی', location: 'university', target: new Vector3(-270, 0, -270), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'return-downtown', label: 'Return to Downtown', labelUr: 'ڈاؤن ٹاؤن واپس آئیں', location: 'downtown', target: new Vector3(0, 0, 0), radius: 5, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-7',
+    name: 'Night Shift',
+    nameUr: 'رات کی شفٹ',
+    reward: 2000,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
+    location: 'stadium',
+    unlockAfter: 'mission-6',
+    unlocks: { locations: ['university', 'stadium', 'industrial'], outfits: ['outfit-sportswear'] },
+    description: 'Night deliveries across the city: pick up in Downtown after dark, deliver to the Stadium, the Industrial Area and the University, pick up one more load in the Industrial Area and bring it home to Downtown. The city lights are on — drive safe.',
+    descriptionUr: 'رات کو شہر بھر میں ڈیلیوری: اندھیرے کے بعد ڈاؤن ٹاؤن سے سامان اٹھائیں، اسٹیڈیم، صنعتی علاقے اور یونیورسٹی پہنچائیں، صنعتی علاقے سے ایک اور سامان اٹھا کر ڈاؤن ٹاؤن لائیں۔ شہر کی روشنیاں جل رہی ہیں — احتیاط سے گاڑی چلائیں۔',
+    objective: 'Night deliveries: Stadium → Industrial → University, then home.',
+    objectiveUr: 'رات کی ڈیلیوری: اسٹیڈیم ← صنعتی علاقہ ← یونیورسٹی، پھر گھر۔',
+    phases: [
+      { id: 'pickup-night', label: 'Pick up the night load — Downtown', labelUr: 'رات کا سامان اٹھائیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, -20), radius: 4, stageCoins: 100, anim: 'talk' },
+      { id: 'deliver-stadium', label: 'Deliver — Stadium (night)', labelUr: 'پہنچائیں — اسٹیڈیم (رات)', location: 'stadium', target: new Vector3(270, 0, 270), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-industrial', label: 'Deliver — Industrial Area (night)', labelUr: 'پہنچائیں — صنعتی علاقہ (رات)', location: 'industrial', target: new Vector3(-290, 0, 270), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-university', label: 'Deliver — University (night)', labelUr: 'پہنچائیں — یونیورسٹی (رات)', location: 'university', target: new Vector3(-270, 0, -270), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'pickup-industrial', label: 'Pick up the last load — Industrial', labelUr: 'آخری سامان اٹھائیں — صنعتی علاقہ', location: 'industrial', target: new Vector3(-300, 0, 290), radius: 6, requiresCar: true, stageCoins: 200, anim: 'talk' },
+      { id: 'dropoff-downtown', label: 'Bring it home — Downtown', labelUr: 'گھر لائیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 40), radius: 5, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-8',
+    name: 'Grand Tour',
+    nameUr: 'گرینڈ ٹور',
+    reward: 8000,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
+    location: 'downtown',
+    unlockAfter: 'mission-7',
+    unlocks: { outfits: ['outfit-traditional', 'outfit-legend'] },
+    description: 'The finale: one drive through ALL 10 districts of Grand City, in order — Downtown, Bazaar, Beach, Mall, Village, Airport, Port, University, Stadium, Industrial. Hit every checkpoint before the timer runs out and you are a Grand City Legend.',
+    descriptionUr: 'آخری مشن: گرینڈ سٹی کے تمام 10 علاقوں سے ایک سفر، ترتیب سے — ڈاؤن ٹاؤن، بازار، ساحل، مال، گاؤں، ایئرپورٹ، بندرگاہ، یونیورسٹی، اسٹیڈیم، صنعتی علاقہ۔ وقت ختم ہونے سے پہلے ہر چیک پوائنٹ پار کریں اور آپ گرینڈ سٹی لیجنڈ بن جائیں۔',
+    objective: 'Drive through ALL 10 districts in order — the Grand Tour.',
+    objectiveUr: 'تمام 10 علاقوں سے ترتیب سے گزریں — گرینڈ ٹور۔',
+    phases: [
+      { id: 'tour-downtown', label: 'Checkpoint 1 — Downtown', labelUr: 'چیک پوائنٹ 1 — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 0), radius: 5, requiresCar: true, stageCoins: 100 },
+      { id: 'tour-bazaar', label: 'Checkpoint 2 — Bazaar', labelUr: 'چیک پوائنٹ 2 — بازار', location: 'bazaar', target: new Vector3(-125, 0, 0), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'tour-beach', label: 'Checkpoint 3 — Beach', labelUr: 'چیک پوائنٹ 3 — ساحل', location: 'beach', target: new Vector3(0, 0, 145), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'tour-mall', label: 'Checkpoint 4 — Mall', labelUr: 'چیک پوائنٹ 4 — مال', location: 'mall', target: new Vector3(130, 0, 0), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'tour-village', label: 'Checkpoint 5 — Village', labelUr: 'چیک پوائنٹ 5 — گاؤں', location: 'village', target: new Vector3(0, 0, -145), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'tour-airport', label: 'Checkpoint 6 — Airport', labelUr: 'چیک پوائنٹ 6 — ایئرپورٹ', location: 'airport', target: new Vector3(145, 0, -195), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'tour-port', label: 'Checkpoint 7 — Port', labelUr: 'چیک پوائنٹ 7 — بندرگاہ', location: 'port', target: new Vector3(360, 0, 0), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'tour-university', label: 'Checkpoint 8 — University', labelUr: 'چیک پوائنٹ 8 — یونیورسٹی', location: 'university', target: new Vector3(-280, 0, -280), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'tour-stadium', label: 'Checkpoint 9 — Stadium', labelUr: 'چیک پوائنٹ 9 — اسٹیڈیم', location: 'stadium', target: new Vector3(280, 0, 280), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'tour-industrial', label: 'Checkpoint 10 — Industrial Area (FINISH)', labelUr: 'چیک پوائنٹ 10 — صنعتی علاقہ (اختتام)', location: 'industrial', target: new Vector3(-300, 0, 280), radius: 6, requiresCar: true, stageCoins: 200 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -646,6 +891,317 @@ export function getStarBonus(missionId, stars) {
 }
 
 // ---------------------------------------------------------------------------
+// ROUND 8 — VEHICLE UNLOCKS (garage UI helpers for the coordinator).
+// Prices mirror vehicles.js VEHICLE_STATS — keep the two in sync.
+// A vehicle is FREE (price 0) when it is unlocked via a mission
+// (state.unlockedVehicles) or already owned (state.ownedVehicles), or
+// when its base price is 0 (sedan / bike). vehicles.js buyCar is
+// another worker's file — this module never touches it; the coordinator
+// calls getVehiclePrice() before offering a vehicle in the garage UI.
+// ---------------------------------------------------------------------------
+export const VEHICLE_PRICES = {
+  sedan: 0, taxi: 400, sports: 600, coupe: 800, truck: 1200, bike: 0,
+  // Worker F, Round 8: rickshaw is FREE (parked at (-100, 10)).
+  rickshaw: 0,
+};
+
+export function isVehicleUnlocked(state, id) {
+  if (!id || !(id in VEHICLE_PRICES)) return false;
+  if (VEHICLE_PRICES[id] === 0) return true; // sedan / bike are free
+  const unlocked = Array.isArray(state && state.unlockedVehicles) ? state.unlockedVehicles : [];
+  const owned = Array.isArray(state && state.ownedVehicles) ? state.ownedVehicles : [];
+  return unlocked.includes(id) || owned.includes(id);
+}
+
+export function getVehiclePrice(state, id) {
+  if (!id || !(id in VEHICLE_PRICES)) return null;
+  return isVehicleUnlocked(state, id) ? 0 : VEHICLE_PRICES[id];
+}
+
+// ROUND 8 — Ayesha's haggler discount: 20% off every purchase while
+// state.character === 'ayesha'. Used by buyItem() + buyStreetItem().
+export function getDiscountedPrice(price, state) {
+  if (state && state.character === 'ayesha') return Math.round(price * 0.8);
+  return price;
+}
+
+// ---------------------------------------------------------------------------
+// ROUND 8 — SIDE TASKS (repeatable, small coins; startable from the
+// phone / menu — the coordinator wires the UI and awards coins from
+// the 'task-complete' event, exactly like missions). A task is a
+// mission-like object with phases built at start (pickup / drop-off
+// points are picked at random unless options name them). Stage coins
+// on intermediate phases are paid at once via 'stage-complete' (the
+// same event missions use); the final reward is paid on completion
+// only — see taskComplete, same no-double-pay rule as missions.
+//   TAXI FARE  — pick up at a random downtown point, drop at
+//                Bazaar / Beach / Mall. 100 coins, 240 s.
+//   PARCEL     — pick up at the Mall, deliver to a random district.
+//                80 coins, 300 s.
+//   BUS ROUTE  — drive the bus (vehicle id 'bus', free at its stop)
+//                Downtown → Bazaar → Mall → Stadium. 150 coins, 600 s.
+// The 'bus' vehicle itself is provided by vehicles.js (another
+// worker); this module only names the id + the stop. When the engine
+// does not report a vehicleId, the plain inCar check applies.
+// ---------------------------------------------------------------------------
+export const BUS_STOP = { x: 50, z: 8 }; // Downtown bus stop — the free bus waits here
+// (Worker F, Round 8: the bus is parked at (50, 8); (60, 8) is occupied
+// by a tree. Rickshaw is vehicle id 'rickshaw', free, at (-100, 10).)
+
+export const TAXI_PICKUPS = [
+  { x: -3, z: 30 }, { x: 8, z: -20 }, { x: -8, z: 55 }, { x: 5, z: -45 },
+];
+
+export const TAXI_DROPOFFS = [
+  { id: 'bazaar', name: 'Bazaar', nameUr: 'بازار', x: -125, z: 0 },
+  { id: 'beach', name: 'Beach', nameUr: 'ساحل', x: 0, z: 145 },
+  { id: 'mall', name: 'Shopping Mall', nameUr: 'شاپنگ مال', x: 130, z: 0 },
+];
+
+export const PARCEL_DESTINATIONS = [
+  { id: 'bazaar', name: 'Bazaar', nameUr: 'بازار', x: -125, z: 0 },
+  { id: 'beach', name: 'Beach', nameUr: 'ساحل', x: 0, z: 145 },
+  { id: 'village', name: 'Village', nameUr: 'گاؤں', x: 0, z: -145 },
+  { id: 'downtown', name: 'Downtown', nameUr: 'ڈاؤن ٹاؤن', x: 0, z: 40 },
+  { id: 'airport', name: 'Airport', nameUr: 'ایئرپورٹ', x: 145, z: -195 },
+  { id: 'port', name: 'Port', nameUr: 'بندرگاہ', x: 360, z: 0 },
+];
+
+export const SIDE_TASKS = [
+  {
+    id: 'task-taxi',
+    name: 'Taxi Fare',
+    nameUr: 'ٹیکسی کرایہ',
+    reward: 100,
+    timerSeconds: 240,
+    repeatable: true,
+    description: 'Pick up a passenger at a random downtown point and drop them at the Bazaar, Beach or Mall. Quick money, again and again.',
+    descriptionUr: 'ڈاؤن ٹاؤن سے مسافر اٹھا کر بازار، ساحل یا مال پہنچائیں۔ جلدی پیسے، بار بار۔',
+    objective: 'Pick up the passenger, then drop them off.',
+    objectiveUr: 'مسافر کو اٹھائیں، پھر انہیں اتاریں۔',
+  },
+  {
+    id: 'task-parcel',
+    name: 'Parcel Delivery',
+    nameUr: 'پارسل ڈیلیوری',
+    reward: 80,
+    timerSeconds: 300,
+    repeatable: true,
+    description: 'Pick up a parcel at the Mall and deliver it to a random district across the city.',
+    descriptionUr: 'مال سے پارسل اٹھا کر شہر کے کسی علاقے میں پہنچائیں۔',
+    objective: 'Pick up the parcel at the Mall, then deliver it.',
+    objectiveUr: 'مال سے پارسل اٹھائیں، پھر اسے پہنچائیں۔',
+  },
+  {
+    id: 'task-bus',
+    name: 'Bus Route',
+    nameUr: 'بس روٹ',
+    reward: 150,
+    timerSeconds: 600,
+    repeatable: true,
+    description: 'Drive the city bus on its route: board at the Downtown bus stop, then Bazaar, Mall, and Stadium. The bus is free at its stop — the stops only count while you drive the bus.',
+    descriptionUr: 'شہر کی بس چلائیں: ڈاؤن ٹاؤن بس اسٹاپ سے سوار ہوں، پھر بازار، مال اور اسٹیڈیم۔ بس اسٹاپ پر مفت ہے — اسٹاپ تبھی گنے جائیں گے جب آپ بس چلا رہے ہوں۔',
+    objective: 'Drive the bus: Downtown → Bazaar → Mall → Stadium.',
+    objectiveUr: 'بس چلائیں: ڈاؤن ٹاؤن ← بازار ← مال ← اسٹیڈیم۔',
+  },
+];
+
+export function getSideTask(id) {
+  return SIDE_TASKS.find((task) => task.id === id) || null;
+}
+
+function pickFrom(list, index) {
+  if (typeof index === 'number' && list.length) {
+    return list[((index % list.length) + list.length) % list.length];
+  }
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+function buildTaskPhases(task, options) {
+  const opts = options || {};
+  if (task.id === 'task-taxi') {
+    const pickup = pickFrom(TAXI_PICKUPS, opts.pickupIndex);
+    const drop = pickFrom(TAXI_DROPOFFS, opts.dropoffIndex);
+    return [
+      { id: 'pickup', label: 'Pick up the passenger — Downtown', labelUr: 'مسافر کو اٹھائیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(pickup.x, 0, pickup.z), radius: 4, stageCoins: 25, anim: 'talk' },
+      { id: 'dropoff', label: 'Drop off — ' + drop.name, labelUr: 'اتاریں — ' + drop.nameUr, location: drop.id, target: new Vector3(drop.x, 0, drop.z), radius: 5, requiresCar: true, stageCoins: 0 },
+    ];
+  }
+  if (task.id === 'task-parcel') {
+    const dest = pickFrom(PARCEL_DESTINATIONS, opts.destinationIndex);
+    return [
+      { id: 'pickup', label: 'Pick up the parcel — Mall', labelUr: 'پارسل اٹھائیں — مال', location: 'mall', target: new Vector3(130, 0, 8), radius: 5, stageCoins: 20 },
+      { id: 'deliver', label: 'Deliver the parcel — ' + dest.name, labelUr: 'پارسل پہنچائیں — ' + dest.nameUr, location: dest.id, target: new Vector3(dest.x, 0, dest.z), radius: 5, requiresCar: true, stageCoins: 0 },
+    ];
+  }
+  if (task.id === 'task-bus') {
+    return [
+      { id: 'board', label: 'Board the bus — Downtown bus stop', labelUr: 'بس میں سوار ہوں — ڈاؤن ٹاؤن بس اسٹاپ', location: 'downtown', target: new Vector3(BUS_STOP.x, 0, BUS_STOP.z), radius: 4, stageCoins: 0 },
+      { id: 'stop-bazaar', label: 'Bus stop 1 — Bazaar', labelUr: 'بس اسٹاپ 1 — بازار', location: 'bazaar', target: new Vector3(-125, 0, 0), radius: 6, requiresCar: true, requiresVehicle: 'bus', stageCoins: 25 },
+      { id: 'stop-mall', label: 'Bus stop 2 — Mall', labelUr: 'بس اسٹاپ 2 — مال', location: 'mall', target: new Vector3(130, 0, 0), radius: 6, requiresCar: true, requiresVehicle: 'bus', stageCoins: 25 },
+      { id: 'stop-stadium', label: 'Bus stop 3 — Stadium', labelUr: 'بس اسٹاپ 3 — اسٹیڈیم', location: 'stadium', target: new Vector3(280, 0, 280), radius: 6, requiresCar: true, requiresVehicle: 'bus', stageCoins: 25 },
+    ];
+  }
+  return [];
+}
+
+function taskComplete(task, runtime, gameState) {
+  runtime.status = 'complete';
+  // Stage coins were already paid on advance (same rule as missions).
+  const total = task.reward;
+  clearMarker(runtime.world);
+  const result = {
+    status: 'complete',
+    taskId: task.id,
+    reward: task.reward,
+    totalCoins: total,
+    timeTaken: runtime.timeTaken,
+    message: t('taskComplete'),
+    messageUr: STRINGS.ur.taskComplete,
+  };
+  if (gameState && typeof gameState.onEvent === 'function') {
+    gameState.onEvent({ type: 'task-complete', ...result });
+  }
+  return result;
+}
+
+function taskFail(task, runtime, reason, gameState) {
+  runtime.status = 'failed';
+  runtime.failReason = reason || 'failed';
+  clearMarker(runtime.world);
+  const isTimeUp = runtime.failReason === 'time-up';
+  const result = {
+    status: 'failed',
+    taskId: task.id,
+    reason: runtime.failReason,
+    timeTaken: runtime.timeTaken,
+    message: isTimeUp ? t('timeUpFail') : t('taskFailed'),
+    messageUr: isTimeUp ? STRINGS.ur.timeUpFail : STRINGS.ur.taskFailed,
+  };
+  const emit = (gameState && typeof gameState.onEvent === 'function')
+    ? gameState.onEvent
+    : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
+  if (emit) emit({ type: 'task-failed', ...result });
+  return result;
+}
+
+function taskUpdate(task, dt, gameState, runtime) {
+  if (!runtime || runtime.status !== 'active') return { status: runtime ? runtime.status : 'idle' };
+  runtime.timeTaken += dt;
+  runtime.timeLeft -= dt;
+  if (runtime.timeLeft <= 0) return taskFail(task, runtime, 'time-up', gameState);
+  const phase = task.phases[runtime.phaseIndex];
+  const playerPos = getPlayerPos(gameState);
+  const inCar = !!(gameState && gameState.inCar);
+  const vehicleId = (gameState && typeof gameState.vehicleId === 'string')
+    ? gameState.vehicleId : null;
+  runtime.hint = null;
+  if (playerPos && runtime.target && posDistance(playerPos, runtime.target) <= (phase.radius || 4)) {
+    if (phase.requiresVehicle && vehicleId && vehicleId !== phase.requiresVehicle) {
+      runtime.hint = phase.requiresVehicle === 'bus' ? t('needBus') : t('needVehicle');
+    } else if (!inCar && phase.requiresCar) {
+      runtime.hint = t('getInCar');
+    } else if (missionAdvance(task, runtime, gameState)) {
+      return taskComplete(task, runtime, gameState);
+    }
+  }
+  return {
+    status: 'active',
+    taskId: task.id,
+    phaseIndex: runtime.phaseIndex,
+    phaseLabel: phase.label,
+    timeLeft: runtime.timeLeft,
+    timeTaken: runtime.timeTaken,
+    target: runtime.target,
+    hint: runtime.hint,
+  };
+}
+
+// Lightweight task runner mirroring MissionSystem (start / update /
+// complete / fail). Repeatable by design: tasks never lock and their
+// completions are not written to the save — the coordinator awards
+// coins from the 'task-complete' event.
+export class SideTaskSystem {
+  constructor(save, world) {
+    this.saveData = normalizeSave(save || loadGame() || {});
+    this.world = world || null;
+    this.active = null; // runtime of the task in progress (or null)
+    this.activeRun = null; // task object + built phases
+  }
+
+  setWorld(world) { this.world = world || null; return this; }
+
+  getAvailableTasks() {
+    return SIDE_TASKS.map((task) => ({
+      id: task.id,
+      name: task.name,
+      nameUr: task.nameUr,
+      reward: task.reward,
+      timerSeconds: task.timerSeconds,
+      repeatable: true,
+    }));
+  }
+
+  start(id, gameState, options) {
+    const task = getSideTask(id);
+    if (!task) return { ok: false, reason: 'not-found', taskId: id };
+    if (this.active && this.active.status === 'active') {
+      return { ok: false, reason: 'task-in-progress', taskId: id };
+    }
+    const run = Object.assign({}, task, { phases: buildTaskPhases(task, options || {}) });
+    const runtime = {
+      taskId: id,
+      world: this.world,
+      status: 'idle',
+      phaseIndex: 0,
+      timeLeft: task.timerSeconds,
+      timeTaken: 0,
+      collected: 0,
+      spottedCount: 0,
+      target: null,
+      targetLabel: '',
+      hint: null,
+      character: (gameState && gameState.character) ||
+        ((options && options.character) || this.saveData.character || 'arslan'),
+      onEvent: (gameState && typeof gameState.onEvent === 'function') ? gameState.onEvent : null,
+    };
+    missionStart(run, runtime);
+    this.active = runtime;
+    this.activeRun = run;
+    if (gameState && typeof gameState.onObjective === 'function') {
+      gameState.onObjective(task.objective);
+    }
+    return { ok: true, status: 'active', taskId: id, runtime };
+  }
+
+  update(dt, gameState) {
+    if (!this.active || this.active.status !== 'active') return { status: 'idle' };
+    const result = taskUpdate(this.activeRun, dt, gameState || {}, this.active);
+    if (result.status === 'complete' || result.status === 'failed') {
+      this.active = null;
+      this.activeRun = null;
+    }
+    return result;
+  }
+
+  complete() {
+    if (!this.active || this.active.status !== 'active') return { status: 'idle' };
+    const result = taskComplete(this.activeRun, this.active, {});
+    this.active = null;
+    this.activeRun = null;
+    return result;
+  }
+
+  fail(reason) {
+    if (!this.active || this.active.status !== 'active') return { status: 'idle' };
+    const result = taskFail(this.activeRun, this.active, reason || 'failed');
+    this.active = null;
+    this.activeRun = null;
+    return result;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // SHOP + buyItem (plan §18)
 // ---------------------------------------------------------------------------
 export const SHOP_ITEMS = [
@@ -665,26 +1221,41 @@ export const SHOP_ITEMS = [
   { id: 'outfit-blue-jacket', name: 'Blue Jacket', nameUr: 'نیلی جیکٹ', price: 250, kind: 'outfit', outfitColor: 0x2f6fd0, description: 'A smart blue jacket outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیلی جیکٹ والا لباس۔' },
   { id: 'outfit-sportswear', name: 'Sportswear', nameUr: 'کھیلوں کا لباس', price: 350, kind: 'outfit', outfitColor: 0x21e04c, description: 'Sportswear outfit for Arslan / Sara — ready to run.', descriptionUr: 'ارسلان / سارہ کے لیے کھیلوں کا لباس — دوڑنے کے لیے تیار۔' },
   { id: 'outfit-traditional', name: 'Traditional Outfit', nameUr: 'روایتی لباس', price: 400, kind: 'outfit', outfitColor: 0xefe3c8, description: 'A traditional outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے روایتی لباس۔' },
+  // ROUND 8 — mission-earned outfits: FREE (price 0) but LOCKED until
+  // their mission is done (buyItem enforces unlockAfter). The Legend
+  // gold outfit is also granted directly when Mission 8 completes.
+  { id: 'outfit-legend', name: 'Grand City Legend', nameUr: 'گرینڈ سٹی لیجنڈ', price: 0, kind: 'outfit', outfitColor: 0xffd700, unlockAfter: 'mission-8', description: 'Gold Legend outfit — earned by finishing the Grand Tour. Free after Mission 8.', descriptionUr: 'سنہری لیجنڈ لباس — گرینڈ ٹور مکمل کرنے پر ملتا ہے۔ مشن 8 کے بعد مفت۔' },
+  { id: 'outfit-pilot', name: 'Pilot Jacket', nameUr: 'پائلٹ جیکٹ', price: 0, kind: 'outfit', outfitColor: 0x8a5a2b, unlockAfter: 'mission-6', description: 'Pilot Jacket — earned on the Cargo Run. Free after Mission 6.', descriptionUr: 'پائلٹ جیکٹ — کارگو رن پر ملتی ہے۔ مشن 6 کے بعد مفت۔' },
 ];
 
 export function buyItem(itemId, state) {
   const item = SHOP_ITEMS.find((s) => s.id === itemId);
   if (!item) return { ok: false, reason: 'not-found', itemId };
+  // ROUND 8 — mission-locked shop items (Legend / Pilot outfits): the
+  // mission must be done first, otherwise the item cannot be bought.
+  if (item.unlockAfter) {
+    const done = Array.isArray(state && state.missionsDone) ? state.missionsDone : [];
+    if (!done.includes(item.unlockAfter)) {
+      return { ok: false, reason: 'locked', item, coins: state ? state.coins || 0 : 0, ownedItems: Array.isArray(state && state.ownedItems) ? state.ownedItems.slice() : [] };
+    }
+  }
   const owned = Array.isArray(state && state.ownedItems) ? state.ownedItems : [];
   if (owned.includes(itemId)) {
     return { ok: false, reason: 'already-owned', item, coins: state ? state.coins || 0 : 0, ownedItems: owned.slice() };
   }
+  // ROUND 8 — Ayesha's haggler discount: 20% off (see getDiscountedPrice).
+  const price = getDiscountedPrice(item.price, state);
   const coins = (state && typeof state.coins === 'number') ? state.coins : 0;
-  if (coins < item.price) {
-    return { ok: false, reason: 'not-enough-coins', item, coins, ownedItems: owned.slice() };
+  if (coins < price) {
+    return { ok: false, reason: 'not-enough-coins', item, priceCharged: price, coins, ownedItems: owned.slice() };
   }
-  const nextCoins = coins - item.price;
+  const nextCoins = coins - price;
   const nextOwned = owned.concat(itemId);
   if (state) {
     state.coins = nextCoins;
     state.ownedItems = nextOwned;
   }
-  return { ok: true, reason: 'bought', item, coins: nextCoins, ownedItems: nextOwned };
+  return { ok: true, reason: 'bought', item, priceCharged: price, coins: nextCoins, ownedItems: nextOwned };
 }
 
 // ---------------------------------------------------------------------------
@@ -730,10 +1301,12 @@ export function buyStreetItem(itemId, state) {
   if (!item) {
     return { ok: false, reason: 'not-found', itemId, coins: coins0, health: health0, phoneCredit: credit0 };
   }
-  if (coins0 < item.price) {
-    return { ok: false, reason: 'not-enough-coins', item, coins: coins0, health: health0, phoneCredit: credit0 };
+  // ROUND 8 — Ayesha's haggler discount: 20% off (see getDiscountedPrice).
+  const price = getDiscountedPrice(item.price, state);
+  if (coins0 < price) {
+    return { ok: false, reason: 'not-enough-coins', item, priceCharged: price, coins: coins0, health: health0, phoneCredit: credit0 };
   }
-  const nextCoins = coins0 - item.price;
+  const nextCoins = coins0 - price;
   const healthRestored = item.health ? Math.min(item.health, 100 - health0) : 0;
   const nextHealth = item.health ? Math.min(100, health0 + item.health) : health0;
   const nextCredit = item.credit ? credit0 + item.credit : credit0;
@@ -749,7 +1322,7 @@ export function buyStreetItem(itemId, state) {
     ? `خرید لیا: ${item.nameUr}! صحت +${healthRestored}`
     : `خرید لیا: ${item.nameUr}! فون کریڈٹ +${item.credit}`;
   return {
-    ok: true, reason: 'bought', item, coins: nextCoins,
+    ok: true, reason: 'bought', item, priceCharged: price, coins: nextCoins,
     health: nextHealth, healthRestored, phoneCredit: nextCredit, toast, toastUr,
   };
 }
@@ -764,12 +1337,15 @@ let memorySave = null;
 export function defaultSave(character) {
   return {
     version: 1,
-    character: character === 'sara' ? 'sara' : 'arslan',
+    // ROUND 8: four playable characters (characters.js, another worker).
+    character: ['arslan', 'sara', 'ayesha', 'danish'].includes(character) ? character : 'arslan',
     coins: 0,
     missionsDone: [],
     stars: {},
     unlockedLocations: ['downtown'],
     ownedItems: [],
+    unlockedVehicles: [], // ROUND 8: mission-unlocked vehicles (taxi, sports, truck)
+    unlockedOutfits: [], // ROUND 8: mission-unlocked outfits
     playerPosition: { x: 0, y: 0, z: -8 },
     language: currentLanguage,
     settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
@@ -782,16 +1358,43 @@ export function defaultSave(character) {
 function normalizeSave(raw) {
   const base = defaultSave(raw && raw.character);
   if (!raw || typeof raw !== 'object') return base;
+  // ROUND 8 — derive unlocks from missions already done, so an OLD save
+  // (pre-Round 8, no unlockedVehicles/unlockedOutfits fields) that
+  // finished M1 still gets its taxi free, M4 its sports car, etc.
+  // Recorded fields win when present; derivation only fills gaps.
+  const doneIds = Array.isArray(raw.missionsDone) ? raw.missionsDone : [];
+  const derivedVehicles = [];
+  const derivedOutfits = [];
+  const derivedItems = [];
+  for (const id of doneIds) {
+    const mm = getMission(id);
+    if (!mm || !mm.unlocks) continue;
+    if (Array.isArray(mm.unlocks.vehicles)) derivedVehicles.push(...mm.unlocks.vehicles);
+    if (Array.isArray(mm.unlocks.outfits)) derivedOutfits.push(...mm.unlocks.outfits);
+    if (Array.isArray(mm.unlocks.items)) derivedItems.push(...mm.unlocks.items);
+  }
+  const merge = (recorded, derived) => [...new Set([...(recorded || []), ...derived])];
   return {
     version: 1,
-    character: raw.character === 'sara' ? 'sara' : 'arslan',
+    character: ['arslan', 'sara', 'ayesha', 'danish'].includes(raw.character) ? raw.character : 'arslan',
     coins: typeof raw.coins === 'number' ? Math.max(0, Math.floor(raw.coins)) : 0,
     missionsDone: Array.isArray(raw.missionsDone)
       ? raw.missionsDone.filter((id) => !!getMission(id)) : [],
     stars: (raw.stars && typeof raw.stars === 'object') ? raw.stars : {},
     unlockedLocations: getUnlockedLocations(
       Array.isArray(raw.missionsDone) ? raw.missionsDone : []),
-    ownedItems: Array.isArray(raw.ownedItems) ? raw.ownedItems.slice() : [],
+    ownedItems: merge(
+      Array.isArray(raw.ownedItems) ? raw.ownedItems.filter((v) => typeof v === 'string') : [],
+      [...derivedItems, ...derivedOutfits]),
+    // ROUND 8: new fields default to [] — old saves without them load fine.
+    unlockedVehicles: merge(
+      Array.isArray(raw.unlockedVehicles)
+        ? raw.unlockedVehicles.filter((v) => typeof v === 'string') : [],
+      derivedVehicles),
+    unlockedOutfits: merge(
+      Array.isArray(raw.unlockedOutfits)
+        ? raw.unlockedOutfits.filter((v) => typeof v === 'string') : [],
+      derivedOutfits),
     playerPosition: (raw.playerPosition && typeof raw.playerPosition === 'object')
       ? {
           x: Number(raw.playerPosition.x) || 0,
@@ -909,9 +1512,31 @@ export function updateHUD(state) {
   if (missionText) {
     let text = state.missionText || state.objective || '';
     if (typeof state.timeLeft === 'number' && state.timeLeft > 0) {
-      text += '  •  ' + formatTime(state.timeLeft);
+      text += '  •  ⏱ ' + formatTime(state.timeLeft);
     }
-    if (text) missionText.textContent = text;
+    if (text) {
+      missionText.textContent = text;
+      // ROUND 8 (Expansion 4 — owner: 10–15 min missions): the timer
+      // must read at a glance on a phone, so it is bold + larger while
+      // a mission is running.
+      missionText.style.fontWeight = '700';
+      missionText.style.fontSize = '17px';
+    }
+  }
+  // Dedicated big timer element (the coordinator adds #missionTimer to
+  // the HUD): when present it shows ONLY the countdown, large + bold.
+  // When absent, the timer above (in #missionText) is the display.
+  const missionTimer = $('missionTimer');
+  if (missionTimer) {
+    if (typeof state.timeLeft === 'number' && state.timeLeft > 0) {
+      missionTimer.textContent = '⏱ ' + formatTime(state.timeLeft);
+      missionTimer.style.display = '';
+      missionTimer.style.fontWeight = '800';
+      missionTimer.style.fontSize = '22px';
+    } else {
+      missionTimer.textContent = '';
+      missionTimer.style.display = 'none';
+    }
   }
 
   const speedNum = $('speedNum');
@@ -1202,14 +1827,17 @@ export function createMainMenu(container, callbacks) {
       // RESUME/CONTINUE is FIRST and GOLD and BIG, showing progress +
       // coins on the button itself; PLAY comes second. Without a save,
       // PLAY is first + gold as before and CONTINUE is disabled below.
-      const continueBtn = '<button class="gcc-btn' + (hasSave ? ' gold big' : '') + '" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/5 \u2022 ◉ $' + coins.toLocaleString('en-US') : '') + '</button>';
+      const continueBtn = '<button class="gcc-btn' + (hasSave ? ' gold big' : '') + '" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/' + MISSIONS.length + ' \u2022 ◉ $' + coins.toLocaleString('en-US') : '') + '</button>';
       el.innerHTML =
         '<div class="gcc-logo">GRAND CITY CHASE</div>' +
         '<div class="gcc-tag">' + t('tagline') + '</div>' +
         '<div class="gcc-panel" style="margin-top:22px">' +
         (hasSave ? continueBtn : '') +
         '<button class="gcc-btn' + (hasSave ? '' : ' gold') + '" data-act="play">' + t('play') + '</button>' +
-        '<button class="gcc-btn" disabled style="opacity:.45">' + t('onlineSoon') + '</button>' +
+        // ROUND 8 (coordinator): the old disabled "ONLINE — Coming soon"
+        // button is REMOVED — Worker E's injected 🌐 ONLINE button (after
+        // PLAY, opens the real lobby) replaces it. Two ONLINE entries
+        // confused players; the STRINGS entry stays as unused data.
         (hasSave ? '' : continueBtn) +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
@@ -1217,7 +1845,7 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn" data-act="coinrush">🪙 ' + (currentLanguage === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
         '<button class="gcc-btn" data-act="parking">🅿️ ' + (currentLanguage === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button>' +
         (hasSave ? '<div class="gcc-sub">' + t('yourCoins') + ': ◉ $' + coins.toLocaleString('en-US') +
-          ' &nbsp;•&nbsp; ' + missionsDone.length + '/5 ' + t('missions') + '</div>' : '') +
+          ' &nbsp;•&nbsp; ' + missionsDone.length + '/' + MISSIONS.length + ' ' + t('missions') + '</div>' : '') +
         '</div>';
     }
     container.appendChild(el);
@@ -1326,7 +1954,7 @@ export function createHowToPlay(container, onClose) {
 }
 
 // ---------------------------------------------------------------------------
-// MissionSystem — orchestrates the 5 missions, coins, unlocks + auto-save.
+// MissionSystem — orchestrates the 8 missions, coins, unlocks + auto-save.
 // ---------------------------------------------------------------------------
 export class MissionSystem {
   constructor(save, world) {
@@ -1335,6 +1963,8 @@ export class MissionSystem {
     this.missionsDone = this.saveData.missionsDone.slice();
     this.stars = Object.assign({}, this.saveData.stars);
     this.coins = this.saveData.coins;
+    this.unlockedVehicles = (this.saveData.unlockedVehicles || []).slice();
+    this.unlockedOutfits = (this.saveData.unlockedOutfits || []).slice();
     this.active = null; // runtime of the mission in progress (or null)
   }
 
@@ -1390,6 +2020,16 @@ export class MissionSystem {
       target: null,
       targetLabel: '',
       hint: null,
+      // ROUND 8 — character id for Ayesha rules (haggler discount is in
+      // buyItem/buyStreetItem via state.character; the M3 spotted limit
+      // is set in missionStart from runtime.character). The coordinator
+      // passes gameState.character; fall back to the save character.
+      character: (gameState && (gameState.character ||
+        (gameState.options && gameState.options.character))) ||
+        this.saveData.character || 'arslan',
+      // So missionStart / missionFail can emit 'mission-anim' /
+      // 'mission-failed' even when they only see the runtime.
+      onEvent: (gameState && typeof gameState.onEvent === 'function') ? gameState.onEvent : null,
     };
     mission.start(runtime);
     this.active = runtime;
@@ -1432,6 +2072,39 @@ export class MissionSystem {
     this.stars[result.missionId] = Math.max(
       this.stars[result.missionId] || 0, result.stars);
     this.coins += result.totalCoins;
+    // ROUND 8 — mission unlocks are recorded in the save HERE, once, on
+    // completion (vehicles / outfits / shop items / bonus coins from
+    // mission.unlocks). Stage coins are NOT touched here — they were
+    // already paid by the coordinator on each 'stage-complete' event.
+    const mission = getMission(result.missionId);
+    const unlocks = (mission && mission.unlocks) || {};
+    if (Array.isArray(unlocks.vehicles)) {
+      for (const v of unlocks.vehicles) {
+        if (typeof v === 'string' && !this.unlockedVehicles.includes(v)) this.unlockedVehicles.push(v);
+      }
+    }
+    if (Array.isArray(unlocks.outfits)) {
+      for (const o of unlocks.outfits) {
+        if (typeof o !== 'string') continue;
+        if (!this.unlockedOutfits.includes(o)) this.unlockedOutfits.push(o);
+        // An unlocked outfit is owned (free) — buyItem then reports it
+        // as already-owned instead of charging for it.
+        if (!this.saveData.ownedItems.includes(o)) this.saveData.ownedItems.push(o);
+      }
+    }
+    if (Array.isArray(unlocks.items)) {
+      for (const it of unlocks.items) {
+        if (typeof it === 'string' && !this.saveData.ownedItems.includes(it)) {
+          this.saveData.ownedItems.push(it);
+        }
+      }
+    }
+    if (typeof unlocks.bonusCoins === 'number' && unlocks.bonusCoins > 0) {
+      this.coins += unlocks.bonusCoins;
+      result.unlockBonusCoins = unlocks.bonusCoins;
+    }
+    result.unlockedVehicles = this.unlockedVehicles.slice();
+    result.unlockedOutfits = this.unlockedOutfits.slice();
     this.active = null;
     this.save();
   }
@@ -1446,6 +2119,8 @@ export class MissionSystem {
       stars: Object.assign({}, this.stars),
       coins: this.coins,
       unlockedLocations: this.getUnlockedLocations(),
+      unlockedVehicles: this.unlockedVehicles.slice(),
+      unlockedOutfits: this.unlockedOutfits.slice(),
       activeMission: this.active ? this.active.missionId : null,
     };
   }
@@ -1456,6 +2131,8 @@ export class MissionSystem {
       coins: this.coins,
       missionsDone: this.missionsDone.slice(),
       stars: Object.assign({}, this.stars),
+      unlockedVehicles: this.unlockedVehicles.slice(),
+      unlockedOutfits: this.unlockedOutfits.slice(),
       playerPosition: pos && typeof pos === 'object'
         ? { x: pos.x || 0, y: pos.y || 0, z: pos.z || 0 }
         : this.saveData.playerPosition,
@@ -1465,5 +2142,17 @@ export class MissionSystem {
   save(extra) {
     this.saveData = saveGame(this.toSaveState(extra));
     return this.saveData;
+  }
+
+  // ROUND 8 — stage coins + side-task rewards are paid by the coordinator
+  // from events ('stage-complete' / 'task-complete' in handleMissionEvent).
+  // This is the ONE coin ledger for those payments: add + auto-save.
+  // (Mission reward + star bonus are added by _onComplete, never here.)
+  addCoins(n) {
+    const amount = Math.floor(n) || 0;
+    if (amount <= 0) return this.coins;
+    this.coins += amount;
+    this.save();
+    return this.coins;
   }
 }

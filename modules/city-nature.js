@@ -52,8 +52,8 @@
  *   for things no other worker uses (extra leaf colours, skyline,
  *   bench wood, shelter, cart, umbrella, lounger) — one instance each,
  *   never one per object.
- * - All positions inside ±215, except the skyline ring which sits
- *   deliberately BEYOND the map edge (radius 202–245) as backdrop.
+ * - All positions inside ±430, except the skyline ring which sits
+ *   deliberately BEYOND the map edge (radius 470–500) as backdrop.
  * - Nothing on a road, crossing, dirt path or the spawn sightline
  *   (spawn (0,-8) looking down the NS avenue to the gantry at z=-52).
  * - Downtown tree canopies stay clear of the building faces at
@@ -399,57 +399,87 @@ export function buildNature(ctx) {
   addShrub(-168, 20); addShrub(-168, -20); addShrub(-82, 12);
 
   /* ---------- Skyline ring (background layer — beyond the edge) ----------
-     14 tall towers (radius 215–245, heights 30–68) + 8 nearer mid
-     towers (radius 222–234, heights 15–30) for depth: the city reads
+     14 tall towers (radius 475–500, heights 30–68) + 8 nearer mid
+     towers (radius 470–488, heights 15–30) for depth: the city reads
      as continuing, not ending at a void. Flat dark colour, fog works.
-     (ROUND 3: mid ring moved 202–214 -> 222–234 with the ±215 edge, so
-     it stays behind the boundary row along the avenues.) */
+     (ROUND 8: the map expanded to ±430, so the old 215–262 ring sat
+     INSIDE the playable map with no colliders — the player could
+     drive straight through the towers. The ring moved out to
+     470–500: outside the ±430 boundary on the axes, inside Worker
+     A's far ring at 520–600. DIAGONAL CAVEAT (measured, not assumed):
+     the playable area is a SQUARE, so a circular ring still leaves
+     its diagonal towers inside it — e.g. a tower at 26°, r 475 sits
+     at (427, 207), footprint overlapping the square. So every ring
+     tower ALSO gets a solid collider below (rotated AABB + exact
+     maxY, which the plane's air collision reads too): no tower is
+     drive-through or fly-through anywhere, axes or diagonals.) */
+  function addSkyCollider(cx, cz, hx, hz, h) {
+    colliders.push({
+      minX: Math.round((cx - hx) * 100) / 100,
+      maxX: Math.round((cx + hx) * 100) / 100,
+      minZ: Math.round((cz - hz) * 100) / 100,
+      maxZ: Math.round((cz + hz) * 100) / 100,
+      maxY: Math.round(h * 100) / 100,
+    });
+  }
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
-    const r = rand(215, 245);
+    const r = rand(475, 500);
     const h = i % 5 === 0 ? rand(55, 68) : rand(30, 60);
     const w = rand(18, 30);
-    bucketAdd(skyMat, boxGeo,
-      xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
+    const ry = rand(0, Math.PI);
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    bucketAdd(skyMat, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
+    const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    addSkyCollider(cx, cz, he, he, h - 2); // box top is h-2 (sunk 2 m)
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
-    const r = rand(222, 234);
+    const r = rand(470, 488);
     const h = rand(15, 30);
     const w = rand(12, 22);
-    bucketAdd(skyMat2, boxGeo,
-      xform(Math.cos(a) * r, h / 2 - 2, Math.sin(a) * r, rand(0, Math.PI), w, h, w));
+    const ry = rand(0, Math.PI);
+    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    bucketAdd(skyMat2, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
+    const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    addSkyCollider(cx, cz, he, he, h - 2);
   }
 
   /* ----- Skyline variety, round 2 (background depth, problem 7) -----
-     8 more towers BEHIND the first ring (radius 250–262, so they sit
-     in front of the hills, whose footprints start at ~267): varied
-     heights 22–72 m, stepped tops (a narrower box on each roof — a
-     different silhouette per tower), 2 with a thin antenna, and 3
-     lit windows on the city-facing side of each tower (warm emissive
-     planes — they read as lit windows at dusk, subtle by day). */
+     8 more towers BEHIND the first ring (radius 480–492, in front of
+     Worker A's far ring at 520–600): varied heights 22–72 m, stepped
+     tops (a narrower box on each roof — a different silhouette per
+     tower), 2 with a thin antenna, and 3 lit windows on the
+     city-facing side of each tower (warm emissive planes — they read
+     as lit windows at dusk, subtle by day). */
   const skyWinMat = new THREE.MeshStandardMaterial({
     color: 0x2e2620, emissive: 0xffb45e, emissiveIntensity: 0.85, roughness: 0.6,
   });
   const skyWinGeo = new THREE.PlaneGeometry(1.2, 1.8); // planes only in this bucket
   const SKY2 = [
     // [angleDeg, radius, height, width] — spread all round, no two alike
-    [18, 255, 58, 24], [72, 258, 34, 18], [118, 252, 72, 26],
-    [162, 260, 44, 20], [208, 254, 63, 22], [252, 258, 28, 16],
-    [296, 252, 52, 24], [342, 256, 38, 18],
+    [18, 485, 58, 24], [72, 488, 34, 18], [118, 482, 72, 26],
+    [162, 492, 44, 20], [208, 484, 63, 22], [252, 490, 28, 16],
+    [296, 480, 52, 24], [342, 486, 38, 18],
   ];
   for (let i = 0; i < SKY2.length; i++) {
     const [deg, r, h, w] = SKY2[i];
     const a = (deg + rand(-3, 3)) * Math.PI / 180;
     const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
+    const ryT = rand(0, Math.PI);
     bucketAdd(pick([skyMat, skyMat2]), boxGeo,
-      xform(cx, h / 2 - 2, cz, rand(0, Math.PI), w, h, w));
+      xform(cx, h / 2 - 2, cz, ryT, w, h, w));
     const tw = w * rand(0.45, 0.6), th = rand(5, 11);
     bucketAdd(skyMat2, boxGeo,
       xform(cx, h - 2 + th / 2, cz, rand(0, Math.PI), tw, th, tw));
+    let topY = h - 2 + th; // stepped-top roof
     if (i % 4 === 1) { // antenna on 2 of the 8
       bucketAdd(M.poleMat, boxGeo, xform(cx, h - 2 + th + 4, cz, 0, 0.7, 8, 0.7));
+      topY = h - 2 + th + 8;
     }
+    // Solid like the main ring (see the diagonal caveat above).
+    const he = (w / 2) * (Math.abs(Math.cos(ryT)) + Math.abs(Math.sin(ryT)));
+    addSkyCollider(cx, cz, he, he, topY);
     // Lit windows on the city-facing (inward) face.
     const dx = -cx / r, dz = -cz / r;
     const ry = Math.atan2(dx, dz);
@@ -461,13 +491,14 @@ export function buildNature(ctx) {
 
   /* ----- Far cloud bank, round 2 (richer clouds, problem 7) -----
      5 distant static cloud clusters (3 icosahedron puffs each) at
-     radius ~240, y 58–72 — a far bank behind the skyline. The animated
-     drifting clouds stay the coordinator's (world.js); these are the
-     static backdrop layer only. Icosahedrons only in this bucket. */
+     radius ~480–490, y 58–72 — a far bank behind the skyline (moved
+     out with it in Round 8, from ~240). The animated drifting clouds
+     stay the coordinator's (world.js); these are the static backdrop
+     layer only. Icosahedrons only in this bucket. */
   const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f7, roughness: 1 });
   const cloudGeo = new THREE.IcosahedronGeometry(1, 0); // non-indexed!
   const CLOUDS = [
-    [35, 240, 62], [115, 250, 72], [195, 238, 58], [285, 248, 68], [335, 242, 64],
+    [35, 482, 62], [115, 490, 72], [195, 480, 58], [285, 488, 68], [335, 484, 64],
   ];
   for (const [deg, r, cy] of CLOUDS) {
     const a = (deg + rand(-4, 4)) * Math.PI / 180;

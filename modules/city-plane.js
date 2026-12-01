@@ -448,8 +448,9 @@ function airTopFor(c) {
 // Filter a world collider list down to the air colliders: building-sized
 // footprints only, each with its prism top. Returns a NEW array (the
 // source list is never copied or rebuilt — this just references it).
-// With the current world list (535 colliders) this keeps 175:
-// 67 tower + 94 mid + 14 wall, 360 props skipped.
+// With the current world list (864 colliders, Round 8) this keeps 369:
+// 30 with maxY (skyline) + 339 by footprint tier (tower/mid/wall),
+// the rest props skipped. (Round 7: 555 colliders -> 175.)
 function buildAirColliders(list) {
   const out = [];
   if (!list) return out;

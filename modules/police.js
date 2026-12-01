@@ -18,6 +18,14 @@
  *                                //   inStore, inSafehouse, inSprayShop,
  *                                //   bigJobEscape, character }
  *     .addStars(n)               // raise wanted (crime seen / Big Job escape)
+ *     .addWanted(n)              // Round 8 alias for addStars(n)
+ *     .getWanted()               // Round 8: current wanted stars
+ *     .setPlayerPosition(x, z)   // Round 8: remember player pos for update(dt)
+ *     .getPlayerPosition()       // Round 8: last setPlayerPosition() vector
+ *     .handleStealEvent(ev)      // Round 8: consume a mission 'steal' event
+ *     .onSteal(n = 2)            // Round 8 alias: a steal raises wanted by n
+ *     .startPunch(targets, playerPos, opts) // Round 8: boxing combo punch
+ *     .boxing                    // Round 8 BoxingController (combo state)
  *     .clearStars()              // wanted = 0, police stand down
  *     .setCharacter(name)        // 'arslan' | 'sara' (Sara: stars fade faster)
  *     .hideInStore()             // escape way 5 — hide in a store
@@ -34,6 +42,20 @@
  *     .syncWantedHUD()           // redraw the #wantedPanel stars in index.html
  *
  *   export const ESCAPE_WAYS     // the 7 escape ways from the v1 plan
+ *
+ *   export class BoxingController // Round 8: 3-hit combo (see BOXING)
+ *     new BoxingController()
+ *     .startPunch(targets, playerPos, opts)
+ *                                // → { combo, hit, scared, knockedOut, target }
+ *     .update(dt)                // advance combo clock + down timers
+ *     .getCombo() / .resetCombo()
+ *   export function createBoxing() // factory for BoxingController
+ *   export const BOXING           // { comboWindow: 1.2, punchRange: 3.2, ... }
+ *   export function getTargetPos(target)   // { x, z } from any NPC shape
+ *   export function applyScare(target)     // shared scare path (never kills)
+ *   export function applyKnockOut(target)  // shared knock-out path (10 s down)
+ *   export function isTargetDown(target)
+ *   export function tickDown(target, dt)   // tick a generic down timer
  *
  *   export class Guard
  *     new Guard(post, { onAlert } = {})   // post: THREE.Vector3 (shop / bank post)
@@ -79,12 +101,14 @@ import * as THREE from 'three';
 export const MAX_WANTED = 5;
 
 // How long the player must stay out of sight / outrun police to lose 1 star.
-const ESCAPE_SECONDS = 6;        // base seconds of clean escape per star
+const ESCAPE_SECONDS = 5;        // base seconds of clean escape per star (Round 8 flee rule: 5 s)
 const SARA_ESCAPE_SECONDS = 4;   // Sara's special power: stars fade faster
+const FLEE_DISTANCE = 60;        // Round 8 flee rule: > 60 m from every pursuer = unseen
 const HIDE_SECONDS_PER_STAR = 3; // seconds hidden in a store / safehouse per star
 const POLICE_SPAWN_RANGE = 28;   // police cars appear this far from the player
+const FOOT_SPAWN_RANGE = 20;     // foot police appear this far (must be < FOOT_CHASE_RANGE)
 const POLICE_DESPAWN_RANGE = 90; // police give up beyond this distance
-const FOOT_CHASE_RANGE = 26;     // foot police only chase inside this range
+const FOOT_CHASE_RANGE = 40;     // foot police only chase inside this range
 const CAUGHT_RANGE = 2.2;        // foot police / car "catch" distance
 
 // The 7 escape ways (v1 plan §9) — every one must be possible in the logic.
@@ -132,11 +156,15 @@ export class PoliceSystem {
    * @param {Object} opts
    * @param {Function} [opts.onStarsChanged]  called with (wanted) whenever stars change
    * @param {Function} [opts.onBusted]        called when police catch the player
-   * @param {string}   [opts.character]       'arslan' (default) | 'sara'
+   * @param {string}   [opts.character]       'arslan' (default) | 'sara' | 'danish' | 'ayesha'
    */
   constructor({ onStarsChanged = null, onBusted = null, character = 'arslan' } = {}) {
     this.wanted = 0;
-    this.character = character === 'sara' ? 'sara' : 'arslan';
+    // COORDINATOR (Round 8 integration): store the real character id —
+    // the old 'sara' ? 'sara' : 'arslan' collapsed Danish/Ayesha to
+    // Arslan. Only Sara gets the faster escape (line ~251 checks
+    // === 'sara'); Danish/Ayesha use the default escape time.
+    this.character = ['arslan', 'sara', 'danish', 'ayesha'].includes(character) ? character : 'arslan';
     this.onStarsChanged = onStarsChanged;
     this.onBusted = onBusted;
 
@@ -145,6 +173,8 @@ export class PoliceSystem {
     this.escapeProgress = 0;      // seconds of clean escape banked toward -1 star
     this._bustedCooldown = 0;
     this._pursuitCooldown = 0;    // seconds before a fresh pursuer may spawn
+    this._footRespawnCooldown = 0; // seconds before a fresh foot cop may spawn
+    this._freshHeat = false;      // true right after wanted rises: close spawns
 
     // Pursuers. Plain objects with THREE.Vector3 positions so the game
     // can draw them with any low-poly mesh it likes (no mesh owned here).
@@ -153,12 +183,73 @@ export class PoliceSystem {
     // SMOOTHNESS: track the player's velocity so police can aim at where
     // the player is GOING (intercept), not where they were — the chase
     // follows a smooth curve instead of jerking after every turn.
-    this._prevPlayerPos = null;
+    // Reused vectors — update() never allocates per frame (no .clone()).
+    this._prevPlayerPos = new THREE.Vector3();
+    this._prevPlayerPosValid = false;
     this._playerVel = new THREE.Vector3();
+    // Round 8: last known player position, set via setPlayerPosition()
+    // so update(dt) can run without a per-frame position argument.
+    this._playerPos = new THREE.Vector3();
+    this._playerPosValid = false;
+    // Round 8: boxing lives on the police system — the PUNCH button
+    // calls police.boxing.startPunch(...) / police.startPunch(...).
+    this.boxing = new BoxingController();
   }
 
   setCharacter(name) {
-    this.character = name === 'sara' ? 'sara' : 'arslan';
+    // COORDINATOR (Round 8): keep the real id (see constructor note).
+    this.character = ['arslan', 'sara', 'danish', 'ayesha'].includes(name) ? name : 'arslan';
+  }
+
+  /** Round 8 alias: raise wanted stars (stealing seen, etc.). Same as addStars(n). */
+  addWanted(n = 1) {
+    return this.addStars(n);
+  }
+
+  /** Round 8: current wanted stars (0–5). */
+  getWanted() {
+    return this.wanted;
+  }
+
+  /**
+   * Round 8: remember the player's position (x, z) so update(dt) works
+   * without a position argument. The stored vector is reused — the
+   * caller must not mutate the returned vector.
+   * @returns {THREE.Vector3} the stored player position
+   */
+  setPlayerPosition(x, z) {
+    this._playerPos.set(x || 0, 0, z || 0);
+    this._playerPosValid = true;
+    return this._playerPos;
+  }
+
+  /** Round 8: last position set via setPlayerPosition(), or null. */
+  getPlayerPosition() {
+    return this._playerPosValid ? this._playerPos : null;
+  }
+
+  /**
+   * Round 8: consume a 'steal' event from the mission worker
+   * (onEvent { type:'steal', stars?: n } — stars default 2, the
+   * shop-steal heat). A bare number is treated as the star count.
+   * @returns {number} the new wanted level
+   */
+  handleStealEvent(ev) {
+    let n = 2;
+    if (typeof ev === 'number') n = ev;
+    else if (ev && typeof ev.stars === 'number') n = ev.stars;
+    else if (ev && typeof ev.count === 'number') n = ev.count;
+    return this.addWanted(n);
+  }
+
+  /** Round 8 alias for handleStealEvent: a steal raises wanted by n (default 2). */
+  onSteal(n = 2) {
+    return this.addWanted(n);
+  }
+
+  /** Round 8: boxing combo punch — delegates to this.boxing (see BoxingController). */
+  startPunch(targets, playerPos, opts) {
+    return this.boxing.startPunch(targets, playerPos, opts);
   }
 
   _escapeSecondsPerStar() {
@@ -177,6 +268,7 @@ export class PoliceSystem {
     this.escapeProgress = 0;
     this.hiddenTime = 0;
     this._pursuitCooldown = 0; // fresh crime: police respond at once
+    if (this.wanted > before) this._freshHeat = true; // fresh crime: close spawns
     if (this.wanted !== before) this._notify();
     this._matchPursuitToWanted();
     return this.wanted;
@@ -193,6 +285,7 @@ export class PoliceSystem {
     this.wanted = 0;
     this.escapeProgress = 0;
     this.hiddenTime = 0;
+    this._freshHeat = false;
     this.policeCars = [];
     this.footPolice = [];
     this._notify();
@@ -273,11 +366,14 @@ export class PoliceSystem {
    *   fade faster (shorter "far away" range, faster escape progress).
    */
   update(dt, playerPos, gameState = {}) {
+    // Round 8: the position may come from setPlayerPosition() instead.
+    if (!playerPos) playerPos = this._playerPosValid ? this._playerPos : null;
     if (!playerPos) return;
     if (gameState.character) this.setCharacter(gameState.character);
 
     // Estimate the player's velocity (for smooth intercept chasing).
-    if (this._prevPlayerPos) {
+    // Reused vectors only — no per-frame allocation (was playerPos.clone()).
+    if (this._prevPlayerPosValid) {
       this._playerVel.set(
         (playerPos.x - this._prevPlayerPos.x) / Math.max(dt, 0.001),
         0,
@@ -285,7 +381,8 @@ export class PoliceSystem {
       );
       if (this._playerVel.length() > 14) this._playerVel.setLength(14);
     }
-    this._prevPlayerPos = playerPos.clone();
+    this._prevPlayerPos.set(playerPos.x, 0, playerPos.z);
+    this._prevPlayerPosValid = true;
 
     // Spray shop repaint clears wanted the moment the car is repainted.
     if (gameState.inSprayShop && this.wanted > 0) {
@@ -301,6 +398,7 @@ export class PoliceSystem {
 
     this._bustedCooldown = Math.max(0, this._bustedCooldown - dt);
     this._pursuitCooldown = Math.max(0, this._pursuitCooldown - dt);
+    this._footRespawnCooldown = Math.max(0, this._footRespawnCooldown - dt);
 
     if (this.wanted === 0) {
       // No heat: any leftover pursuers drift off, nothing chases.
@@ -327,7 +425,7 @@ export class PoliceSystem {
       // Outrunning: far from every pursuer, or fast in a car and pulling away.
       // (Crouched players count as "far" sooner and bank escape faster.)
       const nearest = this._nearestPursuerDistance(playerPos);
-      const farAway = nearest === null || nearest > (crouched ? 30 : 55);
+      const farAway = nearest === null || nearest > (crouched ? 30 : FLEE_DISTANCE);
       const fastGetaway = inVehicle && speed > 55 && nearest !== null && nearest > 25;
       if (farAway || fastGetaway) {
         this.escapeProgress += dt * (fastGetaway ? 1.5 : 1) * (crouched ? 1.6 : 1);
@@ -410,14 +508,27 @@ export class PoliceSystem {
     return best;
   }
 
-  _placePursuer(pursuer, playerPos) {
+  _placePursuer(pursuer, playerPos, range = POLICE_SPAWN_RANGE, behind = false) {
     // Appear off-screen behind / beside the player, never on top of them.
-    const angle = Math.random() * Math.PI * 2;
-    pursuer.position.set(
-      playerPos.x + Math.cos(angle) * POLICE_SPAWN_RANGE,
-      0,
-      playerPos.z + Math.sin(angle) * POLICE_SPAWN_RANGE
-    );
+    if (behind && this._playerVel.length() > 2) {
+      // Spawn BEHIND the player's direction of travel: a replacement
+      // cop joins from where the player came from, so a fleeing player
+      // is genuinely running AWAY from it — never teleported into
+      // their path ahead, where they would drive straight into it.
+      const len = this._playerVel.length();
+      pursuer.position.set(
+        playerPos.x - (this._playerVel.x / len) * range,
+        0,
+        playerPos.z - (this._playerVel.z / len) * range
+      );
+    } else {
+      const angle = Math.random() * Math.PI * 2;
+      pursuer.position.set(
+        playerPos.x + Math.cos(angle) * range,
+        0,
+        playerPos.z + Math.sin(angle) * range
+      );
+    }
     pursuer.heading = Math.atan2(
       playerPos.x - pursuer.position.x,
       playerPos.z - pursuer.position.z
@@ -430,7 +541,18 @@ export class PoliceSystem {
     for (const car of this.policeCars) {
       if (!car._placed) {
         if (this._pursuitCooldown > 0) continue; // police lost the trail: no instant respawn
-        this._placePursuer(car, playerPos);
+        // ROUND 8 FIX (flee rule): a REPLACEMENT car must not teleport
+        // in 28 m from a fleeing player. The old code respawned every
+        // despawned car (> 90 m away) at 28 m, so "nearest pursuer"
+        // never stayed > 60 m and wanted could NEVER decay by fleeing
+        // — the steal→chase loop had no working escape. Fresh heat
+        // (a crime was just committed) still spawns close (28 m);
+        // a replacement spawns at the edge of sight (85 m) and has to
+        // drive in — a player fleeing faster than 16 m/s outruns it,
+        // and a player who keeps their distance stays unseen.
+        this._placePursuer(car, playerPos,
+          this._freshHeat ? POLICE_SPAWN_RANGE : POLICE_DESPAWN_RANGE - 5,
+          !this._freshHeat); // replacement: spawn behind the fleeing player
       }
       const dist = car.position.distanceTo(playerPos);
 
@@ -483,6 +605,10 @@ export class PoliceSystem {
     // Drop cars that gave up so a fresh spawn starts cleanly next time.
     this.policeCars = this.policeCars.filter((c) => c.active || c._placed);
     this._matchPursuitToWantedKeepPlaced();
+    // Fresh heat is spent once every wanted car is placed: later
+    // replacements spawn at the edge of sight (85 m), not on top of
+    // the player — see the flee-rule fix above.
+    if (this.policeCars.every((c) => c._placed)) this._freshHeat = false;
   }
 
   // After filtering, top the count back up without resurrecting placed cars.
@@ -498,13 +624,31 @@ export class PoliceSystem {
   _updateFootPolice(dt, playerPos, isHidden, inVehicle) {
     for (const cop of this.footPolice) {
       if (!cop._placed) {
-        if (this._pursuitCooldown > 0) continue;
-        this._placePursuer(cop, playerPos);
+        if (this._pursuitCooldown > 0 || this._footRespawnCooldown > 0) continue;
+        // ROUND 8 FIX (flee rule): a fresh foot cop only joins a chase
+        // the police can still SEE. If every active pursuer is > 60 m
+        // away (or gone), the player is unseen — no foot cop teleports
+        // in next to them. Without this, a cop respawned 20 m away the
+        // moment the old one fell behind, so "nearest pursuer" was
+        // never > 60 m and wanted could NEVER decay by fleeing.
+        // (Cars run first in update(), so on a fresh steal a car is
+        // already active within 28 m and foot cops join normally.)
+        const nearest = this._nearestPursuerDistance(playerPos);
+        if (nearest !== null && nearest > FLEE_DISTANCE) continue;
+        // ROUND 8 FIX: foot police used to spawn at POLICE_SPAWN_RANGE
+        // (28 m) while FOOT_CHASE_RANGE was 26 m — a freshly placed cop
+        // was instantly "out of range", deactivated, and respawned at
+        // 28 m forever, so foot police NEVER moved toward the player.
+        // They now spawn at 20 m, inside the 40 m chase range.
+        this._placePursuer(cop, playerPos, FOOT_SPAWN_RANGE);
       }
       const dist = cop.position.distanceTo(playerPos);
 
       // Foot police only chase at close range and never chase a car.
       if (isHidden || inVehicle || dist > FOOT_CHASE_RANGE) {
+        // Gave up / lost the trail: no instant respawn (8 s breather —
+        // this is what lets a fleeing player actually get away).
+        if (dist > FOOT_CHASE_RANGE) this._footRespawnCooldown = 8;
         cop.active = false;
         cop._placed = false;
         continue;
@@ -536,15 +680,208 @@ export class PoliceSystem {
 
   // A punch / shove knocks the nearest foot pursuer back (scared /
   // staggered — never hurt, never killed) so the player can run.
-  // The pursuer drops out of the chase briefly and must re-spawn.
+  // The pursuer drops out of the chase briefly and must re-spawn —
+  // the 6 s respawn cooldown is the breather punch-and-run promises.
   _shoveNearestFootPolice() {
     for (const p of this.footPolice) {
       if (!p.active) continue;
       p.active = false; // staggered: drops out of the chase briefly
       p._placed = false;
+      this._footRespawnCooldown = 6;
       break;
     }
   }
+}
+
+/* ======================================================================
+   BOXING — Round 8 (3-hit combo, knock-out ONLY, never kill, no blood)
+   ====================================================================== */
+
+// Punch 1, punch 2 (within 1.2 s of punch 1), heavy punch 3 (within
+// 1.2 s of punch 2). Hits 1–2 SCARE (target backs off / sits down,
+// recovers after SCARED_SECONDS); hit 3 KNOCKS OUT (bayhosh — the
+// target sits/falls down for 10 s, then gets up, never dies).
+// The existing PUNCH button behaviour is punch 1: same range (3.2 m),
+// same scare on the first hit — no regression.
+export const BOXING = {
+  comboWindow: 1.2,     // seconds between punches to keep the combo alive
+  punchRange: 3.2,      // metres — matches index.html nearestTarget(3.2)
+  scareSeconds: 6,      // same as SCARED_SECONDS (Guards section below)
+  knockOutSeconds: 10,  // same as KNOCKED_OUT_SECONDS (Guards section below)
+  heavyCombo: 3,        // combo count of the heavy (knock-out) punch
+};
+
+/**
+ * Read an NPC-like target's ground position, whatever shape it is:
+ * Guard / foot-police record (.position), city NPC (.group.position),
+ * plain { x, z } / { pos: { x, z } }. Returns { x, z } or null.
+ */
+export function getTargetPos(target) {
+  if (!target) return null;
+  const p = target.position || (target.group && target.group.position) || target.pos || null;
+  if (p && typeof p.x === 'number' && typeof p.z === 'number') return { x: p.x, z: p.z };
+  if (typeof target.x === 'number' && typeof target.z === 'number') return { x: target.x, z: target.z };
+  return null;
+}
+
+/**
+ * Scare a target — the shared scare path every weapon/punch reuses.
+ * Guard/NPC with scare() → that method (its own timer recovers it).
+ * Foot-police record (plain { active }) → drops out of the chase
+ * briefly (staggered, never hurt). Anything else → generic down
+ * state (status 'scared', _downTimer seconds; tickDown() recovers it).
+ * NEVER kills. Returns 'scared' (or 'knocked-out' if already down hard).
+ */
+export function applyScare(target) {
+  if (!target) return null;
+  if (typeof target.isDown === 'function' && target.isDown()
+    && target.status === 'knocked-out') return 'knocked-out';
+  if (typeof target.scare === 'function') {
+    target.scare();
+    return 'scared';
+  }
+  if (typeof target.active === 'boolean' && typeof target.speed === 'number') {
+    target.active = false; // staggered foot policeman: drops out, respawns later
+    target._placed = false;
+    return 'scared';
+  }
+  target.status = 'scared';
+  target._downKind = 'scared';
+  target._downTimer = SCARED_SECONDS;
+  return 'scared';
+}
+
+/**
+ * Knock a target out (bayhosh) — down 10 s, then gets up. NEVER kills,
+ * no blood. Same delegation as applyScare: knockOut() method, foot
+ * police drop-out, or the generic status + _downTimer state.
+ */
+export function applyKnockOut(target) {
+  if (!target) return null;
+  if (typeof target.knockOut === 'function') {
+    target.knockOut();
+    return 'knocked-out';
+  }
+  if (typeof target.active === 'boolean' && typeof target.speed === 'number') {
+    target.active = false;
+    target._placed = false;
+    return 'knocked-out';
+  }
+  target.status = 'knocked-out';
+  target._downKind = 'knocked-out';
+  target._downTimer = KNOCKED_OUT_SECONDS;
+  return 'knocked-out';
+}
+
+/** True while the target is scared or knocked out (down, not chasing). */
+export function isTargetDown(target) {
+  if (!target) return false;
+  if (typeof target.isDown === 'function') return target.isDown();
+  return target.status === 'scared' || target.status === 'knocked-out'
+    || (typeof target._downTimer === 'number' && target._downTimer > 0);
+}
+
+/**
+ * Tick one generic down timer (targets that got the generic status
+ * from applyScare/applyKnockOut). Guard targets tick via Guard.update()
+ * in the game loop — this never touches their timer. Returns true the
+ * moment the target gets back up (status back to 'normal').
+ */
+export function tickDown(target, dt) {
+  if (!target || typeof target._downTimer !== 'number' || target._downTimer <= 0) return false;
+  if (typeof target.scare === 'function' || typeof target.knockOut === 'function') return false;
+  target._downTimer -= dt;
+  if (target._downTimer <= 0) {
+    target._downTimer = 0;
+    target.status = 'normal';
+    target._downKind = null;
+    return true;
+  }
+  return false;
+}
+
+export class BoxingController {
+  constructor() {
+    this.combo = 0;               // 0 = no combo live, else 1..3
+    this._now = 0;                // internal clock, advanced by update(dt)
+    this._lastPunchAt = -Infinity;
+    this._genericTargets = new Set(); // generic-status targets to tick
+  }
+
+  /** Advance the combo clock + generic down timers. Call every frame. */
+  update(dt) {
+    if (!dt || dt <= 0) return;
+    this._now += dt;
+    if (this.combo > 0 && this._now - this._lastPunchAt > BOXING.comboWindow) {
+      this.combo = 0;
+    }
+    for (const t of [...this._genericTargets]) {
+      if (tickDown(t, dt)) this._genericTargets.delete(t);
+    }
+  }
+
+  /** Current combo count (0–3). */
+  getCombo() {
+    return this.combo;
+  }
+
+  /** Drop the combo (e.g. player entered a car). */
+  resetCombo() {
+    this.combo = 0;
+  }
+
+  /**
+   * Throw one punch in the combo.
+   * @param {Array} targets NPC-like targets (Guards, foot police,
+   *   city NPC records, plain {x,z} stubs) — nearest in range is hit.
+   * @param {Object} playerPos { x, z } or THREE.Vector3 of the player.
+   * @param {Object} [opts] { range?: number (default 3.2), now?: number }
+   * @returns {{ combo: number, hit: boolean, scared: boolean,
+   *   knockedOut: boolean, target: Object|null }}
+   *   combo 1–2: hit scares the target; combo 3 (heavy): knocks it
+   *   out for 10 s. No target in range → hit false, combo still counts.
+   */
+  startPunch(targets, playerPos, opts = {}) {
+    const now = typeof opts.now === 'number' ? opts.now : this._now;
+    if (now - this._lastPunchAt > BOXING.comboWindow) this.combo = 0;
+    if (this.combo >= BOXING.heavyCombo) this.combo = 0; // combo 3 done: start a new one
+    this.combo += 1;
+    this._lastPunchAt = now;
+
+    const range = typeof opts.range === 'number' ? opts.range : BOXING.punchRange;
+    const px = playerPos ? playerPos.x || 0 : 0;
+    const pz = playerPos ? playerPos.z || 0 : 0;
+    let best = null;
+    let bestD = range;
+    for (const t of targets || []) {
+      const p = getTargetPos(t);
+      if (!p) continue;
+      const d = Math.hypot(p.x - px, p.z - pz);
+      if (d <= bestD) { bestD = d; best = t; }
+    }
+    if (!best) return { combo: this.combo, hit: false, scared: false, knockedOut: false, target: null };
+
+    // A target already knocked out stays down — the punch still counts
+    // in the combo, but it is not hurt further (never killed).
+    const alreadyKO = best.status === 'knocked-out'
+      && (typeof best.isDown !== 'function' || best.isDown());
+    if (alreadyKO) {
+      return { combo: this.combo, hit: true, scared: false, knockedOut: true, target: best };
+    }
+    if (this.combo >= BOXING.heavyCombo) {
+      applyKnockOut(best);
+      if (typeof best.scare !== 'function' && typeof best.knockOut !== 'function') this._genericTargets.add(best);
+      return { combo: this.combo, hit: true, scared: false, knockedOut: true, target: best };
+    }
+    applyScare(best);
+    if (typeof best.scare !== 'function' && typeof best.knockOut !== 'function') this._genericTargets.add(best);
+    return { combo: this.combo, hit: true, scared: true, knockedOut: false, target: best };
+  }
+}
+
+/** Factory — same as `new BoxingController()`. */
+export function createBoxing() {
+  return new BoxingController();
 }
 
 /* ======================================================================
@@ -559,7 +896,7 @@ const GUARD_RETURN_SPEED = 2.2;
 const GUARD_LOSE_RANGE = 30;     // player this far away = guard gives up
 const GUARD_POST_RANGE = 1.0;    // close enough to post to go idle again
 const SCARED_SECONDS = 6;
-const KNOCKED_OUT_SECONDS = 12;
+const KNOCKED_OUT_SECONDS = 10; // Round 8 boxing rule: down 10 s, then gets up
 
 export class Guard {
   /**
@@ -576,6 +913,13 @@ export class Guard {
     this.state = 'idle';          // 'idle' | 'chase' | 'return'
     this.status = 'normal';       // 'normal' | 'scared' | 'knocked-out'
     this._statusTimer = 0;        // seconds left scared / knocked out
+    // ROUND 8 (coordinator fix): per-guard alert cooldown (game seconds).
+    // Without it, a player standing within 6 m of a guard in the mall
+    // re-triggered seeSteal() EVERY FRAME (the guard chases, instantly
+    // gives up because the player is inside the store hiding zone, returns
+    // to post, and is re-triggered) — wanted inflated +1/frame to 5 stars
+    // in under a second. Now a guard calls the police at most once per 8 s.
+    this._alertCooldown = 0;
     this._alerted = false;        // already called the police for this chase
   }
 
@@ -584,8 +928,12 @@ export class Guard {
     if (this.isDown()) return 'down';
     if (this.state !== 'chase') {
       this.state = 'chase';
-      if (!this._alerted) {
+      // ROUND 8 (coordinator fix): rate-limit the police call — without
+      // this, a guard cycling chase->return next to a hidden player in the
+      // mall called onAlert() every frame (+1 wanted star per frame).
+      if (!this._alerted && (this._alertCooldown || 0) <= 0) {
         this._alerted = true;
+        this._alertCooldown = 8;
         if (typeof this.onAlert === 'function') this.onAlert(this);
       }
     }
@@ -619,6 +967,8 @@ export class Guard {
    * @param {Object} [gameState] { hidden, inVehicle }
    */
   update(dt, playerPos, gameState = {}) {
+    // ROUND 8 (coordinator fix): tick the alert cooldown (see seeSteal).
+    this._alertCooldown = Math.max(0, (this._alertCooldown || 0) - dt);
     // Scared / knocked-out guards stay down until the timer ends,
     // then they get up and walk back to their post.
     if (this.isDown()) {

@@ -102,8 +102,8 @@ export const RECOMMENDED_SUN_KEYS = Object.freeze([
   { t: 0.30, sun: 0xffd9a0, sunI: 1.60, hemi: 0.70, fill: 0.15 }, // morning — unchanged
   { t: 0.50, sun: 0xfff2d0, sunI: 2.30, hemi: 0.72, fill: 0.15 }, // noon — UNCHANGED
   { t: 0.70, sun: 0xffe0a0, sunI: 1.80, hemi: 0.72, fill: 0.15 }, // afternoon — unchanged
-  { t: 0.78, sun: 0xff8a3c, sunI: 1.05, hemi: 0.48, fill: 0.12 }, // golden hour — TUNED (was 0xff7a30 / 0.90 / 0.50)
-  { t: 0.83, sun: 0xff6a4a, sunI: 0.55, hemi: 0.40, fill: 0.10 }, // dusk — TUNED (was 0xff5c6e / 0.50)
+  { t: 0.78, sun: 0xff7a28, sunI: 1.10, hemi: 0.48, fill: 0.12 }, // golden hour — ROUND 8 warmer (was 0xff8a3c / 1.05)
+  { t: 0.83, sun: 0xff5a38, sunI: 0.60, hemi: 0.40, fill: 0.10 }, // dusk — ROUND 8 warmer (was 0xff6a4a / 0.55)
   { t: 0.00, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, fill: 0.10 }, // night (moon) — unchanged
 ]);
 export const RECOMMENDED_FILL = Object.freeze({
@@ -137,16 +137,38 @@ export const RECOMMENDED_SHADOW = Object.freeze({
 // vehicle in ref 8 — the real shadow map alone is too soft at distance.
 
 // Fog — FogExp2, already in world.js applyTimeOfDay (L670) as
-// rain 0.011, else lerp(0.0045, 0.007, lamps). That is KEPT, with one
-// addition: golden hour gets its own slightly thicker haze (0.0055) so
-// the horizon reads like ref 7's bright haze instead of a hard edge.
-// Far buildings stay visible at every setting — nothing here hides the
-// skyline ring or the hills.
+// rain 0.011, else lerp(day, night, lamps). ROUND 8 RETUNE (was day
+// 0.0045 / golden 0.0055 / night 0.007): every value a touch THINNER,
+// so the distant skyline reads like a real city at dusk/night instead
+// of a flat grey wall — far towers stay visible, depth comes from the
+// sky + lights, not from fog. Golden hour keeps its own haze bump so
+// the horizon still reads like ref 7's bright haze, not a hard edge.
+// Rain is UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in
+// shape (weather + darkness -> density); only the table moved.
 export const RECOMMENDED_FOG = Object.freeze({
-  day: 0.0045, // current — keep
-  goldenHour: 0.0055, // NEW — horizon haze at sunset
-  night: 0.007, // current — keep
-  rain: 0.011, // current — keep
+  day: 0.0042, // ROUND 8 — was 0.0045
+  goldenHour: 0.0050, // ROUND 8 — was 0.0055 (still > day, still hazy at sunset)
+  night: 0.0060, // ROUND 8 — was 0.0070 (skyline stays readable at night)
+  rain: 0.011, // unchanged
+});
+
+// Sky colours (ROUND 8 — richer background, used by the procedural
+// env painters below + in city-shared.js makeEnvironment). Day zenith
+// is a DEEPER blue than before (#20509e vs #3a6ab0); dusk horizon is
+// warmer orange; night has real stars + a moon glow instead of one
+// flat dark gradient. The coordinator's world.js sky/fog application
+// reads these via fogDensityFor() + buildEnvironment(); nothing here
+// sets a light or a fog value itself.
+export const RECOMMENDED_SKY = Object.freeze({
+  dayZenith: '#20509e', // deeper blue day sky
+  dayHorizon: '#8ec8f5',
+  daySunBand: '#ffbe78', // warmer golden-hour band
+  duskZenith: '#2a2a55',
+  duskHorizon: '#ff9a52', // warm orange dusk horizon
+  nightZenith: '#04060f',
+  nightHorizon: '#131a30',
+  moonGlow: 'rgba(200,210,255,0.55)',
+  stars: 46, // visible stars at night (upper sky only)
 });
 
 export function fogDensityFor(weather, darkness) {
@@ -180,6 +202,7 @@ export const RECOMMENDED = Object.freeze({
   hemi: RECOMMENDED_HEMI,
   shadow: RECOMMENDED_SHADOW,
   fog: RECOMMENDED_FOG,
+  sky: RECOMMENDED_SKY, // ROUND 8 — richer background colours
 });
 
 /* ------------------------------------------------------------------ */
@@ -200,21 +223,34 @@ function makeEquirectFallbackTexture(night = false) {
   if (!g) return null;
   const grad = g.createLinearGradient(0, 0, 0, 32);
   if (night) {
-    grad.addColorStop(0.0, '#070912');
-    grad.addColorStop(0.45, '#141a2e');
-    grad.addColorStop(0.52, '#2a2a3a');
+    grad.addColorStop(0.0, RECOMMENDED_SKY.nightZenith);
+    grad.addColorStop(0.45, RECOMMENDED_SKY.nightHorizon);
+    grad.addColorStop(0.52, '#232a44'); // faint moon band
     grad.addColorStop(0.58, '#0c0a10');
     grad.addColorStop(1.0, '#050408');
   } else {
-    grad.addColorStop(0.0, '#3a6ab0');
-    grad.addColorStop(0.45, '#7ec3f2');
-    grad.addColorStop(0.52, '#ffd9a0'); // warm sun band — ref 7
+    grad.addColorStop(0.0, RECOMMENDED_SKY.dayZenith); // deeper blue — ROUND 8
+    grad.addColorStop(0.45, RECOMMENDED_SKY.dayHorizon);
+    grad.addColorStop(0.52, RECOMMENDED_SKY.daySunBand); // warmer sun band — ref 7
     grad.addColorStop(0.58, '#5a4a3a');
     grad.addColorStop(1.0, '#14100c');
   }
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 32);
-  g.fillStyle = night ? 'rgba(200,210,255,0.5)' : 'rgba(255,244,200,0.95)';
+  if (night) {
+    // ROUND 8: visible stars in the upper sky (seeded, so the night
+    // sky is stable run to run) + a soft moon halo, so night reads as
+    // a real sky, not a flat dark gradient.
+    let seed = 1234567;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < RECOMMENDED_SKY.stars; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.35 + rnd() * 0.6).toFixed(2) + ')';
+      g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 15), 1, 1);
+    }
+    g.fillStyle = 'rgba(200,210,255,0.18)';
+    g.beginPath(); g.arc(48, 13, 7, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = night ? RECOMMENDED_SKY.moonGlow : 'rgba(255,244,200,0.95)';
   g.beginPath(); g.arc(48, 13, 3.5, 0, Math.PI * 2); g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -548,11 +584,13 @@ export function updateNeon(dt, darkness) { return neonPulse.update(dt, darkness)
  *   becomes (same threshold, now via the helper — behaviour identical):
  *     setEnvironmentForTimeOfDay(scene, dayEnv, nightEnv, k.lamps);
  *   OPTIONAL (golden-hour fog only): in the fog line at L670, replace the
- *   lerp with fogDensityFor(weather, k.lamps). Day/night/rain values are
- *   identical to today's; only the sunset band gains +~0.001 haze.
+ *   lerp with fogDensityFor(weather, k.lamps). ROUND 8 values are day
+ *   0.0042 / golden 0.0050 / night 0.0060 / rain 0.011 — thinner than
+ *   the old 0.0045/0.0055/0.007, so the distant skyline reads at
+ *   dusk/night instead of a flat grey wall.
  *   OPTIONAL (golden-hour sun only): in SKY_KEYS (L93-102) change ONLY
- *   the t=0.78 row to { sun: 0xff8a3c, sunI: 1.05, hemi: 0.48 } and the
- *   t=0.83 row to { sun: 0xff6a4a, sunI: 0.55, hemi: 0.40 }. Noon stays
+ *   the t=0.78 row to { sun: 0xff7a28, sunI: 1.10, hemi: 0.48 } and the
+ *   t=0.83 row to { sun: 0xff5a38, sunI: 0.60, hemi: 0.40 }. Noon stays
  *   2.30 / 0xfff2d0 / 0.72. Fill stays 0.15 by day (world.js L235);
  *   if the coordinator wants the night floor, set fillLight.intensity
  *   from RECOMMENDED_FILL (0.15 day / 0.12 golden / 0.10 night) in

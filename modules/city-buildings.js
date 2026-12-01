@@ -1012,6 +1012,67 @@ export function buildBuildings(ctx) {
   }
   mySign('BAZAAR', '#ffd27a', -125, 7.5, -9.5, 0, 8);
 
+  /* ----- ROUND 8 — BIG MARKET HALL SHELL (Worker B1) ----- */
+  // The hall does NOT sit at (-125, 0): that footprint covers the EW
+  // avenue x bazaar side-street junction and its walls would block
+  // the junction and EW traffic (found by Worker B2, interiors).
+  // SHELL CENTRE (chosen here, B2's interior moves to match):
+  //   centre (-125, 53), 32 m wide (x -141..-109) x 16 m deep
+  //   (z 45..61), walls 8 m high, 0.6 m thick.
+  //   DOOR: north face (z = 45, facing the bazaar), wide entrance
+  //   gap x -129..-121, 3.5 m high (lintel above it), kept OPEN.
+  //   Interior clear space: x -140.7..-109.3, z 45.3..60.7.
+  // Clear of everything existing: stalls end z 41 (4 m gap), bazaar
+  // building rows end z ~38, EW avenue z +/-10, side street x -130..-120
+  // runs north of the hall (the hall front is at z 45, the street
+  // ends at the avenue — nothing blocks it). SHELL ONLY: walls +
+  // roof + floor + signs + canopy. The interior stalls are Worker B2's.
+  // Colliders are the wall pieces only — the entrance stays open.
+  // Tri budget <= 3,000; counted below.
+  const triOfHall = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  let bazaarHallTris = 0;
+  function hallAdd(mat, geo, matrix, opts) {
+    bazaarHallTris += triOfHall(geo);
+    bucketAdd(mat, geo, matrix, opts);
+  }
+  const hallWallMat = M.houseWallMats[1];
+  hallAdd(hallWallMat, boxGeo, xform(-125, 4, 61, 0, 32, 8, 0.6),
+    { castShadow: true, receiveShadow: true }); // back wall
+  hallAdd(hallWallMat, boxGeo, xform(-141, 4, 53, 0, 0.6, 8, 16),
+    { castShadow: true, receiveShadow: true }); // west wall
+  hallAdd(hallWallMat, boxGeo, xform(-109, 4, 53, 0, 0.6, 8, 16),
+    { castShadow: true, receiveShadow: true }); // east wall
+  hallAdd(hallWallMat, boxGeo, xform(-135, 4, 45, 0, 12, 8, 0.6),
+    { castShadow: true, receiveShadow: true }); // front-left (x -141..-129)
+  hallAdd(hallWallMat, boxGeo, xform(-115, 4, 45, 0, 12, 8, 0.6),
+    { castShadow: true, receiveShadow: true }); // front-right (x -121..-109)
+  hallAdd(hallWallMat, boxGeo, xform(-125, 5.75, 45, 0, 8, 4.5, 0.6),
+    { castShadow: true }); // lintel over the entrance (y 3.5..8)
+  hallAdd(capMat, boxGeo, xform(-125, 8.25, 53, 0, 32.6, 0.5, 16.6),
+    { castShadow: true }); // roof slab
+  hallAdd(M.sidewalkMat, boxGeo, xform(-125, 0.05, 53, 0, 32, 0.1, 16),
+    { receiveShadow: true }); // floor slab
+  hallAdd(capMat, boxGeo, xform(-125, 3.8, 43.8, 0, 10, 0.3, 2),
+    { castShadow: true }); // entrance canopy
+  for (const [px, pz] of [[-140.7, 45.3], [-109.3, 45.3], [-140.7, 60.7], [-109.3, 60.7]]) {
+    hallAdd(houseStepMat, boxGeo, xform(px, 4, pz, 0, 0.7, 8, 0.7), { castShadow: true });
+  }
+  // Clerestory windows (warm at night) high on both side walls.
+  for (const wz of [50, 56]) {
+    hallAdd(M.warmWindowMat, winGeo, xform(-141.35, 6, wz, -Math.PI / 2));
+    hallAdd(M.warmWindowMat, winGeo, xform(-108.65, 6, wz, Math.PI / 2));
+  }
+  mySign('MARKET', '#ffd27a', -125, 9.6, 44.6, Math.PI, 8, 'BIG MARKET HALL');
+  mySign('MARKET', '#ffd27a', -125, 9.6, 61.4, 0, 8, 'BIG MARKET HALL');
+  bazaarHallTris += 4; // two addSign planes
+  addCollider(-141, -129, 44.7, 45.3); // front-left wall
+  addCollider(-121, -109, 44.7, 45.3); // front-right wall
+  addCollider(-141, -109, 60.7, 61.3); // back wall
+  addCollider(-141.3, -140.7, 45, 61); // west wall
+  addCollider(-109.3, -108.7, 45, 61); // east wall (x -109 wall)
+  counts.bazaarHallTris = Math.round(bazaarHallTris);
+  counts.bazaarHall = { center: [-125, 53], door: { x: -125, z: 45, gapX: [-129, -121] } };
+
   /* ================= BEACH ================= */
   const beachSigns = [
     { t: 'BEACH', c: '#00e5ff' }, { t: 'SURF', c: '#ff2d95' },
@@ -1092,10 +1153,12 @@ export function buildBuildings(ctx) {
   // Glass curtain wall, split around the door opening (left / right /
   // above-door) + gold window strip above it. z=-14.6: 0.1 proud of
   // the shell front face (-14.7), so no z-fighting.
-  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 9), xform(116.75, 6, -14.6));
-  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 9), xform(143.25, 6, -14.6));
+  // ROUND 8 — BIGGER GLASS FRONT: taller curtain wall (9 -> 11 m) and
+  // the gold strip moved up to clear it (11.5 -> 13.0).
+  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 11), xform(116.75, 6.5, -14.6));
+  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 11), xform(143.25, 6.5, -14.6));
   bucketAdd(mallGlassMat, new T.PlaneGeometry(3, 7), xform(130, 7, -14.6));
-  bucketAdd(M.warmWindowMat, new T.PlaneGeometry(50, 2), xform(130, 11.5, -14.6));
+  bucketAdd(M.warmWindowMat, new T.PlaneGeometry(50, 2), xform(130, 13.0, -14.6));
   // Main entrance: door frame (jambs + lintel) + two open glass door
   // leaves swung inward, so the doorway reads open, not boarded.
   for (const jx of [128.55, 131.45]) {
@@ -1185,6 +1248,42 @@ export function buildBuildings(ctx) {
     bucketAdd(M.treeLeafMat, shrubGeo, xform(px, 1.2, -11.5, 0, 1, 0.75, 1),
       { castShadow: true });
   }
+
+  /* ----- ROUND 8 — MALL UPGRADE: a PROPER shopping mall ----- */
+  // Bigger glass front (above) + FOOD COURT sign + 4 more shop fronts
+  // with readable signs on the front face (z -14.5, 0.1 proud of the
+  // glass at -14.6, so no z-fighting). Each bay: glass + door + frame
+  // posts + sloping awning + bucketed sign. No new colliders — the
+  // bays sit ON the front wall face, the mall collider split in
+  // world.js is unchanged. Tri budget <= 4,000; counted below.
+  const triOfUp = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  let mallUpTris = 0;
+  function upAdd(mat, geo, matrix, opts) {
+    mallUpTris += triOfUp(geo);
+    bucketAdd(mat, geo, matrix, opts);
+  }
+  // FOOD COURT signboard, centred over the door on the front face
+  // (proud of the gold strip behind it — reads as a lit signboard).
+  mySign('FOOD COURT', '#ff2d95', 130, 12.8, -14.4, 0, 6, 'EAT • DRINK • RELAX');
+  mallUpTris += 2;
+  const mallBays = [
+    { x: 110, text: 'FASHION', color: '#ff2d95' },
+    { x: 121, text: 'SPORTS', color: '#00e5ff' },
+    { x: 139, text: 'TOYS', color: '#ffd27a' },
+    { x: 150, text: 'BOOKS', color: '#21e04c' },
+  ];
+  for (const bay of mallBays) {
+    upAdd(shopGlassMat, new T.PlaneGeometry(4.5, 3.2), xform(bay.x, 2.2, -14.5, 0));
+    upAdd(mallDoorMat, doorGeo, xform(bay.x, 1.0, -14.5, 0));
+    for (const s of [-1, 1]) {
+      upAdd(mallServiceMat, boxGeo, xform(bay.x + s * 2.4, 2.2, -14.5, 0, 0.25, 3.6, 0.25),
+        { castShadow: true });
+    }
+    upAdd(shopAwningMat, shopAwningGeo, xform(bay.x, 4.1, -14.2, 0, 1, 1, 1, -Math.PI / 2 + 0.3, 0));
+    bucketSign(bay.text, bay.color, bay.x, 5.0, -14.5, 0, 3.0);
+    mallUpTris += 2; // the bucketed sign plane
+  }
+  counts.mallUpgradeTris = Math.round(mallUpTris);
 
   /* ================= VILLAGE ================= */
   // Real houses: pitched pyramid roof WITH overhang + eave slab,

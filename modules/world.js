@@ -1,7 +1,7 @@
 /**
  * Grand City Chase — WORLD MODULE (Worker 1: The City)
  * =====================================================
- * Builds the full city of Grand City: 5 districts on ONE connected map.
+ * Builds the full city of Grand City: 10 districts on ONE connected map.
  * Premium low-poly night city — neon signs (pink / blue) + gold-lit windows,
  * wet-road look, same theme as Test 1 (index.html).
  *
@@ -18,7 +18,8 @@
  *   //   shadowMapSize        number, default 2048
  *
  *   world.group            THREE.Group — everything in the city (added to scene)
- *   world.districts        { downtown, bazaar, beach, mall, village }
+ *   world.districts        { downtown, bazaar, beach, mall, village,
+ *                            airport, university, port, stadium, industrial }
  *                            each { name, center: THREE.Vector3, radius, unlocked: bool }
  *                            Downtown starts unlocked; the rest unlock with missions
  *                            (set e.g. world.districts.bazaar.unlocked = true, or use
@@ -53,6 +54,8 @@ import {
 } from './city-shared.js';
 import { buildRoads } from './city-roads.js';
 import { buildBuildings } from './city-buildings.js';
+import { buildNewDistricts } from './city-newdistricts.js';
+import { buildInteriors } from './city-interiors.js';
 import { buildNature } from './city-nature.js';
 import { buildParkedVehicles } from './city-parked.js';
 import { buildPeople } from './city-people.js';
@@ -76,11 +79,12 @@ export { blobShadowTexture, makeBlobShadow, makeEnvironment };
 /* ------------------------------------------------------------------ */
 
 // Playable bounds (whole connected map). Roads run to the map edge.
-// ROUND 3 (owner item 7, MAP BIGGER): playable bounds extended ±195 -> ±215
-// (avenues + boundary ring + lamps/trees extended in city-roads.js /
-// city-nature.js; traffic lanes to ±210; minimap/big-map rescaled in
-// index.html). Ground plane is already 1600x1600, so no void past the edge.
-const BOUNDS = { minX: -215, maxX: 215, minZ: -215, maxZ: 215, roadHalfWidth: 5 };
+// ROUND 8 (map expansion): playable bounds extended ±215 -> ±430
+// (avenues + ring road + boundary ring + lamps/trees extended in
+// city-roads.js / city-nature.js; traffic lanes to ±425; minimap/big-map
+// rescaled in index.html). Ground plane is 2400x2400, so no void past
+// the edge.
+const BOUNDS = { minX: -430, maxX: 430, minZ: -430, maxZ: 430, roadHalfWidth: 5 };
 
 // Daylight occupies t in [0.22, 0.85] of the cycle (~63% ≈ 17 min of 27 min);
 // the rest (~37% ≈ 10 min) is night. Sunset / sunrise transitions are the
@@ -95,16 +99,20 @@ const DEFAULT_CYCLE_SECONDS = 1620; // 27 min total: day ~17 min, night ~10 min
 // lamps: 0 = lamps off (day), 1 = lamps fully on (night). windows: building
 // emissive (gold window) intensity.
 const SKY_KEYS = [
-  { t: 0.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
-  { t: 0.20, sky: 0x0c0e26, sun: 0x9fb4ff, sunI: 0.60, hemi: 0.52, lamps: 1.0, windows: 1.20 },
+  // ROUND 8 (night as good as day): night is a deep NAVY, not pitch
+  // black — sky 0x0a0c22 -> 0x182642, moon 0.65 -> 0.85, hemi 0.55 ->
+  // 0.70, lit windows 1.20 -> 1.60 — so houses, roads and people stay
+  // clearly visible at night. Day rows (0.24-0.83) are UNTOUCHED.
+  { t: 0.00, sky: 0x182642, sun: 0x9fb4ff, sunI: 0.85, hemi: 0.70, lamps: 1.0, windows: 1.60 },
+  { t: 0.20, sky: 0x1a2742, sun: 0x9fb4ff, sunI: 0.85, hemi: 0.70, lamps: 1.0, windows: 1.60 },
   { t: 0.24, sky: 0x2a1a3a, sun: 0xff9a5c, sunI: 0.50, hemi: 0.40, lamps: 0.7, windows: 0.80 },
   { t: 0.30, sky: 0x7fb2e5, sun: 0xffd9a0, sunI: 1.60, hemi: 0.70, lamps: 0.15, windows: 0.25 },
   { t: 0.50, sky: 0x7ec3f2, sun: 0xfff2d0, sunI: 2.30, hemi: 0.72, lamps: 0.0, windows: 0.10 },
   { t: 0.70, sky: 0xa8c8e8, sun: 0xffe0a0, sunI: 1.80, hemi: 0.72, lamps: 0.10, windows: 0.20 },
-  { t: 0.78, sky: 0xff9a3c, sun: 0xff8a3c, sunI: 1.05, hemi: 0.50, lamps: 0.45, windows: 0.45 }, // ROUND 4 (E): deeper orange + brighter golden hour, like GTA 6 ref 7
-  { t: 0.83, sky: 0x3a1e4a, sun: 0xff6a4a, sunI: 0.55, hemi: 0.40, lamps: 0.85, windows: 0.80 }, // ROUND 4 (E): warmer dusk
-  { t: 0.88, sky: 0x0d0d24, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
-  { t: 1.00, sky: 0x0a0c22, sun: 0x9fb4ff, sunI: 0.65, hemi: 0.55, lamps: 1.0, windows: 1.20 },
+  { t: 0.78, sky: 0xff9a3c, sun: 0xff7a28, sunI: 1.10, hemi: 0.48, lamps: 0.45, windows: 0.45 }, // ROUND 8 (H): warmer golden hour (was 0xff8a3c / 1.05 / 0.50); noon UNCHANGED
+  { t: 0.83, sky: 0x3a1e4a, sun: 0xff5a38, sunI: 0.60, hemi: 0.40, lamps: 0.85, windows: 0.80 }, // ROUND 8 (H): warmer dusk (was 0xff6a4a / 0.55)
+  { t: 0.88, sky: 0x182238, sun: 0x9fb4ff, sunI: 0.85, hemi: 0.70, lamps: 1.0, windows: 1.60 },
+  { t: 1.00, sky: 0x182642, sun: 0x9fb4ff, sunI: 0.85, hemi: 0.70, lamps: 1.0, windows: 1.60 },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -220,9 +228,9 @@ export function createWorld(scene, opts = {}) {
   scene.background = new THREE.Color(0x05060f);
   if (scene.fog && scene.fog.isFogExp2) {
     scene.fog.color.set(0x05060f);
-    scene.fog.density = 0.007;
+    scene.fog.density = 0.0060; // ROUND 8 (H): retuned night value; applyTimeOfDay re-sets it immediately
   } else {
-    scene.fog = new THREE.FogExp2(0x05060f, 0.007);
+    scene.fog = new THREE.FogExp2(0x05060f, 0.0060);
   }
 
   // HD: cooler blue sky fill so the lit side is warm and the shaded side
@@ -328,7 +336,7 @@ export function createWorld(scene, opts = {}) {
     clouds.push(cloud);
   }
   for (let i = 0; i < 10; i++) {
-    addCloud(rand(-200, 200), rand(55, 95), rand(-200, 200), rand(0.8, 1.6));
+    addCloud(rand(-450, 450), rand(55, 95), rand(-450, 450), rand(0.8, 1.6));
   }
 
   /* ---------- Shared materials / geometries (city-shared.js) ---------- */
@@ -343,6 +351,7 @@ export function createWorld(scene, opts = {}) {
     roadTex, roadMats, roadMaterial,
     sidewalkTex, sidewalkMat,
     curbMat, poolTex, poolMat, poolGeo,
+    groundMats, roofMats, surfaceMats, // ROUND 8 (Worker H): new photo palettes for district builders
   } = createCityMaterials();
   // CITY ROUND Step A: A's towers carry their own facade materials —
   // day/night drives their emissive too (assigned at the Step A call).
@@ -394,6 +403,14 @@ export function createWorld(scene, opts = {}) {
     beach: { name: 'Beach', center: new THREE.Vector3(0, 0, 145), radius: 50, unlocked: false },
     mall: { name: 'Shopping Mall', center: new THREE.Vector3(130, 0, 0), radius: 45, unlocked: false },
     village: { name: 'Village', center: new THREE.Vector3(0, 0, -145), radius: 50, unlocked: false },
+    // ROUND 8 (map expansion): 5 new districts. Centres/radii/spawns
+    // are REGISTERED here only — the district CONTENT is built by
+    // another worker in a new module; nothing here calls any new builder.
+    airport: { name: 'Airport', center: new THREE.Vector3(145, 0, -195), radius: 55, unlocked: false },
+    university: { name: 'University', center: new THREE.Vector3(-280, 0, -280), radius: 60, unlocked: false },
+    port: { name: 'Port', center: new THREE.Vector3(360, 0, 0), radius: 60, unlocked: false },
+    stadium: { name: 'Stadium', center: new THREE.Vector3(280, 0, 280), radius: 55, unlocked: false },
+    industrial: { name: 'Industrial', center: new THREE.Vector3(-300, 0, 280), radius: 60, unlocked: false },
   };
 
   const spawnOffsets = {
@@ -402,6 +419,11 @@ export function createWorld(scene, opts = {}) {
     beach: new THREE.Vector3(0, 0, 108),
     mall: new THREE.Vector3(130, 0, 8),
     village: new THREE.Vector3(0, 0, -145),
+    airport: new THREE.Vector3(145, 0, -170),
+    university: new THREE.Vector3(-280, 0, -260),
+    port: new THREE.Vector3(340, 0, 0),
+    stadium: new THREE.Vector3(280, 0, 260),
+    industrial: new THREE.Vector3(-280, 0, 280),
   };
 
   /* ---------- City builder context (city round, CITY-PLAN.md §4) ----------
@@ -427,6 +449,7 @@ export function createWorld(scene, opts = {}) {
       roadTex, roadMats, roadMaterial,
       sidewalkTex, sidewalkMat,
       curbMat, poolTex, poolMat, poolGeo,
+      groundMats, roofMats, surfaceMats, // ROUND 8 (Worker H): photo palettes for district builders
     },
     tex: {
       facadeTexture, signTexture, roadTexture, awningTexture,
@@ -446,10 +469,18 @@ export function createWorld(scene, opts = {}) {
       beach: { center: [0, 145], radius: 50 },
       mall: { center: [130, 0], radius: 45 },
       village: { center: [0, -145], radius: 50 },
+      // ROUND 8: 5 new districts (content built by another worker).
+      airport: { center: [145, -195], radius: 55 },
+      university: { center: [-280, -280], radius: 60 },
+      port: { center: [360, 0], radius: 60 },
+      stadium: { center: [280, 280], radius: 55 },
+      industrial: { center: [-300, 280], radius: 60 },
     },
     SPAWN: {
       downtown: [0, -8], bazaar: [-125, 0], beach: [0, 108],
       mall: [130, 8], village: [0, -145],
+      airport: [145, -170], university: [-280, -260], port: [340, 0],
+      stadium: [280, 260], industrial: [-280, 280],
     },
     ZONES: { safehouse: [-9, 72] }, // index.html zones — never move these
     BUDGETS: { sceneTris: 100000, drawCalls: 250, playerTris: 1800, texturesMB: 16 },
@@ -513,6 +544,17 @@ export function createWorld(scene, opts = {}) {
   // facadeMats) — their emissive must follow day/night too, or the
   // windows would glow at noon.
   dayNightFacadeMats = [...facadeMats, ...bResult.facadeMats];
+  // ROUND 8 (Worker B1): 5 new districts — airport, university, port,
+  // stadium, industrial. Content for the districts registered above.
+  const newDistrictsResult = buildNewDistricts(ctx);
+  allColliders.push(...newDistrictsResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...newDistrictsResult.facadeMats];
+  // ROUND 8 (Worker B2): enterable interiors — restaurant, 4 own houses,
+  // big market hall, library; cloth shop is a zone only (room already exists).
+  const interiorsResult = buildInteriors(ctx);
+  allColliders.push(...interiorsResult.colliders);
+  // NIGHT (Expansion 4): register B2's lit-window material for day/night.
+  dayNightFacadeMats = [...dayNightFacadeMats, ...interiorsResult.facadeMats];
   // STEP C (city round): nature — trees, palms, skyline, lamps, benches, bus stop, carts, water.
   const natureResult = buildNature(ctx);
   let waterTex = natureResult.waterTex; // beach shimmer in update() uses this
@@ -572,17 +614,17 @@ export function createWorld(scene, opts = {}) {
     }
   }
 
-  // ROUND 3 (owner item 7, MAP BIGGER): 6 gate houses on the NEW map
-  // ends (±215), so the extended avenues end in houses, not bare road.
+  // ROUND 8 (map expansion): 6 gate houses on the NEW map ends (±430),
+  // so the extended avenues end in houses, not bare road.
   // Built here with the frozen ctx (shared wall/roof materials, merged
   // buckets — 0 new draw calls): walls + pyramid roof + chimney + door.
   // Positions sit off the roads, clear of the boundary rows (inner face
-  // ±215) and of the avenue sidewalks (|coord| <= 8).
+  // ±430) and of the avenue sidewalks (|coord| <= 8).
   {
     const gateHouses = [
-      { x: -25, z: -205, door: '+x' }, { x: 25, z: -205, door: '-x' }, // north end
-      { x: 205, z: -25, door: '+z' }, { x: 205, z: 25, door: '-z' },  // east end
-      { x: -205, z: -25, door: '+z' }, { x: -205, z: 25, door: '-z' }, // west end
+      { x: -25, z: -420, door: '+x' }, { x: 25, z: -420, door: '-x' }, // north end
+      { x: 420, z: -25, door: '+z' }, { x: 420, z: 25, door: '-z' },  // east end
+      { x: -420, z: -25, door: '+z' }, { x: -420, z: 25, door: '-z' }, // west end
     ];
     const roofGeo = new THREE.ConeGeometry(5.6, 2.4, 4);
     const doorMat = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.8 });
@@ -630,9 +672,9 @@ export function createWorld(scene, opts = {}) {
   const rainPos = new Float32Array(RAIN_COUNT * 3);
   const rainSpeed = new Float32Array(RAIN_COUNT);
   for (let i = 0; i < RAIN_COUNT; i++) {
-    rainPos[i * 3] = rand(-180, 180);
+    rainPos[i * 3] = rand(-400, 400);
     rainPos[i * 3 + 1] = rand(0, 55);
-    rainPos[i * 3 + 2] = rand(-180, 180);
+    rainPos[i * 3 + 2] = rand(-400, 400);
     rainSpeed[i] = rand(38, 60);
   }
   const rainGeo = new THREE.BufferGeometry();
@@ -678,11 +720,19 @@ export function createWorld(scene, opts = {}) {
     if (scene.background && scene.background.isColor) scene.background.copy(skyColor);
     if (scene.fog) {
       scene.fog.color.copy(skyColor);
-      // ROUND 4 (E): fogDensityFor — day 0.0045, golden-hour haze 0.0055,
-      // night 0.007, rain 0.011; far buildings stay visible but hazed.
+      // ROUND 8 (H, retuned table — applied exactly, no extra factor):
+      // fogDensityFor gives day 0.0042 / golden-hour 0.0050 / night
+      // 0.0060 / rain 0.011 (was 0.0045 / 0.0055 / 0.0070) — thinner,
+      // so the distant skyline reads at dusk/night instead of a flat
+      // grey wall. (An earlier draft multiplied night fog by 0.75;
+      // removed — the retuned table IS the night thinning.)
       scene.fog.density = fogDensityFor(weather, k.lamps);
     }
     hemi.intensity = k.hemi;
+    // ROUND 8 (night as good as day): the cool fill light also lifts
+    // at night (0.15 day -> 0.35 night) so shadowed faces are never
+    // pure black. Day value is the unchanged 0.15.
+    fillLight.intensity = 0.15 + 0.20 * k.lamps;
 
     // GTA research §6: baked env map per time-of-day — swap to the dark
     // night env once the lamps are mostly on (dusk/dawn), so night
@@ -713,9 +763,12 @@ export function createWorld(scene, opts = {}) {
     sunMoon.intensity = k.sunI;
 
     // Lamps + windows follow the darkness; accent neon dims slightly by day.
+    // ROUND 8 (night as good as day): real lamp lights 22 -> 34 and
+    // light-pool opacity 0.55 -> 0.85 at full night (both scale with
+    // k.lamps, so the day look is unchanged).
     lampHeadMat.color.copy(lampHeadDim).lerp(lampHeadLit, k.lamps);
-    poolMat.opacity = 0.55 * k.lamps; // light pools fade out by day
-    for (const pl of lampLights) pl.intensity = 22 * k.lamps;
+    poolMat.opacity = 0.85 * k.lamps; // light pools fade out by day
+    for (const pl of lampLights) pl.intensity = 34 * k.lamps;
     for (const m of dayNightFacadeMats) m.emissiveIntensity = k.windows;
     // Warm windows: dark glass by day, lit gold by night (see above).
     warmWindowMat.color.copy(warmWindowDay).lerp(warmWindowNight, k.lamps);
@@ -764,7 +817,7 @@ export function createWorld(scene, opts = {}) {
     rainTarget = w === 'rain' ? 1 : 0;
     manualWeatherHold = 120; // auto-weather leaves a manual choice alone for 2 min
     autoRainLeft = 0;
-    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0045, 0.007, lastK ? lastK.lamps : 0);
+    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0042, 0.0060, lastK ? lastK.lamps : 0); // ROUND 8 (H): retuned fog table (was 0.0045/0.0070); applyTimeOfDay re-sets it next frame anyway
   }
 
   function getWeather() { return weather; }
@@ -831,10 +884,10 @@ export function createWorld(scene, opts = {}) {
         pos[i * 3] += step * 1.5; // slight wind drift
         if (pos[i * 3 + 1] < 0) {
           pos[i * 3 + 1] = rand(45, 55);
-          pos[i * 3] = rand(-180, 180);
-          pos[i * 3 + 2] = rand(-180, 180);
+          pos[i * 3] = rand(-400, 400);
+          pos[i * 3 + 2] = rand(-400, 400);
         }
-        if (pos[i * 3] > 180) pos[i * 3] = -180;
+        if (pos[i * 3] > 400) pos[i * 3] = -400;
       }
       rainGeo.attributes.position.needsUpdate = true;
     }
@@ -846,7 +899,7 @@ export function createWorld(scene, opts = {}) {
     // --- Clouds drift slowly across the sky ---
     for (const c of clouds) {
       c.position.x += c.userData.drift * step;
-      if (c.position.x > 230) c.position.x = -230;
+      if (c.position.x > 450) c.position.x = -450;
     }
 
     // STEP E: NPC separation (pause/sidestep) BEFORE the walker advance.
@@ -898,6 +951,9 @@ export function createWorld(scene, opts = {}) {
 
     // ROUND 3 (owner item 6): windsock animation on the airstrip.
     if (planeResult && planeResult.update) planeResult.update(step, elapsed);
+    // ROUND 8 (Worker B1): new-district animation (tower radar, clock
+    // hands, blinking beacons, floodlight pulse — material/rotation only).
+    if (newDistrictsResult && newDistrictsResult.update) newDistrictsResult.update(step, elapsed);
 
     // --- Traffic lights cycle (Step B): green 6 s -> amber 1.5 s -> red 6 s ---
     if (tlMats) {
@@ -988,5 +1044,6 @@ export function createWorld(scene, opts = {}) {
     checkNPCCollision, // ROUND 3 (§1 #6): player-vs-NPC push-out on foot
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
+    interiorZones: interiorsResult.zones, // ROUND 8 (B2): enterable interior zones for index.html prompts
   };
 }

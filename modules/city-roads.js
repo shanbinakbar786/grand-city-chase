@@ -81,8 +81,8 @@
  *      grass/urban green-grey) under everything, so ground exists to
  *      +/-800 and fog-fades to the horizon from any edge, any angle.
  *      The 460x460 base + district pads stay as-is on top of it.
- *   2. BOUNDARY RING at +/-215: continuous low building frontage
- *      (facadeMats + parapet caps, inner face exactly at 215, 215..221)
+ *   2. BOUNDARY RING at +/-430: continuous low building frontage
+ *      (facadeMats + parapet caps, inner face exactly at 430, 430..436)
  *      along the north, east and west sides, so the edge reads as the
  *      city continuing (frontage -> skyline ring -> hills). Gaps ONLY
  *      where the two avenues meet the edge; every avenue end gets a
@@ -127,9 +127,23 @@
  * (poleMat, curbMat); own materials only for roads-only things (road /
  * sidewalk textures + materials, crosswalk stripes, bay lines, marking
  * strips, sign red/white, light head, one-way plate). All positions
- * inside +/-215. Nothing above ground level stands on a road, a
+ * inside +/-430. Nothing above ground level stands on a road, a
  * crossing, a dirt path, or the downtown spawn sightline (x ~ 0,
  * z -8..-52).
+ *
+ * ROUND 8 (map expansion, 1 Dec 2026): bounds +/-215 -> +/-430.
+ * Avenues extended to +/-430 (roads, sidewalks, curbs, markings;
+ * lamps/trees patterns in city-nature.js); a square RING ROAD loop at
+ * +/-300 with link roads to the 5 new districts (Airport, University,
+ * Stadium, Port, Industrial); boundary ring moved out to +/-430
+ * (inner face exactly at 430, blocks 430..436) with a SOUTH row added
+ * so the ring is continuous; old +/-215 ring REMOVED; extended ground
+ * 1600 -> 2400 and the dark urban base 460 -> 860 so no green step
+ * shows inside the playable city; old z=-100 ring road extended to
+ * +/-430 as well (it would otherwise dead-end mid-city); far-shore
+ * strip + stub flanks re-placed at the new edge (flanks now past the
+ * clamp, so they need no colliders; the far-shore blocks ARE inside
+ * the bounds now, so they got colliders).
  *
  * NOTE (round 2): ctx.mats has NO capMat (CITY-PLAN.md §4 lists one,
  * but world.js createCityMaterials never defines it — worker A defines
@@ -472,7 +486,7 @@ export function makeChevronTexture(THREE) {
 // green-grey — close enough to the dark base that the step at +/-230
 // barely reads, green enough to read as fields past the city edge.
 export const EXTENDED_GROUND_FILL = '#3d4a38';
-export const EXTENDED_GROUND_SIZE = 1600;
+export const EXTENDED_GROUND_SIZE = 2400; // ROUND 8: 1600 -> 2400 (bounds ±430)
 
 export function buildRoads(ctx) {
   const THREE = ctx.THREE;
@@ -506,10 +520,14 @@ export function buildRoads(ctx) {
   /* ------------------------------------------------------------------ */
   // ROUND 3: the dark base is no longer a flat sheet — a very subtle
   // mottled texture, so the ground under the city reads as real land.
+  // ROUND 8: the dark base grows with the city — 460 -> 860 (repeat
+  // 24 -> 44 keeps the same texel density), so no green step shows
+  // inside the playable area; the muted far ground only shows past
+  // the ±430 edge.
   const baseGroundTex = makePadTexture(THREE, '#181822', 'base');
-  baseGroundTex.repeat.set(24, 24);
+  baseGroundTex.repeat.set(44, 44);
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(460, 460),
+    new THREE.PlaneGeometry(860, 860),
     new THREE.MeshStandardMaterial({ map: baseGroundTex, roughness: 0.95 })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -520,7 +538,7 @@ export function buildRoads(ctx) {
   // beyond the playable bounds, at y=-0.05 UNDER the 460 base (no
   // z-fight: 5 cm below it), so from any edge, at any camera angle,
   // there is ground under the horizon instead of void. Muted
-  // grass/urban colour; the day fog (density ~0.0045) washes it to the
+  // grass/urban colour; the day fog (density ~0.0042) washes it to the
   // horizon long before its edge at +/-800 is ever visible.
   // ROUND 3: mottled field tones (same muted family) so the outskirts
   // read as real fields, not a flat green sheet.
@@ -586,11 +604,27 @@ export function buildRoads(ctx) {
     group.add(road);
     return road;
   }
-  addRoad(0, 0, 10, 440, true, 0.02);     // NS avenue (x=0, z -220..220)
-  addRoad(0, 0, 10, 440, false, 0.022);   // EW avenue (z=0, x -220..220)
-  addRoad(0, -100, 8, 440, false, 0.021); // northern ring road (z=-100, village approach)
+  addRoad(0, 0, 10, 860, true, 0.02);     // NS avenue (x=0, z -430..430)
+  addRoad(0, 0, 10, 860, false, 0.022);   // EW avenue (z=0, x -430..430)
+  addRoad(0, -100, 8, 860, false, 0.021); // northern ring road (z=-100, village approach)
   addRoad(130, 0, 10, 60, true, 0.021);   // mall link road (x=130, z -30..30)
   addRoad(-125, 0, 8, 60, true, 0.021);   // bazaar side street (x=-125, z -30..30)
+
+  /* ---------- ROUND 8 — new ring road (square loop at +/-300) ---------- */
+  // 10 m wide, connecting the avenues; the link roads below hang off it.
+  addRoad(0, -300, 10, 600, false, 0.021); // north ring (z=-300, x -300..300)
+  addRoad(0, 300, 10, 600, false, 0.021);  // south ring (z=300)
+  addRoad(-300, 0, 10, 600, true, 0.021);  // west ring (x=-300, z -300..300)
+  addRoad(300, 0, 10, 600, true, 0.021);   // east ring (x=300)
+
+  /* ---------- ROUND 8 — link roads to the 5 new districts ---------- */
+  // Axis-aligned, 8 m wide. Port (360,0) sits ON the EW avenue and
+  // Industrial (-300,280) sits ON the west ring road — no link needed
+  // for those two (Industrial gets a 20 m stub into the district).
+  addRoad(145, -235, 8, 130, true, 0.021);  // Airport link (x=145, z -300..-170)
+  addRoad(-280, -280, 8, 40, true, 0.021);  // University link (x=-280, z -300..-260)
+  addRoad(280, 280, 8, 40, true, 0.021);    // Stadium link (x=280, z 260..300)
+  addRoad(-290, 280, 8, 20, false, 0.021);  // Industrial stub (x -300..-280, z=280)
 
   /* ------------------------------------------------------------------ */
   /* GEOMETRY MARKINGS (§9): thin white/yellow strips slightly above    */
@@ -635,17 +669,18 @@ export function buildRoads(ctx) {
   // NS avenue (10 m): edges +/-4.63, centre +/-0.20; junctions z=0,+/-100.
   // ROUND 3: strips are wider (edge 0.45, centre 0.42) so the markings
   // read at phone size and driving distance — same boxes, same tri count.
-  hStrip(markWhiteMat, -4.63, 0, 0.45, 430, true);
-  hStrip(markWhiteMat, 4.63, 0, 0.45, 430, true);
-  centreStrips(markYellowMat, 0, 0.20, true, -215, 215, [-100, 0, 100]);
+  // ROUND 8: avenue runs to +/-430 now.
+  hStrip(markWhiteMat, -4.63, 0, 0.45, 860, true);
+  hStrip(markWhiteMat, 4.63, 0, 0.45, 860, true);
+  centreStrips(markYellowMat, 0, 0.20, true, -430, 430, [-100, 0, 100]);
   // EW avenue (10 m): edges +/-4.63, centre +/-0.20; junctions x=0,+/-100.
-  hStrip(markWhiteMat, 0, -4.63, 0.45, 430, false);
-  hStrip(markWhiteMat, 0, 4.63, 0.45, 430, false);
-  centreStrips(markYellowMat, 0, 0.20, false, -215, 215, [-100, 0, 100]);
+  hStrip(markWhiteMat, 0, -4.63, 0.45, 860, false);
+  hStrip(markWhiteMat, 0, 4.63, 0.45, 860, false);
+  centreStrips(markYellowMat, 0, 0.20, false, -430, 430, [-100, 0, 100]);
   // Northern ring road (8 m): edges +/-3.70, centre +/-0.16; junction x=0.
-  hStrip(markWhiteMat, 0, -103.7, 0.45, 430, false);
-  hStrip(markWhiteMat, 0, -96.3, 0.45, 430, false);
-  centreStrips(markYellowMat, -100, 0.16, false, -215, 215, [0]);
+  hStrip(markWhiteMat, 0, -103.7, 0.45, 860, false);
+  hStrip(markWhiteMat, 0, -96.3, 0.45, 860, false);
+  centreStrips(markYellowMat, -100, 0.16, false, -430, 430, [0]);
   // Mall link road (10 m, x=130): edges + centre, no junctions.
   hStrip(markWhiteMat, 125.37, 0, 0.45, 56, true);
   hStrip(markWhiteMat, 134.63, 0, 0.45, 56, true);
@@ -654,6 +689,43 @@ export function buildRoads(ctx) {
   hStrip(markWhiteMat, -128.7, 0, 0.45, 56, true);
   hStrip(markWhiteMat, -121.3, 0, 0.45, 56, true);
   centreStrips(markYellowMat, -125, 0.16, true, -28, 28, []);
+
+  /* ---------- ROUND 8 — markings for the new ring road + links ---------- */
+  // Ring roads (10 m): edges +/-4.63, centre +/-0.20; centre line
+  // breaks at the avenue crossings + link T-junctions.
+  // North ring (z=-300): junctions x=0 (NS ave), 145 (Airport link), -280 (University link).
+  hStrip(markWhiteMat, 0, -304.63, 0.45, 600, false);
+  hStrip(markWhiteMat, 0, -295.37, 0.45, 600, false);
+  centreStrips(markYellowMat, -300, 0.20, false, -300, 300, [-280, 0, 145]);
+  // South ring (z=300): junction x=0, 280 (Stadium link).
+  hStrip(markWhiteMat, 0, 295.37, 0.45, 600, false);
+  hStrip(markWhiteMat, 0, 304.63, 0.45, 600, false);
+  centreStrips(markYellowMat, 300, 0.20, false, -300, 300, [0, 280]);
+  // West ring (x=-300): junctions z=0 (EW ave), -100 (old ring road).
+  hStrip(markWhiteMat, -304.63, 0, 0.45, 600, true);
+  hStrip(markWhiteMat, -295.37, 0, 0.45, 600, true);
+  centreStrips(markYellowMat, -300, 0.20, true, -300, 300, [-100, 0]);
+  // East ring (x=300): junction z=0.
+  hStrip(markWhiteMat, 295.37, 0, 0.45, 600, true);
+  hStrip(markWhiteMat, 304.63, 0, 0.45, 600, true);
+  centreStrips(markYellowMat, 300, 0.20, true, -300, 300, [0]);
+  // Link roads (8 m): edges +/-3.70, centre +/-0.16, no junctions.
+  // Airport link (x=145, z -300..-170).
+  hStrip(markWhiteMat, 141.3, -235, 0.45, 130, true);
+  hStrip(markWhiteMat, 148.7, -235, 0.45, 130, true);
+  centreStrips(markYellowMat, 145, 0.16, true, -300, -170, []);
+  // University link (x=-280, z -300..-260).
+  hStrip(markWhiteMat, -283.7, -280, 0.45, 40, true);
+  hStrip(markWhiteMat, -276.3, -280, 0.45, 40, true);
+  centreStrips(markYellowMat, -280, 0.16, true, -300, -260, []);
+  // Stadium link (x=280, z 260..300).
+  hStrip(markWhiteMat, 276.3, 280, 0.45, 40, true);
+  hStrip(markWhiteMat, 283.7, 280, 0.45, 40, true);
+  centreStrips(markYellowMat, 280, 0.16, true, 260, 300, []);
+  // Industrial stub (z=280, x -300..-280).
+  hStrip(markWhiteMat, -290, 276.3, 0.45, 20, false);
+  hStrip(markWhiteMat, -290, 283.7, 0.45, 20, false);
+  centreStrips(markYellowMat, 280, 0.16, false, -300, -280, []);
 
   /* ------------------------------------------------------------------ */
   /* Sidewalks (3 m wide) + curbs — SEGMENTED so they stop at every    */
@@ -675,31 +747,63 @@ export function buildRoads(ctx) {
   // NS avenue sidewalks + curbs (x=+/-6.5 / +/-5.1, full length; the EW
   // avenue and ring road surfaces cover the crossing patches).
   // ROUND 4: the two main avenues get the red-brick sidewalk material.
-  addSidewalkRun(-6.5, 0, 440, true, brickSidewalkMat); addSidewalkRun(6.5, 0, 440, true, brickSidewalkMat);
+  // ROUND 8: sidewalks run the full +/-430; curbs are segmented to skip
+  // the EW avenue (z -5..5), the old ring road (z -108..-92) and the
+  // new ring road (z -308..-292 / 292..308).
+  addSidewalkRun(-6.5, 0, 860, true, brickSidewalkMat); addSidewalkRun(6.5, 0, 860, true, brickSidewalkMat);
   for (const sx of [-5.1, 5.1]) {
-    for (const [cz, len] of [[-160, 110], [-50, 90], [50, 90], [160, 110]]) {
-      addCurbRun(sx, cz, len, true); // skips EW ave (z -5..5) + ring (z -104..-96)
+    for (const [cz, len] of [[-369, 122], [-198, 180], [-50, 90], [50, 90], [198, 180], [369, 122]]) {
+      addCurbRun(sx, cz, len, true); // skips EW ave + both ring roads
     }
   }
   // EW avenue sidewalks + curbs (z=+/-6.5 / +/-5.1), skipping the NS
-  // avenue (x -8..8), mall link (x 125..135), bazaar street (x -129..-121).
+  // avenue (x -8..8), mall link (x 125..135), bazaar street (x -129..-121)
+  // and the new ring roads (x -308..-292 / 292..308).
   for (const sz of [-6.5, 6.5]) {
-    addSidewalkRun(-180, sz, 80, false, brickSidewalkMat); addSidewalkRun(-64, sz, 112, false, brickSidewalkMat);
-    addSidewalkRun(64, sz, 112, false, brickSidewalkMat); addSidewalkRun(180, sz, 80, false, brickSidewalkMat);
+    addSidewalkRun(-369, sz, 122, false, brickSidewalkMat); addSidewalkRun(-210.5, sz, 163, false, brickSidewalkMat);
+    addSidewalkRun(-64.5, sz, 113, false, brickSidewalkMat); addSidewalkRun(66.5, sz, 117, false, brickSidewalkMat);
+    addSidewalkRun(213.5, sz, 157, false, brickSidewalkMat); addSidewalkRun(369, sz, 122, false, brickSidewalkMat);
   }
   for (const sz of [-5.1, 5.1]) {
-    for (const [cx, len] of [[-172.5, 85], [-62.5, 115], [62.5, 115], [175.5, 79]]) {
+    for (const [cx, len] of [[-369, 122], [-210.5, 163], [-64.5, 113], [66.5, 117], [213.5, 157], [369, 122]]) {
       addCurbRun(cx, sz, len, false);
     }
   }
   // Northern ring road sidewalks + curbs (z=-100 +/-6.5 / +/-5.1),
-  // skipping the NS avenue (x -8..8).
+  // skipping the NS avenue (x -8..8). ROUND 8: extended to +/-430.
   for (const sz of [-106.5, -93.5]) {
-    addSidewalkRun(-114, sz, 212, false); addSidewalkRun(114, sz, 212, false);
+    addSidewalkRun(-219, sz, 422, false); addSidewalkRun(219, sz, 422, false);
   }
   for (const sz of [-105.1, -94.9]) {
-    addCurbRun(-110, sz, 210, false); addCurbRun(110, sz, 210, false);
+    addCurbRun(-217.5, sz, 425, false); addCurbRun(217.5, sz, 425, false);
   }
+
+  /* ---------- ROUND 8 — ring-road (±300) sidewalks + curbs ---------- */
+  // Segmented runs: sidewalks at +/-6.5, curbs at +/-5.1 from the
+  // centreline; segments break at the avenue crossings + link
+  // T-junctions + the old ring road crossing (west ring only).
+  function addRoadEdge(fixed, vertical, segs) {
+    for (const s of [-6.5, 6.5]) {
+      for (const [c, len] of segs) {
+        if (vertical) addSidewalkRun(fixed + s, c, len, true);
+        else addSidewalkRun(c, fixed + s, len, false);
+      }
+    }
+    for (const s of [-5.1, 5.1]) {
+      for (const [c, len] of segs) {
+        if (vertical) addCurbRun(fixed + s, c, len, true);
+        else addCurbRun(c, fixed + s, len, false);
+      }
+    }
+  }
+  // North ring (z=-300): breaks at NS ave (x -8..8), Airport link (141..149), University link (-284..-276).
+  addRoadEdge(-300, false, [[-292, 16], [-142, 268], [74.5, 133], [224.5, 151]]);
+  // South ring (z=300): breaks at NS ave (x -8..8), Stadium link (276..284).
+  addRoadEdge(300, false, [[-154, 292], [142, 268], [292, 16]]);
+  // West ring (x=-300): breaks at EW ave (z -8..8), old ring road (z -104..-96).
+  addRoadEdge(-300, true, [[-202, 196], [-52, 88], [154, 292]]);
+  // East ring (x=300): break at EW ave (z -8..8).
+  addRoadEdge(300, true, [[-154, 292], [154, 292]]);
 
   /* ------------------------------------------------------------------ */
   /* Crosswalks + stop lines at all 8 junction crossings: (0,0) both    */
@@ -872,30 +976,35 @@ export function buildRoads(ctx) {
 
   /* ------------------------------------------------------------------ */
   /* ROUND 2 — MAP BOUNDARY (owner bug: map ENDS in white/black void).  */
-  /* A continuous edge treatment at +/-215 that reads as the city      */
+  /* A continuous edge treatment at +/-430 that reads as the city      */
   /* continuing (frontage -> skyline ring -> hills), with gaps ONLY    */
   /* where the two avenues meet the edge. All blocks are STATIC        */
-  /* merged boxes; the only things beyond +/-215 are these boundary    */
+  /* merged boxes; the only things beyond +/-430 are these boundary    */
   /* visuals + the extended ground (the rule in the task).             */
   /*                                                                    */
   /* Clearances checked against the other workers (29 Nov):            */
   /*  - village houses reach z -190 max (row -186, half-size <= 4) —   */
-  /*    25 m clear of the north row's inner face (-215).               */
+  /*    240 m clear of the north row's inner face (-430).              */
   /*  - avenue trees stop at |coord| 200, lamps at |coord| 210 — the   */
-  /*    road-end furniture at |211.5| is 1.5 m clear of the last lamp. */
+  /*    road-end furniture at |426.5| sits past the last lamp. */
   /*  - bazaar buildings end |x| 163.5, mall box faces x 102/158 —    */
   /*    clear of the west/east rows.                                   */
   /*  - skyline mid towers sit at radius 202-214 BEHIND the row, so   */
   /*    the layering reads: frontage (4-9 m) -> mid towers (15-30 m)   */
   /*    -> tall towers (30-68 m) -> hills (radius 300+).               */
   /* ------------------------------------------------------------------ */
-  // ROUND 3 (owner item 7, MAP BIGGER): the boundary moved out with the
-  // playable edge, ±195 -> ±215. Same treatment, same pattern — the
+  // ROUND 8 (map expansion): the boundary moved out with the playable
+  // edge, +/-215 -> +/-430. Same treatment, same pattern — the
   // constants below are the only thing that moved (plus corner towers,
-  // stubs and flanks, all +20 m out).
-  const EDGE = 215;          // playable edge (clamp in index.html)
-  const EDGE_C = 218;        // boundary row centreline (blocks 215..221)
-  const END_D = 211.5;       // road-end treatment line (barrier/gantry)
+  // stubs and flanks, all +215 m out), AND the east/west rows now run
+  // the FULL length (the old z=160 stop was the sea — the water plane
+  // is only x -230..230, so at x=+/-433 the rows stand on land past
+  // the far shore), AND a SOUTH row closes the ring at z=+433 (the
+  // far-shore town at z~242 sits in front of it, as a nearer layer).
+  // The old +/-215 ring is GONE — nothing of it remains.
+  const EDGE = 430;          // playable edge (clamp in index.html)
+  const EDGE_C = 433;        // boundary row centreline (blocks 430..436)
+  const END_D = 426.5;       // road-end treatment line (barrier/gantry)
   // Own parapet-cap material (ctx.mats has no capMat — same colour as
   // worker A's parapets, 0x2a2a33; one bucket for all caps).
   const boundCapMat = new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.9 });
@@ -904,12 +1013,13 @@ export function buildRoads(ctx) {
   const bWidths = [18, 21, 16, 20, 17, 22, 15, 19];
   const bHeights = [5.5, 7.5, 4.5, 8.5, 6.5, 5, 9, 6];
   function addBoundaryRow(side) {
-    // side 'N': north row (z=-198, along X, full width).
-    // side 'E'/'W': east/west rows (x=+/-198, along Z) — they STOP at
-    // z=160: south of that is the sea (water plane z 165..225), so no
-    // building row stands in the water; the south edge is the far
-    // shore below.
-    const to = side === 'N' ? EDGE : 160;
+    // side 'N'/'S': rows along X at z=-/+433, full width, with a gap
+    // ONLY where the NS avenue meets the edge (|along| < 8).
+    // side 'E'/'W': rows along Z at x=+/-433, FULL length (-430..430):
+    // the sea (water plane x -230..230, z 165..225) never reaches them,
+    // so no row stands in the water; south of the far shore they stand
+    // on land, closing the ring.
+    const to = EDGE;
     let pos = -EDGE, i = 0;
     while (pos < to) {
       let w = bWidths[i % bWidths.length];
@@ -921,11 +1031,13 @@ export function buildRoads(ctx) {
       const c = pos + w / 2, h = bHeights[i % bHeights.length];
       const mat = mats.facadeMats[i % mats.facadeMats.length];
       const top = h - 0.1; // blocks sink 0.1 so no base ever floats
-      if (side === 'N') {
-        bucketAdd(mat, boxGeo, xform(c, h / 2 - 0.1, -EDGE_C, 0, w, h, 6),
+      if (side === 'N' || side === 'S') {
+        const zc = side === 'N' ? -EDGE_C : EDGE_C;
+        bucketAdd(mat, boxGeo, xform(c, h / 2 - 0.1, zc, 0, w, h, 6),
           { castShadow: true, receiveShadow: true });
-        bucketAdd(boundCapMat, boxGeo, xform(c, top + 0.15, -EDGE_C, 0, w + 0.4, 0.3, 6.4));
-        addCollider(c - w / 2, c + w / 2, -221, -EDGE);
+        bucketAdd(boundCapMat, boxGeo, xform(c, top + 0.15, zc, 0, w + 0.4, 0.3, 6.4));
+        if (side === 'N') addCollider(c - w / 2, c + w / 2, -436, -EDGE);
+        else addCollider(c - w / 2, c + w / 2, EDGE, 436);
       } else {
         const x = side === 'E' ? EDGE_C : -EDGE_C;
         bucketAdd(mat, boxGeo, xform(x, h / 2 - 0.1, c, 0, 6, h, w),
@@ -937,25 +1049,29 @@ export function buildRoads(ctx) {
     }
     return i; // segments placed (counted for the harness report)
   }
-  const boundSegments = addBoundaryRow('N') + addBoundaryRow('E') + addBoundaryRow('W');
+  const boundSegments = addBoundaryRow('N') + addBoundaryRow('S') + addBoundaryRow('E') + addBoundaryRow('W');
 
-  // Corner towers: the two NORTH corners get a taller anchor block so
-  // the corner reads as a building, not a seam. Centred at (+/-222,
-  // -222), footprint 215..229 — fully outside the clamp, inner faces
+  // Corner towers: all FOUR corners get a taller anchor block so each
+  // corner reads as a building, not a seam. Centred at (+/-437,
+  // +/-437), footprint 430..444 — fully outside the clamp, inner faces
   // exactly on the edge, so the playable corner is not cut off.
   for (const sx of [-1, 1]) {
-    const cx = sx * 222;
-    bucketAdd(mats.facadeMats[6], boxGeo, xform(cx, 7 - 0.1, -222, 0, 14, 14, 14),
-      { castShadow: true, receiveShadow: true });
-    bucketAdd(boundCapMat, boxGeo, xform(cx, 14.05, -222, 0, 14.6, 0.4, 14.6));
-    addCollider(Math.min(cx - 7, cx + 7), Math.max(cx - 7, cx + 7), -229, -EDGE);
+    for (const sz of [-1, 1]) {
+      const cx = sx * 437, cz = sz * 437;
+      bucketAdd(mats.facadeMats[6], boxGeo, xform(cx, 7 - 0.1, cz, 0, 14, 14, 14),
+        { castShadow: true, receiveShadow: true });
+      bucketAdd(boundCapMat, boxGeo, xform(cx, 14.05, cz, 0, 14.6, 0.4, 14.6));
+      addCollider(Math.min(cx - 7, cx + 7), Math.max(cx - 7, cx + 7),
+        Math.min(cz - 7, cz + 7), Math.max(cz - 7, cz + 7));
+    }
   }
 
   // SOUTH — far-shore town strip across the bay (z ~242, just past the
   // water's end at 225): low blocks so the view south from the beach
   // ends in a town across the water, not in void. One row only — a
   // second row would run into the south hills' footprints (inner edge
-  // ~252). No colliders: unreachable past the clamp + the sea.
+  // ~252). ROUND 8: the strip is INSIDE the new +/-430 bounds now, so
+  // its blocks get colliders (the player can walk/drive up to them).
   const shoreXs = [-140, -85, -28, 0, 28, 85, 140];
   const shoreWs = [30, 26, 34, 30, 26, 34, 30];
   const shoreHs = [6, 8, 5, 7, 6, 5, 8];
@@ -963,11 +1079,12 @@ export function buildRoads(ctx) {
     bucketAdd(mats.facadeMats[(i + 2) % mats.facadeMats.length], boxGeo,
       xform(shoreXs[i], shoreHs[i] / 2 - 0.1, 242, 0, shoreWs[i], shoreHs[i], 8),
       { receiveShadow: true });
+    addCollider(shoreXs[i] - shoreWs[i] / 2, shoreXs[i] + shoreWs[i] / 2, 238, 246);
   }
 
   /* ---------- Road stubs past the edge (city continues) ---------- */
   // The three land avenues visibly continue past the boundary: a short
-  // road plane (200..236, same own lighter texture, one shared material)
+  // road plane (430..466, same own lighter texture, one shared material)
   // + low flanking blocks, so looking down an avenue the player sees
   // street going on into the fog, not a stop. NO south stub: the NS
   // avenue runs into the beach and the sea — the road honestly ends
@@ -985,14 +1102,14 @@ export function buildRoads(ctx) {
     s.receiveShadow = true;
     group.add(s);
   }
-  addStub(0, -238, true);    // north stub (z -220..-256)
-  addStub(238, 0, false);    // east stub (x 220..256)
-  addStub(-238, 0, false);   // west stub (x -256..-220)
-  // Flanking blocks beside the stubs (unreachable — no colliders).
+  addStub(0, -448, true);    // north stub (z -430..-466)
+  addStub(448, 0, false);    // east stub (x 430..466)
+  addStub(-448, 0, false);   // west stub (x -466..-430)
+  // Flanking blocks beside the stubs (past the +/-430 clamp — no colliders).
   const flankSpots = [
-    [-14, -232, 6], [14, -232, 7], [-14, -250, 5], [14, -250, 6],
-    [232, -14, 6], [232, 14, 5], [250, -14, 7], [250, 14, 6],
-    [-232, -14, 5], [-232, 14, 6], [-250, -14, 6], [-250, 14, 7],
+    [-14, -442, 6], [14, -442, 7], [-14, -460, 5], [14, -460, 6],
+    [442, -14, 6], [442, 14, 5], [460, -14, 7], [460, 14, 6],
+    [-442, -14, 5], [-442, 14, 6], [-460, -14, 6], [-460, 14, 7],
   ];
   flankSpots.forEach(([fx, fz, fh], i) => {
     bucketAdd(mats.facadeMats[i % mats.facadeMats.length], boxGeo,

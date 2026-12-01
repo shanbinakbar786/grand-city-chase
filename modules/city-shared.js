@@ -125,6 +125,10 @@ export function enhanceCanvasTexture(tex, canvas, photoFile, details, tint, tint
 // Which photo backs each facade base colour. Warm/sunny first (GTA 6
 // refs: beige/tan varied facades); the tint keeps each base's own
 // colour family so neighbouring towers still vary.
+// ROUND 8: 4 new 1k bases appended (Poly Haven CC0, 1024x1024):
+//   '#6e3a2e' dark red-brown brick, '#7fb8c8' light-blue painted brick
+//   (a light facade — helps the "no black towers" goal), '#8a8a80'
+//   warm-grey stone, '#b09a7a' warm tan concrete.
 export function facadePhotoForBase(base) {
   switch (base) {
     case '#7a4a3a': case '#c08a68': return { file: 'brick-red-512.jpg', tintAlpha: 0.18 };
@@ -135,6 +139,10 @@ export function facadePhotoForBase(base) {
     case '#e2cda2': return { file: 'plaster-clay-512.jpg', tintAlpha: 0.18 };
     case '#d6b98a': return { file: 'plaster-yellow-512.jpg', tintAlpha: 0.20 };
     case '#dec39c': return { file: 'plaster-clay-512.jpg', tintAlpha: 0.22 };
+    case '#6e3a2e': return { file: 'brick_pavement_1k.jpg', tintAlpha: 0.18 };
+    case '#7fb8c8': return { file: 'painted_brick_1k.jpg', tintAlpha: 0.15 };
+    case '#8a8a80': return { file: 'stone_wall_1k.jpg', tintAlpha: 0.20 };
+    case '#b09a7a': return { file: 'concrete_floor_1k.jpg', tintAlpha: 0.20 };
     default: return { file: 'concrete-wall-512.jpg', tintAlpha: 0.35 }; // all grey/slate bases
   }
 }
@@ -670,23 +678,36 @@ export function makeEnvironment(renderer, scene, night = false) {
   const g = c.getContext('2d');
   const grad = g.createLinearGradient(0, 0, 0, 32);
   if (night) {
-    grad.addColorStop(0.0, '#070912'); // zenith — near-black blue
-    grad.addColorStop(0.45, '#141a2e'); // horizon — dim blue
-    grad.addColorStop(0.52, '#2a2a3a'); // faint moon band
+    grad.addColorStop(0.0, '#04060f'); // zenith — near-black blue (ROUND 8: deeper)
+    grad.addColorStop(0.45, '#131a30'); // horizon — dim blue
+    grad.addColorStop(0.52, '#232a44'); // faint moon band
     grad.addColorStop(0.58, '#0c0a10'); // ground haze
     grad.addColorStop(1.0, '#050408'); // dark ground
   } else {
-    grad.addColorStop(0.0, '#3a6ab0'); // zenith blue
-    grad.addColorStop(0.45, '#7ec3f2'); // horizon blue
-    grad.addColorStop(0.52, '#ffd9a0'); // warm sun band
+    grad.addColorStop(0.0, '#20509e'); // zenith blue (ROUND 8: deeper, richer day sky)
+    grad.addColorStop(0.45, '#8ec8f5'); // horizon blue
+    grad.addColorStop(0.52, '#ffbe78'); // warm sun band (ROUND 8: warmer, golden-hour)
     grad.addColorStop(0.58, '#5a4a3a'); // ground haze
     grad.addColorStop(1.0, '#14100c'); // dark ground
   }
   g.fillStyle = grad;
   g.fillRect(0, 0, 64, 32);
-  // Bright sun blob by day (glossy paint gets a hot highlight); dim moon
-  // blob by night.
-  g.fillStyle = night ? 'rgba(200,210,255,0.5)' : 'rgba(255,244,200,0.95)';
+  if (night) {
+    // ROUND 8: visible stars in the upper sky (seeded LCG, so the night
+    // sky is stable run to run) + a soft moon halo around the moon blob,
+    // so night reads as a real sky, not a flat dark gradient.
+    let seed = 1234567;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 46; i++) {
+      g.fillStyle = 'rgba(255,255,255,' + (0.35 + rnd() * 0.6).toFixed(2) + ')';
+      g.fillRect(Math.floor(rnd() * 64), Math.floor(rnd() * 15), 1, 1);
+    }
+    g.fillStyle = 'rgba(200,210,255,0.18)';
+    g.beginPath(); g.arc(48, 13, 7, 0, Math.PI * 2); g.fill();
+  }
+  // Bright sun blob by day (glossy paint gets a hot highlight); moon
+  // glow by night (brighter core inside the halo above).
+  g.fillStyle = night ? 'rgba(200,210,255,0.55)' : 'rgba(255,244,200,0.95)';
   g.beginPath(); g.arc(48, 13, 3.5, 0, Math.PI * 2); g.fill();
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
@@ -795,6 +816,39 @@ export function roofTileTexture() {
 }
 
 /* ------------------------------------------------------------------ */
+/* ROUND 8 photo surface textures (Poly Haven CC0 1k — 10 new files,  */
+/* 1024x1024, in assets/textures/): one 256x256 canvas per surface,  */
+/* painted with a neutral base + speckle as the offline fallback,     */
+/* then repainted with the real photo when it loads — the SAME        */
+/* enhanceCanvasTexture pattern as plasterTexture / roofTileTexture   */
+/* above, so offline / 404 / headless the painted version simply     */
+/* stays and nothing ever breaks. The 1k photo is centre-cropped     */
+/* into the 256 canvas, so the GPU texture stays small (256x256)     */
+/* while the photo's real grain survives the downsample.             */
+/* ------------------------------------------------------------------ */
+
+// Paint a photo-backed 256x256 surface texture. `base` is the painted
+// fallback colour (and the tint the photo is pulled toward at
+// `tintAlpha`, so the surface keeps its colour family). `zoom` > 1
+// uses a smaller centre region of the photo (dense tile photos).
+function photoSurfaceTexture(file, base, tintAlpha, zoom) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 500; i++) {
+    g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+    g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  enhanceCanvasTexture(t, c, file, null, base, tintAlpha || 0.12, zoom);
+  return t;
+}
+
+/* ------------------------------------------------------------------ */
 /* Shared materials — ONE set for the whole city                       */
 /* ------------------------------------------------------------------ */
 
@@ -810,7 +864,8 @@ export function roofTileTexture() {
 //   roofMat, houseWallMats, warmWindowMat, darkWindowMat,
 //   roadTex, roadMats, roadMaterial,
 //   sidewalkTex, sidewalkMat,
-//   curbMat, poolTex, poolMat, poolGeo
+//   curbMat, poolTex, poolMat, poolGeo,
+//   groundMats, roofMats, surfaceMats  (ROUND 8 — new photo palettes)
 export function createCityMaterials() {
   const roughTex = roughnessNoiseTexture();
   const plasterTex = plasterTexture();
@@ -825,10 +880,19 @@ export function createCityMaterials() {
   // Roughness/bump variation + low envMapIntensity (0.45): the sun now
   // makes a bright sunlit face vs a shaded face instead of the env map
   // washing every face to the same flat brightness.
-  const facadeMats = ['#2e3348', '#33344a', '#3a3040', '#46506e', '#6e5646', '#7a4a3a', '#8a7a5a'].map((base, i) => {
+  // ROUND 8: 4 new bases APPENDED at the end (indices 7-10). The first
+  // 7 bases, their litRatios and their order are UNCHANGED — builders
+  // index into facadeMats, so reordering would change existing towers.
+  // New: dark red-brown brick, light-blue painted brick, warm-grey
+  // stone, warm tan concrete (photos mapped in facadePhotoForBase).
+  const facadeBases = ['#2e3348', '#33344a', '#3a3040', '#46506e', '#6e5646', '#7a4a3a', '#8a7a5a',
+    '#6e3a2e', '#7fb8c8', '#8a8a80', '#b09a7a'];
+  const facadeLit = [0.72, 0.68, 0.75, 0.62, 0.60, 0.68, 0.65,
+    0.68, 0.65, 0.62, 0.66];
+  const facadeMats = facadeBases.map((base, i) => {
     // ONE texture instance shared as both map and emissiveMap, so the
     // gold-lit windows in the emissive map line up with the facade.
-    const tex = facadeTexture(base, [0.72, 0.68, 0.75, 0.62, 0.60, 0.68, 0.65][i]);
+    const tex = facadeTexture(base, facadeLit[i]);
     return new THREE.MeshStandardMaterial({
       map: tex, emissiveMap: tex.userData.emissiveMap || tex,
       emissive: 0xffffff, emissiveIntensity: 0.85,
@@ -858,6 +922,48 @@ export function createCityMaterials() {
       color: c, roughness: 0.95, map: plasterTex, bumpMap: plasterTex,
       bumpScale: 0.01, roughnessMap: roughTex, envMapIntensity: 0.4,
     }));
+
+  // ROUND 8 — new photo surfaces (Poly Haven CC0 1k, 1024x1024 files in
+  // assets/textures/, re-encoded q75 to fit the 3 MB added budget):
+  //   patterned_cobblestone_1k.jpg — Patterned Cobblestone
+  //   asphalt_01_1k.jpg — Asphalt 01
+  //   wood_planks_1k.jpg — Wood Planks
+  //   stone_wall_1k.jpg — Stone Wall
+  //   clay_roof_tiles_1k.jpg — Clay Roof Tiles
+  //   metal_plate_1k.jpg — Metal Plate
+  //   white_marble_1k.jpg — White Marble
+  //   concrete_floor_1k.jpg — Concrete Floor
+  // (brick_pavement_1k.jpg + painted_brick_1k.jpg back the 2 new brick
+  // facades above via facadePhotoForBase.) One texture instance per
+  // photo, shared by every material that uses it. groundMats / roofMats
+  // / surfaceMats are NEW palettes — nothing existing indexes into
+  // them, so district builders can pick them up without changing any
+  // current building. roofMats[0] IS the existing roofMat instance.
+  const cobbleTex = photoSurfaceTexture('patterned_cobblestone_1k.jpg', '#6a655c', 0.10);
+  const asphaltTex = photoSurfaceTexture('asphalt_01_1k.jpg', '#55504a', 0.10);
+  const woodTex = photoSurfaceTexture('wood_planks_1k.jpg', '#8a6a48', 0.12);
+  const stoneTex = photoSurfaceTexture('stone_wall_1k.jpg', '#8a8578', 0.10);
+  const clayRoofTex = photoSurfaceTexture('clay_roof_tiles_1k.jpg', '#a85a34', 0.15);
+  const metalTex = photoSurfaceTexture('metal_plate_1k.jpg', '#4a5248', 0.15);
+  const marbleTex = photoSurfaceTexture('white_marble_1k.jpg', '#e8e8e8', 0.08);
+  const concreteTex = photoSurfaceTexture('concrete_floor_1k.jpg', '#b09a7a', 0.12);
+  const groundMats = [
+    new THREE.MeshStandardMaterial({ map: cobbleTex, bumpMap: cobbleTex, bumpScale: 0.02, roughness: 0.95, roughnessMap: roughTex, envMapIntensity: 0.4 }), // cobbled street / bazaar square
+    new THREE.MeshStandardMaterial({ map: asphaltTex, bumpMap: asphaltTex, bumpScale: 0.01, roughness: 0.9, roughnessMap: roughTex, envMapIntensity: 0.4 }), // fresh asphalt (side streets / lots)
+    new THREE.MeshStandardMaterial({ map: woodTex, bumpMap: woodTex, bumpScale: 0.015, roughness: 0.85, roughnessMap: roughTex, envMapIntensity: 0.4 }), // boardwalk / decks
+    new THREE.MeshStandardMaterial({ map: stoneTex, bumpMap: stoneTex, bumpScale: 0.02, roughness: 0.95, roughnessMap: roughTex, envMapIntensity: 0.4 }), // stone flags / village square
+  ];
+  const roofMats = [
+    roofMat, // index 0 — the existing roofMat, same instance
+    new THREE.MeshStandardMaterial({ color: 0xa85a34, map: clayRoofTex, bumpMap: clayRoofTex, bumpScale: 0.02, roughness: 0.9, roughnessMap: roughTex, envMapIntensity: 0.4 }), // orange clay tile roof
+    new THREE.MeshStandardMaterial({ color: 0x6a7268, map: metalTex, bumpMap: metalTex, bumpScale: 0.01, roughness: 0.55, metalness: 0.35, roughnessMap: roughTex, envMapIntensity: 0.6 }), // diamond-plate metal roof
+  ];
+  const surfaceMats = {
+    marble: new THREE.MeshStandardMaterial({ color: 0xffffff, map: marbleTex, bumpMap: marbleTex, bumpScale: 0.005, roughness: 0.35, metalness: 0.05, envMapIntensity: 0.7 }), // mall floor / counters
+    metal: new THREE.MeshStandardMaterial({ color: 0x9aa09a, map: metalTex, bumpMap: metalTex, bumpScale: 0.01, roughness: 0.45, metalness: 0.6, envMapIntensity: 0.7 }), // shutters / doors / trims
+    concrete: new THREE.MeshStandardMaterial({ color: 0xcbb894, map: concreteTex, bumpMap: concreteTex, bumpScale: 0.01, roughness: 0.95, roughnessMap: roughTex, envMapIntensity: 0.4 }), // warm concrete walls / floors
+    wood: new THREE.MeshStandardMaterial({ color: 0xa8825c, map: woodTex, bumpMap: woodTex, bumpScale: 0.015, roughness: 0.8, roughnessMap: roughTex, envMapIntensity: 0.4 }), // planks (stalls / boardwalk trim)
+  };
   const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xffd27a });
   const darkWindowMat = new THREE.MeshStandardMaterial({ color: 0x0a0e1a, roughness: 0.2, metalness: 0.4 });
 
@@ -893,5 +999,6 @@ export function createCityMaterials() {
     roadTex, roadMats, roadMaterial,
     sidewalkTex, sidewalkMat,
     curbMat, poolTex, poolMat, poolGeo,
+    groundMats, roofMats, surfaceMats, // ROUND 8 — new photo palettes
   };
 }
