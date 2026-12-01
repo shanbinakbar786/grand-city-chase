@@ -155,9 +155,12 @@ export function buildBuildings(ctx) {
     const key = `${text}|${color}|${subText}`;
     let m = signMats.get(key);
     if (!m) {
+      // ROUND 8 FIX (mirrored signs): DoubleSide read backwards from
+      // the back. FrontSide + a back-to-back twin (0.02 m behind,
+      // rotated 180 deg) reads correctly from both sides.
       m = new T.MeshBasicMaterial({
         map: tex.signTexture(text, color, subText),
-        transparent: true, side: T.DoubleSide, toneMapped: false,
+        transparent: true, side: T.FrontSide, toneMapped: false,
       });
       signMats.set(key, m);
     }
@@ -167,6 +170,7 @@ export function buildBuildings(ctx) {
       signPlaneGeos.set(w, pg);
     }
     bucketAdd(m, pg, xform(x, y, z, rotY));
+    bucketAdd(m, pg, xform(x - Math.sin(rotY) * 0.02, y, z - Math.cos(rotY) * 0.02, rotY + Math.PI));
     counts.signs++;
   }
 

@@ -295,14 +295,23 @@ export function createTraffic(ctx) {
 
   // --- loop tram (round 2, research §5.2 #4) ---------------------------
   // One tram, 2.0 m wide x 7.0 m long, shuttling the NS avenue
-  // centreline (x=0) between z=-90 and z=+90. Stations at z=-60, 0, +60;
+  // centreline (x=0) between z=-90 and z=+90. Stations at z=-60, +20,
+  // +60 (ROUND 8 FIX: Central was z=0 — dwelling ON the spawn crossing);
   // 4 s dwell at stations, 3 s turnaround at the ends. A true
   // rectangular LOOP is not possible on this map (only two avenues +
   // one ring road exist), so the shuttle runs out-and-back
   // continuously — the same always-moving effect. Clearance: the
   // GRAND CITY gantry sign sits at y 6.6, tram top is 2.25 m.
   const TRAM_CRUISE = 25 / 3.6; // 25 km/h -> m/s
-  const TRAM_STATIONS = [-60, 0, 60];
+  // ROUND 8 FIX (green bus blocking the spawn road): the middle station
+  // was z=0 — the tram DWELLED 4 s dead-centre of the spawn intersection
+  // (0,0), across the EW avenue, reading as a green bus parked in the
+  // middle of the road (and trapping bikes/cars behind it at the
+  // crosswalk). Central station moves to z=+20, clear of the crossing;
+  // the tram still passes through the intersection, it just never parks
+  // on it. The route-stop list below MUST match (it is a separate
+  // literal) and the tram now starts at the new Central station.
+  const TRAM_STATIONS = [-60, 20, 60];
   function buildTramMesh() {
     const parts = [];
     const TEAL = 0x0e7a5f, GOLD = 0xffc400, ROOF = 0x22303a;
@@ -331,12 +340,12 @@ export function createTraffic(ctx) {
     return mesh;
   }
   const tramMesh = buildTramMesh();
-  tramMesh.position.set(0, 0, 0);
+  tramMesh.position.set(0, 0, 20);
   group.add(tramMesh);
-  // Tram state: starts at Central station (z=0), heading north (dir -1).
+  // Tram state: starts at Central station (z=20), heading north (dir -1).
   // dir: -1 north (toward -z), +1 south. rotY: PI = nose -z, 0 = nose +z.
   const tram = {
-    mesh: tramMesh, x: 0, z: 0, dir: -1, dx: 0, dz: -1,
+    mesh: tramMesh, x: 0, z: 20, dir: -1, dx: 0, dz: -1,
     cruiseSpeed: TRAM_CRUISE, speed: 0,
     dwellUntil: 0, stoppedUntil: 0, target: -60, // next station z
   };
@@ -523,8 +532,10 @@ export function createTraffic(ctx) {
             tram.dz = tram.dir;
             tramMesh.rotation.y = tram.dir < 0 ? Math.PI : 0;
           }
-          // Next stop in the direction of travel.
-          const stops = [-90, -60, 0, 60, 90];
+          // Next stop in the direction of travel. (ROUND 8 FIX: keep
+          // in sync with TRAM_STATIONS — the middle station is z=20,
+          // NOT 0, so the tram never dwells on the spawn crossing.)
+          const stops = [-90, -60, 20, 60, 90];
           for (const s of stops) {
             if ((s - tram.z) * tram.dir > 0.5) { tram.target = s; break; }
           }

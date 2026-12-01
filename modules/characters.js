@@ -985,7 +985,12 @@ const ACTIONS = {
   eat: { duration: 1.2, loop: false },
   change: { duration: 1.0, loop: false },
   phone: { duration: 0, loop: true },
-  aim: { duration: 0, loop: true },
+  // ROUND 8 FIX (audit B5): aim was loop:true + poseHeld, so once F/G
+  // was pressed the player stayed in the aim pose forever — nothing
+  // ever cleared it. Aim is now a 0.8 s one-shot: it shows for the
+  // shot, then times out back to walk/idle (the timeout branch fires
+  // regardless of poseHeld). Re-pressing F re-aims for the next shot.
+  aim: { duration: 0.8, loop: false },
 };
 
 const WALK_SPEED = 5.5; // Test 1 walk speed

@@ -386,10 +386,21 @@ export function createWorld(scene, opts = {}) {
   function addSign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
     const tex = signTexture(text, color, subText);
     const mat = new THREE.MeshBasicMaterial({
-      map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false,
+      map: tex, transparent: true, side: THREE.FrontSide, toneMapped: false,
     });
     neonSignMats.push(mat);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(w, (w * 96) / 256), mat);
+    // ROUND 8 FIX (mirrored signs): a DoubleSide plane reads backwards
+    // from its back face ("GARAGE" -> "EGARAG" from the street side).
+    // Two FrontSide planes back-to-back, 0.04 m apart, read correctly
+    // from BOTH sides; merged into ONE mesh so the mesh count is flat.
+    const gA = new THREE.PlaneGeometry(w, (w * 96) / 256);
+    gA.translate(0, 0, 0.02);
+    const gB = new THREE.PlaneGeometry(w, (w * 96) / 256);
+    gB.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
+    gB.translate(0, 0, -0.02);
+    const merged = mergeGeometries([gA, gB], false);
+    gA.dispose(); gB.dispose();
+    const sign = new THREE.Mesh(merged, mat);
     sign.position.set(x, y, z);
     sign.rotation.y = rotY;
     group.add(sign);
@@ -1045,5 +1056,6 @@ export function createWorld(scene, opts = {}) {
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
     interiorZones: interiorsResult.zones, // ROUND 8 (B2): enterable interior zones for index.html prompts
+    traffic: trafficResult, // ROUND 8 FIX (debug): tram/cars for the harness — proves the tram no longer dwells on the spawn crossing
   };
 }

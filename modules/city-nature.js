@@ -640,11 +640,15 @@ export function buildNature(ctx) {
   function addStreetNameSign(x, z, rotY, text, color) {
     bucketAdd(M.poleMat, signPostGeo, place(x, z, rotY, 1, 0, 1.2, 0),
       { castShadow: true });
+    // ROUND 8 FIX (mirrored signs): DoubleSide read backwards from the
+    // back. FrontSide + a back-to-back twin (rotated 180 deg, 0.02 m
+    // behind along the normal) reads correctly from both sides.
     const mat = new THREE.MeshBasicMaterial({
       map: ctx.tex.signTexture(text, color), transparent: true,
-      side: THREE.DoubleSide, toneMapped: false,
+      side: THREE.FrontSide, toneMapped: false,
     });
     bucketAdd(mat, streetNameGeo, place(x, z, rotY, 1, 0, 2.35, 0));
+    bucketAdd(mat, streetNameGeo, place(x, z, rotY + Math.PI, 1, 0, 2.35, 0.02));
     addCollider(x, z, 0.25, 0.25); // post
   }
   addStreetNameSign(-8.2, 50, 0, 'MAIN ST', '#ffffff');

@@ -853,6 +853,18 @@ export class MixamoClipPlayer {
   // Returns false (and leaves the procedural animation running) when
   // the clip is not loaded — the caller does NOT need to check first.
   play(name, { fadeDuration = this.fadeDuration, loop = true } = {}) {
+    // ROUND 8 FIX — actions with no clip: hand the pivots back to
+    // the procedural pose INSTANTLY (fade 0 — a 0.25 s fade would mask
+    // most of a 0.45 s punch), so characters.js's punch/push/crouch/
+    // aim/eat/change poses show. The next play('walk'/'idle') fades
+    // the clip back in. (Audit: the dispatch used to send all of
+    // these to 'idle', so the procedural poses were overwritten by
+    // the mixer every frame.)
+    if (name === 'punch' || name === 'push' || name === 'crouch' ||
+        name === 'aim' || name === 'eat' || name === 'change') {
+      this.stop({ fadeDuration: 0 });
+      return true;
+    }
     const clip = this.clips.get(name);
     if (!clip) return false;
     if (this.current && this.current.name === name && this.current.action.isRunning()) return true;
@@ -1163,6 +1175,16 @@ export class SkinnedClipPlayer {
   //       no-op and is skipped entirely. getRigMap,
   //       convertClipRotations, clipBind handling and the retargeter
   //       are NOT touched by any of this (Round 7 proved them).
+  //   (c) ACTION OVERLAYS (ROUND 8 FIX — the punch had no visual,
+  //       audit: crouch/aim/eat/change were invisible too): 'punch' /
+  //       'push' / 'eat' / 'change' have NO Mixamo clip and 'crouch' /
+  //       'aim' are held poses with no clip, so play() used to return
+  //       false and the base clip kept playing — the combo HUD counted
+  //       while the arm never moved. play() now starts a procedural
+  //       overlay (one-shot timers, or a held flag) applied AFTER the
+  //       mixer each frame like the life overlay. Idempotent: play()
+  //       is called every frame while the action lasts, and a strike
+  //       already in flight is never restarted mid-swing.
   constructor(owner, options = {}) {
     this.rigMap = getRigMap(owner);
     if (!this.rigMap || !this.rigMap.root) {
@@ -1173,6 +1195,11 @@ export class SkinnedClipPlayer {
     this.current = null;
     this.fadeDuration = options.fadeDuration ?? 0.25;
     this.procedural = true;
+    this.punchT = null; // seconds since the punch started (null = none)
+    this.pushT = null; // seconds since the shove started (null = none)
+    this.eatT = null; // seconds since eating started (null = none)
+    this.changeT = null; // seconds since changing clothes started (null = none)
+    this.heldPose = null; // 'crouch' | 'aim' while that action lasts
     // Round 8 life overlay (see header above). idleLife off only when
     // a caller explicitly passes idleLife: false.
     this.idleLife = options.idleLife !== false;
@@ -1277,8 +1304,37 @@ export class SkinnedClipPlayer {
   }
 
   play(name, { fadeDuration = this.fadeDuration, loop = true } = {}) {
+    // ROUND 8 FIX — strikes have no clip: start the procedural
+    // strike overlay and report handled, so the base clip keeps
+    // playing underneath and the arm visibly extends. A strike
+    // already in flight is NOT restarted (play() runs every frame
+    // while state.action is 'punch' / 'push').
+    if (name === 'punch') {
+      if (this.punchT === null) this.punchT = 0;
+      return true;
+    }
+    if (name === 'push') {
+      if (this.pushT === null) this.pushT = 0;
+      return true;
+    }
+    // ROUND 8 FIX (audit): held poses + life one-shots also have no
+    // clip. Held poses set a flag the overlay reads every frame
+    // (cleared as soon as a locomotion clip is requested); eat/change
+    // are one-shot timers like punch/push. Routing them to 'idle'
+    // made crouch/aim/eat/change invisible on skinned players.
+    if (name === 'crouch') { this.heldPose = 'crouch'; return true; }
+    if (name === 'aim') { this.heldPose = 'aim'; return true; }
+    if (name === 'eat') {
+      if (this.eatT === null) this.eatT = 0;
+      return true;
+    }
+    if (name === 'change') {
+      if (this.changeT === null) this.changeT = 0;
+      return true;
+    }
     const clip = this.clips.get(name);
     if (!clip) return false;
+    this.heldPose = null; // a locomotion clip ends any held pose
     if (this.current && this.current.name === name && this.current.action.isRunning()) return true;
     const next = this.mixer.clipAction(clip);
     next.reset();
@@ -1340,7 +1396,98 @@ export class SkinnedClipPlayer {
     // _applyLifeOverlay. Runs after the mixer so it composes on top
     // of the clip pose for exactly one frame.
     this._applyLifeOverlay();
+    // ROUND 8 FIX — action overlays (punch / push / eat / change /
+    // held crouch / aim): same one-frame post-mixer composition as
+    // the life overlay.
+    this._applyActionOverlays(dt);
     return this.currentClipName;
+  }
+
+  // ROUND 8 FIX — ACTION OVERLAYS (skinned rigs). 'punch' / 'push' /
+  // 'eat' / 'change' have no Mixamo clip, and 'crouch' / 'aim' are
+  // held poses with no clip either — so without this the arm never
+  // moved while the combo HUD counted, and crouch/aim/eat/change were
+  // invisible on Arslan/Sara. Every overlay drives its pose
+  // procedurally on top of the base clip for exactly one frame per
+  // update (post-multiplied delta quaternions, like _applyLifeOverlay
+  // — never accumulates). Pose language matches the procedural
+  // poses in characters.js. One-shots use a sin envelope (punch
+  // 0.45 s, push 0.5 s, eat 1.2 s, change 1.0 s); held poses apply
+  // their bend every frame while heldPose is set.
+  _applyActionOverlays(dt) {
+    if (!this.rigMap || !this.current) return;
+    const armR = this.rigMap.RightArm, armL = this.rigMap.LeftArm;
+    const foreR = this.rigMap.RightForeArm, foreL = this.rigMap.LeftForeArm;
+    const spine = this.rigMap.Spine, head = this.rigMap.Head;
+    const upLegL = this.rigMap.LeftUpLeg, upLegR = this.rigMap.RightUpLeg;
+    const legL = this.rigMap.LeftLeg, legR = this.rigMap.RightLeg;
+    if (this.punchT !== null) {
+      this.punchT += dt || 0;
+      const dur = 0.45;
+      const k = Math.sin(Math.min(1, this.punchT / dur) * Math.PI);
+      // One straight punch with the right arm, torso twists with it.
+      if (armR) { _ovE.set(-1.5 * k, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.1 * k, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armL) { _ovE.set(-0.4 * k, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-1.1 * k, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(0, -0.25 * k, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (this.punchT >= dur) this.punchT = null;
+    }
+    if (this.pushT !== null) {
+      this.pushT += dt || 0;
+      const dur = 0.5;
+      const k = Math.sin(Math.min(1, this.pushT / dur) * Math.PI);
+      // Two-handed shove, then step back.
+      if (armL) { _ovE.set(-1.3 * k, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armR) { _ovE.set(-1.3 * k, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-0.15 * k, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.15 * k, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(0.18 * k, 0, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (this.pushT >= dur) this.pushT = null;
+    }
+    if (this.eatT !== null) {
+      this.eatT += dt || 0;
+      const dur = 1.2;
+      const k = Math.sin(Math.min(1, this.eatT / dur) * Math.PI * 2);
+      // Raise food to the mouth twice, chew (head bob).
+      if (armR) { _ovE.set(-1.1 - Math.max(0, k) * 0.4, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-1.5, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armL) { _ovE.set(-0.2, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(0.12 + Math.max(0, -k) * 0.08, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (this.eatT >= dur) this.eatT = null;
+    }
+    if (this.changeT !== null) {
+      this.changeT += dt || 0;
+      const dur = 1.0;
+      const k = Math.min(1, this.changeT / dur);
+      // Change clothes: arms out, quick spin of the torso.
+      if (armL) { _ovE.set(0, 0, 1.2); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armR) { _ovE.set(0, 0, -1.2); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(0, k * Math.PI * 2, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (this.changeT >= dur) this.changeT = null;
+    }
+    if (this.heldPose === 'crouch') {
+      // Stealth: low, knees bent, arms tucked (same values as the
+      // procedural crouch in characters.js; the vertical drop of the
+      // hips is clip-owned, the bend is what reads).
+      if (spine) { _ovE.set(0.35, 0, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (upLegL) { _ovE.set(-1.1, 0, 0); upLegL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (upLegR) { _ovE.set(-1.1, 0, 0); upLegR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (legL) { _ovE.set(1.5, 0, 0); legL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (legR) { _ovE.set(1.5, 0, 0); legR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armL) { _ovE.set(-0.5, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armR) { _ovE.set(-0.5, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-0.9, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.9, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+    } else if (this.heldPose === 'aim') {
+      // Aim pose: weapon held with both hands, torso slightly turned.
+      if (armR) { _ovE.set(-1.5, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.15, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armL) { _ovE.set(-1.4, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-0.7, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(0, -0.15, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(0, 0.1, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+    }
   }
 
   // ROUND 8 — IDLE LIFE + WALK REALISM (skinned rigs). Only runs while
