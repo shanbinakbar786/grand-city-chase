@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v9'; // ROUND 8 FIX: dispatch/overlay + sign + tram + night-control fixes — new install replaces the gcc-v8 cache
+const CACHE = 'gcc-v10'; // DANISH/AYESHA DEPLOY: real human Danish + Ayesha GLBs + scale fix — new install replaces the gcc-v9 cache
 const CORE = [
   './',
   './index.html',
@@ -65,6 +65,13 @@ const CORE = [
   './assets/animations/sit.glb',
   './assets/animations/talk.glb',
   './assets/animations/walk-casual.glb',
+  // 5 ACTION CLIPS (Danish/Ayesha deploy): punch / push / crouch /
+  // aim / phone — loaded by the player + NPC manifests (mixamo.js).
+  './assets/animations/punch.glb',
+  './assets/animations/push.glb',
+  './assets/animations/crouch.glb',
+  './assets/animations/aim.glb',
+  './assets/animations/phone.glb',
   // ROUND 8 (H): 10 more CC0 photo textures (Poly Haven), 1024x1024,
   // re-encoded q75 — 1,454,726 bytes total. Files carry the _1k suffix
   // (see modules/city-shared.js photoSurfaceTexture calls).
@@ -85,6 +92,9 @@ const CORE = [
   './assets/characters/sara-opt.glb',
   './assets/characters/arslan-npc.glb',
   './assets/characters/sara-npc.glb',
+  // DANISH/AYESHA DEPLOY: real human Danish (Adam) + Ayesha (Jody) GLBs.
+  './assets/characters/danish-opt.glb',
+  './assets/characters/ayesha-opt.glb',
 ];
 
 self.addEventListener('install', (e) => {

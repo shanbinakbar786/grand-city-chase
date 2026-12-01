@@ -877,7 +877,7 @@ let npcClipLoadReport = null; // { loaded, missing[] } — read by window.__gcc 
     npcClipLoadReport = { loaded: clips.size, missing: missing.map((m) => m.name + ':' + m.error) };
     npcClipsAttached = attachNPCClips(world.npcs, clips);
     // ROUND 7: say out loud what loaded (round 6 swallowed this).
-    console.log('[mixamo] NPC clips loaded ' + clips.size + '/8, missing: ' + (missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
+    console.log('[mixamo] NPC clips loaded ' + clips.size + '/' + MIXAMO_MANIFEST.length + ', missing: ' + (missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
   } catch (e) { console.log('[mixamo] NPC clip load failed: ' + (e && e.message)); }
 })();
 
@@ -3431,6 +3431,16 @@ function animate() {
   // Weapon wheel / full map / phone open: freeze gameplay (GTA-style pause).
   if (wheelOpen || mapOpen || phoneOpen) {
     if (mapOpen) drawBigMap();
+    // PHONE (Danish/Ayesha deploy): this early return skips the action
+    // dispatch below, so the phone-call clip never played while the panel
+    // was open (action sat at 'phone' but the clip stayed 'idle' and the
+    // arm never rose to the ear). Keep the call pose animating — gameplay
+    // stays frozen, only the clip advances. play() is idempotent for a
+    // running clip, so the per-frame call never restarts it.
+    if (phoneOpen && animPlayer && player.action === 'phone') {
+      animPlayer.play('phone');
+      animPlayer.update(dt);
+    }
     renderer.render(scene, camera);
     return;
   }
@@ -3534,6 +3544,7 @@ function animate() {
       else if (a === 'aim') animPlayer.play('aim');
       else if (a === 'eat') animPlayer.play('eat');
       else if (a === 'change') animPlayer.play('change');
+      else if (a === 'phone') animPlayer.play('phone'); // 5 action clips: real phone-call clip when loaded
       else animPlayer.play('idle');
     }
     // ROUND 4 (D): Mixamo clip pose overwrites the procedural pose —
