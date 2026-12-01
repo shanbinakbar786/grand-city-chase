@@ -111,7 +111,7 @@
 // Photo enhancement (ROUND 4) — the shared loader + repaint helper
 // and the per-base facade photo map. Plain `new Image()` loading
 // (not THREE.TextureLoader) so the headless harness stub keeps working.
-import { enhanceCanvasTexture, facadePhotoForBase } from './city-shared.js';
+import { enhanceCanvasTexture, facadePhotoForBase, brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture, brickFacadePBR } from './city-shared.js';
 
 export function buildBuildings(ctx) {
   const T = ctx.THREE;
@@ -149,17 +149,23 @@ export function buildBuildings(ctx) {
   // not 30 meshes + 30 textures. Same look as addSign (MeshBasic,
   // transparent, DoubleSide, toneMapped false). Only for REPEATING
   // names; unique gateway / landmark / mall signs stay on addSign.
+  // ROUND 9: shop signs are LIGHTBOX style (real shop signage: white
+  // plate, dark bold letters, coloured trim) via tex.signTexture's
+  // 4th arg, and every one sits on a dark fascia BACKING BOARD
+  // (capMat box, 0.04 m behind the sign's back twin, 0.03 m proud of
+  // the wall) so the sign reads mounted, not floating. The board is
+  // bucketed into the existing capMat mesh — 0 new meshes, 12 tris.
   const signMats = new Map();
   const signPlaneGeos = new Map();
   function bucketSign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
-    const key = `${text}|${color}|${subText}`;
+    const key = `${text}|${color}|${subText}|lightbox`;
     let m = signMats.get(key);
     if (!m) {
       // ROUND 8 FIX (mirrored signs): DoubleSide read backwards from
       // the back. FrontSide + a back-to-back twin (0.02 m behind,
       // rotated 180 deg) reads correctly from both sides.
       m = new T.MeshBasicMaterial({
-        map: tex.signTexture(text, color, subText),
+        map: tex.signTexture(text, color, subText, 'lightbox'),
         transparent: true, side: T.FrontSide, toneMapped: false,
       });
       signMats.set(key, m);
@@ -171,6 +177,11 @@ export function buildBuildings(ctx) {
     }
     bucketAdd(m, pg, xform(x, y, z, rotY));
     bucketAdd(m, pg, xform(x - Math.sin(rotY) * 0.02, y, z - Math.cos(rotY) * 0.02, rotY + Math.PI));
+    // Fascia backing board behind the sign (see above).
+    const bh = (w * 96) / 256 + 0.35;
+    bucketAdd(capMat, boxGeo,
+      xform(x - Math.sin(rotY) * 0.08, y, z - Math.cos(rotY) * 0.08, rotY,
+        w + 0.35, bh, 0.08));
     counts.signs++;
   }
 
@@ -392,6 +403,13 @@ export function buildBuildings(ctx) {
     const et = new T.CanvasTexture(e);
     et.colorSpace = T.SRGBColorSpace;
     t.userData.emissiveMap = et;
+    // ROUND 9 PBR: brick bases carry the brick_4 normal + roughness
+    // companions (same photo, same crop — aligned with the diffuse).
+    if (isBrick) {
+      const pbr = brickFacadePBR();
+      t.userData.normalMap = pbr.normalMap;
+      t.userData.roughnessMap = pbr.roughnessMap;
+    }
     // ROUND 4: when the photo loads, repaint ONLY the wall canvas with
     // the photo (tinted toward this base) and re-composite the details.
     // The windows-only emissive map from pass 1 stays valid.
@@ -472,11 +490,27 @@ export function buildBuildings(ctx) {
     t.colorSpace = T.SRGBColorSpace;
     return t;
   })();
+  // ROUND 9 (real-world facades): one painter per facade STYLE, same
+  // 10 materials / 10 textures as before — no new materials, no new
+  // meshes. Cream/sand bases keep the plaster painter (realFacade-
+  // Texture); the two brick bases get running-bond brick with stone
+  // lintels; the two lightest greys get a glass curtain wall; the two
+  // darkest greys get precast concrete with ribbon windows. Every
+  // painter returns a windows-only emissive companion, so the night
+  // behaviour (dayNightFacadeMats in world.js) is unchanged.
   const facadeMats = FACADE_BASES.map((base, i) => {
-    const t = realFacadeTexture(base, 0.80, i % 3);
+    let t;
+    if (base === '#c08a68' || base === '#b0704f') t = brickFacadeTexture(base, 0.80);
+    else if (base === '#8b95a4' || base === '#76828f') t = glassFacadeTexture(base, 0.80);
+    else if (base === '#5f6a76' || base === '#55555f') t = concreteFacadeTexture(base, 0.80);
+    else t = realFacadeTexture(base, 0.80, i % 3);
     return new T.MeshStandardMaterial({
       map: t, emissiveMap: t.userData.emissiveMap || t, emissive: 0xffffff,
-      emissiveIntensity: 0.85, roughness: 1.0, roughnessMap: roughTex,
+      emissiveIntensity: 0.85, roughness: 1.0,
+      // ROUND 9 PBR: brick painters carry the brick_4 normal + roughness
+      // companions in userData; other painters keep the generic rough map.
+      roughnessMap: t.userData.roughnessMap || roughTex,
+      normalMap: t.userData.normalMap || null,
       bumpMap: t, bumpScale: 0.02, envMapIntensity: 0.45, metalness: 0,
     });
   });
@@ -715,7 +749,7 @@ export function buildBuildings(ctx) {
     // - string course: a thin band across the face at the top of the
     //   ground floor, the floor division every real building has.
     // - plinth: a stone base band at the foot of the wall.
-    if (opts.stringCourse || opts.plinth) {
+    if (opts.stringCourse || opts.plinth || opts.cornice) {
       const faceW = alongX ? d : w;
       if (opts.stringCourse) {
         bucketAdd(capMat, boxGeo,
@@ -731,6 +765,27 @@ export function buildBuildings(ctx) {
             alongX ? 0.35 : faceW * 0.95, 0.7, alongX ? faceW * 0.95 : 0.35),
           { receiveShadow: true });
       }
+      if (opts.cornice) {
+        // ROUND 9: protruding cornice band just under the parapet cap,
+        // so the street face reads as a finished building top, not a
+        // box with a lid. One bucketed capMat box (12 tris, 0 meshes).
+        bucketAdd(capMat, boxGeo,
+          xform(fx + (face === '-x' ? -0.12 : face === '+x' ? 0.12 : 0), h - 0.4,
+            fz + (face === '-z' ? -0.12 : face === '+z' ? 0.12 : 0), 0,
+            alongX ? 0.35 : faceW * 0.95, 0.35, alongX ? faceW * 0.95 : 0.35),
+          { castShadow: true });
+      }
+    }
+    if (opts.canopy) {
+      // ROUND 9: entrance canopy over the door (the door sits 1.6 m
+      // along the face from the centre — see the shopfront block).
+      // One bucketed mallCanopyMat box (12 tris, 0 meshes).
+      const cx = alongX ? fx + (face === '-x' ? -0.55 : 0.55) : fx + 1.6;
+      const cz = alongX ? fz + 1.6 : fz + (face === '-z' ? -0.55 : 0.55);
+      bucketAdd(mallCanopyMat, boxGeo,
+        xform(cx, 2.7, cz, 0,
+          alongX ? 1.1 : 2.4, 0.15, alongX ? 2.4 : 1.1),
+        { castShadow: true });
     }
     if (opts.awning) {
       // Sloping awning slab over the ground-floor shopfront.
@@ -815,6 +870,14 @@ export function buildBuildings(ctx) {
       const az = alongX ? fz - d / 4 : fz + (face === '-z' ? -0.35 : 0.35);
       bucketAdd(acMat, boxGeo, xform(ax, ay, az, 0, 0.9, 0.7, 0.5),
         { castShadow: true });
+      // ROUND 9: tall towers get a SECOND AC box higher up, mirrored
+      // along the face — real facades carry several units, not one.
+      if (h >= 16) {
+        const ax2 = alongX ? fx + (face === '-x' ? -0.35 : 0.35) : fx + w / 4;
+        const az2 = alongX ? fz + d / 4 : fz + (face === '-z' ? -0.35 : 0.35);
+        bucketAdd(acMat, boxGeo, xform(ax2, h * 0.7, az2, 0, 0.9, 0.7, 0.5),
+          { castShadow: true });
+      }
       // ROUND 3 offset: the two roof AC boxes for h>=14 are REMOVED —
       // they duplicated the rooftop plant room on the same towers.
       // The h>=20 water tank stays (distinct silhouette).
@@ -859,7 +922,7 @@ export function buildBuildings(ctx) {
           ac: true,
           shopfront: 'full',
           roof: roofFor(towerIdx, h),
-          stringCourse: true, plinth: true,
+          stringCourse: true, plinth: true, cornice: true, canopy: true,
           sign: { text: shop.t, color: shop.c, y: 4.8 },
         });
         counts.downtownFront++;
@@ -929,7 +992,7 @@ export function buildBuildings(ctx) {
         addBuilding(x, z, w, h, d, nextFacade(), {
           face: zs > 0 ? '-z' : '+z', awning: true, ac: true,
           shopfront: 'full', roof: roofFor(ewIdx, h),
-          stringCourse: true, plinth: true,
+          stringCourse: true, plinth: true, cornice: true, canopy: true,
           sign: { text: shop.t, color: shop.c, y: 4.2 },
         });
         counts.ewFrontage++;
@@ -959,6 +1022,7 @@ export function buildBuildings(ctx) {
         nextFacade(), {
           face: gx > -125 ? '-x' : '+x', awning: true, ac: true,
           shopfront: 'light', roof: roofFor(bazaarSignIdx, h),
+          cornice: true, canopy: true,
           sign: { text: s.t, color: s.c, y: 3.6, w: 3.0 },
         });
       // Setback second storey on every third bazaar building —

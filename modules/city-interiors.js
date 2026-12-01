@@ -20,7 +20,8 @@
  *      well (7,-153) — see the report for the per-plot clearances.
  *   3. BIG MARKET hall interior (-125,53), Bazaar: 6 stalls
  *      (fruit, cloth, spices, toys, shoes, sweets).
- *   4. LIBRARY reading hall (-280,-280): shelves + tables + stools.
+ *   4. LIBRARY reading hall (-280,-280): shelves with book rows +
+ *      reading tables with chairs + lamps, librarian counter, rug.
  *      READ action (fun only — no coins, no health).
  *   5. CLOTH SHOP: NO new geometry — the mall clothes-shop room already
  *      exists (city-buildings.js: x 124..136, z -25..-15; zone
@@ -514,7 +515,9 @@ export function buildInteriors(ctx) {
 
   // -------------------------------------------------------------------------
   // 4. LIBRARY reading hall (-280,-280). Room 12 x 10, h 3.5, door faces
-  //    south (+z, toward the city). Shelves + tables + stools.
+  //    south (+z, toward the city). ROUND 9: furnished like the other
+  //    interiors — shelves with BOOK ROWS (not one flat box), reading
+  //    tables with chairs + lamps, a librarian counter, a rug.
   //    NOTE (flagged in the report): (-280,-280) is OUTSIDE the map
   //    bounds (+-195) and beyond the +-215 boundary ring — unreachable
   //    until Round 8 expands the map / the university worker adds access.
@@ -523,20 +526,47 @@ export function buildInteriors(ctx) {
     const cx = -280, cz = -280, w = 12, d = 10, h = 3.5;
     const door = buildRoom(cx, cz, w, d, h, M.houseWallMats[0], 'S');
     addRoof(cx, cz, w, d, h, 1.8);
-    // 4 shelf units (tall box + books box) along the west/east walls.
+    // 4 shelf units (tall box + 3 BOOK ROWS each) along the west/east
+    // walls. Each row is two book boxes in different colours with a
+    // small gap — reads as book spines, not a flat slab. Colours
+    // rotate so no two neighbouring rows match.
+    const bookMats = [M.roofMat, M.warmWindowMat, M.darkWindowMat, M.curbMat];
+    let shelfIdx = 0;
     for (const [sx, sz] of [[-5.2, -2.5], [-5.2, 2.5], [5.2, -2.5], [5.2, 2.5]]) {
       const x = cx + sx, z = cz + sz;
       addBox(M.trunkMat, x, 1.1, z, 0.7, 2.2, 2.4);
-      addBox(M.warmWindowMat, x, 1.9, z, 0.75, 0.35, 2.2);
+      for (let r = 0; r < 3; r++) {
+        const y = 0.6 + r * 0.6;
+        addBox(bookMats[(shelfIdx + r) % 4], x, y, z - 0.55, 0.8, 0.3, 0.95);
+        addBox(bookMats[(shelfIdx + r + 2) % 4], x, y, z + 0.55, 0.8, 0.3, 0.9);
+      }
       addCollider(x - 0.35, x + 0.35, z - 1.2, z + 1.2);
+      shelfIdx += 1;
     }
-    // 2 reading tables + 4 stools.
-    for (const [tx, tz] of [[-2, 0], [2, 0]]) {
+    // 3 reading tables: top + leg + 2 stools (sides) + 2 CHAIRS with
+    // backs (ends) + a table LAMP (warm glass shade — glows at night).
+    for (const [tx, tz] of [[-2, 0], [2, 0], [0, -3]]) {
       const x = cx + tx, z = cz + tz;
       addBox(M.trunkMat, x, 0.75, z, 2.0, 0.08, 1.2);
       addBox(M.trunkMat, x, 0.38, z, 0.15, 0.75, 0.15);
       for (const s of [-1, 1]) addBox(M.trunkMat, x + s * 1.4, 0.22, z, 0.45, 0.45, 0.45);
+      for (const s of [-1, 1]) { // chairs at the table ends
+        const cz2 = z + s * 1.1;
+        addBox(M.trunkMat, x, 0.45, cz2, 0.45, 0.08, 0.45); // seat
+        addBox(M.trunkMat, x, 0.75, cz2 + s * 0.25, 0.45, 0.6, 0.08); // back
+      }
+      addBox(M.poleMat, x, 1.05, z, 0.06, 0.5, 0.06); // lamp pole
+      addBox(M.warmWindowMat, x, 1.35, z, 0.35, 0.25, 0.35); // lamp shade
     }
+    // Librarian counter (south-east corner, clear of the door lane
+    // x -281.5..-278.5 and of the east shelf) + lamp + book stack.
+    addBox(M.trunkMat, -276.5, 0.55, -276.3, 1.2, 1.1, 1.0);
+    addCollider(-277.1, -275.9, -276.8, -275.8);
+    addBox(M.poleMat, -276.5, 1.35, -276.3, 0.06, 0.5, 0.06);
+    addBox(M.warmWindowMat, -276.5, 1.65, -276.3, 0.35, 0.25, 0.35);
+    addBox(M.roofMat, -276.8, 1.25, -276.5, 0.5, 0.25, 0.4);
+    // Reading rug under the tables.
+    addBox(M.roofMat, cx, 0.13, cz, 4.0, 0.02, 3.0);
     lightPanel(cx, cz, h - 0.1, 2.5, 1.2);
     // Lit windows (night, same material as the houses) on the street face.
     litWindow(cx - 3, 1.8, cz + 5.05, 1.4, 1.2);

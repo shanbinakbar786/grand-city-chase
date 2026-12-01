@@ -522,11 +522,29 @@ export function createWorld(scene, opts = {}) {
   const allColliders = [...bResult.colliders];
   // ROUND 2 (B): merge the road pole/sign/boundary colliders.
   if (roadColliders) allColliders.push(...roadColliders);
+  // ROUND 9 (W) — slide + unstuck, tracked per caller. The player,
+  // the car/bike and the plane each pass their own persistent position
+  // object, so a WeakMap keyed on that object keeps one record per
+  // caller with NO signature change (index.html still calls
+  // resolveCollision(pos, r)).
+  // SLIDE: the push-out only removes the penetrating component, so the
+  // parallel component survives — a caller driving diagonally into a
+  // wall slides along it instead of sticking. A 3rd pass keeps
+  // corner pockets (two walls meeting) from re-trapping it.
+  // UNSTUCK: if a caller is blocked (a hit) while barely moving for
+  // ~90 straight calls (~1.5 s at 60 fps — i.e. no movement DESPITE
+  // pushing), nudge it out along the last push-out direction by
+  // r + 0.5 m. Rotation/position otherwise untouched, never a
+  // teleport. A caller sliding along a wall DOES move, so it never
+  // triggers; a caller standing still with no input gets no hit, so
+  // it never triggers either.
+  const _stuckTrack = new WeakMap();
   function resolveCollision(pos, r) {
-    // Circle-vs-AABB push-out, least-penetration axis, 2 passes.
+    // Circle-vs-AABB push-out, least-penetration axis, 3 passes.
     // Mutates pos.x / pos.z in place; returns true on any hit.
     let hit = false;
-    for (let p = 0; p < 2; p++) {
+    let lastPushX = 0, lastPushZ = 0; // unit push-out direction of the last push
+    for (let p = 0; p < 3; p++) {
       for (const c of allColliders) {
         const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
         const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
@@ -536,19 +554,33 @@ export function createWorld(scene, opts = {}) {
         hit = true;
         if (d2 > 1e-9) {
           const d = Math.sqrt(d2);
-          pos.x = cx + (dx / d) * r;
-          pos.z = cz + (dz / d) * r;
+          lastPushX = dx / d; lastPushZ = dz / d;
+          pos.x = cx + lastPushX * r;
+          pos.z = cz + lastPushZ * r;
         } else {
           const pl = pos.x - c.minX, pr = c.maxX - pos.x;
           const pt = pos.z - c.minZ, pb = c.maxZ - pos.z;
           const m = Math.min(pl, pr, pt, pb);
-          if (m === pl) pos.x = c.minX - r;
-          else if (m === pr) pos.x = c.maxX + r;
-          else if (m === pt) pos.z = c.minZ - r;
-          else pos.z = c.maxZ + r;
+          if (m === pl) { pos.x = c.minX - r; lastPushX = -1; lastPushZ = 0; }
+          else if (m === pr) { pos.x = c.maxX + r; lastPushX = 1; lastPushZ = 0; }
+          else if (m === pt) { pos.z = c.minZ - r; lastPushX = 0; lastPushZ = -1; }
+          else { pos.z = c.maxZ + r; lastPushX = 0; lastPushZ = 1; }
         }
       }
     }
+    let rec = _stuckTrack.get(pos);
+    if (!rec) { rec = { x: pos.x, z: pos.z, blocked: 0 }; _stuckTrack.set(pos, rec); }
+    const moved = Math.hypot(pos.x - rec.x, pos.z - rec.z);
+    if (hit && moved < 0.02 && (lastPushX !== 0 || lastPushZ !== 0)) {
+      if (++rec.blocked >= 90) {
+        pos.x += lastPushX * (r + 0.5);
+        pos.z += lastPushZ * (r + 0.5);
+        rec.blocked = 0;
+      }
+    } else {
+      rec.blocked = 0; // sliding along a wall, or no hit: not stuck
+    }
+    rec.x = pos.x; rec.z = pos.z;
     return hit;
   }
   // A's towers use their OWN lighter facade palette (not the shared
@@ -913,6 +945,33 @@ export function createWorld(scene, opts = {}) {
       if (c.position.x > 450) c.position.x = -450;
     }
 
+    // ROUND 9 (W) — WATER SAFETY NET: walkers never enter the sea
+    // (z 165..225) except on the bridge deck corridor (|fixed| <= 5.7,
+    // z 158..232). The avenue-sidewalk paths run to z 190
+    // (city-people.js — NOT this file), so an off-corridor walker
+    // turns around at the water's edge (z 160) and walks back north.
+    // A parallel worker caps the path definitions and adds bridge
+    // walker paths — this clamp is the safety net, so the two agree:
+    // bridge corridor x -6..6, walkable |x| <= 5.7 (inside the
+    // railings). Applies to BOTH walker kinds: procedural (advanced
+    // below) and skinned (advanced inside poseSkinnedNPC, re-checked
+    // here). Returns true when it turned a walker around.
+    // SCOPE (ROUND 9 fix): the clamp fires ONLY for walkers who could
+    // actually reach the water plane — |fixed| <= 230 (the plane's
+    // x extent) and pos still north of the far shore (pos < 225).
+    // Without that, far-district walkers (Industrial, x -280,
+    // z 260..300 — land, west of the water) were wrongly yanked to
+    // z 160.
+    function clampWalkerWater(n) {
+      if (n.mode !== 'walk' || n.axis !== 'z') return false;
+      if (n.pos > 160 && n.pos < 225 && Math.abs(n.fixed) <= 230 && Math.abs(n.fixed) > 5.7) {
+        n.pos = 160;
+        n.dir = -1;
+        return true;
+      }
+      return false;
+    }
+
     // STEP E: NPC separation (pause/sidestep) BEFORE the walker advance.
     peopleResult.separateNPCs(npcs, step);
     // --- NPC pedestrians: walk / chat / sit, with torso bob + head look ---
@@ -922,7 +981,16 @@ export function createWorld(scene, opts = {}) {
       // destroy their bind pose. The clip player owns the limbs;
       // the pose function advances the walk + applies the
       // rest-relative fallback when no clip is playing.
-      if (n.skinned) { peopleResult.poseSkinnedNPC(n, step, elapsed); continue; }
+      if (n.skinned) {
+        peopleResult.poseSkinnedNPC(n, step, elapsed);
+        if (clampWalkerWater(n)) {
+          // poseSkinnedNPC already set the position from the (now
+          // stale) pos — re-apply it on the water's edge, facing north.
+          n.group.position.set(n.fixed, n.group.position.y, n.pos);
+          n.group.rotation.y = Math.PI;
+        }
+        continue;
+      }
       if (n.mode === 'sit') {
         // Sitting on a bench: legs folded, gentle idle sway.
         n.legL.rotation.x = -1.35; n.legR.rotation.x = -1.35;
@@ -941,6 +1009,7 @@ export function createWorld(scene, opts = {}) {
       n.pos += n.dir * n.speed * step;
       if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
       if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
+      clampWalkerWater(n); // ROUND 9 (W): turn at the water's edge, never walk on the sea
       if (n.axis === 'z') {
         n.group.position.set(n.fixed, 0, n.pos);
         n.group.rotation.y = n.dir > 0 ? 0 : Math.PI;

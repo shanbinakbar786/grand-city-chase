@@ -9,13 +9,37 @@
  * `colliders` — one AABB { minX, maxX, minZ, maxZ } per solid prop
  * (every tree/palm trunk, lamp pole, bench, fruit cart, bus stop,
  * planter, bin, bollard, crate stack, garden bed). The coordinator
- * merges them into world.colliders. No colliders for clouds, sun/moon,
- * rain, water, grass tufts, shrubs (soft) or the skyline ring (outside
+ * merges them into world.colliders. ROUND 9 (W): the SEA is solid too
+ * (two AABBs split around the bridge corridor) — the old "no colliders
+ * for water" is gone. No colliders for clouds, sun/moon,
+ * rain, grass tufts, shrubs (soft) or the skyline ring (outside
  * the playable bounds). Background depth (problem 7): a second, more
  * varied skyline layer with stepped tops + a few lit windows, a far
  * cloud bank, sea foam + 2 distant boats, and more district props
  * (planters, bins, bollards, crates, village garden beds).
  *
+ * Round 9 (W, 1 Dec 2026, owner: trees look cartoonish — make them
+ *   realistic): street trees now grow a 5-puff clustered canopy (sunlit
+ *   top puffs in the light greens, shaded lower puffs in the dark
+ *   greens, a skirt puff filling the trunk/canopy gap) + a trunk root
+ *   flare; village trees get 2 extra dark puffs + the same flare;
+ *   palms get 8 longer, droopier fronds (was 6). Same clearance
+ *   envelopes (canopy edges stay inside the old maxima), same trunk
+ *   colliders, same 5 leaf materials / same buckets — cost ≈ +5.3k
+ *   tris for the whole city.
+ * Round 9 (T, 1 Dec 2026, tree PBR textures): the Poly Haven sets
+ *   that landed after W's procedural pass are wired in — bark_brown_01
+ *   (diffuse + normal + roughness) on a tree-only trunk material
+ *   (M.trunkMat stays flat brown: interiors reuse it as furniture
+ *   wood), and forest_leaves_02 (diffuse + normal) on the four own
+ *   leaf materials (M.treeLeafMat / M.palmLeafMat already carry the
+ *   same set from createCityMaterials). Shared singletons from
+ *   city-shared.js (leavesPBR / barkTrunkTextures), same
+ *   painted-fallback-first pattern as every other photo texture — if
+ *   a photo 404s or the device is offline, the painted canvas stays;
+ *   never black/pink/missing. Positions, sizes, colliders, canopy
+ *   shapes and tri counts unchanged; +1 draw call (the new trunk
+ *   bucket), 0 new tris.
  * Round 3 (29 Nov 2026, owner: design MORE CAREFULLY, highest quality,
  *   size cap lifted, smoothness #1): a careful-design pass on trees +
  *   street props, texture/material + shape-variation work first, zero
@@ -75,6 +99,14 @@
  *   prop (coordinator merges into world.colliders; same shape as
  *   buildBuildings / buildParkedVehicles colliders).
  */
+
+// ROUND 9 (T) — tree PBR textures: the shared Poly Haven sets from
+// city-shared.js (same plain-Image loader pattern as every other photo
+// texture in the game). Imported, not re-implemented: leavesPBR() /
+// barkTrunkTextures() are singletons with a painted-canvas fallback,
+// so offline / headless the game keeps the old look.
+import { leavesPBR, barkTrunkTextures } from './city-shared.js';
+
 export function buildNature(ctx) {
   const { THREE, group, rand, pick, bucketAdd, xform, place, boxGeo } = ctx;
   const M = ctx.mats;
@@ -105,11 +137,43 @@ export function buildNature(ctx) {
   // bucket holds the palm fronds, which are indexed CONES — mixing
   // non-indexed icosahedrons into it would make mergeGeometries fail
   // and the whole bucket (fronds + canopies) silently vanish.
-  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85 });
-  const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85 });
-  const leafMat4 = new THREE.MeshStandardMaterial({ color: 0x6a9a3f, roughness: 0.85 });
-  const leafMat5 = new THREE.MeshStandardMaterial({ color: 0x35794e, roughness: 0.85 });
+  // ROUND 9 (T) — PBR textures for the trees (Poly Haven 1k, CC0).
+  // Shared sets from city-shared.js (singletons, painted-canvas
+  // fallback first — if a photo 404s / the device is offline, the
+  // painted leaf-green / bark-brown canvas stays; never black/pink).
+  // Leaves: forest_leaves_02 diffuse + normal on every canopy/shrub
+  // material. The green `color` stays as a tint (map texel x color),
+  // so the five greens — and Worker W's sunlit-top / shaded-lower
+  // puff split — survive; the photo adds the leaf detail.
+  // M.treeLeafMat and M.palmLeafMat already carry the same set
+  // (city-shared.js, createCityMaterials, white + map), so only the
+  // four OWN leaf materials need wiring here.
+  const _leaves = leavesPBR();
+  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  const leafMat4 = new THREE.MeshStandardMaterial({ color: 0x6a9a3f, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  const leafMat5 = new THREE.MeshStandardMaterial({ color: 0x35794e, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  // Trunks: bark_brown_01 diffuse + normal + roughness on a TREE-ONLY
+  // material. M.trunkMat deliberately stays flat brown — interiors
+  // reuse it as furniture wood (tables, counters, beds, shelves), so
+  // a bark map on it would texture every table with bark. Colour goes
+  // white so the photo's own brown rules; the painted fallback canvas
+  // is the old trunk brown (#6b4a2f), so offline the look is
+  // unchanged. Roughness 1.0 so the roughness map rules (same pattern
+  // as the plaster house walls). One new bucket / draw call for this
+  // file; zero new tris (textures add no geometry).
+  const _bark = barkTrunkTextures();
+  const treeTrunkMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff, map: _bark.map, normalMap: _bark.normalMap,
+    roughnessMap: _bark.roughnessMap, roughness: 1.0, envMapIntensity: 0.35,
+  });
   const leafMats = [M.treeLeafMat, leafMat2, leafMat3, leafMat4, leafMat5];
+  // ROUND 9 (W) — realistic canopies: sunlit TOP puffs use the two
+  // lightest greens, shaded LOWER puffs the three darker ones, so one
+  // tree reads as dense foliage with light on top, not a flat cartoon
+  // balloon in a single colour.
+  const leafMatsLight = [leafMat3, leafMat4];
+  const leafMatsDark = [M.treeLeafMat, leafMat2, leafMat5];
   // Skyline — BOXES ONLY (flat dark silhouette, fog does the work).
   const skyMat = new THREE.MeshStandardMaterial({ color: 0x11131f, roughness: 1 });
   const skyMat2 = new THREE.MeshStandardMaterial({ color: 0x181a28, roughness: 1 });
@@ -129,6 +193,10 @@ export function buildNature(ctx) {
 
   /* ---------- Shared geometries (created once, reused) ---------- */
   const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 6);
+  // ROUND 9 (W): trunk root flare (indexed cone — safe in the trunk
+  // bucket with the cylinders/boxes), so trunks read as rooted, not
+  // poles stuck in the pavement.
+  const rootFlareGeo = new THREE.ConeGeometry(0.38, 0.5, 6);
   const streetLeafGeo = new THREE.IcosahedronGeometry(1.7, 0); // non-indexed!
   const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 6);
   const villageLeafGeo = new THREE.IcosahedronGeometry(1.8, 0); // non-indexed!
@@ -167,19 +235,40 @@ export function buildNature(ctx) {
     // Second-canopy offset toward the road (inward).
     const ix = Math.abs(x) > Math.abs(z) ? -Math.sign(x) * c2d : 0;
     const iz = Math.abs(z) >= Math.abs(x) ? -Math.sign(z) * c2d : 0;
-    bucketAdd(M.trunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
+    bucketAdd(treeTrunkMat, streetTrunkGeo, place(x, z, gry, gs, 0, 1.2 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
+      { castShadow: true });
+    // ROUND 9 (W): root flare at the trunk base.
+    bucketAdd(treeTrunkMat, rootFlareGeo, place(x, z, gry, gs, 0, 0.25 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
       { castShadow: true });
     // ROUND 4 (Worker C): BRANCHES — 2 thin boxes fanning off the trunk
-    // top into the canopy (12 tris each, trunkMat bucket). A trunk with
+    // top into the canopy (12 tris each, treeTrunkMat bucket). A trunk with
     // no branches reads as a pole; the branches seat the canopy on it.
-    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.65, 0, 0, 1.15, 0.09, 0.09, leanRx, leanRz + 0.55),
+    bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.65, 0, 0, 1.15, 0.09, 0.09, leanRx, leanRz + 0.55),
       { castShadow: true });
-    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.85, 0.15, 0, 1.05, 0.09, 0.09, leanRx, leanRz - 0.5),
+    bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.85, 0.15, 0, 1.05, 0.09, 0.09, leanRx, leanRz - 0.5),
       { castShadow: true });
+    // ROUND 9 (W) — REALISTIC canopy: 5 clustered puffs instead of 2
+    // smooth balloons, so the silhouette is irregular and dense like a
+    // real tree. Main puff (mid green) + sunlit top puff + a dark skirt
+    // puff low on the trunk (fills the trunk/canopy gap) + 2 dark side
+    // puffs. Envelope unchanged: the new puffs sit INSIDE the main
+    // puff's envelope (side offsets ≤ 0.67, r ≤ 0.85; skirt offset
+    // ≤ 0.35, r 0.94 — worst edge 8.2 + 0.67 + 0.85 + lean 0.19 =
+    // 9.91 < 10.07 main-puff max < building face 10.2); the trunk
+    // base never moves, so the trunk collider stays exact.
     bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
       { castShadow: true });
-    bucketAdd(pick(leafMats), streetLeafGeo,
+    bucketAdd(pick(leafMatsLight), streetLeafGeo,
       place(x, z, gry, gs, ix, 4.3, iz, 0, c2s, c2s * c2Sy, c2s, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMatsDark), streetLeafGeo,
+      place(x, z, gry, gs, -ix * 0.5, 2.9, -iz * 0.5, 0, 0.55, 0.5, 0.55, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMatsDark), streetLeafGeo,
+      place(x, z, gry, gs, 0.5, 3.7, -0.45, 0, 0.5, 0.48, 0.5, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMatsDark), streetLeafGeo,
+      place(x, z, gry, gs, -0.45, 3.9, 0.5, 0, 0.48, 0.46, 0.48, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk — bike stops at the tree
   }
@@ -193,6 +282,10 @@ export function buildNature(ctx) {
   // ROUND 3 (owner item 7, MAP BIGGER): NS trees run to ±190 now.
   for (let z = -190; z <= 190; z += 20) {
     if (Math.abs(z) === 70 || z === 110 || z === -150) continue;
+    // ROUND 9 (W): no trees in the sea — z 170/190 stand in the water
+    // (z 165..225). (Palms on the sandbar stay: they are beach scenery
+    // on the sand pad, not avenue trees.)
+    if (z === 170 || z === 190) continue;
     addStreetTree(-8.2, z);
     addStreetTree(8.2, z);
   }
@@ -242,13 +335,16 @@ export function buildNature(ctx) {
     const cSx = rand(0.85, 1.0), cSy = rand(0.8, 1.25), cSz = rand(0.85, 1.0);
     const c2s = rand(0.5, 0.7);
     const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
-    bucketAdd(M.trunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
+    bucketAdd(treeTrunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
+      { castShadow: true });
+    // ROUND 9 (W): root flare at the trunk base (as the avenue trees).
+    bucketAdd(treeTrunkMat, rootFlareGeo, place(x, z, gry, gs, 0, 0.25 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
       { castShadow: true });
     // ROUND 4 (Worker C): branches (as the avenue trees) + a THIRD small
     // canopy puff so village trees read fuller than the avenue trees.
-    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.45, 0, 0, 1.1, 0.09, 0.09, leanRx, leanRz + 0.55),
+    bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, 0.5, 2.45, 0, 0, 1.1, 0.09, 0.09, leanRx, leanRz + 0.55),
       { castShadow: true });
-    bucketAdd(M.trunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.65, 0.15, 0, 1.0, 0.09, 0.09, leanRx, leanRz - 0.5),
+    bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.65, 0.15, 0, 1.0, 0.09, 0.09, leanRx, leanRz - 0.5),
       { castShadow: true });
     bucketAdd(pick(leafMats), villageLeafGeo,
       place(x, z, gry, gs, -0.5, 4.3, -0.3, 0, 0.45, 0.45, 0.45, leanRx, leanRz),
@@ -257,6 +353,16 @@ export function buildNature(ctx) {
       { castShadow: true });
     bucketAdd(pick(leafMats), villageLeafGeo,
       place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, c2s, c2s * rand(0.9, 1.2), c2s, leanRx, leanRz),
+      { castShadow: true });
+    // ROUND 9 (W): 2 more satellite puffs (dark, low) so village
+    // trees read as dense foliage, not 3 balloons. Offsets ≤ 0.8 with
+    // r ≤ 1.08 stay inside the existing canopy envelope (r 2.16), so
+    // the EW-path clearance (≥ 1.8 m) is unchanged.
+    bucketAdd(pick(leafMatsDark), villageLeafGeo,
+      place(x, z, gry, gs, 0.8, 3.8, -0.5, 0, 0.5, 0.48, 0.5, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMatsDark), villageLeafGeo,
+      place(x, z, gry, gs, -0.8, 3.6, 0.5, 0, 0.5, 0.46, 0.5, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk
   }
@@ -278,13 +384,17 @@ export function buildNature(ctx) {
   function addPalm(x, z) {
     const s = rand(0.85, 1.3); // height variation
     const lean = rand(-0.1, 0.1);
-    bucketAdd(M.trunkMat, palmTrunkGeo, xform(x, 2.25 * s, z, 0, 1, s, 1, 0, lean),
+    bucketAdd(treeTrunkMat, palmTrunkGeo, xform(x, 2.25 * s, z, 0, 1, s, 1, 0, lean),
       { castShadow: true });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
       // ROUND 3 — no two fronds alike: own length + droop per frond.
-      const fs = rand(0.9, 1.15);
-      const tilt = rand(0.95, 1.25);
+      // ROUND 9 (W): 8 fronds (was 6), longer and droopier — a real
+      // palm crown is a full ring of long arching fronds, not 6 short
+      // cones. Palms stay beach-only (this function is only called
+      // for the beach clusters + the boardwalk pair).
+      const fs = rand(0.95, 1.3);
+      const tilt = rand(1.0, 1.45);
       bucketAdd(M.palmLeafMat, palmFrondGeo,
         xform(x + Math.cos(a) * 0.9 * s, 4.6 * s, z + Math.sin(a) * 0.9 * s,
           0, fs, fs, fs, Math.sin(a) * tilt, -Math.cos(a) * tilt),
@@ -521,6 +631,20 @@ export function buildNature(ctx) {
   water.position.set(0, 0.06, 195);
   group.add(water);
 
+  // ROUND 9 (W) — THE SEA IS A REAL OBSTACLE. Until now the water plane
+  // carried NO collider (see the header: "No colliders for ... water"),
+  // so world.resolveCollision() never saw it and the player on foot,
+  // the player's car/bike and the taxiing plane all drove straight
+  // across it as if it were road. Two AABBs cover the water strip
+  // (z 165..225, x -230..230) SPLIT around the bridge deck corridor
+  // (|x| < 6), so the bridge itself stays passable while everything
+  // else stops at the water's edge. The corridor matches the bridge
+  // deck (city-roads.js) and the walker clamp (world.js).
+  colliders.push(
+    { minX: -230, maxX: -6, minZ: 165, maxZ: 225 },
+    { minX: 6, maxX: 230, minZ: 165, maxZ: 225 },
+  );
+
   /* ----- Sea detail, round 2 (problem 7): foam line at the waterline
      (water plane spans z 165..225, so the shoreline is z ~166) + 2
      distant boats on the horizon, on the water at z 212/218. ----- */
@@ -688,6 +812,10 @@ export function buildNature(ctx) {
     }
   }
   for (let z = -210; z <= 210; z += 20) {
+    // ROUND 9 (W): no lamps in the sea — z 170/190/210 stand in the
+    // water (z 165..225). The bridge carries its own lamps instead
+    // (city-roads.js), so the crossing stays lit.
+    if (z >= 170 && z <= 210) continue;
     addLamp(-5.4, z, 'ns');
     addLamp(5.4, z, 'ns');
   }

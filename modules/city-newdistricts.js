@@ -41,7 +41,8 @@
  *     z -104..-144 untouched; terminal walkway z -175, x 120..170 clear.
  *   university: main walk x -280, z -300..-260 clear.
  *   port: promenade x 340, z -20..20 clear; water strip x 400..430.
- *   stadium: concourse z 260, x 260..300 clear.
+ *   stadium: goal-gap walkway x 272..288 at z 260 clear; the Round 9
+ *     stands occupy the rest of the old concourse line (seating, not a walkway).
  *   industrial: main road x -280, z 260..300 clear.
  *   every district centre: no collider covers the centre point.
  *
@@ -69,6 +70,8 @@
  * Static geometry goes in merge buckets (no per-building meshes),
  * except the radar dish + clock hands, which must move.
  */
+
+import { brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture } from './city-shared.js';
 
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, cone(n) 2n,
 // sphere(w,h) ~2*w*h, icosahedron(0) 20, prism (3-seg cyl) 12.
@@ -122,20 +125,28 @@ export function buildNewDistricts(ctx) {
   }
 
   /* ---------- Own materials (one instance each, shared in-bucket) ---------- */
-  function ownFacade(base, litRatio) {
-    const t = ctx.tex.facadeTexture(base, litRatio);
+  function ownFacade(painter, base, litRatio) {
+    const t = painter(base, litRatio);
     return new T.MeshStandardMaterial({
       map: t, emissiveMap: t.userData.emissiveMap || t, emissive: 0xffffff,
       emissiveIntensity: 0.85, roughness: 1.0, envMapIntensity: 0.45, metalness: 0,
+      // ROUND 9 PBR: the brick painter carries the brick_4 normal +
+      // roughness companions in userData (university campus); glass /
+      // concrete painters have none and keep the defaults.
+      normalMap: t.userData.normalMap || null,
+      roughnessMap: t.userData.roughnessMap || null,
     });
   }
   // Lit windows at night, walls that stay walls: the emissiveMap is
   // windows-only (black elsewhere), so dayNightFacadeMats can drive
   // these exactly like buildBuildings' facades (dim at noon, lit gold
   // at night). Bases are light on purpose — no black buildings.
-  const terminalFacadeMat = ownFacade('#8a9ab0', 0.7); // blue-grey glass terminal
-  const universityFacadeMat = ownFacade('#b0704f', 0.65); // warm brick campus
-  const industrialFacadeMat = ownFacade('#9a938a', 0.55); // pale concrete works
+  // ROUND 9: one painter per building TYPE, not one generic facade —
+  // the terminal is a glass curtain wall, the campus is warm brick,
+  // the works are precast concrete with ribbon windows.
+  const terminalFacadeMat = ownFacade(glassFacadeTexture, '#8a9ab0', 0.7); // blue-grey glass terminal
+  const universityFacadeMat = ownFacade(brickFacadeTexture, '#b0704f', 0.65); // warm brick campus
+  const industrialFacadeMat = ownFacade(concreteFacadeTexture, '#9a938a', 0.55); // pale concrete works
   const facadeMats = [terminalFacadeMat, universityFacadeMat, industrialFacadeMat];
   const concreteMat = new T.MeshStandardMaterial({ color: 0x9a938a, roughness: 0.95 });
   const steelMat = new T.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.6, metalness: 0.5 });
@@ -195,9 +206,19 @@ export function buildNewDistricts(ctx) {
   }
   // Warm lit window plane on a wall face (warmWindowMat: dark glass by
   // day, lit gold at night via world.js — the shared night mechanism).
+  // ROUND 9: every window gets a stone FRAME plane behind it (0.015 m
+  // proud of the wall, 0.24 m larger all round, so the border reads as
+  // a fitted frame) and a stone SILL box under it (12 tris, bucketed
+  // into the existing concreteMat mesh — 0 new meshes). The window
+  // reads as fitted into the wall, not pasted on.
   function addWindow(x, y, z, rotY, w = 0.9, h = 1.2) {
     const g = w === 0.9 && h === 1.2 ? winGeo : new T.PlaneGeometry(w, h);
+    const nx = Math.sin(rotY), nz = Math.cos(rotY);
+    const frameGeo = new T.PlaneGeometry(w + 0.24, h + 0.24);
+    add(concreteMat, frameGeo, xform(x - nx * 0.015, y, z - nz * 0.015, rotY));
     add(M.warmWindowMat, g, xform(x, y, z, rotY));
+    add(concreteMat, boxGeo,
+      xform(x + nx * 0.06, y - h / 2 - 0.06, z + nz * 0.06, rotY, w + 0.3, 0.08, 0.16));
   }
   // Gable-roof prism for a w x d footprint at wall-top `top`, `rise` high.
   function addGable(x, z, w, d, top, rise, mat) {
@@ -246,6 +267,12 @@ export function buildNewDistricts(ctx) {
       xform(cx, 4.5, -181.2), { castShadow: true });
   }
   add(concreteMat, boxGeo, xform(145, 4.6, -180.4, 0, 10, 0.4, 3), { castShadow: true });
+  // ROUND 9: entrance canopy over the terminal doors + 2 support posts,
+  // so the entrance reads as a real airport entrance, not a glass slab.
+  add(concreteMat, boxGeo, xform(145, 3.4, -180.6, 0, 12, 0.3, 2.5), { castShadow: true });
+  for (const px of [140, 150]) {
+    add(concreteMat, boxGeo, xform(px, 1.7, -179.6, 0, 0.25, 3.4, 0.25), { castShadow: true });
+  }
   add(M.darkWindowMat, doorGeo, xform(143.2, 1.3, -181.85, 0));
   add(M.darkWindowMat, doorGeo, xform(146.8, 1.3, -181.85, 0));
   // Lit windows on the terminal side faces (warm at night).
@@ -339,6 +366,9 @@ export function buildNewDistricts(ctx) {
     add(concreteMat, new T.CylinderGeometry(0.4, 0.4, 10, 6),
       xform(-291.4, 5, cz), { castShadow: true });
   }
+  // ROUND 9: portico slab across the column tops (bottom at y 10.0,
+  // exactly on the 10 m columns — no floating slab).
+  add(concreteMat, boxGeo, xform(-291.4, 10.15, -282, 0, 1.6, 0.3, 13), { castShadow: true });
   for (let s = 0; s < 3; s++) {
     add(concreteMat, boxGeo, xform(-289.5 + s * 0.9, 0.15 + s * 0.15, -282, 0, 1.8, 0.3, 12),
       { receiveShadow: true });
@@ -416,6 +446,8 @@ export function buildNewDistricts(ctx) {
     { castShadow: true, receiveShadow: true });
   addGable(348, -28, 10, 8, 5, 1.2, M.roofMat);
   add(M.darkWindowMat, doorGeo, xform(348, 1.3, -23.9, 0));
+  // ROUND 9: small canopy over the office door.
+  add(concreteMat, boxGeo, xform(348, 2.9, -23.3, 0, 3.5, 0.2, 1.4), { castShadow: true });
   addWindow(345, 2.5, -23.9, 0); addWindow(351, 2.5, -23.9, 0);
   sign('HARBOUR OFFICE', '#00e5ff', 348, 4.2, -23.9, 0, 6);
   addCol(343, 353, -32, -24);
@@ -462,11 +494,72 @@ export function buildNewDistricts(ctx) {
   /* ================= STADIUM (280,280) r55 ================= */
   // Square bowl ring (48x48, walls 10 m) with a 12 m entrance gap in
   // the south wall; the field in the middle is open and walkable.
-  // Concourse z 260, x 260..300 (slab only) stays CLEAR.
+  // Concourse z 260, x 260..300: slab only — Round 9 stands sit on it
+  // except the goal gap (x 272..288), which stays CLEAR as the walkway.
   cur = 'stadium';
   add(fieldMat, boxGeo, xform(280, 0.06, 280, 0, 44, 0.1, 44), { receiveShadow: true });
   add(paintMat, boxGeo, xform(280, 0.12, 280, 0, 0.4, 0.02, 30));
   add(paintMat, boxGeo, xform(280, 0.12, 280, 0, 30, 0.02, 0.4));
+  // ROUND 9 — the field read empty from ground level. Pitch markings
+  // (30x30 pitch, x/z 265..295), goals at both ends, stepped stands
+  // on all four sides so the bowl does not look empty. Markings sit at
+  // y 0.145 — just above the 0.12 halfway lines (tops at 0.13), so
+  // nothing z-fights. Goals and markings have NO colliders (the ball
+  // / player walks through); stands DO (6 new colliders below).
+  // Centre circle + corner arcs: ONE ring geometry each, flat
+  // (rotateX baked in), so all 4 arcs share one merged mesh.
+  const circleGeo = new T.RingGeometry(4.5, 4.9, 40);
+  circleGeo.rotateX(-Math.PI / 2);
+  add(paintMat, circleGeo, xform(280, 0.145, 280, 0));
+  const arcGeo = new T.RingGeometry(1, 1.4, 12, 1, 0, Math.PI / 2);
+  arcGeo.rotateX(-Math.PI / 2); // baked arc spans world +X -> -Z
+  add(paintMat, arcGeo, xform(265, 0.145, 295, 0)); // SW corner
+  add(paintMat, arcGeo, xform(295, 0.145, 295, Math.PI / 2)); // SE
+  add(paintMat, arcGeo, xform(295, 0.145, 265, Math.PI)); // NE
+  add(paintMat, arcGeo, xform(265, 0.145, 265, -Math.PI / 2)); // NW
+  // Penalty + goal boxes, both ends (goal lines z 265 north / 295 south).
+  for (const s of [1, -1]) { // s=+1 north end, s=-1 south end
+    const gl = 280 - s * 15; // goal line z (265 / 295)
+    const dir = s; // penalty box extends into the pitch from the line
+    add(paintMat, boxGeo, xform(272, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
+    add(paintMat, boxGeo, xform(288, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
+    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 7, 0, 16.4, 0.02, 0.4));
+    add(paintMat, boxGeo, xform(275, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
+    add(paintMat, boxGeo, xform(285, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
+    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 3, 0, 10.4, 0.02, 0.4));
+    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 4.5, 0, 0.3, 0.02, 0.3)); // penalty spot
+  }
+  // Goals (7.5 m wide, 2.44 m high) on the goal lines.
+  for (const gz of [265, 295]) {
+    add(paintMat, boxGeo, xform(276.25, 1.22, gz, 0, 0.12, 2.44, 0.12));
+    add(paintMat, boxGeo, xform(283.75, 1.22, gz, 0, 0.12, 2.44, 0.12));
+    add(paintMat, boxGeo, xform(280, 2.5, gz, 0, 7.62, 0.12, 0.12));
+  }
+  // Stepped stands: 3 rows rising toward the walls, concrete steps +
+  // alternating white / grey seat strips. East + west run the full
+  // 36 m; north + south run in two 12 m segments, leaving the gap
+  // behind each goal (x 272..288) clear — and the south gap doubles
+  // as the walkway from the entrance (x 274..286) to the field.
+  function addStandRow(cx, cz, w, d, h, stripMat, sw, sd) {
+    add(concreteMat, boxGeo, xform(cx, h / 2, cz, 0, w, h, d), { castShadow: true });
+    add(stripMat, boxGeo, xform(cx, h + 0.04, cz, 0, sw, 0.08, sd), { castShadow: true });
+  }
+  const seatMats = [paintMat, steelMat, paintMat];
+  for (let k = 0; k < 3; k++) {
+    const h = 0.9 * (k + 1);
+    addStandRow(296.6 + k * 1.8, 280, 1.6, 36, h, seatMats[k], 1.2, 35); // east
+    addStandRow(263.4 - k * 1.8, 280, 1.6, 36, h, seatMats[k], 1.2, 35); // west
+    for (const sx of [266, 294]) {
+      addStandRow(sx, 263.4 - k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // north
+      addStandRow(sx, 296.6 + k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // south
+    }
+  }
+  addCol(295.8, 301.0, 262, 298); // east stands
+  addCol(259.0, 264.2, 262, 298); // west stands
+  addCol(260, 272, 259.0, 264.2); // north stands, west segment
+  addCol(288, 300, 259.0, 264.2); // north stands, east segment
+  addCol(260, 272, 295.8, 301.0); // south stands, west segment
+  addCol(288, 300, 295.8, 301.0); // south stands, east segment
   // Bowl walls.
   add(concreteMat, boxGeo, xform(280, 5, 257, 0, 48, 10, 2), { castShadow: true });
   addCol(256, 304, 256, 258); // north wall
@@ -504,7 +597,8 @@ export function buildNewDistricts(ctx) {
   for (let i = 0; i < 8; i++) {
     add(paintMat, boxGeo, xform(262 + i * 5, 0.12, 318, 0, 0.15, 0.02, 12));
   }
-  // Concourse (z 260, x 260..300) — slab only, kept CLEAR.
+  // Concourse slab (z 260, x 260..300) — Round 9 stands sit on it except
+  // the goal gap (x 272..288), which stays CLEAR as the walkway.
   add(M.sidewalkMat, boxGeo, xform(280, 0.07, 260, 0, 40, 0.1, 4), { receiveShadow: true });
   // Trees (4, outside the bowl) + lamps (3, off the concourse).
   addTree(250, 270); addTree(310, 270); addTree(250, 290); addTree(310, 290);
@@ -521,6 +615,9 @@ export function buildNewDistricts(ctx) {
     addGable(hx, hz, w, d, h, 1.6, M.roofMat);
     // Big loading door + lit windows on the east (road-facing) face.
     add(M.darkWindowMat, new T.PlaneGeometry(4, 4.5), xform(hx + w / 2 + 0.05, 2.25, hz, Math.PI / 2));
+    // ROUND 9: canopy over the loading door (steel, 0.4 m above the
+    // 4.5 m door top), so the entrance reads as a real loading bay.
+    add(steelMat, boxGeo, xform(hx + w / 2 + 1.3, 4.9, hz, 0, 2.5, 0.25, 6), { castShadow: true });
     for (const wz of [-4, 4]) {
       addWindow(hx + w / 2 + 0.05, h * 0.65, hz + wz, Math.PI / 2, 1.4, 1.6);
       addWindow(hx - w / 2 - 0.05, h * 0.65, hz + wz, -Math.PI / 2, 1.4, 1.6);

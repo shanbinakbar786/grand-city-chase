@@ -24,10 +24,16 @@ import { getLiveNPCs } from './city-people.js';
 //     3 NS northbound + 3 NS southbound + 1 EW eastbound + 1 EW westbound
 //     + 1 EW eastbound motorcycle (ROUND 8: 6 cars -> 8 cars + 1 bike).
 //   - Speed 30-45 km/h, steady, slight per-car variation.
-//   - Loop: a car reaching the map edge (+/-425) teleports back to the
-//     far start of its lane. Start positions are staggered so cars in
-//     the same lane never overlap; cars do NOT avoid each other (lanes
-//     are separate).
+//   - Loop: EW cars reaching the map edge (+/-425) teleport back to
+//     the far start of their lane. NS cars do NOT teleport: a
+//     southbound car turns around at the beach (z 158, just before
+//     the water at 165) onto the northbound lane, and a northbound
+//     car turns at the north end (z -425) onto the southbound lane
+//     (ROUND 9 (W) — the old teleport sent a northbound car to
+//     z +425, south of the sea, so it drove back north straight
+//     through the water and the far-shore buildings). Start
+//     positions are staggered so cars in the same lane never overlap;
+//     cars do NOT avoid each other (lanes are separate).
 //   - Player-aware braking: setPlayerPosition(x, z) tells the cars where
 //     the player is. If the player is in the same lane and ahead of a
 //     car, the car brakes and stops ~4 m (centre to player) behind them
@@ -500,10 +506,28 @@ export function createTraffic(ctx) {
       }
       car.x += car.dx * car.speed * dt;
       car.z += car.dz * car.speed * dt;
-      // Loop at the map edge: teleport back to the far start of the lane.
-      if (car.dz < 0 && car.z < -EDGE) car.z = EDGE;
-      else if (car.dz > 0 && car.z > EDGE) car.z = -EDGE;
-      else if (car.dx > 0 && car.x > EDGE) car.x = -EDGE;
+      // ROUND 9 (W): NS cars NEVER enter the sea. A southbound car
+      // turns around at the beach (z 158, just before the water at
+      // 165) onto the northbound lane, and a northbound car turns at
+      // the north end (z -425) onto the southbound lane — the avenues
+      // are a loop, not a teleport through the water (the old code
+      // teleported a northbound car to z +425, south of the sea, so it
+      // drove back north straight through the water and the far-shore
+      // buildings). EW cars still teleport at the map edge (land at
+      // both ends). NOTE: a U-turning car joins the opposite lane at
+      // the same speed — like every other car pair here, two cars in
+      // one lane never avoid each other, so a U-turn can briefly
+      // overlap a car already in that lane (same pre-existing
+      // limitation as same-lane following).
+      if (car.lane.startsWith('NS')) {
+        if (car.dz > 0 && car.z > 158) {
+          car.z = 158; car.x = 2.5; car.dx = 0; car.dz = -1;
+          car.rotY = Math.PI; car.mesh.rotation.y = Math.PI; car.lane = 'NS-north';
+        } else if (car.dz < 0 && car.z < -EDGE) {
+          car.z = -EDGE; car.x = -2.5; car.dx = 0; car.dz = 1;
+          car.rotY = 0; car.mesh.rotation.y = 0; car.lane = 'NS-south';
+        }
+      } else if (car.dx > 0 && car.x > EDGE) car.x = -EDGE;
       else if (car.dx < 0 && car.x < -EDGE) car.x = EDGE;
       car.mesh.position.set(car.x, 0, car.z);
     }

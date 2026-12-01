@@ -137,18 +137,19 @@ export const RECOMMENDED_SHADOW = Object.freeze({
 // vehicle in ref 8 — the real shadow map alone is too soft at distance.
 
 // Fog — FogExp2, already in world.js applyTimeOfDay (L670) as
-// rain 0.011, else lerp(day, night, lamps). ROUND 8 RETUNE (was day
-// 0.0045 / golden 0.0055 / night 0.007): every value a touch THINNER,
-// so the distant skyline reads like a real city at dusk/night instead
-// of a flat grey wall — far towers stay visible, depth comes from the
-// sky + lights, not from fog. Golden hour keeps its own haze bump so
-// the horizon still reads like ref 7's bright haze, not a hard edge.
-// Rain is UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in
-// shape (weather + darkness -> density); only the table moved.
+// rain 0.011, else lerp(day, night, lamps). ROUND 9 RETUNE (was day
+// 0.0042 / golden 0.0050 / night 0.0060): day + golden a touch THINNER
+// still, so the sunlit skyline reads like a real city in clear air —
+// far towers stay crisp, depth comes from the sky + lights, not from
+// fog. Night is UNCHANGED (0.0060 — the skyline must stay readable
+// after dark). Golden hour keeps its own haze bump so the horizon
+// still reads like ref 7's bright haze, not a hard edge. Rain is
+// UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in shape
+// (weather + darkness -> density); only the table moved.
 export const RECOMMENDED_FOG = Object.freeze({
-  day: 0.0042, // ROUND 8 — was 0.0045
-  goldenHour: 0.0050, // ROUND 8 — was 0.0055 (still > day, still hazy at sunset)
-  night: 0.0060, // ROUND 8 — was 0.0070 (skyline stays readable at night)
+  day: 0.0038, // ROUND 9 — was 0.0042
+  goldenHour: 0.0046, // ROUND 9 — was 0.0050 (still > day, still hazy at sunset)
+  night: 0.0060, // ROUND 8 — unchanged (skyline stays readable at night)
   rain: 0.011, // unchanged
 });
 
@@ -195,6 +196,53 @@ export function envIntensityForDarkness(darkness) {
   return THREE.MathUtils.lerp(1.0, 0.5, THREE.MathUtils.clamp(darkness ?? 0, 0, 1));
 }
 
+// ROUND 9 — HDRI DE-MILKING. The Kloppenheim sky HDRI is BRIGHT, and
+// every MeshStandardMaterial defaults to envMapIntensity 1.0, so the
+// sky's diffuse IBL washed the whole city: grey asphalt, pale
+// concrete, washed-out leaves and trunks, flat sun/shadow contrast —
+// the "milky" look. The fix is per-material, not a tone-mapping
+// change (the quality worker owns index.html renderer settings, and
+// the exposure formula is untouched): turn the sky reflection DOWN on
+// the materials that should NOT mirror the sky, keep it UP on the
+// ones that should (glass 1.0, marble/metal 0.7). Less ambient wash
+// means the directional sun + shadows read stronger — real sunlight
+// feel — without touching any light. Applied in city-shared.js
+// createCityMaterials(); the table + helper below are the record, and
+// the coordinator can apply the same scale to other workers'
+// materials with applyEnvIntensity() if the milky look shows
+// anywhere else (e.g. the main roads in city-roads.js).
+export const RECOMMENDED_ENV = Object.freeze({
+  // Material class -> envMapIntensity. 1.0 = full sky reflection.
+  roads: 0.5, // asphalt: dark, not a sky mirror — night wet streak
+  // survives because the streak comes from the roughness/metalness
+  // lerp + point lights, not from the env map.
+  sidewalk: 0.4, // concrete pavements + curbs
+  foliage: 0.35, // leaves: green stays green, not sky-washed
+  trunks: 0.35, // tree trunks (flat brown, no map)
+  poles: 0.5, // lamp poles / street poles
+  darkWindows: 0.6, // dark window glass
+  facades: 0.45, // building facades (already 0.45 — unchanged)
+  roofs: 0.4, // roof tiles (already 0.4 — unchanged)
+  grounds: 0.4, // cobble / asphalt / wood / stone ground mats
+  glass: 1.0, // curtain-wall glass SHOULD reflect the sky — unchanged
+  marbleMetal: 0.7, // mall marble / metal — unchanged
+});
+
+// Scale envMapIntensity on a list of materials (multiplies the
+// current value, so calling it twice does NOT stack to zero — it
+// multiplies the ORIGINAL value only if the caller passes the
+// untouched list; for a one-off tuning pass, pass scale < 1).
+// Returns the materials it touched, for the coordinator's log.
+export function applyEnvIntensity(materials, scale) {
+  const touched = [];
+  for (const m of materials || []) {
+    if (!m || typeof m.envMapIntensity !== 'number') continue;
+    m.envMapIntensity = THREE.MathUtils.clamp(m.envMapIntensity * scale, 0, 1);
+    touched.push(m);
+  }
+  return touched;
+}
+
 export const RECOMMENDED = Object.freeze({
   exposure: RECOMMENDED_EXPOSURE,
   sunKeys: RECOMMENDED_SUN_KEYS,
@@ -203,6 +251,7 @@ export const RECOMMENDED = Object.freeze({
   shadow: RECOMMENDED_SHADOW,
   fog: RECOMMENDED_FOG,
   sky: RECOMMENDED_SKY, // ROUND 8 — richer background colours
+  env: RECOMMENDED_ENV, // ROUND 9 — HDRI de-milking (envMapIntensity per class)
 });
 
 /* ------------------------------------------------------------------ */

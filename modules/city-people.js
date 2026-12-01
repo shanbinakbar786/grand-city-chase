@@ -17,13 +17,15 @@ import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkin
 // DENSITY, CITY-PLAN.md §9: the 28-NPC count is the floor; 17 more
 // walkers were added so every district and the outer avenue stretches
 // have people in them, not just the centre avenues):
-//   49 walking — NS avenue sidewalks x = ±6.5 (incl. outer stretches
-//     z ±100..190), EW avenue sidewalks z = ±6.5 (incl. outer stretches
-//     x ±100..190), bazaar street, beach boardwalk, mall forecourt,
-//     village paths (same from/to ranges as world.js, plus the outer
-//     stretches, which are the same sidewalks extended to the edges),
-//     + 5 new-district lines (Airport / University / Port / Stadium /
-//     Industrial, one walker each) + 4 children (University 2, Village 2).
+//   49 walking — NS avenue sidewalks x = ±6.5 (z ±160, ROUND 9 cap —
+//     the old ±190 south stretch walked into the sea), EW avenue
+//     sidewalks z = ±6.5 (incl. outer stretches x ±100..190), bazaar
+//     street, beach boardwalk, mall forecourt, village paths (same
+//     from/to ranges as world.js, plus the outer stretches, which are
+//     the same sidewalks extended to the edges), + 5 new-district lines
+//     (Airport / University / Port / Stadium / Industrial, one walker
+//     each) + 4 children (University 2, Village 2) + 2 bridge walkers
+//     (ROUND 9: x=±4.5, z 162..228 — repurposed NS outer stretches).
 //    2 chatting pairs — downtown (-20, 40) and bazaar (-135, -20).
 //    1 sitting — downtown bench (-9, 30), facing the road.
 // Look (round 2 — owner: "must look like REAL humans, not clones"):
@@ -124,7 +126,62 @@ import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkin
 // No game logic: no missions, prices, saves, unlocks, zones or spawns.
 // ============================================================================
 
-// Lateral lane offsets (m) off a path centre. The sidewalk is 3 m wide
+// ROUND 9 (Worker N — NPC real humans): the owner said the walking
+// people are still frozen/cartoon while the 4 players are real humans.
+// Diagnosis (harness check-r9-npcs.mjs, Node + CDP): the clip machinery
+// itself works — 45/45 adult walkers are skinned GLBs, their walk clips
+// play with 0.6-1.0 rad leg swing — but THREE things read as gliding /
+// cartoon at phone distance:
+//   (a) CADENCE: walk speed was random (0.64-1.8 m/s) while the clips'
+//       natural stride speeds are walk 1.07 m/s and walk-casual
+//       1.50 m/s (foot-excursion measurement) — so most walkers moved
+//       up to 1.4x faster than their legs stepped (feet sliding
+//       forward = "gliding"), and slow walk-casual walkers moonwalked
+//       at 0.5x. FIX: each walker's speed is now derived from its own
+//       clip's natural speed x swing amplitude (±15%), and the action
+//       timeScale is set so cadence always matches ground speed.
+//   (b) PAUSE-STEPPING: a walker paused by separation kept playing its
+//       walk clip — legs stepping while the body stood still. FIX:
+//       a walker paused > 0.4 s crossfades to the idle clip (added per
+//       walker at attach) and back to its walk clip when it moves on.
+//   (c) VARIETY: only 2 rigs (Arslan/Sara). FIX: decimated
+//       danish-npc.glb / ayesha-npc.glb (Adam/Jody, ~6.5k tris each)
+//       join the rotation — male variants alternate Arslan/Danish,
+//       female alternate Sara/Ayesha; a missing file falls back to
+//       the Arslan/Sara rig as before. NOTE for the coordinator: the
+//       two new files must be added to sw.js CORE (this worker may
+//       not touch sw.js) or they only load over the network, not
+//       from the offline cache.
+//   (d) PATHS: the NS avenue sidewalks ran to z ±190 — straight into
+//       the sea (water z 165..225). FIX: capped at z ±160; the two
+//       outer-stretch entries are repurposed as bridge walkers
+//       (x=±4.5, z 162..228) so NPCs visibly use the bridge (deck
+//       x=0 width ~12, z 158→232; corridor x -6..6). Total stays 54.
+const NPC_WALK_NATURAL = Object.freeze({
+  // Clip natural stride speeds (m/s), measured in the harness
+  // (check-r9-npcs.mjs, foot-excursion method on a standalone skinned
+  // NPC clone at swingScale exactly 1). They differ PER RIG — Sara's
+  // stride is ~21% shorter than Arslan's (shorter legs / dress rig),
+  // so one global constant made every Sara walker slide ~1.26x:
+  //   arslan walk 1.17 / walk2 1.22; danish 1.16 / 1.21;
+  //   sara   walk 0.93 / walk2 0.97; ayesha 1.10 / 1.14.
+  // A walker's ground speed is derived from its own rig's + clip's
+  // natural speed (see addNPC), so its feet plant instead of sliding;
+  // the action timeScale (see applyWalkCadence) corrects the residual
+  // ±15% so cadence always matches ground speed.
+  arslan: { walk: 1.17, walk2: 1.22 },
+  danish: { walk: 1.16, walk2: 1.21 },
+  sara: { walk: 0.93, walk2: 0.97 },
+  ayesha: { walk: 1.10, walk2: 1.14 },
+});
+// Natural stride speed for one NPC: its rig's table (above), falling
+// back to Arslan's when the rig is unknown (e.g. a procedural child,
+// which has no rigName — children use the 0.65 leg scale instead).
+function npcNaturalSpeed(n, clipName) {
+  const table = (n && n.rigName && NPC_WALK_NATURAL[n.rigName])
+    || NPC_WALK_NATURAL.arslan;
+  return table[clipName] || table.walk;
+}
 // centred on the path line, so ±0.6 m stays well on the pavement, and
 // 0.6 m between neighbouring lanes keeps shoulders from overlapping.
 const LANES = [-0.6, 0, 0.6];
@@ -146,8 +203,10 @@ const PLAYER_CLEAR = 1.6; // ... and walks on once the player is this far
 // village path); axis 'x' = walks along x, fixed z (EW avenue sidewalks,
 // beach boardwalk, mall forecourt).
 const WALKER_PATHS = [
-  // NS avenue sidewalks (x = ±6.5).
-  ['z', -6.5, -170, 170], ['z', 6.5, -170, 170],
+  // NS avenue sidewalks (x = ±6.5). ROUND 9: capped at z ±160 — the
+  // old ±170 range walked to the water's edge and the outer stretches
+  // (±190) walked straight INTO the sea (water z 165..225).
+  ['z', -6.5, -160, 160], ['z', 6.5, -160, 160],
   // EW avenue sidewalks (z = ±6.5).
   ['x', -6.5, -170, 170], ['x', 6.5, -170, 170],
   // One each: bazaar street, beach boardwalk, mall forecourt, village path.
@@ -168,8 +227,15 @@ const WALKER_PATHS = [
   // sidewalks, the rest reuse the existing district lines (a second
   // walker on a line takes the next lane; if all three lanes are taken
   // the lane repeats and separateNPCs handles the pair — see below).
-  // NS avenue outer stretches (x = ±6.5, z ±100..190).
-  ['z', -6.5, 100, 190], ['z', 6.5, -190, -100],
+  // ROUND 9 — BRIDGE walkers: these two entries REPLACE the old NS
+  // avenue outer stretches (x = ±6.5, z ±100..190 — the south one
+  // walked straight into the sea). Same NPC total, 54; the main
+  // sidewalks above still cover z ±160 on both sides. The bridge deck
+  // runs along x=0, width ~12, z 158→232 (the parallel bridge worker's
+  // contract); these walkers stay inside its corridor (x -6..6) on
+  // lanes x=±4.5, z 162..228, so NPCs visibly USE the bridge instead
+  // of the avenue walkers turning back at the shore.
+  ['z', -4.5, 162, 228], ['z', 4.5, 162, 228],
   // EW avenue outer stretches (z = ±6.5, x ±100..190).
   ['x', -6.5, -190, -100], ['x', 6.5, 100, 190],
   ['x', -6.5, 100, 190], ['x', 6.5, -190, -100],
@@ -309,6 +375,43 @@ export function stepAside(npc, awayDir) {
 // The player is wired separately (index.html buildPlayer); this only
 // touches NPC records. 0 tris / 0 meshes / 0 draw calls — clips only.
 // ------------------------------------------------------------------
+// ROUND 9 — walk cadence: set the playing walk action's timeScale so
+// the legs step at the cadence the NPC's ground speed needs:
+//   timeScale = groundSpeed / (clip natural speed x swingAmp x childScale)
+// The speed is already derived from the natural speed (addNPC), so
+// this is normally 0.85-1.15; it is clamped to [0.6, 1.8] so a
+// pathological combination can never make a walker sprint in place or
+// crawl. Call after every play() of a walk clip — play() creates a
+// fresh action, so a timeScale set on the previous action is lost.
+// NPC-side only (city-people.js); the player clip wiring is untouched.
+function applyWalkCadence(n, clipName) {
+  try {
+    const p = n._clipPlayer;
+    if (!p || !p.current || !p.current.action) return;
+    const natural = npcNaturalSpeed(n, clipName);
+    const scale = (n.swingAmp || 1) * (n.child ? 0.65 : 1);
+    const ground = n._baseSpeed || n.speed || natural;
+    const ts = Math.min(1.8, Math.max(0.6, ground / (natural * scale)));
+    p.current.action.timeScale = ts;
+    n._walkTimeScale = ts;
+  } catch (e) { /* cadence is cosmetic — never break attach */ }
+}
+
+// ROUND 9 — idle clip for walkers: a walker paused by separation
+// (speed 0) must not keep stepping in place. Walkers also get the
+// 'idle' clip at attach time (when it loaded), so updateNPCClips can
+// crossfade a long-paused walker to idle and back to its walk clip.
+// The idle clip is never the counted attachment — a walker without it
+// just keeps its walk clip while paused, as before.
+function addIdleClipForWalker(n, get) {
+  try {
+    const idle = get('idle');
+    if (!idle || !n._clipPlayer) return;
+    if (typeof n._clipPlayer.hasClip === 'function' && n._clipPlayer.hasClip('idle')) return;
+    n._clipPlayer.addClip(idle, 'idle', { hipsMode: 'y' });
+  } catch (e) { /* idle is optional — never break attach */ }
+}
+
 export function attachNPCClips(npcs, clips) {
   const get = (name) => {
     if (!clips) return null;
@@ -358,6 +461,11 @@ export function attachNPCClips(npcs, clips) {
         sp.addClip(clip, clipName, { hipsMode: 'y' });
         if (!sp.play(clipName)) continue;
         n._clipPlayer = sp;
+        if (n.mode === 'walk') {
+          n._walkClipName = clipName;
+          applyWalkCadence(n, clipName);
+          addIdleClipForWalker(n, get);
+        }
         attached++;
         continue;
       }
@@ -365,6 +473,11 @@ export function attachNPCClips(npcs, clips) {
       player.addClip(clip, clipName, exclude ? { exclude } : undefined);
       if (!player.play(clipName)) continue;
       n._clipPlayer = player;
+      if (n.mode === 'walk') {
+        n._walkClipName = clipName;
+        applyWalkCadence(n, clipName);
+        addIdleClipForWalker(n, get);
+      }
       attached++;
     } catch (e) { /* one bad NPC never breaks the rest */ }
   }
@@ -375,10 +488,33 @@ export function attachNPCClips(npcs, clips) {
 // each frame, so the clip pose overwrites the procedural pose (same
 // order as the player: player.update() then animPlayer.update()).
 // Never throws — a broken player is skipped, the frame goes on.
+// ROUND 9 — pause-to-idle: a walker whose speed is 0 (paused by
+// separation) would otherwise keep stepping in place — legs moving
+// while the body stands still reads as gliding. After 0.4 s paused
+// it crossfades to its idle clip; the moment it moves again it
+// crossfades back to its walk clip (cadence re-applied). The 0.4 s
+// hysteresis keeps brief separation flickers from churning fades.
 export function updateNPCClips(npcs, dt) {
   for (const n of npcs || []) {
     if (!n._clipPlayer) continue;
-    try { n._clipPlayer.update(dt); } catch (e) { /* never break a frame */ }
+    try {
+      if (n.mode === 'walk' && n._walkClipName) {
+        const p = n._clipPlayer;
+        if (n.speed === 0) {
+          n._pauseT = (n._pauseT || 0) + (dt || 0);
+          if (n._pauseT > 0.4 && p.currentClipName !== 'idle'
+            && typeof p.hasClip === 'function' && p.hasClip('idle')) {
+            p.play('idle');
+          }
+        } else {
+          n._pauseT = 0;
+          if (p.currentClipName === 'idle' && p.play(n._walkClipName)) {
+            applyWalkCadence(n, n._walkClipName);
+          }
+        }
+      }
+      n._clipPlayer.update(dt);
+    } catch (e) { /* never break a frame */ }
   }
 }
 
@@ -421,7 +557,7 @@ export function poseSkinnedNPC(n, step, elapsed) {
     n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
   }
   n.phase += step * n.speed * 4.2;
-  // ROUND 8: this NPC's own swing amplitude (0.8-1.3) scales the
+  // ROUND 9: this NPC's own swing amplitude (0.9-1.35) scales the
   // fallback walk swing, so the crowd does not march in lockstep.
   const sw = n.swingAmp || 1;
   const swing = Math.sin(n.phase) * 0.55 * sw;
@@ -724,10 +860,22 @@ export function buildPeople(ctx) {
     // ROUND 8 — children are ALWAYS procedural (small, scale ~0.65),
     // never a skinned GLB: a decimated adult model scaled to 0.65
     // would read as a shrunken adult, and there is no child GLB.
-    if (!opts.child && chars && (chars.arslanNpc || chars.saraNpc)) {
+    if (!opts.child && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
       const female = variant === 'female';
-      const gltf = female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc);
-      const charName = (gltf === chars.saraNpc) ? 'sara' : 'arslan';
+      // ROUND 9 — 4 NPC rigs: male variants alternate Arslan/Danish,
+      // female variants alternate Sara/Ayesha (danish-npc / ayesha-npc
+      // are decimated Adam/Jody, ~6.5k tris each). A missing file
+      // falls back to the Arslan/Sara rig of the same sex, as before.
+      const rigName = female
+        ? ((npcRigCounter % 2 === 0) ? 'sara' : 'ayesha')
+        : ((npcRigCounter % 2 === 0) ? 'arslan' : 'danish');
+      npcRigCounter++;
+      const npcKey = rigName + 'Npc';
+      const gltf = (chars[npcKey])
+        || (female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc));
+      const charName = (gltf === chars.saraNpc) ? 'sara'
+        : (gltf === chars.ayeshaNpc) ? 'ayesha'
+        : (gltf === chars.danishNpc) ? 'danish' : 'arslan';
       const heightScale = rand(0.93, 1.07);
       const inst = cloneCharacter(gltf, charName, { npc: true, scaleJitter: heightScale });
       if (inst) {
@@ -743,6 +891,7 @@ export function buildPeople(ctx) {
           skinHex: 0xc98d64, heightScale,
           rig: inst.rig, skinned: true, _restPose: inst.restPose,
           modelHips: inst.modelHips, _clipPlayer: null,
+          rigName: charName, // ROUND 9: which NPC GLB this walker uses
         };
       }
       // clone failed — fall through to the procedural build below.
@@ -853,17 +1002,28 @@ export function buildPeople(ctx) {
   // walkers (15 of every 50) — so the crowd's walk mix is stable run
   // to run instead of re-rolled per build.
   let walkerIndex = 0;
+  // ROUND 9 — NPC rig alternation counter (male Arslan/Danish, female
+  // Sara/Ayesha — see the skinned branch of makeNPC above).
+  let npcRigCounter = 0;
   function addNPC(axis, pathFixed, from, to, opts = {}) {
     const npc = makeNPC(pick(npcShirtHex), opts);
     const lane = nextLane(axis, pathFixed);
-    // ROUND 8 — per-NPC variety: walk speed 0.8-1.2x (a multiplier on
-    // the base speed), swing amplitude 0.8-1.3x, phase offset (n.phase,
-    // already random per NPC). Children walk a little slower.
-    const baseSpeed = opts.child ? rand(0.7, 1.1) : rand(0.8, 1.5);
-    const speedMult = rand(0.8, 1.2);
-    const speed = baseSpeed * speedMult;
+    // ROUND 8 — per-NPC variety: swing amplitude 0.8-1.3x, phase offset
+    // (n.phase, already random per NPC). Children walk a little slower.
+    // ROUND 9 — speed is DERIVED from the walk clip's natural stride
+    // speed (NPC_WALK_NATURAL — PER RIG: Sara's stride is ~21% shorter
+    // than Arslan's), not rolled independently: the old rand(0.8,1.5) x
+    // (0.64-1.8 m/s) made most walkers slide their feet up to 1.4x
+    // faster than their legs stepped, and slow walk-casual walkers
+    // moonwalked at ~0.5x. Speed = natural x swingAmp x ±15% (x0.65
+    // for children, whose legs are 0.65x), so cadence matches ground
+    // speed by construction; attachNPCClips still sets the action
+    // timeScale to absorb the residual ±15%.
     const walkStyle = ([2, 5, 8].includes(walkerIndex % 10)) ? 'walk2' : 'walk';
-    const swingAmp = rand(0.8, 1.3);
+    const swingAmp = rand(0.9, 1.35);
+    const speed = npcNaturalSpeed(npc, walkStyle) * swingAmp
+      * rand(0.85, 1.15) * (opts.child ? 0.65 : 1);
+    const speedMult = speed / npcNaturalSpeed(npc, walkStyle);
     walkerIndex++;
     const dir = Math.random() < 0.5 ? 1 : -1;
     let pos = rand(from, to);
@@ -889,9 +1049,9 @@ export function buildPeople(ctx) {
       fixed: pathFixed + lane, // the line actually walked (lane baked in)
       from, to,
       speed,
-      speedMult, // ROUND 8: walk-speed multiplier (0.8-1.2x)
+      speedMult, // ROUND 9: speed / clip natural speed (0.77-1.55x)
       walkStyle, // ROUND 8: 'walk' (~70%) or 'walk2' walk-casual (~30%)
-      swingAmp, // ROUND 8: walk swing amplitude (0.8-1.3x)
+      swingAmp, // ROUND 9: walk swing amplitude (0.9-1.35x)
       child: !!opts.child, // ROUND 8: child NPC (procedural, scale ~0.65)
       dir,
       pos,

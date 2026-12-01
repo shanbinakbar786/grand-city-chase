@@ -61,7 +61,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x111116,
     shirt: 0x8a1a1a,
     hairStyle: 'short black hair',
-    jacketLabel: 'Black leather jacket',
+    jacketLabel: 'Black t-shirt, grey shorts', // ROUND 9 (nit): the Remy GLB wears a black t-shirt + grey shorts, not a leather jacket
     scale: 1, // procedural height ~1.99 m
     swingAmp: 1.0, // procedural arm-swing multiplier (walk/run)
     runSpeedMult: 1,
@@ -86,7 +86,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x1a1216,
     shirt: 0xd95f8e, // pink top under the jacket
     hairStyle: 'long black hair in a ponytail',
-    jacketLabel: 'Wine-red leather jacket',
+    jacketLabel: 'Red dress, black leggings', // ROUND 9 (nit): the Claire GLB wears a red dress + black leggings, not a leather jacket
     scale: 0.96, // Sara ~1.91 m vs Arslan ~1.99 m
     swingAmp: 0.95,
     runSpeedMult: 1,
@@ -118,7 +118,7 @@ export const CHARACTER_DEFS = {
     shoes: 0xd8d8d8, // white trainers
     shirt: 0xe8e8e8,
     hairStyle: 'short spiky dark hair',
-    jacketLabel: 'Green sportswear',
+    jacketLabel: 'Grey tracksuit', // ROUND 9 (nit, v7 live check): the Adam GLB wears a light-grey tracksuit with black stripes, not green sportswear
     scale: 1.05,
     swingAmp: 1.15,
     runSpeedMult: 1.25,
@@ -149,7 +149,7 @@ export const CHARACTER_DEFS = {
     shoes: 0x3a2a4a,
     shirt: 0xf2e6ff,
     hairStyle: 'long dark hair',
-    jacketLabel: 'Purple jacket',
+    jacketLabel: 'Pink jacket', // ROUND 9 (nit): the Jody GLB wears a pink jacket, not purple
     scale: 0.93, // ~1.85 m
     swingAmp: 0.9,
     runSpeedMult: 1,
@@ -576,12 +576,26 @@ export function faceTexture(def, expression = 'neutral') {
 
 // Painted portrait for the character-select cards (320x400 canvas,
 // shown ~110-138 px — drawn 2x so it stays sharp on the owner's phone).
+// ROUND 9 (Worker Q — real-human portraits): the select cards show a 3D
+// render of the character's actual GLB face when one is supplied
+// (index.html renders it with the three.js renderer after the GLBs
+// preload and hands it over with setCharacterPortraits); without a
+// supplied render the card falls back to this drawn portrait.
 // ROUND 3: same face language as the in-game faceTexture — almond eyes
 // with lid-cut irises (no white doll ovals), tapered brows, a nose of
 // soft shadow (no hard line), shaped lips, a curved hairline — so the
 // boy vs girl read is a real face, not a cartoon. Layout, colours and
 // card structure are unchanged.
+const portraitOverrides = new Map();
+export function setCharacterPortraits(map) {
+  if (!map || typeof map !== 'object') return;
+  for (const [id, url] of Object.entries(map)) {
+    if (typeof url === 'string' && url.startsWith('data:image')) portraitOverrides.set(id, url);
+  }
+}
 function portraitDataURL(def) {
+  const override = portraitOverrides.get(def.name);
+  if (override) return override;
   const c = document.createElement('canvas');
   c.width = 320; c.height = 400;
   const g = c.getContext('2d');
@@ -1498,14 +1512,15 @@ export function createCharacterSelect(container, onSelect) {
   function cardHTML(def, accent) {
     const ability = def.ability;
     return `
-      <div style="${cardStyle};border-top:5px solid ${accent}">
-        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(64px,17vh,110px);height:clamp(80px,21vh,138px);border-radius:12px;border:2px solid ${accent}">
+      <div data-char-card="${def.name}" style="${cardStyle};border-top:5px solid ${accent}">
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(80px,20vh,132px);height:clamp(100px,25vh,165px);border-radius:12px;border:2px solid ${accent}">
         <div style="font-size:clamp(15px,4.2vh,22px);font-weight:bold;margin-top:clamp(3px,1vh,8px)">${def.displayName}</div>
         <div style="font-size:clamp(11px,2.9vh,13px);color:#9fb3c8;margin-top:clamp(2px,0.8vh,6px);line-height:1.4">${def.tagline}</div>
         <div style="font-size:clamp(11px,2.9vh,13px);color:#ddd;margin-top:clamp(4px,1.2vh,10px);line-height:1.4">🧥 ${def.jacketLabel}<br>💇 ${def.hairStyle}</div>
         <div style="margin-top:clamp(4px,1.2vh,12px);font-size:clamp(12px,3.2vh,14px);color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
         <div style="font-size:clamp(11px,2.9vh,13px);color:#ccc;line-height:1.35">${ability.description}</div>
         <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Special ability unlocks after Mission ${ability.unlockAfterMission} — the character is playable from the start</div>
+        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Tap the card for a close-up 👆</div>
         <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
       </div>`;
   }
@@ -1524,17 +1539,65 @@ export function createCharacterSelect(container, onSelect) {
     </div>`;
 
   overlay.querySelectorAll('button[data-char]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const choice = btn.getAttribute('data-char');
-      try { localStorage.setItem(STORAGE_KEY, choice); } catch (e) { /* private mode */ }
-      hide();
-      if (typeof onSelect === 'function') onSelect(choice);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      pick(btn.getAttribute('data-char'));
+    });
+  });
+  // ROUND 9 (Worker Q — close-up): tapping a card (anywhere except its
+  // SELECT button) opens a full close-up of that character's face — the
+  // portrait is shown ~3x larger than on the card, so the player sees
+  // the face clearly before picking. The preview has its own SELECT +
+  // BACK buttons; BACK returns to the four cards.
+  const preview = document.createElement('div');
+  preview.id = 'gcc-char-closeup';
+  preview.setAttribute('style', [
+    'position:fixed', 'inset:0', 'z-index:210', 'display:none',
+    'overflow-y:auto', 'overscroll-behavior:contain',
+    'touch-action:pan-y', '-webkit-overflow-scrolling:touch',
+    'background:rgba(4,5,12,.97)', 'font-family:Arial,Helvetica,sans-serif',
+    'color:#fff', 'text-align:center', 'box-sizing:border-box',
+  ].join(';'));
+  overlay.appendChild(preview);
+  function openPreview(name) {
+    const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
+    const accent = { arslan: '#00e5ff', sara: '#ff2d95', danish: '#2ecc71', ayesha: '#b06bff' }[def.name] || '#ffd27a';
+    preview.innerHTML = `
+      <div style="margin:auto;width:100%;max-width:480px;padding:16px 12px;box-sizing:border-box">
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:min(78vw,320px);height:auto;border-radius:16px;border:3px solid ${accent}">
+        <div style="font-size:26px;font-weight:bold;margin-top:12px">${def.displayName}</div>
+        <div style="font-size:14px;color:#9fb3c8;margin-top:4px;line-height:1.4">${def.tagline}</div>
+        <div style="margin-top:10px;font-size:15px;color:#ffd27a;font-weight:bold">⭐ ${def.ability.name}</div>
+        <div style="font-size:13px;color:#ccc;line-height:1.35">${def.ability.description}</div>
+        <div style="margin-top:16px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+          <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
+          <button data-closeup-back style="${btnStyle};background:#2a2a33;color:#fff">← BACK</button>
+        </div>
+      </div>`;
+    preview.querySelector('button[data-char]').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      pick(def.name);
+    });
+    preview.querySelector('[data-closeup-back]').addEventListener('click', () => {
+      preview.style.display = 'none';
+    });
+    preview.style.display = 'flex';
+  }
+  overlay.querySelectorAll('[data-char-card]').forEach((card) => {
+    card.addEventListener('click', (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+      openPreview(card.getAttribute('data-char-card'));
     });
   });
   host.appendChild(overlay);
 
-  function show() { overlay.style.display = 'flex'; }
-  function hide() { overlay.style.display = 'none'; }
+  function pick(choice) {
+    try { localStorage.setItem(STORAGE_KEY, choice); } catch (e) { /* private mode */ }
+    hide();
+    if (typeof onSelect === 'function') onSelect(choice);
+  }
+  function show() { preview.style.display = 'none'; overlay.style.display = 'flex'; }
+  function hide() { preview.style.display = 'none'; overlay.style.display = 'none'; }
 
   return { show, hide };
 }

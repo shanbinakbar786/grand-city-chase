@@ -274,6 +274,33 @@ export const VEHICLE_STATS = {
   },
 };
 
+/* ================= Manual gears (ROUND 9, Worker W) =================
+   INPUT CONTRACT (for the touch-UI worker + any caller of
+   vehicle.update):
+     input.gear — integer, or ABSENT for the old automatic behaviour
+       (full top speed, normal acceleration):
+         1..N  = manual gear N (see VEHICLE_GEARS below);
+         -1    = REVERSE gear (GAS drives backward, BRAKE drives
+                 forward, both capped at reverse speed);
+         0, out-of-range, NaN, or a non-number = ABSENT (auto).
+     vehicle.gear — the gear in effect on the last update() call
+       (0 = auto, -1 = reverse). vehicle.gearCount — how many
+       forward gears this model has.
+   EFFECT per gear: top speed = model top × tops[g-1]; acceleration
+   = model accel × accels[g-1]. Low gears pull away harder but cap
+   out low (1st gear bus ≈ 17.5 km/h); top gear = the model's normal
+   top speed. Shifting down while faster than the new gear's top
+   cuts speed to that top at once (engine braking). Reverse is NOT
+   gear-limited (reverseMaxMs unchanged). The bus has 5 gears (the
+   gear panel shows 1..5 + R); every other model has 5. Gears never
+   change the steering, the brakes, or the collision behaviour. */
+export const VEHICLE_GEARS = {
+  // ROUND 9 (W): bus 5 gears to match the gear panel (1..5 + R);
+  // ratios equal the default table — a city bus shifts like the cars.
+  bus: { count: 5, tops: [0.25, 0.45, 0.65, 0.85, 1.0], accels: [1.8, 1.4, 1.2, 1.1, 1.0] },
+  default: { count: 5, tops: [0.25, 0.45, 0.65, 0.85, 1.0], accels: [1.8, 1.4, 1.2, 1.1, 1.0] },
+};
+
 /* ================= Car shop ================= */
 
 export const CAR_SHOP = Object.values(VEHICLE_STATS).map((s) => ({
@@ -1138,6 +1165,8 @@ export function createVehicle(scene, options = {}) {
     bounds, // street bounds this vehicle drives in (exitVehicle clamps here)
     damage: 0,
     drifting: false,
+    gear: 0, // ROUND 9 (W): gear in effect on the last update() (0 = auto)
+    get gearCount() { return (VEHICLE_GEARS[model] || VEHICLE_GEARS.default).count; },
     rider: rider || null, // bike only — the seated rider (hidden when parked)
 
     get speed() { return speed; },
@@ -1146,6 +1175,8 @@ export function createVehicle(scene, options = {}) {
     setPosition(x, z, rotY = 0) {
       group.position.set(x, 0, z);
       group.rotation.y = rotY;
+      // ROUND 9 (W): a spawn is always upright — never inherit a tilt.
+      group.rotation.x = 0; group.rotation.z = 0;
       speed = 0;
       slide = 0;
       accelS = 0; brakeS = 0; steerS = 0; // smoothed inputs reset too
@@ -1164,6 +1195,8 @@ export function createVehicle(scene, options = {}) {
       accelS = 0; brakeS = 0; steerS = 0;
       drifting = false;
       vehicle.drifting = false;
+      // ROUND 9 (W): stopping also stands the vehicle upright again.
+      group.rotation.x = 0; group.rotation.z = 0;
       if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
     },
 
@@ -1200,20 +1233,46 @@ export function createVehicle(scene, options = {}) {
     /**
      * Drive the car one frame.
      * @param {number} dt — seconds since last frame (clamp upstream if needed)
-     * @param {Object} [input] — { accel, brake, steer, handbrake }
+     * @param {Object} [input] — { accel, brake, steer, handbrake, gear }
      *   accel / brake: 0…1 (or true/false). steer: -1 (left) … 1 (right).
      *   handbrake: true while held — rear slides, steering sharpens, speed bleeds.
+     *   gear: 1..N manual, -1 reverse (GAS reverses), absent/0/invalid = auto.
+     *     See VEHICLE_GEARS for the per-gear top speed / acceleration.
      */
     update(dt, input = {}) {
       if (dt <= 0) return;
-      const accelIn = typeof input.accel === 'number' ? input.accel : (input.accel ? 1 : 0);
-      const brakeIn = typeof input.brake === 'number' ? input.brake : (input.brake ? 1 : 0);
+      // (accelIn / brakeIn are computed below, after the gear is known —
+      // reverse gear swaps the pedals.)
       const steerIn = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
       const handbrake = !!input.handbrake;
 
       // Damage saps performance: at 100 damage the car tops out at half speed.
       const perf = 1 - vehicle.damage / 200;
-      const top = topSpeedMs * perf;
+      // ROUND 9 (W) — manual gears: input.gear 1..N (see VEHICLE_GEARS
+      // at the top of this file); -1 = REVERSE gear (GAS drives
+      // backward, BRAKE drives forward, both capped at reverse
+      // speed); absent / 0 / out-of-range / non-number = auto (the
+      // old behaviour). A selected gear caps the top speed and
+      // scales the acceleration; reverse is not gear-limited.
+      const gearDef = VEHICLE_GEARS[model] || VEHICLE_GEARS.default;
+      let gear = 0, reverseGear = false;
+      if (typeof input.gear === 'number' && Number.isFinite(input.gear)) {
+        const g = Math.round(input.gear);
+        if (g === -1) reverseGear = true;
+        else if (g >= 1 && g <= gearDef.count) gear = g;
+      }
+      vehicle.gear = reverseGear ? -1 : gear;
+      // Reverse gear swaps the pedals: GAS becomes the reversing
+      // input, BRAKE becomes the (slow) forward input.
+      const accelIn = reverseGear
+        ? (typeof input.brake === 'number' ? input.brake : (input.brake ? 1 : 0))
+        : (typeof input.accel === 'number' ? input.accel : (input.accel ? 1 : 0));
+      const brakeIn = reverseGear
+        ? (typeof input.accel === 'number' ? input.accel : (input.accel ? 1 : 0))
+        : (typeof input.brake === 'number' ? input.brake : (input.brake ? 1 : 0));
+      const gearTopMs = gear > 0 ? topSpeedMs * gearDef.tops[gear - 1] : topSpeedMs;
+      const gearAccel = gear > 0 ? def.accel * gearDef.accels[gear - 1] : def.accel;
+      const top = gearTopMs * perf;
 
       // --- Smoothed inputs: ease toward the raw inputs (no snap) ---
       const easeK = (rate) => 1 - Math.exp(-rate * dt);
@@ -1238,7 +1297,7 @@ export function createVehicle(scene, options = {}) {
       // top — like the video, the car gathers speed instead of jumping.
       if (accelS > 0.01) {
         const taper = 1 - 0.65 * Math.max(0, speed / top);
-        speed += def.accel * accelS * Math.max(0.35, taper) * dt;
+        speed += gearAccel * accelS * Math.max(0.35, taper) * dt;
       }
       if (brakeS > 0.01) {
         if (speed > 0.5) {
@@ -1253,7 +1312,9 @@ export function createVehicle(scene, options = {}) {
         if (Math.abs(speed) < 0.15) speed = 0;
       }
       if (handbrake && Math.abs(speed) > 0.5) speed -= Math.sign(speed) * 8 * dt;
-      speed = THREE.MathUtils.clamp(speed, -reverseMaxMs, top);
+      // ROUND 9 (W): in reverse gear the forward cap is reverse speed
+      // too — R is a reverse-only gear, it never drives forward fast.
+      speed = THREE.MathUtils.clamp(speed, -reverseMaxMs, reverseGear ? reverseMaxMs : top);
 
       // --- Steering (eased: no snapping; sharper + slide while handbraking) ---
       drifting = handbrake && Math.abs(speed) > 5;
@@ -1266,6 +1327,17 @@ export function createVehicle(scene, options = {}) {
         // turning circle, no parking-lot manoeuvre). Floor it at 0.25
         // so parking turns still work, rising to 1 at top speed.
         const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(speed) / topSpeedMs);
+        // ROUND 9 (W) — steering sign, VERIFIED with the real vehicle
+        // code (harness): steer +1 (D / stick-right) turns the car
+        // toward SCREEN-RIGHT from the chase camera (heading south it
+        // goes west, rotY decreases); steer -1 mirrors it; reversing
+        // swings the rear right, like a real car. Do NOT flip this
+        // minus — Round 3 flipped it once already and the owner
+        // re-reported it. The owner's wrong-way report traces to the
+        // 2D TOP-DOWN view (index.html 2D camera is north-up while
+        // steering stays car-relative, so it reads backwards whenever
+        // the car heads south/west) and to chase-cam swing lag after
+        // entering a vehicle — both live in index.html, not here.
         let turn = -steerS * Math.sign(speed) * speedFactor * turnRate; // rad/s
         // Speed-sensitive cap: above ~60 km/h the max turn rate falls,
         // so the bike/car can never swerve at speed however hard the
@@ -1312,11 +1384,33 @@ export function createVehicle(scene, options = {}) {
       const steerAngle = -steerS * 0.38;
       for (const p of frontPivots) p.rotation.y = steerAngle;
 
+      // --- ROUND 9 (W) upright enforcement: a road vehicle can never
+      // lie on its side. Nothing in this file ever sets rotation.x/z
+      // on the group (yaw only; the bike leans in leanGroup, capped
+      // at 0.35 rad below), and every spawn in vehicles.js /
+      // city-traffic.js / city-parked.js is yaw-only — the v7 live
+      // play check's flipped vehicle has no flip source in code. But
+      // if any outside code ever tilts the group, ease it back
+      // upright HERE: rotation only, the vehicle never moves (no
+      // teleport across the map). A hard flip (> 0.6 rad) rights
+      // itself faster than a small tilt.
+      if (group.rotation.x !== 0 || group.rotation.z !== 0) {
+        const flipped = Math.abs(group.rotation.x) > 0.6 || Math.abs(group.rotation.z) > 0.6;
+        const k = 1 - Math.exp(-(flipped ? 6 : 3) * dt);
+        group.rotation.x *= (1 - k);
+        group.rotation.z *= (1 - k);
+        if (Math.abs(group.rotation.x) < 0.001) group.rotation.x = 0;
+        if (Math.abs(group.rotation.z) < 0.001) group.rotation.z = 0;
+      }
+
       // --- Two-wheelers lean into turns (bike only; leanGroup is undefined
       // for cars). Leans more the faster the bike goes, eased — no snap. ---
       if (leanGroup) {
         const leanTarget = steerS * Math.min(1, Math.abs(speed) / 15) * 0.35;
         leanGroup.rotation.z += (leanTarget - leanGroup.rotation.z) * (1 - Math.exp(-8 * dt));
+        // ROUND 9 (W): hard cap — the lean can never grow past 0.35 rad
+        // (~20 deg), so a bike can never lean over onto its side.
+        leanGroup.rotation.z = THREE.MathUtils.clamp(leanGroup.rotation.z, -0.35, 0.35);
       }
     },
   };

@@ -1147,6 +1147,102 @@ export function convertClipRotations(clip, restPose) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// ROUND 9 (Worker N) — PROCEDURAL FACIAL ANIMATION (blink + talk mouth
+// + eye look). Mixamo ships no facial clips and the GLBs carry no morph
+// targets and no jaw bone, so the face moves procedurally:
+//   * BLINK: the eye meshes are separate skinned meshes (Arslan 'Eyes',
+//     Sara 'Girl_Eyes_Geo'). A blink briefly squashes the eye mesh
+//     vertically about the eye line (scale + pivot-compensating
+//     position, so the eyes stay put while they flatten — a plain node
+//     scale would plunge them to the ground, because the mesh node's
+//     origin is the armature origin). The eyelash meshes squash with
+//     the eyes. Danish/Ayesha have NO separate eye mesh (eyes baked
+//     into the body mesh), so their blink is a lash sweep: the eyelash
+//     mesh drops ~8 mm over the eye — weaker, reported honestly.
+//   * TALK MOUTH: Sara's mouth is a separate mesh ('Girl_Mouth_Geo'):
+//     while the talk clip plays it drops/opens on a pseudo-syllable
+//     envelope. Arslan/Danish/Ayesha have no separable mouth (baked
+//     into the body mesh) — their talk stays head-nod + arms (the life
+//     overlay's talk nod), reported honestly.
+//   * EYE LOOK: Arslan has LeftEye/RightEye bones (no other rig does):
+//     the eyeballs drift to a new look target every 1.5-4 s.
+// Discovery runs once per SkinnedClipPlayer (constructor) off the rig
+// root group, by object name — the player and the NPCs share this path,
+// so no index.html / city-people.js change is needed. All writes are
+// node transforms (per-instance — geometries are shared across clones
+// but never touched), a few per frame. Nothing here touches clip wiring,
+// dispatch, or the manifest. A rig with no face parts gets face=null
+// and _applyFacial is a no-op (procedural fallback players included).
+// ---------------------------------------------------------------------------
+const _fq = new THREE.Quaternion();
+const _fv = new THREE.Vector3();
+
+// Calibrate one face mesh for the squash/drop math: which node-local
+// axis is world-up, the geometry bbox centre along it (the squash
+// pivot), and the world metres per local unit along it (for converting
+// a rendered drop in metres into a local position delta). Null when
+// the mesh has no usable geometry.
+function calibrateFaceMesh(mesh) {
+  try {
+    if (!mesh || !mesh.geometry) return null;
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (!bb) return null;
+    mesh.updateWorldMatrix(true, false);
+    mesh.getWorldQuaternion(_fq);
+    _fv.set(0, 1, 0).applyQuaternion(_fq.clone().invert());
+    const ax = Math.abs(_fv.x), ay = Math.abs(_fv.y), az = Math.abs(_fv.z);
+    let axis = 0, sign = _fv.x >= 0 ? 1 : -1, comp = ax;
+    if (ay > comp) { axis = 1; sign = _fv.y >= 0 ? 1 : -1; comp = ay; }
+    if (az > comp) { axis = 2; sign = _fv.z >= 0 ? 1 : -1; comp = az; }
+    const e = mesh.matrixWorld.elements;
+    const localPerMetre = Math.hypot(e[axis], e[4 + axis], e[8 + axis]) || 1;
+    const c = new THREE.Vector3();
+    bb.getCenter(c);
+    return {
+      mesh, axis, sign,
+      center: c.getComponent(axis),
+      localPerMetre,
+      basePos: mesh.position.clone(),
+      baseScale: mesh.scale.clone(),
+    };
+  } catch (e) { return null; }
+}
+
+// Find the drivable face parts under a rig root group, by object name
+// (GLTFLoader keeps the node names on the objects). Returns null when
+// the rig has no face parts. blinkMode: 'squash' (separate eye mesh)
+// or 'lashDrop' (eyes baked in, lashes only) or null (no blink parts).
+export function discoverFaceParts(root) {
+  if (!root || !root.traverse) return null;
+  const face = { eyeMeshes: [], lashMeshes: [], mouthMesh: null, eyeBones: [], blinkMode: null };
+  try {
+    root.updateMatrixWorld(true);
+    root.traverse((o) => {
+      if (o.isBone) {
+        if (o.name === 'LeftEye' || o.name === 'RightEye') face.eyeBones.push(o);
+        return;
+      }
+      if (!o.isMesh && !o.isSkinnedMesh) return;
+      const nm = String(o.name || '').toLowerCase();
+      if (/eyes/.test(nm)) {
+        const cal = calibrateFaceMesh(o);
+        if (cal) face.eyeMeshes.push(cal);
+      } else if (/lash|leash/.test(nm)) {
+        // 'Eyelashes' (Danish) and the typo'd 'Eyeleashes' (Ayesha).
+        const cal = calibrateFaceMesh(o);
+        if (cal) face.lashMeshes.push(cal);
+      } else if (/mouth/.test(nm) && !face.mouthMesh) {
+        face.mouthMesh = calibrateFaceMesh(o);
+      }
+    });
+  } catch (e) { return null; }
+  if (!face.eyeMeshes.length && !face.lashMeshes.length && !face.mouthMesh && !face.eyeBones.length) return null;
+  face.blinkMode = face.eyeMeshes.length ? 'squash' : (face.lashMeshes.length ? 'lashDrop' : null);
+  return face;
+}
+
 export class SkinnedClipPlayer {
   // owner: a player object (createPlayer, skinned), an NPC record with
   // .rig of bones, a rig map, or a bare group — anything getRigMap()
@@ -1185,6 +1281,13 @@ export class SkinnedClipPlayer {
   //       mixer each frame like the life overlay. Idempotent: play()
   //       is called every frame while the action lasts, and a strike
   //       already in flight is never restarted mid-swing.
+  //   (d) PROCEDURAL FACE (ROUND 9 — owner: faces should move):
+  //       blink (eye-mesh squash about the eye line, or a lash sweep
+  //       where the eyes are baked in) + talk mouth (Sara's separate
+  //       mouth mesh on a syllable envelope) + eye-look (Arslan's eye
+  //       bones). See discoverFaceParts / _applyFacial. No morphs, no
+  //       jaw bone exist in the GLBs, so Danish/Ayesha cannot truly
+  //       blink and only Sara has a moving mouth — reported honestly.
   constructor(owner, options = {}) {
     this.rigMap = getRigMap(owner);
     if (!this.rigMap || !this.rigMap.root) {
@@ -1217,6 +1320,22 @@ export class SkinnedClipPlayer {
     // into this rig's bone frame (convertClipRotations — the
     // lying-flat fix). Null = leave rotation tracks alone.
     this.restPose = options.restPose || null;
+    // ROUND 9 (Worker N) — procedural face: blink + talk mouth + eye
+    // look (see discoverFaceParts). Discovered off the rig root group
+    // by mesh/bone name — the player and the NPCs share this path, so
+    // no caller change is needed. Null when the rig has no face parts
+    // (procedural fallback) — _applyFacial then no-ops. Never throws:
+    // a failed discovery leaves face null and the character still plays.
+    this.face = null;
+    try { this.face = discoverFaceParts(this.rigMap.root); } catch (e) { this.face = null; }
+    this._blinkNext = 1.5 + Math.random() * 3; // seconds (elapsed) of the next blink
+    this._blinkT = null; // seconds into the current blink (null = not blinking)
+    this._lookNext = 1; // seconds (elapsed) of the next eye-look retarget
+    this._lookYaw = 0; this._lookPitch = 0; // current eye-look angles
+    this._lookYawT = 0; this._lookPitchT = 0; // eye-look targets
+    this._mouthOpen = 0; // current talk-mouth openness (0-1)
+    this._mouthTarget = 0; // talk-mouth syllable target
+    this._mouthNext = 0; // seconds (elapsed) of the next syllable pick
   }
 
   // Add an already-loaded clip (AnimationClip) under a name. The clip
@@ -1383,6 +1502,7 @@ export class SkinnedClipPlayer {
       this.current = null;
     }
     this.procedural = true;
+    this._resetFace(); // ROUND 9: never keep a half-blink / open mouth
     return true;
   }
 
@@ -1415,7 +1535,121 @@ export class SkinnedClipPlayer {
     // held crouch / aim): same one-frame post-mixer composition as
     // the life overlay.
     this._applyActionOverlays(dt);
+    // ROUND 9 (Worker N) — procedural face (blink + talk mouth + eye
+    // look): same one-frame post-mixer composition. No-op when the rig
+    // has no face parts.
+    this._applyFacial(dt);
     return this.currentClipName;
+  }
+
+  // ROUND 9 — PROCEDURAL FACE (see discoverFaceParts). Blink: every
+  // 2.5-6 s the eyes squash shut for ~0.14 s (smoothstep envelope,
+  // ~12% double-blink); eye look: Arslan's eye bones drift to a new
+  // target every 1.5-4 s; talk mouth: while the talk clip plays, the
+  // mouth opens on a pseudo-syllable envelope (new openness target
+  // every 0.10-0.22 s). All writes are per-instance node transforms;
+  // nothing here touches the clip, the mixer, or the bind pose.
+  _applyFacial(dt) {
+    const face = this.face;
+    if (!face) return;
+    const t = this.elapsed;
+    // --- Blink ---
+    if (face.blinkMode) {
+      if (this._blinkT === null && t >= this._blinkNext) this._blinkT = 0;
+      let k = 1; // eye squash factor (1 = open, 0.12 = shut)
+      let drop = 0; // lash drop in rendered metres (lashDrop mode)
+      if (this._blinkT !== null) {
+        this._blinkT += dt || 0;
+        const p = this._blinkT / 0.14;
+        if (p >= 1) {
+          this._blinkT = null;
+          // Next blink in 2.5-6 s; ~12% double-blink 0.18 s later.
+          this._blinkNext = t + (Math.random() < 0.12 ? 0.18 : 2.5 + Math.random() * 3.5);
+        } else {
+          const s = p < 0.45 ? p / 0.45 : 1 - (p - 0.45) / 0.55;
+          const e = s * s * (3 - 2 * s); // smoothstep
+          k = 1 - 0.88 * e;
+          drop = 0.008 * e;
+        }
+      }
+      if (face.blinkMode === 'squash') {
+        for (const cal of face.eyeMeshes) {
+          cal.mesh.scale.setComponent(cal.axis, cal.baseScale.getComponent(cal.axis) * k);
+          cal.mesh.position.setComponent(cal.axis, cal.basePos.getComponent(cal.axis) + cal.center * (1 - k));
+        }
+        for (const cal of face.lashMeshes) {
+          cal.mesh.scale.setComponent(cal.axis, cal.baseScale.getComponent(cal.axis) * k);
+          cal.mesh.position.setComponent(cal.axis, cal.basePos.getComponent(cal.axis) + cal.center * (1 - k));
+        }
+      } else {
+        // Lash-drop rigs (Danish/Ayesha — no eye mesh): the lash line
+        // sweeps down over the eye. Weaker than a real blink; honest.
+        for (const cal of face.lashMeshes) {
+          cal.mesh.position.setComponent(cal.axis,
+            cal.basePos.getComponent(cal.axis) - cal.sign * drop / cal.localPerMetre);
+        }
+      }
+    }
+    // --- Eye look (Arslan eye bones) ---
+    if (face.eyeBones.length === 2) {
+      if (t >= this._lookNext) {
+        this._lookNext = t + 1.5 + Math.random() * 2.5;
+        this._lookYawT = (Math.random() * 2 - 1) * 0.3;
+        this._lookPitchT = (Math.random() * 2 - 1) * 0.12;
+      }
+      const rate = Math.min(1, (dt || 0) * 4);
+      this._lookYaw += (this._lookYawT - this._lookYaw) * rate;
+      this._lookPitch += (this._lookPitchT - this._lookPitch) * rate;
+      for (const b of face.eyeBones) {
+        const rest = this.restPose && this.restPose[b.name];
+        _ovE.set(this._lookPitch, this._lookYaw, 0);
+        _ovQ.setFromEuler(_ovE);
+        if (rest) b.quaternion.copy(rest).multiply(_ovQ);
+        else b.quaternion.copy(_ovQ);
+      }
+    }
+    // --- Talk mouth (Sara mouth mesh) ---
+    if (face.mouthMesh) {
+      const talking = !!(this.current && this.current.name === 'talk');
+      if (talking) {
+        if (t >= this._mouthNext) {
+          this._mouthNext = t + 0.10 + Math.random() * 0.12;
+          this._mouthTarget = 0.15 + Math.random() * 0.85;
+        }
+      } else {
+        this._mouthTarget = 0;
+      }
+      const rate = Math.min(1, (dt || 0) * 14);
+      this._mouthOpen += (this._mouthTarget - this._mouthOpen) * rate;
+      const cal = face.mouthMesh;
+      const open = this._mouthOpen;
+      const s = 1 + open * 0.45;
+      const drop = open * 0.005; // rendered metres of jaw drop
+      cal.mesh.scale.setComponent(cal.axis, cal.baseScale.getComponent(cal.axis) * s);
+      cal.mesh.position.setComponent(cal.axis,
+        cal.basePos.getComponent(cal.axis)
+        + cal.center * (1 - s)
+        - cal.sign * drop / cal.localPerMetre);
+    }
+  }
+
+  // Return every face mesh to its base transform (called from stop(),
+  // so a character that goes procedural never keeps a half-blink or an
+  // open mouth). The eye bones are rest-relative poses, not clip poses,
+  // so they need no reset — the next _applyFacial re-aims them.
+  _resetFace() {
+    const face = this.face;
+    if (!face) return;
+    const reset = (cal) => {
+      cal.mesh.scale.copy(cal.baseScale);
+      cal.mesh.position.copy(cal.basePos);
+    };
+    for (const cal of face.eyeMeshes) reset(cal);
+    for (const cal of face.lashMeshes) reset(cal);
+    if (face.mouthMesh) reset(face.mouthMesh);
+    this._blinkT = null;
+    this._mouthOpen = 0;
+    this._mouthTarget = 0;
   }
 
   // ROUND 8 FIX — ACTION OVERLAYS (skinned rigs). 'punch' / 'push' /

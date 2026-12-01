@@ -152,7 +152,9 @@
  */
 
 // Photo enhancement (ROUND 4) — the shared loader + repaint helper.
-import { enhanceCanvasTexture } from './city-shared.js';
+// ROUND 9 (R): asphaltNormalMap() — the shared Poly Haven asphalt_01
+// normal companion (city-shared.js) for the main roads below.
+import { enhanceCanvasTexture, asphaltNormalMap } from './city-shared.js';
 
 // Road texture colours — exported so the harness can verify the painted
 // canvas colours (plan §9: "verify via the painted canvas colours").
@@ -177,9 +179,12 @@ export function makeRoadTexture(THREE) {
   g.fillStyle = ROAD_BASE_FILL; g.fillRect(0, 0, 512, 512);
   // Light asphalt noise (faint light speckle + a little dark grain —
   // NO big dark patches, so the tile never averages to black).
-  for (let i = 0; i < 3200; i++) {
+  // ROUND 9 (W): finer speckle (was 3200 × 3 px) — a crisper grain so
+  // the procedural fallback reads as asphalt, not flat grey, if the
+  // photo ever fails to load.
+  for (let i = 0; i < 5200; i++) {
     g.fillStyle = Math.random() < 0.6 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.12)';
-    g.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
   for (let i = 0; i < 5; i++) { // faint lighter worn patches
     g.fillStyle = 'rgba(255,255,255,0.05)';
@@ -234,10 +239,18 @@ export function makeRoadTexture(THREE) {
   t.anisotropy = 4;
   t.wrapS = THREE.RepeatWrapping;
   t.wrapT = THREE.RepeatWrapping;
-  // ROUND 4: real asphalt photo as the base; the painted lane markings
-  // are re-drawn on top (the photo is bare asphalt). The painter draws
-  // in 512-space under a 2x scale, so the details callback re-applies it.
-  enhanceCanvasTexture(t, c, 'asphalt-1024.jpg', (gg) => {
+  // ROUND 9 (R): Poly Haven asphalt_01 PBR set (assets/textures/,
+  // 1k, landed 1 Dec): the DIFFUSE (asphalt_01_diffuse_1k.jpg) as the
+  // base; the painted lane markings are re-drawn on top (the photo is
+  // bare asphalt). The painter draws in 512-space under a 2x scale,
+  // so the details callback re-applies it. The NORMAL companion
+  // (asphalt_01_nor_gl_1k.jpg) is wired per road in addRoad() — one
+  // clone of the shared asphaltNormalMap() singleton, same repeat as
+  // the diffuse clone, so the bump stays aligned with the tiling.
+  // No roughness companion on purpose: world.js applyWeather lerps
+  // road roughness every frame (dry 0.9 / night 0.22 / rain 0.12) and
+  // a roughnessMap would multiply and break the wet/dry look.
+  enhanceCanvasTexture(t, c, 'asphalt_01_diffuse_1k.jpg', (gg) => {
     gg.save(); gg.scale(2, 2); paintRoadMarkings(gg); gg.restore();
   });
   return t;
@@ -263,6 +276,24 @@ function paintRoadMarkings(g) {
   g.moveTo(256, 100); g.lineTo(230, 160); g.lineTo(246, 160);
   g.lineTo(246, 212); g.lineTo(266, 212); g.lineTo(266, 160); g.lineTo(282, 160);
   g.closePath(); g.fill();
+}
+
+// ROUND 9 (R): PBR normal companion for a road-texture clone — one
+// clone of the shared asphaltNormalMap() singleton (city-shared.js),
+// same repeat as the diffuse clone so the bump tiles with the
+// asphalt. Clones share the three.js Source with the singleton, so
+// the one photo repaint (asphalt_01_nor_gl_1k.jpg) updates every
+// road; the clone's own needsUpdate only uploads the flat-normal
+// fallback at build time. No roughnessMap anywhere on roads:
+// world.js applyWeather lerps road roughness every frame (dry 0.9 /
+// night 0.22 / rain 0.12) and a roughnessMap would multiply and
+// break the wet/dry look.
+function roadNormalFor(diffuseTex) {
+  const nm = asphaltNormalMap().clone();
+  nm.needsUpdate = true;
+  nm.repeat.copy(diffuseTex.repeat);
+  nm.anisotropy = 4; // match the diffuse sampling at glancing angles
+  return nm;
 }
 
 /** RED-BRICK sidewalk texture (ROUND 4, Worker C): the reference game's
@@ -430,7 +461,7 @@ export function makePadTexture(THREE, base, kind, horizontal = false, size = 256
   // own planks / grain); earth + dirt get their bands re-painted.
   const padPhoto = {
     sand: 'sand-512.jpg', grass: 'grass-512.jpg', earth: 'dirt-512.jpg',
-    dirt: 'dirt-512.jpg', lot: 'asphalt-1024.jpg', boardwalk: 'planks-512.jpg',
+    dirt: 'dirt-512.jpg', lot: 'asphalt_01_1k.jpg', boardwalk: 'planks-512.jpg', // ROUND 9 (W): lot uses the Poly Haven asphalt too
     far: 'grass-512.jpg',
   }[kind];
   if (padPhoto) {
@@ -592,8 +623,9 @@ export function buildRoads(ctx) {
     const t = roadTexBase.clone();
     t.needsUpdate = true;
     t.repeat.set(1, Math.max(1, Math.round(length / 14)));
+    const nm = roadNormalFor(t);
     const mat = new THREE.MeshStandardMaterial({
-      map: t, roughness: 0.9, metalness: 0.05,
+      map: t, normalMap: nm, roughness: 0.9, metalness: 0.05,
     });
     mats.roadMats.push(mat); // wet-road lerp in the update loop
     const road = new THREE.Mesh(new THREE.PlaneGeometry(width, length), mat);
@@ -750,10 +782,16 @@ export function buildRoads(ctx) {
   // ROUND 8: sidewalks run the full +/-430; curbs are segmented to skip
   // the EW avenue (z -5..5), the old ring road (z -108..-92) and the
   // new ring road (z -308..-292 / 292..308).
-  addSidewalkRun(-6.5, 0, 860, true, brickSidewalkMat); addSidewalkRun(6.5, 0, 860, true, brickSidewalkMat);
+  // ROUND 9 (W): the NS sidewalks STOP at the water (z 158) and resume
+  // past the bridge landing (z 232) — they no longer run under the sea.
+  // The bridge deck itself is the pedestrian crossing (z 158..232).
+  addSidewalkRun(-6.5, -136, 588, true, brickSidewalkMat); addSidewalkRun(6.5, -136, 588, true, brickSidewalkMat);
+  addSidewalkRun(-6.5, 331, 198, true, brickSidewalkMat); addSidewalkRun(6.5, 331, 198, true, brickSidewalkMat);
   for (const sx of [-5.1, 5.1]) {
-    for (const [cz, len] of [[-369, 122], [-198, 180], [-50, 90], [50, 90], [198, 180], [369, 122]]) {
-      addCurbRun(sx, cz, len, true); // skips EW ave + both ring roads
+    // ROUND 9 (W): the 108..288 curb run is split at the water too —
+    // 108..158 + 232..288 — so no curb runs under the sea.
+    for (const [cz, len] of [[-369, 122], [-198, 180], [-50, 90], [50, 90], [133, 50], [260, 56], [369, 122]]) {
+      addCurbRun(sx, cz, len, true); // skips EW ave + both ring roads + the sea
     }
   }
   // EW avenue sidewalks + curbs (z=+/-6.5 / +/-5.1), skipping the NS
@@ -1072,9 +1110,14 @@ export function buildRoads(ctx) {
   // second row would run into the south hills' footprints (inner edge
   // ~252). ROUND 8: the strip is INSIDE the new +/-430 bounds now, so
   // its blocks get colliders (the player can walk/drive up to them).
-  const shoreXs = [-140, -85, -28, 0, 28, 85, 140];
-  const shoreWs = [30, 26, 34, 30, 26, 34, 30];
-  const shoreHs = [6, 8, 5, 7, 6, 5, 8];
+  // ROUND 9 (W): the centre block used to sit at x=0, 30 m wide —
+  // square ON the NS avenue, so the bridge landing (z 232..246) ran
+  // straight into a building face. It is now TWO 12 m blocks flanking
+  // the avenue (x -20..-8 and 8..20, same height 7): the strip keeps
+  // its mass across the bay, with a 16 m gap where the bridge lands.
+  const shoreXs = [-140, -85, -28, -14, 14, 28, 85, 140];
+  const shoreWs = [30, 26, 34, 12, 12, 26, 34, 30];
+  const shoreHs = [6, 8, 5, 7, 7, 6, 5, 8];
   for (let i = 0; i < shoreXs.length; i++) {
     bucketAdd(mats.facadeMats[(i + 2) % mats.facadeMats.length], boxGeo,
       xform(shoreXs[i], shoreHs[i] / 2 - 0.1, 242, 0, shoreWs[i], shoreHs[i], 8),
@@ -1092,7 +1135,9 @@ export function buildRoads(ctx) {
   const stubTex = roadTexBase.clone();
   stubTex.needsUpdate = true;
   stubTex.repeat.set(1, 3);
-  const stubMat = new THREE.MeshStandardMaterial({ map: stubTex, roughness: 0.9, metalness: 0.05 });
+  const stubMat = new THREE.MeshStandardMaterial({
+    map: stubTex, normalMap: roadNormalFor(stubTex), roughness: 0.9, metalness: 0.05,
+  });
   mats.roadMats.push(stubMat); // rain wet-look, like the other roads
   function addStub(cx, cz, vertical) {
     const s = new THREE.Mesh(new THREE.PlaneGeometry(10, 36), stubMat);
@@ -1170,11 +1215,106 @@ export function buildRoads(ctx) {
     }
   }
   addRoadEnd(0, -END_D, false, 10, true);    // NS avenue, north end
-  addRoadEnd(0, END_D, false, 10, true);     // NS avenue, south end (beach)
+  // ROUND 9 (W): NO south road-end at (0, 426.5) any more — the NS
+  // avenue no longer "honestly ends" at the far map edge. It ends at
+  // the sea bridge's pier landing (z ~243, barrier below), and the
+  // road past the landing is far-shore land, not a through road.
   addRoadEnd(END_D, 0, true, 10, true);      // EW avenue, east end
   addRoadEnd(-END_D, 0, true, 10, true);     // EW avenue, west end
   addRoadEnd(END_D, -100, true, 8, false);   // ring road, east end
   addRoadEnd(-END_D, -100, true, 8, false);  // ring road, west end
+
+  /* ---------- ROUND 9 (W) — SEA BRIDGE: NS avenue over the water ----------
+     Until now the avenue ran straight into the sea: the road plane
+     continued under the water, the sidewalks ran under it too, and
+     there was no bridge — cars and walkers crossed the water as if it
+     were road. Now the road crosses on a proper bridge:
+       deck x -6..6, z 158..232 (the whole water strip z 165..225),
+       top y 0.12 — just above the water plane (0.06), so the player's
+       car/bike (which ride at y 0) sits on it with only a 12 cm wheel
+       sink, and the deck reads as a low causeway bridge;
+       steel edge girders + railings both sides (with colliders, so
+       nothing falls off the deck into the water);
+       outboard piers standing in the water flanking the deck
+       (3 pairs, z 175/195/215) + lamps on the deck;
+       a paved landing pad past the far shore (z 232..246) with a
+       pier-end barrier across the road + side rails — the road ends
+       there, like a pier; NO new district south of the sea.
+     The water colliders (city-nature.js) are split around the deck
+     corridor (|x| < 6), and the sidewalk/curb splits above stop the
+     pavements running under the sea. A low seawall curb runs along
+     the water's edge on the beach (x -100..-6 and 6..100, z 164.5),
+     visual + collider, so the shoreline reads as a promenade edge.
+     All static, bucket-merged: deck + girder are 2 new materials
+     (2 new meshes); everything else reuses shared buckets. */
+  const deckMat = new THREE.MeshStandardMaterial({ color: 0x7d7d88, roughness: 0.95 });
+  const girderMat = new THREE.MeshStandardMaterial({ color: 0x2e4a66, roughness: 0.6, metalness: 0.4 });
+  // Deck slab (12 x 0.12 x 74, top y 0.12) + approach ramps.
+  bucketAdd(deckMat, boxGeo, xform(0, 0.06, 195, 0, 12, 0.12, 74), { receiveShadow: true });
+  bucketAdd(deckMat, boxGeo, xform(0, 0.05, 155.5, 0, 12, 0.1, 5), { receiveShadow: true }); // north ramp
+  bucketAdd(deckMat, boxGeo, xform(0, 0.05, 234.5, 0, 12, 0.1, 5), { receiveShadow: true }); // south ramp
+  // Edge girders (painted steel, 0.9 deep — the band that reads as the
+  // bridge edge from the side, above and just below the waterline).
+  for (const s of [-1, 1]) {
+    bucketAdd(girderMat, boxGeo, xform(s * 5.85, -0.25, 195, 0, 0.5, 0.9, 74), { castShadow: true });
+  }
+  // Deck edge lines (white, on the deck top — the road markings stop
+  // at the water, so the deck carries its own).
+  for (const s of [-1, 1]) {
+    bucketAdd(markWhiteMat, markPlaneGeo, xform(s * 5.2, 0.125, 195, 0, 0.45, 1, 72));
+  }
+  // Railings: posts every ~4.6 m + top + mid rails, both sides.
+  // Collider strips keep cars/walkers on the deck (inner face 5.6).
+  for (const s of [-1, 1]) {
+    for (let z = 160; z <= 230; z += 4.66) {
+      bucketAdd(mats.poleMat, boxGeo, xform(s * 5.85, 0.7, z, 0, 0.12, 1.0, 0.12), { castShadow: true });
+    }
+    bucketAdd(mats.poleMat, boxGeo, xform(s * 5.85, 1.22, 195, 0, 0.12, 0.12, 74), { castShadow: true });
+    bucketAdd(mats.poleMat, boxGeo, xform(s * 5.85, 0.72, 195, 0, 0.08, 0.08, 74));
+  }
+  addCollider(5.6, 6.1, 158, 232);   // east railing
+  addCollider(-6.1, -5.6, 158, 232); // west railing
+  // Outboard piers standing in the water, flanking the deck: a column
+  // rising from below the water to above the deck, with a cap slab.
+  // They sit inside the water-collider band (|x| > 6), so they need no
+  // colliders of their own — nothing can reach them.
+  for (const pz of [175, 195, 215]) {
+    for (const s of [-1, 1]) {
+      bucketAdd(mats.curbMat, boxGeo, xform(s * 6.6, -0.5, pz, 0, 1.0, 2.0, 1.0), { receiveShadow: true });
+      bucketAdd(mats.curbMat, boxGeo, xform(s * 6.6, 0.6, pz, 0, 1.4, 0.25, 1.4), { castShadow: true });
+    }
+  }
+  // Bridge lamps (4, alternating sides): pole + lit head, as on the
+  // avenues (the avenue lamps stop at the water — see city-nature.js).
+  for (const [lx, lz] of [[-5.5, 170], [5.5, 192], [-5.5, 214], [5.5, 230]]) {
+    bucketAdd(mats.lampPoleMat, boxGeo, xform(lx, 2.22, lz, 0, 0.15, 4.2, 0.15), { castShadow: true });
+    bucketAdd(mats.lampHeadMat, boxGeo, xform(lx, 4.35, lz, 0, 0.5, 0.15, 0.3));
+    addCollider(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+  }
+  // Landing pad: paved area past the far shore (z 232..246, x -8..8) —
+  // it runs between the two flanking far-shore blocks (x -20..-8 and
+  // 8..20), so the pad edge meets their faces, never under them.
+  groundPad(0, 239, 16, 14, 0x181820, 0.03, 'lot', 1, 1);
+  // Pier-end barrier across the road (barLen 16: posts at x +/-7.9,
+  // collider x -8..8) + chevrons — the road ends here.
+  addRoadEnd(0, 244.5, false, 16, false);
+  // Side rails along the pad edges, so nothing drives off the pad
+  // sideways around the pier barrier.
+  for (const s of [-1, 1]) {
+    bucketAdd(barrierMat, barrierBarGeo, xform(s * 7.7, 1.05, 238.5, Math.PI / 2, 13, 1, 1));
+    for (const pz of [232.5, 244.5]) {
+      bucketAdd(mats.poleMat, barrierPostGeo, xform(s * 7.7, 0.525, pz));
+    }
+    addCollider(s > 0 ? 7.55 : -7.85, s > 0 ? 7.85 : -7.55, 232, 245);
+  }
+  // Seawall curb along the water's edge on the beach (visual + collider).
+  for (const s of [-1, 1]) {
+    bucketAdd(mats.curbMat, boxGeo, xform(s * 53, 0.25, 164.5, 0, 94, 0.5, 0.6), { castShadow: true });
+    addCollider(s > 0 ? 6 : -100, s > 0 ? 100 : -6, 164.2, 164.8);
+  }
+  // Sign at the bridge approach (east sidewalk, clear of the trees at
+  // z 130/150 and of the deck).
+  addSign('SEA BRIDGE', '#00e5ff', 8.2, 3.4, 140, -Math.PI / 4, 4);
 
   return {
     trafficLights: { redMat: tlDotRedMat, amberMat: tlDotAmberMat, greenMat: tlDotGreenMat },
