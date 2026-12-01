@@ -164,6 +164,37 @@
     font-size:15px; font-weight:bold; display:none; cursor:pointer;
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
 
+  /* ROUND 9 (Worker Q — vehicle touch controls): the steering wheel
+     (car/bus), steer buttons (bike/rickshaw) and gear buttons (bus).
+     Touch-only, shown only while driving; the walking joystick is
+     untouched. All big and thumb-friendly; the wheel sits bottom-left
+     clear of ENTER (bottom 170px), the gears sit right of the wheel. */
+  #driveWheelPanel { position:fixed; left:14px; bottom:14px; z-index:11; display:none;
+    width:150px; height:150px; touch-action:none; -webkit-tap-highlight-color:transparent; }
+  #steerWheel { width:150px; height:150px; border-radius:50%; cursor:grab;
+    touch-action:none; will-change:transform; }
+  #steerWheel:active { cursor:grabbing; }
+  #bikePanel { position:fixed; left:14px; bottom:14px; z-index:11; display:none;
+    gap:16px; touch-action:none; -webkit-tap-highlight-color:transparent; }
+  #bikePanel .steerBtn { width:84px; height:84px; border-radius:50%; font-size:30px;
+    border:3px solid rgba(255,210,122,.7); background:rgba(8,8,16,.66); color:#ffd27a;
+    font-weight:bold; box-shadow:0 4px 14px rgba(0,0,0,.55); cursor:pointer;
+    -webkit-tap-highlight-color:transparent; }
+  #bikePanel .steerBtn:active { background:rgba(255,210,122,.35); }
+  #gearPanel { position:fixed; left:180px; bottom:24px; z-index:11; display:none;
+    gap:8px; flex-wrap:wrap; max-width:420px; align-items:center; touch-action:none;
+    -webkit-tap-highlight-color:transparent; }
+  #gearPanel .gearLabel { font-size:11px; letter-spacing:2px; color:#ccc; margin-right:2px; }
+  #gearPanel .gearBtn { min-width:48px; height:48px; padding:0 12px; border-radius:12px;
+    border:2px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:16px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.55); }
+  #gearPanel .gearBtn.on { background:#ffd27a; color:#201400; border-color:#ffd27a; }
+  @media (max-width:700px) {
+    #driveWheelPanel, #steerWheel { width:132px; height:132px; }
+    #gearPanel { left:158px; bottom:20px; max-width:300px; }
+    #gearPanel .gearBtn { min-width:42px; height:44px; font-size:15px; }
+  }
+
   #prompt { top:38%; left:50%; transform:translateX(-50%); text-align:center;
     font-size:18px; font-weight:bold; color:#fff; background:rgba(0,0,0,.6);
     padding:10px 22px; border-radius:12px; border:2px solid #ffd27a;
@@ -518,6 +549,34 @@
 
 <button id="enterBtn">ENTER</button>
 
+<!-- ROUND 9 (Worker Q — vehicle touch controls): steering wheel (car/bus),
+     steer buttons (bike/rickshaw), gear buttons (bus). Touch-only, shown
+     automatically per vehicle while driving; the walking joystick is
+     untouched and stays for on-foot. -->
+<div id="driveWheelPanel"><div id="steerWheel"><svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
+  <circle cx="50" cy="50" r="46" fill="rgba(8,8,16,.55)" stroke="#ffd27a" stroke-width="4"/>
+  <circle cx="50" cy="50" r="38" fill="none" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>
+  <line x1="50" y1="50" x2="50" y2="12" stroke="#ffd27a" stroke-width="5" stroke-linecap="round"/>
+  <line x1="50" y1="50" x2="16" y2="72" stroke="#ffd27a" stroke-width="5" stroke-linecap="round"/>
+  <line x1="50" y1="50" x2="84" y2="72" stroke="#ffd27a" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="50" cy="50" r="11" fill="#ffd27a" stroke="rgba(0,0,0,.3)" stroke-width="1.5"/>
+  <circle cx="50" cy="8" r="3.5" fill="#ff2d95"/>
+</svg></div></div>
+<div id="bikePanel">
+  <button class="steerBtn" id="steerLeftBtn" aria-label="Steer left">◀</button>
+  <button class="steerBtn" id="steerRightBtn" aria-label="Steer right">▶</button>
+</div>
+<div id="gearPanel">
+  <span class="gearLabel">GEAR</span>
+  <button class="gearBtn" data-gear="auto">AUTO</button>
+  <button class="gearBtn" data-gear="-1">R</button>
+  <button class="gearBtn" data-gear="1">1</button>
+  <button class="gearBtn" data-gear="2">2</button>
+  <button class="gearBtn" data-gear="3">3</button>
+  <button class="gearBtn" data-gear="4">4</button>
+  <button class="gearBtn" data-gear="5">5</button>
+</div>
+
 <div id="rotateOverlay">
   <div class="rotBox">
     <svg viewBox="0 0 120 100" width="110" height="92" aria-hidden="true">
@@ -544,7 +603,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { createWorld } from './modules/world.js';
-import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY } from './modules/characters.js';
+import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY, setCharacterPortraits } from './modules/characters.js';
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT } from './modules/vehicles.js';
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
 import { enterPlane, exitPlane } from './modules/city-plane.js';
@@ -606,7 +665,11 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// ROUND 9 (Worker Q — sharpness, no milky look): ACESFilmic washes the
+// highlights out (the milky look the owner reported). AgX keeps the
+// colour and contrast crisper — same exposure curve as before
+// (applyExposure: 1.05 day, up to 1.40 at night), premium night intact.
+renderer.toneMapping = THREE.AgXToneMapping;
 renderer.toneMappingExposure = 1.15;
 document.getElementById('game').appendChild(renderer.domElement);
 
@@ -631,6 +694,62 @@ const characterGLBs = await Promise.race([
   new Promise((resolve) => setTimeout(() => resolve({ arslan: null, sara: null, danish: null, ayesha: null, arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null }), 8000)),
 ]);
 console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' danish=' + !!characterGLBs.danish + ' ayesha=' + !!characterGLBs.ayesha + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc + ' danishNpc=' + !!characterGLBs.danishNpc + ' ayeshaNpc=' + !!characterGLBs.ayeshaNpc);
+// ROUND 9 (Worker Q — real-human select portraits): render each loaded
+// character GLB's head (face) to a 360x450 PNG snapshot for the select
+// cards — the owner wants the ACTUAL GLB faces, not the drawn cartoon
+// portraits. A small dedicated offscreen renderer, so the main view is
+// never disturbed; the model faces local +Z (same as the in-game front
+// camera), so the camera sits +Z of the head, framing head + shoulders.
+// A missing GLB leaves that character on its drawn portrait. The render
+// is awaited at boot (4 small frames) so the select never shows a drawn
+// face first; a failure only logs and keeps the drawn portraits.
+let headshotCache = null;
+async function renderCharacterHeadshots() {
+  if (headshotCache) return headshotCache;
+  const out = {};
+  let hsRenderer = null;
+  try {
+    hsRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    hsRenderer.setSize(360, 450);
+    hsRenderer.setPixelRatio(1);
+    hsRenderer.outputColorSpace = THREE.SRGBColorSpace;
+    hsRenderer.toneMapping = THREE.AgXToneMapping;
+    hsRenderer.toneMappingExposure = 1.05;
+    hsRenderer.setClearColor(0x000000, 0);
+    const hsScene = new THREE.Scene();
+    hsScene.add(new THREE.HemisphereLight(0xffffff, 0x223344, 1.2));
+    const key = new THREE.DirectionalLight(0xffffff, 2.0);
+    key.position.set(2, 3, 4);
+    hsScene.add(key);
+    const fill = new THREE.DirectionalLight(0x88aaff, 0.6);
+    fill.position.set(-3, 1, 2);
+    hsScene.add(fill);
+    const hsCam = new THREE.PerspectiveCamera(32, 360 / 450, 0.05, 20);
+    for (const name of ['arslan', 'sara', 'danish', 'ayesha']) {
+      const gltf = characterGLBs[name];
+      if (!gltf) continue;
+      const clone = cloneCharacter(gltf, name, { npc: false });
+      if (!clone) continue;
+      hsScene.add(clone.group);
+      hsScene.updateMatrixWorld(true);
+      const headPos = new THREE.Vector3(0, 1.65, 0);
+      if (clone.rig && clone.rig.Head) clone.rig.Head.getWorldPosition(headPos);
+      // Head + shoulders: ~0.66 m visible height at 1.15 m, FOV 32.
+      hsCam.position.set(headPos.x, headPos.y + 0.05, headPos.z + 1.15);
+      hsCam.lookAt(headPos.x, headPos.y - 0.05, headPos.z);
+      hsCam.updateMatrixWorld(true);
+      hsRenderer.render(hsScene, hsCam);
+      out[name] = hsRenderer.domElement.toDataURL('image/png');
+      hsScene.remove(clone.group);
+    }
+  } catch (e) { console.log('[headshot] render failed, drawn portraits stay', e); }
+  finally { try { if (hsRenderer) hsRenderer.dispose(); } catch (e) {} }
+  headshotCache = out;
+  setCharacterPortraits(out);
+  console.log('[headshot] portraits rendered: ' + Object.keys(out).join(','));
+  return out;
+}
+try { await renderCharacterHeadshots(); } catch (e) { console.log('[headshot] failed', e); }
 const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±430
 const plane = world.plane; // ROUND 3 (owner item 6): the flyable plane
@@ -897,7 +1016,30 @@ window.__gcc = {
   get screenPhase() { return screenPhase; },
   get mode() { return mode; },
   // ROUND 8 (Worker E): settings + combo for the harness / live checks.
-  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel }; },
+  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1 }; },
+  // ROUND 9 (Worker Q): auto-quality + resolution probe handles — the
+  // boot device tier, the live mode, and the renderer's real pixel ratio.
+  get qualityMode() { return qualityMode; },
+  get autoTier() { return detectDeviceTier(); },
+  get pixelRatio() { return renderer.getPixelRatio(); },
+  // ROUND 9 (Worker Q — vehicle controls + faces): live handles for the
+  // CDP proof — the cars, the active car, the wheel/gear state, and a
+  // character switch (so the probe can screenshot all four faces).
+  get cars() { return cars; },
+  get activeCar() { return activeCar; },
+  get wheelSteer() { return wheelSteer; },
+  get wheelAngle() { return wheelAngle; },
+  get busGear() { return busGear; },
+  get driveScheme() { return (mode === 'drive' && activeCar) ? driveControlFor(activeCar.model) : 'stick'; },
+  // ROUND 9 (Worker Q — steering root cause): the chase-cam settle timer
+  // (0.7 s on vehicle entry, counts down to 0) and a probe hook for the
+  // 2D screen-relative steering transform.
+  get camSettleT() { return camSettleT; },
+  screenSteerFor: (steer, yaw) => screenSteerToCarSteer(steer, yaw),
+  buildPlayer: (name) => buildPlayer(name),
+  // ROUND 9 (Worker Q — real-human portraits): the rendered headshots
+  // (data URLs) the select cards use; empty when a GLB was missing.
+  get headshots() { return headshotCache || {}; },
   get combo() { try { return police.boxing ? police.boxing.getCombo() : 0; } catch (e) { return 0; } },
   get lifeZone() { return lifeZoneId; },
   // ROUND 8 (coordinator): extra harness handles for the CDP proof — the
@@ -1229,7 +1371,7 @@ function applyMinimapSize(size) {
 }
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
-let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' };
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium', resolution: 'fhd', closeUp: false, autoLevel: null, driveControl: 'auto', tiltSensitivity: 1 };
 // ROUND 8 (Worker E — start flow + settings + online + UI wiring).
 // NEW settings keys (not in missions.js — its normalizeSave() drops
 // unknown keys, so these live in their own localStorage key and are
@@ -1240,7 +1382,28 @@ let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol:
 //     missions.js 'quality' field mirrors it as auto/low/medium/high —
 //     'ultra' has no missions.js equivalent, so it is stored as 'high'
 //     there and the real level lives here).
+//   qualityMode: 'auto' | 'manual' — a manual quality pick disables the
+//     auto-scaler until the player picks Auto again (ROUND 9).
+//   autoLevel: the last level the auto-scaler settled on (null = never
+//     measured on this device yet) — restored at boot so a weak phone
+//     does not have to re-prove it needs Low every launch (ROUND 9).
+//   resolution: 'hd' | 'fhd' — manual graphics resolution (ROUND 9).
+//   closeUp: close-up on-foot camera (ROUND 9).
+//   driveControl: 'auto' | 'wheel' | 'buttons' | 'tilt' — vehicle touch
+//     controls (ROUND 9); 'auto' picks per vehicle (wheel in cars,
+//     buttons on bike, wheel + gears on bus). 'tilt' = phone-tilt
+//     steering. tiltSensitivity 0.5..2 (default 1).
 const R8_SETTINGS_KEY = 'gcc_settings_r8_v1';
+// ROUND 9 — the EFFECTIVE quality mode. currentSettings.qualityMode is
+// only set by the R8 key / an explicit pick; legacy saves (R8 key with
+// no qualityMode field) derive it from the missions.js quality name — a
+// manual 'low'/'medium'/'high' there means manual, 'auto' means auto.
+// (A literal 'auto' default here would misclassify every legacy manual
+// user as auto, so the field is deliberately left unset by default.)
+function effectiveQualityMode() {
+  if (currentSettings.qualityMode === 'manual' || currentSettings.qualityMode === 'auto') return currentSettings.qualityMode;
+  return (currentSettings.quality && currentSettings.quality !== 'auto') ? 'manual' : 'auto';
+}
 currentSettings.viewMode = '3d';
 currentSettings.hd = true;
 currentSettings.qualityLevel = 1;
@@ -1253,6 +1416,16 @@ function loadR8Settings() {
     if (typeof raw.qualityLevel === 'number') {
       currentSettings.qualityLevel = Math.max(0, Math.min(3, Math.floor(raw.qualityLevel)));
     }
+    if (raw.qualityMode === 'auto' || raw.qualityMode === 'manual') currentSettings.qualityMode = raw.qualityMode;
+    if (typeof raw.autoLevel === 'number') {
+      currentSettings.autoLevel = Math.max(0, Math.min(3, Math.floor(raw.autoLevel)));
+    }
+    if (raw.resolution === 'hd' || raw.resolution === 'fhd') currentSettings.resolution = raw.resolution;
+    if (typeof raw.closeUp === 'boolean') currentSettings.closeUp = raw.closeUp;
+    if (raw.driveControl === 'auto' || raw.driveControl === 'wheel' || raw.driveControl === 'buttons' || raw.driveControl === 'tilt') currentSettings.driveControl = raw.driveControl;
+    if (typeof raw.tiltSensitivity === 'number') {
+      currentSettings.tiltSensitivity = Math.max(0.5, Math.min(2, raw.tiltSensitivity));
+    }
   } catch (e) { /* keep defaults */ }
 }
 function saveR8Settings() {
@@ -1261,6 +1434,12 @@ function saveR8Settings() {
       viewMode: currentSettings.viewMode,
       hd: currentSettings.hd,
       qualityLevel: currentSettings.qualityLevel,
+      qualityMode: effectiveQualityMode(),
+      autoLevel: (typeof currentSettings.autoLevel === 'number') ? currentSettings.autoLevel : null,
+      resolution: currentSettings.resolution || 'fhd',
+      closeUp: !!currentSettings.closeUp,
+      driveControl: currentSettings.driveControl || 'auto',
+      tiltSensitivity: (typeof currentSettings.tiltSensitivity === 'number') ? currentSettings.tiltSensitivity : 1,
     }));
   } catch (e) {}
 }
@@ -1281,6 +1460,31 @@ function applyDisplaySettings() {
   // Ultra sees furthest (camera far plane); other levels keep 500.
   const far = level === 3 ? 800 : 500;
   if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
+  // ROUND 9 (Worker Q — sharpness): textures at glancing angles (roads,
+  // facades, ground) blur without anisotropy. Set every scene texture
+  // to the device max at High/Ultra, 8 at Medium, 4 at Low. Runs here
+  // (the single effect path) so it follows the quality level; the
+  // texture is only re-uploaded when the value actually changes.
+  applyAnisotropy();
+}
+// ROUND 9 (Worker Q — sharpness): see applyDisplaySettings above.
+function applyAnisotropy() {
+  const maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 4;
+  const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
+  const target = level === 0 ? 4 : level === 1 ? 8 : maxAniso;
+  scene.traverse((obj) => {
+    if (!obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+        const tex = m[key];
+        if (tex && tex.isTexture && tex.anisotropy !== target) {
+          tex.anisotropy = target;
+          tex.needsUpdate = true;
+        }
+      }
+    }
+  });
 }
 // Apply ONE R8 (or shared) settings patch: merge, apply live, persist
 // (R8 key + the main save's settings object, best-effort —
@@ -1293,6 +1497,28 @@ function applyR8SettingPatch(patch) {
     // Keep the missions.js 'quality' field in sync (no 'ultra' there).
     currentSettings.quality = ['low', 'medium', 'high', 'high'][currentSettings.qualityLevel];
     if (patch.quality === undefined && currentSettings.qualityLevel === 3) currentSettings.quality = 'high';
+    // ROUND 9: a manual quality pick disables the auto-scaler — the old
+    // code left qualityMode on 'auto', so the scaler silently stepped a
+    // hand-picked Low back up 10 s later. Manual stays manual until the
+    // player picks Auto again.
+    if (patch.quality === undefined) {
+      qualityMode = 'manual';
+      currentSettings.qualityMode = 'manual';
+    }
+  }
+  if (patch.resolution !== undefined) {
+    currentSettings.resolution = patch.resolution === 'hd' ? 'hd' : 'fhd';
+  }
+  if (patch.closeUp !== undefined) {
+    currentSettings.closeUp = !!patch.closeUp;
+  }
+  if (patch.driveControl !== undefined) {
+    // ROUND 9: vehicle touch-control pick (Auto / Wheel / Buttons /
+    // Tilt). Validated; the panels re-sync immediately.
+    currentSettings.driveControl = ['auto', 'wheel', 'buttons', 'tilt'].includes(patch.driveControl) ? patch.driveControl : 'auto';
+  }
+  if (patch.tiltSensitivity !== undefined) {
+    currentSettings.tiltSensitivity = Math.max(0.5, Math.min(2, parseFloat(patch.tiltSensitivity) || 1));
   }
   if (patch.quality !== undefined) {
     // A missions.js quality pick (Auto/Low/Medium/High) moves the level too.
@@ -1303,10 +1529,12 @@ function applyR8SettingPatch(patch) {
     // 'auto' leaves the level to the auto-scaler.
   }
   if (patch.viewMode !== undefined || patch.hd !== undefined ||
-      patch.qualityLevel !== undefined || patch.quality !== undefined) {
+      patch.qualityLevel !== undefined || patch.quality !== undefined ||
+      patch.resolution !== undefined) {
     if (patch.quality !== undefined) applyGraphics(patch.quality);
     else applyDisplaySettings();
   }
+  if (patch.driveControl !== undefined) syncVehicleControls();
   if (patch.musicVol !== undefined || patch.musicOn !== undefined) {
     try { audio.setMusicVolume(currentSettings.musicOn === false ? 0 : currentSettings.musicVol); } catch (e) {}
   }
@@ -1423,7 +1651,7 @@ window.addEventListener('touchstart', (e) => {
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
     } else if (joyId === null && t.clientX < window.innerWidth * 0.45 && t.clientY > window.innerHeight * 0.4 &&
-               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, #miniBtn, #minimap, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, #miniBtn, #minimap, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
       // MOBILE FIRST (item 2): floating joystick — the stick appears where
       // the thumb lands (left half, lower part), instead of only working
       // on its fixed home spot.
@@ -1433,7 +1661,7 @@ window.addEventListener('touchstart', (e) => {
       joyId = t.identifier;
       buzz();
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel'))) {
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -1959,6 +2187,180 @@ document.getElementById('mapPhoneBtn').addEventListener('click', (e) => { e.stop
 document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPush(); });
 document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); togglePhone(); });
 document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
+
+/* ================= ROUND 9 (Worker Q — vehicle touch controls) ==========
+   The walking joystick is UNTOUCHED: these panels only ever show while
+   driving on a touch device, and they write the SAME inputs the
+   keyboard already writes (steer / accel / brake), so the physics
+   stays single-sourced. Scheme per vehicle (Auto): wheel in cars,
+   buttons on bike/rickshaw, wheel + gears on the bus. The player can
+   also force Wheel / Buttons / Tilt in Settings; Tilt is phone-tilt
+   steering (default OFF — the pick itself is the on/off). */
+// PURE helpers — unit-tested in check-r9-quality.mjs (extracted here).
+// vehicleScheme(pref, model, touch): the steer source for this vehicle
+// ('wheel' | 'buttons' | 'tilt' | 'stick'). Desktop (no touch) is
+// always 'stick' (keyboard + walking joystick, the old path).
+function vehicleScheme(pref, model, touch) {
+  if (!touch) return 'stick';
+  if (pref === 'wheel' || pref === 'buttons' || pref === 'tilt') return pref;
+  if (model === 'bus') return 'wheel';
+  if (model === 'bike' || model === 'rickshaw') return 'buttons';
+  return 'wheel'; // sports / sedan / taxi / coupe / truck
+}
+// wrapDeg(d): wrap an angle to [-180, 180] (wheel drag deltas).
+function wrapDeg(d) { while (d > 180) d -= 360; while (d < -180) d += 360; return d; }
+// wheelSteerFromAngle(angleDeg): wheel rotation (+/-150 deg) -> steer -1..1.
+function wheelSteerFromAngle(angleDeg) {
+  return THREE.MathUtils.clamp(angleDeg, -150, 150) / 150;
+}
+// tiltSteerFromGamma(gamma, zero, sensitivity): phone tilt -> steer -1..1.
+// ~35 deg of lean from the calibrated zero = full lock.
+function tiltSteerFromGamma(gamma, zero, sensitivity) {
+  if (typeof gamma !== 'number' || typeof zero !== 'number') return 0;
+  return THREE.MathUtils.clamp((gamma - zero) * (sensitivity || 1) / 35, -1, 1);
+}
+// gearFromButton(g): gear-button value -> busGear (null = AUTO).
+function gearFromButton(g) {
+  if (g === 'auto' || g === null || g === undefined) return null;
+  const n = parseInt(g, 10);
+  return (n === -1 || (n >= 1 && n <= 5)) ? n : null;
+}
+// wrapRad(a): wrap a radian angle to [-PI, PI] (2D screen steering).
+function wrapRad(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+// screenSteerToCarSteer(steerScreen, yaw): screen-relative steering for
+// the north-up 2D top-down view. STEERING ROOT CAUSE (Worker W verified
+// empirically — do NOT flip the vehicles.js sign): vehicles.js steer is
+// CORRECT (steer +1 = the car's right; heading south, steer +1 turns
+// the car west). But the 2D camera is north-up while steering stays
+// car-relative, so pressing right reads backwards whenever the car heads
+// south/west (the car's right = screen-left when heading south). In 2D
+// the player presses toward the screen side they want the car to head
+// for, so transform the screen steer into the car steer that turns the
+// car toward that side: desired heading east (yaw +PI/2) for right,
+// west (yaw -PI/2) for left. Proportional on the heading error (gain
+// 1.5, scaled by the input magnitude) so the car straightens as it
+// reaches the side — no hunting — with full authority for U-turns.
+// The 3D chase view is untouched (car-relative is correct there: the
+// camera sits behind the car, so the car's right IS screen-right).
+// PURE — unit-tested in check-r9-quality.mjs (extracted here).
+function screenSteerToCarSteer(steerScreen, yaw) {
+  if (!steerScreen) return 0;
+  const desiredYaw = steerScreen > 0 ? Math.PI / 2 : -Math.PI / 2;
+  const err = wrapRad(desiredYaw - yaw);
+  return THREE.MathUtils.clamp(-err * 1.5, -1, 1) * Math.min(1, Math.abs(steerScreen));
+}
+const WHEEL_MAX_DEG = 150;
+const driveWheelPanel = document.getElementById('driveWheelPanel');
+const steerWheelEl = document.getElementById('steerWheel');
+const bikePanel = document.getElementById('bikePanel');
+const gearPanel = document.getElementById('gearPanel');
+let wheelSteer = 0; // -1..1, from the wheel angle (springs back to 0)
+let wheelAngle = 0; // visual wheel rotation, degrees, clamped +/-150
+let wheelDragging = false, wheelStartPointerAngle = 0, wheelStartAngle = 0;
+let btnSteerL = false, btnSteerR = false; // bike steer buttons held
+let busGear = null; // null = AUTO; -1 reverse, 1..5 manual (input.gear contract)
+let tiltTarget = 0, tiltSteer = 0, tiltZero = null, tiltListening = false;
+function driveControlFor(model) {
+  return vehicleScheme(currentSettings.driveControl || 'auto', model, isTouch);
+}
+// Show the right vehicle controls for the current mode + vehicle, and
+// hide the walking joystick while a touch scheme drives (it would
+// fight the wheel/buttons for the same steer input). Called on every
+// mode change and whenever the Settings pick changes.
+function syncVehicleControls() {
+  const driving = mode === 'drive' && activeCar;
+  const scheme = driving ? driveControlFor(activeCar.model) : 'stick';
+  driveWheelPanel.style.display = (driving && scheme === 'wheel') ? 'block' : 'none';
+  bikePanel.style.display = (driving && scheme === 'buttons') ? 'flex' : 'none';
+  gearPanel.style.display = (driving && activeCar.model === 'bus') ? 'flex' : 'none';
+  joy.style.display = (driving && scheme !== 'stick') ? 'none' : '';
+  if (driving) {
+    busGear = null; markGearButtons(); // every entry starts in AUTO gear
+    if (scheme === 'tilt') tiltZero = null; // re-zero the tilt on entry
+  } else {
+    wheelAngle = 0; wheelSteer = 0; tiltSteer = 0; tiltTarget = 0;
+    btnSteerL = false; btnSteerR = false;
+    if (steerWheelEl) steerWheelEl.style.transform = 'rotate(0deg)';
+  }
+}
+function markGearButtons() {
+  gearPanel.querySelectorAll('[data-gear]').forEach((b) => {
+    const g = b.getAttribute('data-gear');
+    b.classList.toggle('on', g === 'auto' ? busGear === null : gearFromButton(g) === busGear);
+  });
+}
+// --- Steering wheel: drag to turn, rotation maps to steer; springs back
+// to centre on release like a real wheel. Pointer events (mouse + touch).
+function wheelPointerAngle(e) {
+  const r = steerWheelEl.getBoundingClientRect();
+  return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI;
+}
+steerWheelEl.addEventListener('pointerdown', (e) => {
+  e.preventDefault(); buzz();
+  wheelDragging = true;
+  wheelStartPointerAngle = wheelPointerAngle(e);
+  wheelStartAngle = wheelAngle;
+  try { steerWheelEl.setPointerCapture(e.pointerId); } catch (err) {}
+});
+steerWheelEl.addEventListener('pointermove', (e) => {
+  if (!wheelDragging) return;
+  e.preventDefault();
+  const delta = wrapDeg(wheelPointerAngle(e) - wheelStartPointerAngle);
+  wheelAngle = THREE.MathUtils.clamp(wheelStartAngle + delta, -WHEEL_MAX_DEG, WHEEL_MAX_DEG);
+  wheelSteer = wheelSteerFromAngle(wheelAngle);
+  steerWheelEl.style.transform = 'rotate(' + wheelAngle + 'deg)';
+});
+function wheelRelease() { wheelDragging = false; } // the drive branch springs it back
+steerWheelEl.addEventListener('pointerup', wheelRelease);
+steerWheelEl.addEventListener('pointercancel', wheelRelease);
+steerWheelEl.addEventListener('contextmenu', (e) => e.preventDefault());
+// --- Bike steer buttons: hold left / right to lean-steer.
+holdButton(document.getElementById('steerLeftBtn'), () => { btnSteerL = true; }, () => { btnSteerL = false; });
+holdButton(document.getElementById('steerRightBtn'), () => { btnSteerR = true; }, () => { btnSteerR = false; });
+// --- Bus gears: tap to pick; AUTO hands the gear back to the physics.
+gearPanel.querySelectorAll('[data-gear]').forEach((b) => b.addEventListener('click', () => {
+  busGear = gearFromButton(b.getAttribute('data-gear'));
+  markGearButtons();
+  buzz();
+}));
+// --- Tilt steering: deviceorientation gamma (left-right lean) -> steer.
+// iOS 13+ needs a user gesture for motion permission, so this runs from
+// the Settings tap itself. Android/desktop: no permission step.
+function onDeviceOrientation(e) {
+  if (e.gamma == null) return;
+  if (tiltZero === null) tiltZero = e.gamma; // calibrate: level phone = straight
+  tiltTarget = tiltSteerFromGamma(e.gamma, tiltZero, currentSettings.tiltSensitivity || 1);
+}
+function startTiltListening() {
+  if (tiltListening) return;
+  tiltListening = true; tiltZero = null;
+  window.addEventListener('deviceorientation', onDeviceOrientation);
+}
+function stopTiltListening() {
+  tiltListening = false;
+  window.removeEventListener('deviceorientation', onDeviceOrientation);
+}
+function enableTiltFromGesture() {
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().then((state) => {
+      if (state === 'granted') startTiltListening();
+      else tiltPermissionDenied();
+    }).catch(() => tiltPermissionDenied());
+  } else if ('DeviceOrientationEvent' in window) {
+    startTiltListening();
+  } else {
+    tiltPermissionDenied();
+  }
+}
+function tiltPermissionDenied() {
+  stopTiltListening();
+  currentSettings.driveControl = 'auto';
+  saveR8Settings();
+  syncVehicleControls();
+  try { markR8SettingsRows(); } catch (e) {}
+  showToast('Tilt steering needs motion permission — using Auto controls', 3200);
+}
 
 /* ================= ROUND 8 (Worker E + Worker B2 — life actions) ==========
    Interior zones (restaurant / market hall / library / cloth shop /
@@ -3125,11 +3527,45 @@ function injectR8MenuUI() {
       '</div>' +
       '<div class="gcc-h">Quality</div>' +
       '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-quality="auto">Auto</button>' +
       '<button class="gcc-btn small" data-r8-quality="0">Low</button>' +
       '<button class="gcc-btn small" data-r8-quality="1">Medium</button>' +
       '<button class="gcc-btn small" data-r8-quality="2">High</button>' +
       '<button class="gcc-btn small" data-r8-quality="3">Ultra</button>' +
       '</div>' +
+      // ROUND 9 (Worker Q): manual graphics resolution — HD caps the
+      // pixel ratio at ~1.5 (lighter on a weak phone), Full HD lets it
+      // run up to the device (2-3). Applies live, persists in the R8 key.
+      '<div class="gcc-h">Resolution</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-resolution="hd">HD</button>' +
+      '<button class="gcc-btn small" data-r8-resolution="fhd">Full HD</button>' +
+      '</div>' +
+      // ROUND 9 (Worker Q): close-up on-foot camera — pulls the chase
+      // camera closer so the character reads bigger, like a real human.
+      '<div class="gcc-h">Camera</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-closeup="on">Close-up: On</button>' +
+      '<button class="gcc-btn small" data-r8-closeup="off">Close-up: Off</button>' +
+      '</div>' +
+      // ROUND 9 (Worker Q — vehicle touch controls): which controls drive
+      // the vehicles (touch devices; desktop keeps keyboard). Auto picks
+      // per vehicle: wheel in cars, buttons on the bike, wheel + gears
+      // on the bus. Tilt = lean the phone to steer (needs motion
+      // permission on iOS — asked from the tap). Sensitivity 0.5..2.
+      '<div class="gcc-h">Drive controls (touch)</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-drive="auto">Auto</button>' +
+      '<button class="gcc-btn small" data-r8-drive="wheel">Wheel</button>' +
+      '<button class="gcc-btn small" data-r8-drive="buttons">Buttons</button>' +
+      '<button class="gcc-btn small" data-r8-drive="tilt">Tilt</button>' +
+      '</div>' +
+      '<div class="gcc-row" style="align-items:center">' +
+      '<span style="font-size:13px;color:#ccc">Tilt sensitivity</span>' +
+      '<input type="range" min="0.5" max="2" step="0.1" value="1" data-r8-tilt-sens style="width:130px">' +
+      '<span style="font-size:13px;color:#ffd27a" data-r8-tilt-sens-val>1.0</span>' +
+      '</div>' +
+      '<div style="font-size:12px;color:#9fb3c8;line-height:1.4" data-r8-drive-active></div>' +
       '<div class="gcc-h">Time of day</div>' +
       '<div class="gcc-row">' +
       '<button class="gcc-btn small" data-r8-time="day">☀️ Day</button>' +
@@ -3147,9 +3583,42 @@ function injectR8MenuUI() {
       markR8SettingsRows(box);
     }));
     box.querySelectorAll('[data-r8-quality]').forEach((b) => b.addEventListener('click', () => {
-      applyR8SettingPatch({ qualityLevel: parseInt(b.getAttribute('data-r8-quality'), 10) });
+      const q = b.getAttribute('data-r8-quality');
+      // ROUND 9: Auto re-enables the auto-scaler (it restarts at the
+      // level this device already measured, else the device detection);
+      // a level pick is manual and stays manual until Auto is picked.
+      if (q === 'auto') {
+        applyGraphics('auto');
+        saveR8Settings();
+      } else {
+        applyR8SettingPatch({ qualityLevel: parseInt(q, 10) });
+      }
       markR8SettingsRows(box);
     }));
+    box.querySelectorAll('[data-r8-resolution]').forEach((b) => b.addEventListener('click', () => {
+      applyR8SettingPatch({ resolution: b.getAttribute('data-r8-resolution') });
+      markR8SettingsRows(box);
+    }));
+    box.querySelectorAll('[data-r8-closeup]').forEach((b) => b.addEventListener('click', () => {
+      applyR8SettingPatch({ closeUp: b.getAttribute('data-r8-closeup') === 'on' });
+      markR8SettingsRows(box);
+    }));
+    box.querySelectorAll('[data-r8-drive]').forEach((b) => b.addEventListener('click', () => {
+      const pick = b.getAttribute('data-r8-drive');
+      applyR8SettingPatch({ driveControl: pick });
+      // Tilt needs the motion permission, and iOS only grants it from
+      // a user gesture — this tap IS the gesture.
+      if (pick === 'tilt') enableTiltFromGesture();
+      markR8SettingsRows(box);
+    }));
+    const sensInput = box.querySelector('[data-r8-tilt-sens]');
+    if (sensInput) {
+      sensInput.value = currentSettings.tiltSensitivity || 1;
+      sensInput.addEventListener('input', () => {
+        applyR8SettingPatch({ tiltSensitivity: parseFloat(sensInput.value) || 1 });
+        markR8SettingsRows(box);
+      });
+    }
     // ROUND 8 FIX (night verification): there was no way to reach night
     // except waiting ~3 real hours for the 27-min cycle. Day jumps the
     // clock to noon (0.5), Night to midnight (0.0); the cycle keeps
@@ -3187,7 +3656,33 @@ function markR8SettingsRows(box) {
   if (!root) return;
   root.querySelectorAll('[data-r8-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-view') === currentSettings.viewMode));
   root.querySelectorAll('[data-r8-hd]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-hd') === 'on') === !!currentSettings.hd));
-  root.querySelectorAll('[data-r8-quality]').forEach((b) => b.classList.toggle('on', parseInt(b.getAttribute('data-r8-quality'), 10) === currentSettings.qualityLevel));
+  // ROUND 9: Auto lights when the scaler owns the level; a level button
+  // lights only for a manual pick at that level (in auto mode the level
+  // is the scaler's, not the player's).
+  root.querySelectorAll('[data-r8-quality]').forEach((b) => {
+    const q = b.getAttribute('data-r8-quality');
+    b.classList.toggle('on', q === 'auto'
+      ? qualityMode === 'auto'
+      : qualityMode !== 'auto' && parseInt(q, 10) === currentSettings.qualityLevel);
+  });
+  root.querySelectorAll('[data-r8-resolution]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-resolution') === (currentSettings.resolution || 'fhd')));
+  root.querySelectorAll('[data-r8-closeup]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-closeup') === 'on') === !!currentSettings.closeUp));
+  // ROUND 9 (Worker Q — vehicle touch controls): mark the picked scheme
+  // and describe what it does, so the player always sees which control
+  // is active. The slider shows the saved tilt sensitivity.
+  root.querySelectorAll('[data-r8-drive]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-drive') === (currentSettings.driveControl || 'auto')));
+  const driveDesc = {
+    auto: 'Auto — wheel in cars, buttons on the bike, wheel + gears on the bus',
+    wheel: 'Wheel — steering wheel in every vehicle',
+    buttons: 'Buttons — steer buttons in every vehicle',
+    tilt: 'Tilt — lean the phone to steer (needs motion permission)',
+  };
+  const driveActive = root.querySelector('[data-r8-drive-active]');
+  if (driveActive) driveActive.textContent = 'Active: ' + (driveDesc[currentSettings.driveControl || 'auto'] || driveDesc.auto);
+  const sensInput = root.querySelector('[data-r8-tilt-sens]');
+  if (sensInput) sensInput.value = currentSettings.tiltSensitivity || 1;
+  const sensVal = root.querySelector('[data-r8-tilt-sens-val]');
+  if (sensVal) sensVal.textContent = (currentSettings.tiltSensitivity || 1).toFixed(1);
   // ROUND 8 FIX: highlight the Day/Night button matching the live clock
   // (day = 0.22..0.85, same bounds as world.js DAY_START/DAY_END).
   try {
@@ -3284,14 +3779,91 @@ function openMenu() {
   showMenu();
 }
 // Graphics quality (missions.js settings buttons) — applied live.
-// 'auto' (default) targets 60 FPS on a capable phone: it starts at High
-// (FULL HD, pixel ratio up to 3, 2048 shadows) and steps down one level if
-// the average FPS stays under 50 for 5 s, and steps back up after 10 s over
-// 58. On a weak phone it ends at Low, which holds 30. Manual low/medium/
-// high are fixed and never auto-step.
+// ROUND 9 (Worker Q — REAL auto quality; the old auto-scaler is
+// diagnosed in the block below):
+//   * 'auto' (default) targets 60 FPS. At boot it DETECTS the device
+//     (deviceMemory / hardwareConcurrency) — a weak phone starts at Low
+//     so the game never hangs on its first frames; a capable phone
+//     starts at Medium and the scaler steps up to High only if the FPS
+//     holds. A level this device already measured (autoLevel, saved)
+//     wins over the static detection.
+//   * The scaler steps DOWN one level if the smoothed FPS stays under
+//     50 for 5 s, and steps back UP only after 10 s over 58 fps AND a
+//     30 s cooldown after the last step-down (hysteresis — no flapping
+//     on a borderline phone). Auto never steps up to Ultra (level 3);
+//     Ultra is manual-only.
+//   * Every auto step is PERSISTED (autoLevel in the R8 key), so the
+//     next boot starts where this device settled.
+//   * applyDisplaySettings() is the SINGLE effect path: applyGraphics /
+//     the scaler / the settings UI only ever change currentSettings and
+//     call it (the old scaler called applyQualityLevel directly, which
+//     re-enabled DPR 1.5-3 even with HD OFF).
 let qualityMode = 'auto';
-let qualityLevel = 1; // 0 low, 1 medium, 2 high (auto starts at Medium)
-let fpsAvg = 60, fpsAvgTime = 0, fpsUpTime = 0;
+let qualityLevel = 1; // 0 low, 1 medium, 2 high, 3 ultra (auto starts at Medium on a capable device, Low on a weak one)
+let autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0 };
+function resetAutoScaler() {
+  autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0 };
+}
+// ROUND 9 — device tier from the browser's own hardware signals.
+// Weak = EITHER signal says weak (memory <= 2 GB, or cores <= 4). An
+// unknown signal (desktop browsers that hide it, old phones) does NOT
+// count as weak — the FPS scaler is the safety net there, and starting
+// at Medium on an unknown device is the safe default.
+function detectDeviceTier(nav) {
+  const n = nav || navigator;
+  const mem = (n && typeof n.deviceMemory === 'number') ? n.deviceMemory : undefined;
+  const cores = (n && typeof n.hardwareConcurrency === 'number') ? n.hardwareConcurrency : undefined;
+  if ((mem !== undefined && mem <= 2) || (cores !== undefined && cores <= 4)) return 'weak';
+  return 'capable';
+}
+// ROUND 9 — the level auto mode starts at: a level this device already
+// measured (persisted autoLevel) wins; otherwise the device detection
+// (weak -> Low, capable -> Medium). Pure — unit-tested in
+// check-r9-quality.mjs.
+function autoStartLevel(persistedAutoLevel, nav) {
+  if (typeof persistedAutoLevel === 'number') {
+    return Math.max(0, Math.min(3, persistedAutoLevel | 0));
+  }
+  return detectDeviceTier(nav) === 'weak' ? 0 : 1;
+}
+// ROUND 9 — pixel-ratio cap for one quality level + resolution choice.
+// HD = 720p-class render (DPR capped ~1.5); Full HD = up to the device
+// (Medium 2, High/Ultra 3). Low always renders at DPR 1. Pure —
+// unit-tested in check-r9-quality.mjs.
+function resolutionPixelRatioCap(level, resolution, dpr) {
+  const res = resolution === 'hd' ? 'hd' : 'fhd';
+  const cap = level <= 0 ? 1
+    : level === 1 ? (res === 'hd' ? 1.5 : 2)
+    : (res === 'hd' ? 1.5 : 3);
+  return Math.min(dpr || 1, cap);
+}
+// ROUND 9 — the auto-scaler's step decision, PURE (no renderer, no DOM):
+// called once per 0.5 s FPS sample. s = { avg, avgTime, upTime,
+// upCooldown }; level = the current level. Returns the new level when a
+// step happens, else null. Unit-tested in check-r9-quality.mjs.
+function autoQualityTick(s, fps, level) {
+  s.avg = s.avg * 0.5 + fps * 0.5; // smooth the half-second samples
+  if (s.avg < 50) {
+    s.avgTime += 0.5; s.upTime = 0;
+    if (s.avgTime >= 5 && level > 0) {
+      s.avgTime = 0;
+      s.upCooldown = 30; // 30 s before ANY step-up (hysteresis: no flapping)
+      return level - 1;
+    }
+  } else if (s.avg > 58) {
+    s.upTime += 0.5; s.avgTime = 0;
+    if (s.upCooldown > 0) s.upCooldown -= 0.5;
+    // Auto steps up to High (2) at most — never Ultra (3, manual-only).
+    if (s.upTime >= 10 && s.upCooldown <= 0 && level < 2) {
+      s.upTime = 0;
+      return level + 1;
+    }
+  } else {
+    s.avgTime = 0; s.upTime = 0;
+    if (s.upCooldown > 0) s.upCooldown -= 0.5;
+  }
+  return null;
+}
 function applyQualityLevel(level) {
   // ROUND 8 (Worker E): 4 levels — 0 low, 1 medium, 2 high, 3 ultra.
   // Ultra: pixelRatio up to 3, shadow 2048, max view distance (the far
@@ -3301,21 +3873,60 @@ function applyQualityLevel(level) {
   qualityLevel = Math.max(0, Math.min(3, level | 0));
   currentSettings.qualityLevel = qualityLevel;
   const dpr = window.devicePixelRatio || 1;
-  if (qualityLevel === 0) renderer.setPixelRatio(1);
-  else if (qualityLevel === 1) renderer.setPixelRatio(Math.min(dpr, 1.5));
-  else renderer.setPixelRatio(Math.min(dpr, 3)); // High + Ultra: FULL HD on a capable phone
+  // ROUND 9: the manual HD / Full HD resolution choice caps the pixel
+  // ratio (HD ~1.5, Full HD up to 2-3 device permitting).
+  renderer.setPixelRatio(resolutionPixelRatioCap(qualityLevel, currentSettings.resolution, dpr));
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 1024 : 2048);
   // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
   // the biggest single GPU saving on a cheap phone.
   if (world && world.setShadowsEnabled) world.setShadowsEnabled(qualityLevel > 0);
 }
+function setManualLevel(level) {
+  qualityMode = 'manual';
+  currentSettings.qualityMode = 'manual';
+  currentSettings.quality = ['low', 'medium', 'high', 'high'][level];
+  currentSettings.qualityLevel = level;
+  applyDisplaySettings();
+}
 function applyGraphics(q) {
-  if (q === 'low') { qualityMode = 'manual'; applyQualityLevel(0); }
-  else if (q === 'medium') { qualityMode = 'manual'; applyQualityLevel(1); }
-  else if (q === 'high') { qualityMode = 'manual'; applyQualityLevel(2); }
-  else if (q === 'ultra') { qualityMode = 'manual'; applyQualityLevel(3); }
-  else { qualityMode = 'auto'; applyQualityLevel(1); } // auto starts at Medium (mobile-first safe default); steps up to High after 10 s over 58 fps
+  if (q === 'low') { setManualLevel(0); }
+  else if (q === 'medium') { setManualLevel(1); }
+  else if (q === 'high') { setManualLevel(2); }
+  else if (q === 'ultra') { setManualLevel(3); }
+  else {
+    // 'auto' (and anything unknown): auto mode, starting at the level
+    // this device already measured, else the device detection (weak ->
+    // Low, capable -> Medium). Steps up to High only if FPS holds.
+    qualityMode = 'auto';
+    currentSettings.qualityMode = 'auto';
+    currentSettings.quality = 'auto';
+    currentSettings.qualityLevel = autoStartLevel(currentSettings.autoLevel);
+    resetAutoScaler();
+    applyDisplaySettings();
+  }
+}
+// ROUND 9 — boot graphics: ONE place decides the start level.
+// Manual (a saved manual pick, or a legacy missions.js manual quality)
+// restores its saved level exactly. Auto restores the persisted auto
+// result when this device already measured one, else detects the device
+// (weak -> Low, capable -> Medium) — so a weak phone never boots at
+// Medium and hangs on its first frames.
+function bootApplyGraphics() {
+  const manual = effectiveQualityMode() === 'manual';
+  if (manual) {
+    qualityMode = 'manual';
+    currentSettings.qualityMode = 'manual';
+    currentSettings.quality = ['low', 'medium', 'high', 'high'][currentSettings.qualityLevel];
+    applyDisplaySettings();
+    return;
+  }
+  qualityMode = 'auto';
+  currentSettings.qualityMode = 'auto';
+  currentSettings.quality = 'auto';
+  currentSettings.qualityLevel = autoStartLevel(currentSettings.autoLevel);
+  resetAutoScaler();
+  applyDisplaySettings();
 }
 /* ROUND 8 (Worker D — characters): character select — ALL FOUR, no
    mission lock. showCharacterSelect(container, onPick) renders D's
@@ -3374,6 +3985,14 @@ const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let fpsFrames = 0, fpsWallLast = performance.now(), lastModeShown = '';
+// ROUND 9 (Worker Q — steering root cause, chase-cam lag): seconds left
+// of the fast camera settle after entering a vehicle. On entry the
+// camera sits wherever the on-foot orbit left it — possibly on the far
+// side of the car — and the normal 4.5/s follow swings it around in a
+// long arc. While this timer runs the chase camera follows at 12/s,
+// so it is behind the car in ~0.3 s (fully settled well within 1 s),
+// then the normal softer follow resumes.
+let camSettleT = 0;
 let saveTimer = 0, stepTimer = 0, menuOrbitT = 0;
 const fpsEl = document.getElementById('fps');
 const playerPosVec = new THREE.Vector3();
@@ -3477,6 +4096,14 @@ function animate() {
     // ROUND 3 (driving layout): entering a vehicle closes the OPTIONS
     // panel — its buttons hang down the right side and can cover BRAKE.
     if (mode === 'drive' || mode === 'fly') closeOptions();
+    // ROUND 9 (Worker Q — vehicle touch controls): show the right
+    // controls for the vehicle just entered (wheel / buttons / gears),
+    // hide them again on foot.
+    syncVehicleControls();
+    // ROUND 9 (Worker Q — steering root cause, chase-cam lag): entering
+    // a vehicle starts the fast camera settle (the chase camera swings
+    // behind the car in ~0.3 s instead of arcing around it).
+    if (mode === 'drive' || mode === 'fly') camSettleT = 0.7;
     // ROUND 4 (reference-game HUD): the big round PUNCH button shows only
     // on foot (any device — desktop has the C key too, the button is the
     // touch affordance); hidden while driving/flying.
@@ -3570,7 +4197,12 @@ function animate() {
       if (stepTimer > 0.38) { stepTimer = 0; try { audio.footstep(); } catch (err) {} }
     }
     // Camera: behind player, orbit by camYaw (softer follow, no jitter)
-    const co = 7.0 * camDistance, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
+    // ROUND 9 (Worker Q — camera for real humans): the on-foot chase
+    // framing is a touch closer by default (0.8x), so the character
+    // reads bigger on camera; the Close-up setting (Settings) pulls it
+    // closer still (0.55x). Driving / flying cameras are unchanged.
+    const footCam = currentSettings.closeUp ? 0.55 : 0.8;
+    const co = 7.0 * camDistance * footCam, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
@@ -3632,6 +4264,8 @@ function animate() {
     if (world && world.setFocus) world.setFocus(plane.group.position.x, plane.group.position.z);
     if (world && world.setPlayerPosition) world.setPlayerPosition(plane.group.position.x, plane.group.position.z);
     // Camera: chase behind the plane, higher as it climbs.
+    // ROUND 9 (Worker Q — steering root cause): fast settle right after
+    // entering (camSettleT counts down from 0.7 s; see the drive camera).
     const pp = plane.group.position;
     const pBack = 10 * camDistance, pCh = 3.2 + pp.y * 0.25;
     tmpV.set(
@@ -3639,7 +4273,8 @@ function animate() {
       pp.y + pCh,
       pp.z - Math.cos(plane.group.rotation.y) * pBack
     );
-    camera.position.lerp(tmpV, 1 - Math.exp(-4.5 * dt));
+    camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
+    if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
     camTarget.set(
       pp.x + Math.sin(plane.group.rotation.y) * 6,
       pp.y + 1,
@@ -3679,8 +4314,42 @@ function animate() {
     // ROUND 3 (steering reversed — owner bug): joystick/keyboard right is
     // +x and vehicles.js steer +1 IS a screen-right turn from the chase
     // camera, so pass +smInp.x. The old minus sign reversed it (right
-    // went left). Do not re-add the minus.
-    activeCar.update(dt, { accel, brake, steer: THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1), handbrake });
+    // went left). Do not re-add the minus. (Same sign for the wheel /
+    // buttons / tilt: right = +1.)
+    // ROUND 9 (Worker Q — vehicle touch controls): ONE steer source.
+    // 'stick' = keyboard + walking joystick (the old path, unchanged);
+    // 'wheel' = the on-screen steering wheel; 'buttons' = the bike
+    // steer buttons; 'tilt' = phone tilt (smoothed). The touch schemes
+    // own the steer input while driving; the pedals (ACCEL/BRAKE) and
+    // handbrake work in every scheme, exactly as before.
+    const scheme = driveControlFor(activeCar.model);
+    let steerIn;
+    if (scheme === 'wheel') steerIn = wheelSteer;
+    else if (scheme === 'buttons') steerIn = (btnSteerR ? 1 : 0) - (btnSteerL ? 1 : 0);
+    else if (scheme === 'tilt') {
+      tiltSteer += (tiltTarget - tiltSteer) * easeInp(6);
+      steerIn = tiltSteer;
+    } else steerIn = THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1);
+    // Wheel springs back to centre when released (like a real wheel).
+    if (!wheelDragging && wheelAngle !== 0) {
+      wheelAngle += (0 - wheelAngle) * Math.min(1, dt * 9);
+      if (Math.abs(wheelAngle) < 0.5) wheelAngle = 0;
+      wheelSteer = wheelSteerFromAngle(wheelAngle);
+      steerWheelEl.style.transform = 'rotate(' + wheelAngle + 'deg)';
+    }
+    // ROUND 9 (Worker Q — bus gears): input.gear is the contract with
+    // the physics worker (vehicles.js implements the gear behaviour):
+    // null = AUTO (the player hasn't picked a gear), -1 = reverse,
+    // 1..5 = manual gears. Other vehicles ignore it.
+    // ROUND 9 (Worker Q — steering root cause): in the 2D top-down view
+    // the camera is north-up while steering is car-relative, so pressing
+    // right reads backwards heading south/west. In 2D, steer
+    // SCREEN-relative instead (the transform turns the car toward the
+    // screen side pressed). The 3D chase view keeps car-relative steering
+    // (correct there). Applies to every steer source — keyboard, joystick,
+    // wheel, buttons, tilt — they all funnelled into steerIn above.
+    if (currentSettings.viewMode === '2d') steerIn = screenSteerToCarSteer(steerIn, activeCar.group.rotation.y);
+    activeCar.update(dt, { accel, brake, steer: steerIn, handbrake, gear: busGear });
     // STEP A/D collision: the car/bike stops at walls (never drives through a house).
     if (world && world.resolveCollision) {
       const hitWall = world.resolveCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
@@ -3698,13 +4367,18 @@ function animate() {
     // Camera: low, close chase behind the car (GTA-style third person) —
     // softer follow + a look-ahead point in front of the car, so turns
     // feel steady like the video instead of whipping around.
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
-    tmpV.set(
+    // ROUND 9 (Worker Q — steering root cause, chase-cam lag): right
+    // after entering (camSettleT > 0, 0.7 s from the mode-change block)
+    // the camera follows at 12/s instead of 4.5/s, so it is behind the
+    // car in ~0.3 s — no long swing arc from wherever the on-foot camera
+    // sat. After the timer the normal softer follow resumes.
+    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;    tmpV.set(
       activeCar.group.position.x - Math.sin(activeCar.group.rotation.y) * back,
       ch,
       activeCar.group.position.z - Math.cos(activeCar.group.rotation.y) * back
     );
-    camera.position.lerp(tmpV, 1 - Math.exp(-4.5 * dt));
+    camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
+    if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
     const lookAhead = Math.min(4, Math.max(0, speedKmh / 3.6) * 0.35);
     camTarget.set(
       activeCar.group.position.x + Math.sin(activeCar.group.rotation.y) * lookAhead,
@@ -4019,6 +4693,11 @@ function animate() {
   // slow first frames the old counter sat on "--" for ~a minute before 10
   // frames accumulated 0.5 s. Wall time shows a real (honest, low during
   // load) number within 0.5 s of the game starting.
+  // ROUND 9: the step decision is autoQualityTick() (pure, unit-tested);
+  // the loop only applies the step through applyDisplaySettings() (the
+  // single effect path — the old code called applyQualityLevel directly,
+  // which re-enabled DPR 1.5-3 even with HD OFF) and PERSISTS the auto
+  // result, so the next boot starts where this device settled.
   fpsFrames++;
   const fpsNow = performance.now();
   if (fpsNow - fpsWallLast >= 500) {
@@ -4026,20 +4705,19 @@ function animate() {
     fpsEl.textContent = 'FPS ' + Math.round(fps);
     fpsFrames = 0; fpsWallLast = fpsNow;
     if (qualityMode === 'auto') {
-      fpsAvg = fpsAvg * 0.5 + fps * 0.5; // smooth the half-second samples
-      if (fpsAvg < 50) {
-        fpsAvgTime += 0.5; fpsUpTime = 0;
-        if (fpsAvgTime >= 5 && qualityLevel > 0) {
-          applyQualityLevel(qualityLevel - 1); fpsAvgTime = 0;
+      const stepped = autoQualityTick(autoState, fps, qualityLevel);
+      if (stepped !== null) {
+        const steppedDown = stepped < qualityLevel;
+        currentSettings.qualityLevel = stepped;
+        currentSettings.autoLevel = stepped;
+        applyDisplaySettings();
+        saveR8Settings();
+        if (steppedDown) {
           // MOBILE FIRST (item 9): tell the player the game lowered the
           // graphics itself to hold the frame rate.
-          try { showToast('Graphics set to ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel] + ' to keep the game smooth', 2600); } catch (e) {}
+          try { showToast('Graphics set to ' + ['Low', 'Medium', 'High', 'Ultra'][stepped] + ' to keep the game smooth', 2600); } catch (e) {}
         }
-      } else if (fpsAvg > 58) {
-        fpsUpTime += 0.5; fpsAvgTime = 0;
-        // ROUND 8: the auto-scaler may step up to Ultra (level 3) now.
-        if (fpsUpTime >= 10 && qualityLevel < 3) { applyQualityLevel(qualityLevel + 1); fpsUpTime = 0; }
-      } else { fpsAvgTime = 0; fpsUpTime = 0; }
+      }
     }
   }
 
@@ -4073,9 +4751,13 @@ if (save && save.language) {
 // graphics quality (Auto starts at Medium), sound volumes, aim assist,
 // auto-accelerate, look sensitivity, and the Urdu RTL layout.
 // ROUND 8 (Worker E): snapshot the SAVED display settings first —
-// applyGraphics() below resets the quality level to Medium, and the
-// restore after the if/else puts the saved viewMode / HD / level back.
-const savedR8Boot = { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel };
+// the merge below replaces currentSettings, and the restore after the
+// if/else puts the saved viewMode / HD / level / mode back. (ROUND 9:
+// the snapshot also carries qualityMode / autoLevel / resolution /
+// closeUp; the graphics start level itself is decided by
+// bootApplyGraphics(), NOT by the old applyGraphics('auto') call —
+// that always started at Medium, even on a weak phone.)
+const savedR8Boot = { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: currentSettings.qualityMode, autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution, closeUp: currentSettings.closeUp };
 if (save && save.settings) {
   currentSettings = { ...currentSettings, ...save.settings };
   const st = currentSettings;
@@ -4090,18 +4772,20 @@ if (save && save.settings) {
   try { audio.setSfxVolume(st.sfxOn === false ? 0 : st.sfxVol); } catch (e) {}
   try { fpsEl.style.display = st.showFps === false ? 'none' : 'block'; } catch (e) {}
   applyMinimapSize(st.minimapSize || 'medium');
-  applyGraphics(st.quality || 'auto');
-} else {
-  applyGraphics('auto');
 }
 // ROUND 8 (Worker E): restore the saved display settings (the R8 key is
-// the source of truth for viewMode / HD / quality level) and apply them —
-// the legacy 'auto' boot call above would otherwise discard a saved
-// High/Ultra pick. Also attach the held weapon to the player's hand.
+// the source of truth for viewMode / HD / quality level) — then
+// bootApplyGraphics() decides the graphics start level (manual pick, or
+// the persisted auto result, or the device detection). Also attach the
+// held weapon to the player's hand.
 currentSettings.viewMode = savedR8Boot.viewMode;
 currentSettings.hd = savedR8Boot.hd;
 currentSettings.qualityLevel = savedR8Boot.qualityLevel;
-applyDisplaySettings();
+currentSettings.qualityMode = savedR8Boot.qualityMode;
+currentSettings.autoLevel = savedR8Boot.autoLevel;
+currentSettings.resolution = savedR8Boot.resolution;
+currentSettings.closeUp = savedR8Boot.closeUp;
+bootApplyGraphics();
 try { if (ownedWeapons.includes(currentWeapon)) attachWeapon(player, currentWeapon); } catch (e) {}
 if (save && save.language === 'ur') {
   try { screensEl.dir = 'rtl'; document.documentElement.lang = 'ur'; } catch (e) {}

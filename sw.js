@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v10'; // DANISH/AYESHA DEPLOY: real human Danish + Ayesha GLBs + scale fix — new install replaces the gcc-v9 cache
+const CACHE = 'gcc-v11'; // ROUND 9: bridge + water blocking, NPC real humans + facial animation, AUTO quality + HD/FHD + touch controls, PBR textures, stadium/library — new install replaces the gcc-v10 cache
 const CORE = [
   './',
   './index.html',
@@ -95,6 +95,25 @@ const CORE = [
   // DANISH/AYESHA DEPLOY: real human Danish (Adam) + Ayesha (Jody) GLBs.
   './assets/characters/danish-opt.glb',
   './assets/characters/ayesha-opt.glb',
+  // ROUND 9 (N): decimated Danish/Ayesha NPC GLBs (real-human pedestrians).
+  './assets/characters/danish-npc.glb',
+  './assets/characters/ayesha-npc.glb',
+  // ROUND 9 (B/W/T/R): Poly Haven 1k PBR sets (CC0) — asphalt, brick,
+  // plaster, bark, leaves (diffuse + normal + roughness where present).
+  './assets/textures/asphalt_01_diffuse_1k.jpg',
+  './assets/textures/asphalt_01_nor_gl_1k.jpg',
+  './assets/textures/asphalt_01_rough_1k.jpg',
+  './assets/textures/brick_4_diffuse_1k.jpg',
+  './assets/textures/brick_4_nor_gl_1k.jpg',
+  './assets/textures/brick_4_rough_1k.jpg',
+  './assets/textures/beige_wall_001_diffuse_1k.jpg',
+  './assets/textures/beige_wall_001_nor_gl_1k.jpg',
+  './assets/textures/beige_wall_001_rough_1k.jpg',
+  './assets/textures/bark_brown_01_diffuse_1k.jpg',
+  './assets/textures/bark_brown_01_nor_gl_1k.jpg',
+  './assets/textures/bark_brown_01_rough_1k.jpg',
+  './assets/textures/forest_leaves_02_diffuse_1k.jpg',
+  './assets/textures/forest_leaves_02_nor_gl_1k.jpg',
 ];
 
 self.addEventListener('install', (e) => {
