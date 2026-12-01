@@ -111,6 +111,15 @@
     box-shadow:0 0 0 2px rgba(8,8,16,.9), 0 0 18px rgba(255,210,122,.35);
     cursor:pointer; -webkit-tap-highlight-color:transparent; }
   #punchBtn.punchRound:active { background:rgba(255,210,122,.5); transform:scale(.94); }
+  /* ROUND 8 (Worker G/C — street basketball): SHOOT button, shown only
+     on the Stadium court (280, 260) while on foot. */
+  #shootBtn { position:fixed; right:14px; bottom:300px; z-index:11; width:88px; height:88px;
+    border-radius:50%; font-size:15px; font-weight:bold; line-height:1.2;
+    display:none; align-items:center; justify-content:center; text-align:center;
+    background:rgba(20,16,8,.78); color:#ffd27a; border:3px solid rgba(255,210,122,.8);
+    box-shadow:0 0 0 2px rgba(8,8,16,.9), 0 0 18px rgba(255,210,122,.35);
+    cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #shootBtn:active { background:rgba(255,210,122,.5); transform:scale(.94); }
 
   /* Bottom-left-centre: joystick */
   #joy { position:fixed; left:180px; bottom:26px; width:124px; height:124px; z-index:11;
@@ -326,6 +335,39 @@
     #enterBtn { width:70px; height:70px; left:12px; font-size:13px; }
     #toast { font-size:13px; top:56px; }
   }
+  /* ROUND 8 (Worker E — boxing combo): combo counter chip above the
+     PUNCH button, shown only while a combo is live (1.2 s window). */
+  /* ROUND 8 (Worker E — start flow): the Grand City Chase logo image
+     at the top of the main menu (injected by the MutationObserver). */
+  .gcc-logo-img { width:min(280px, 70vw); height:auto; display:block; margin:0 auto 10px; }
+  #comboHud { position:fixed; right:14px; bottom:208px; z-index:11;
+    display:none; text-align:center; pointer-events:none; }
+  #comboHud .comboNum { font-family:'Arial Black', Arial, sans-serif;
+    font-size:24px; font-weight:900; color:#ffd27a; letter-spacing:1px;
+    text-shadow:2px 2px 0 #000, 0 0 14px rgba(255,210,122,.6); }
+  #comboHud .comboBar { width:88px; height:6px; margin:4px auto 0;
+    background:rgba(0,0,0,.6); border:1px solid rgba(255,210,122,.6);
+    border-radius:3px; overflow:hidden; }
+  #comboHud .comboBar div { height:100%; width:100%;
+    background:linear-gradient(90deg,#ffd27a,#ff9d00); }
+  /* ROUND 8 (Worker E — life actions): action bar for the interior zone
+     the player is standing in (restaurant / house / market / library /
+     cloth shop). Buttons are built by JS per zone. */
+  #lifePanel { position:fixed; left:50%; bottom:calc(120px + env(safe-area-inset-bottom, 0px));
+    transform:translateX(-50%); z-index:11; display:none; text-align:center;
+    background:rgba(8,8,16,.82); border:1px solid rgba(255,210,122,.55);
+    border-radius:14px; padding:8px 12px; box-shadow:0 4px 16px rgba(0,0,0,.55);
+    max-width:92vw; }
+  #lifePanel .lifeTitle { font-size:14px; font-weight:bold; color:#ffd27a;
+    letter-spacing:1px; margin-bottom:6px; }
+  #lifePanel .lifeBtns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  #lifePanel .lifeBtn { pointer-events:auto; padding:9px 13px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(255,210,122,.9);
+    color:#201400; font-size:14px; font-weight:bold; cursor:pointer;
+    -webkit-tap-highlight-color:transparent; white-space:nowrap; }
+  #lifePanel .lifeBtn:active { background:rgba(255,210,122,.6); }
+  #lifePanel .lifeBtn:disabled { opacity:.45; cursor:default; }
+
   /* MOBILE FIRST (item 3): safe-area — keep HUD + controls out of notches
      and the home-indicator bar. */
   #topLeft { top: calc(8px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); }
@@ -353,7 +395,7 @@
   <div id="dayNight"><span id="dayIcon">☀️</span> <span id="dayLabel">DAY</span></div>
 </div>
 
-<div class="hud" id="mission"><span class="mIcon">➤</span> <span id="missionText">Grand City Chase</span></div>
+<div class="hud" id="mission"><span class="mIcon">➤</span> <span id="missionText">Grand City Chase</span><div id="missionTimer" style="display:none"></div></div>
 
 <div class="hud" id="rightCol">
   <div id="moneyPanel">$0</div>
@@ -373,6 +415,18 @@
      handler as before; moved out of the OPTIONS bar so it is always
      reachable while walking. -->
 <button id="punchBtn" class="punchRound" title="Punch (C)">✊</button>
+
+<!-- ROUND 8 (Worker E — boxing combo): combo counter + timing window,
+     shown only while a combo is live. -->
+<div id="comboHud"><div class="comboNum">COMBO ×1</div><div class="comboBar"><div id="comboFill"></div></div></div>
+
+<!-- ROUND 8 (Worker E — life actions): interior-zone action bar
+     (restaurant / house / market / library / cloth shop). -->
+<div id="lifePanel"><div class="lifeTitle" id="lifeTitle"></div><div class="lifeBtns" id="lifeBtns"></div></div>
+
+<!-- ROUND 8 (Worker G/C — street basketball): SHOOT button, shown only
+     on the Stadium court while on foot. -->
+<button id="shootBtn" title="Shoot (basketball)">🏀<br>SHOOT</button>
 
 <div class="hud" id="mapWrap">
   <!-- ROUND 4 (reference-game HUD): minimap + health form ONE cluster,
@@ -490,8 +544,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { createWorld } from './modules/world.js';
-import { createPlayer, createCharacterSelect, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY } from './modules/characters.js';
-import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST } from './modules/vehicles.js';
+import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY } from './modules/characters.js';
+import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT } from './modules/vehicles.js';
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
 import { enterPlane, exitPlane } from './modules/city-plane.js';
 // ROUND 5 (Worker B — random events; Worker C — mini-games). Both are
@@ -505,8 +559,25 @@ import {
   STREET_SHOPS, STREET_SHOP_ITEMS, buyStreetItem,
   getUnlockedLocations, updateHUD, createSplash, createStoryIntro, createMainMenu, createHowToPlay,
   setLanguage, getLanguage, t,
+  // ROUND 8 (Worker C — missions): side tasks + garage pricing.
+  // BUS_STOP is NOT imported here — it already comes from vehicles.js
+  // (Worker F's canonical source; missions.js exports the same value).
+  SideTaskSystem, SIDE_TASKS, getVehiclePrice, isVehicleUnlocked,
 } from './modules/missions.js';
 import { PoliceSystem, Guard, WEAPONS, getWeapon, useWeapon, AudioSystem } from './modules/police.js';
+// ROUND 8 (Worker G — handheld weapons): visible weapon in the hand +
+// use effect. Wire points are selectWeapon() (attach) and
+// useCurrentWeapon() (use); see the HOOK comments there.
+import { attachWeapon, detachWeapon, useWeapon as handheldUseWeapon, handheldUpdate } from './modules/handheld.js';
+// ROUND 8 (Worker B2 — enterable interiors + life actions): pure logic
+// (buyMeal / buyMarketItem / bathe / sleep / readBook / changeOutfit).
+// The ZONE coordinates below (INTERIOR_ZONES) mirror B2's buildInteriors
+// zones in modules/city-interiors.js exactly; the geometry itself is
+// wired by the coordinator in world.js (not this file).
+import { buyMeal, buyMarketItem, bathe, sleep, readBook, changeOutfit, HOUSES, RESTAURANT_MENU, MARKET_ITEMS } from './modules/city-interiors.js';
+// ROUND 8 (Worker E — online foundation): lobby + leaderboards. No
+// network call happens at import time (all fetches are on demand).
+import { createOnlineLobby, getPlayerName, recordLocalResult } from './modules/online.js';
 // ROUND 4 (Worker D — Mixamo pipeline): clip player + clip manifest.
 // No clips exist yet (assets/animations/ is empty until the owner signs
 // in to Mixamo with his Adobe ID) — every load fails quietly and the
@@ -557,11 +628,11 @@ const _screensEl = document.getElementById('screens');
 if (_screensEl) _screensEl.innerHTML = '<div style="color:#fff;text-align:center;padding-top:40vh;font-family:Arial,Helvetica,sans-serif">Loading Grand City…</div>';
 const characterGLBs = await Promise.race([
   preloadCharacters(),
-  new Promise((resolve) => setTimeout(() => resolve({ arslan: null, sara: null, arslanNpc: null, saraNpc: null }), 8000)),
+  new Promise((resolve) => setTimeout(() => resolve({ arslan: null, sara: null, danish: null, ayesha: null, arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null }), 8000)),
 ]);
-console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc);
+console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' danish=' + !!characterGLBs.danish + ' ayesha=' + !!characterGLBs.ayesha + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc + ' danishNpc=' + !!characterGLBs.danishNpc + ' ayeshaNpc=' + !!characterGLBs.ayeshaNpc);
 const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
-const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±215
+const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±430
 const plane = world.plane; // ROUND 3 (owner item 6): the flyable plane
 
 /* Player fill / rim light (FIX 1): a soft warm light that follows the player
@@ -583,7 +654,7 @@ let characterName = (save && save.character) || null;
 try {
   if (!characterName) {
     const stored = localStorage.getItem(CHAR_KEY);
-    if (stored === 'arslan' || stored === 'sara') characterName = stored;
+    if (['arslan', 'sara', 'danish', 'ayesha'].includes(stored)) characterName = stored;
   }
 } catch (e) { /* storage unavailable */ }
 if (!characterName) characterName = 'arslan';
@@ -598,6 +669,13 @@ const DISTRICT_CENTERS = {
   beach: new THREE.Vector3(0, 0, 145),
   mall: new THREE.Vector3(130, 0, 0),
   village: new THREE.Vector3(0, 0, -145),
+  // ROUND 8 (Worker A — map expanded to ±430): the 5 new districts, so
+  // Worker C's missions can resolve targets by district name.
+  airport: new THREE.Vector3(145, 0, -195),
+  university: new THREE.Vector3(-280, 0, -280),
+  port: new THREE.Vector3(360, 0, 0),
+  stadium: new THREE.Vector3(280, 0, 280),
+  industrial: new THREE.Vector3(-300, 0, 280),
 };
 const MISSION_MARKERS = {
   'm1-deliver': new THREE.Vector3(3, 0, -50),
@@ -662,6 +740,11 @@ const missionWorld = {
     beach: { position: DISTRICT_CENTERS.beach.clone(), name: 'Beach' },
     mall: { position: DISTRICT_CENTERS.mall.clone(), name: 'Shopping Mall' },
     village: { position: DISTRICT_CENTERS.village.clone(), name: 'Village' },
+    airport: { position: DISTRICT_CENTERS.airport.clone(), name: 'Airport' },
+    university: { position: DISTRICT_CENTERS.university.clone(), name: 'University' },
+    port: { position: DISTRICT_CENTERS.port.clone(), name: 'Port' },
+    stadium: { position: DISTRICT_CENTERS.stadium.clone(), name: 'Stadium' },
+    industrial: { position: DISTRICT_CENTERS.industrial.clone(), name: 'Industrial' },
   },
   markers: MISSION_MARKERS,
   showMarker(pos /*, opts */) {
@@ -678,6 +761,9 @@ const missionWorld = {
 
 const missionSystem = new MissionSystem(save, missionWorld);
 missionSystem.saveData.character = characterName;
+// ROUND 8 (Worker C — side tasks): repeatable taxi / parcel / bus tasks.
+// Same world adapter as the missions (markers + districts).
+const sideTaskSystem = new SideTaskSystem(save, missionWorld);
 // Unlock the districts the save already earned.
 for (const loc of missionSystem.getUnlockedLocations()) world.unlockDistrict(loc);
 
@@ -692,10 +778,11 @@ let mixamoLoadAttempted = false;
 function buildPlayer(name) {
   const prevSkinned = animPlayer ? !!animPlayer.isSkinned : false;
   if (player) { scene.remove(player.group); }
-  // ROUND 7: a preloaded human GLB replaces the procedural mesh. The
-  // clone is per player (own skeleton + own materials); a missing GLB
-  // falls back to the procedural character for that name only.
-  const gltf = name === 'sara' ? characterGLBs.sara : characterGLBs.arslan;
+  // ROUND 8 (Worker D — characters): all 4 characters. Danish/Ayesha
+  // are PROCEDURAL bodies until their Mixamo GLBs land (the loader
+  // already attempts danish-opt.glb + ayesha-opt.glb and falls back, so
+  // nothing breaks); Arslan/Sara use their GLBs when present.
+  const gltf = { arslan: characterGLBs.arslan, sara: characterGLBs.sara, danish: characterGLBs.danish, ayesha: characterGLBs.ayesha }[name];
   const skinned = gltf ? cloneCharacter(gltf, name, { npc: false }) : null;
   console.log(skinned
     ? '[skinned] player is a real human (' + name + ')'
@@ -716,7 +803,7 @@ function buildPlayer(name) {
     const prevName = animPlayer ? animPlayer.playerName : null;
     const isSkinned = !!player.skinned;
     animPlayer = isSkinned
-      ? new SkinnedClipPlayer(player, { modelHips: player.modelHips, restPose: player.restPose })
+      ? new SkinnedClipPlayer(player, { modelHips: player.modelHips, restPose: player.restPose, swingScale: (CHARACTER_DEFS[name] && CHARACTER_DEFS[name].swingAmp) || 1 })
       : new MixamoClipPlayer(player);
     animPlayer.isSkinned = isSkinned;
     animPlayer.playerName = name;
@@ -780,6 +867,26 @@ window.__gcc = {
   get npcClipLoadReport() { return npcClipLoadReport; },
   get screenPhase() { return screenPhase; },
   get mode() { return mode; },
+  // ROUND 8 (Worker E): settings + combo for the harness / live checks.
+  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel }; },
+  get combo() { try { return police.boxing ? police.boxing.getCombo() : 0; } catch (e) { return 0; } },
+  get lifeZone() { return lifeZoneId; },
+  // ROUND 8 (coordinator): extra harness handles for the CDP proof — the
+  // inline module's top-level bindings (startMission, police, ...) are NOT
+  // visible to Runtime.evaluate (module scope != global scope), so the
+  // first CDP run could not drive missions/police/2D at all. These are
+  // read-only handles + two function proxies, no gameplay effect.
+  get police() { return police; },
+  get missionSystem() { return missionSystem; },
+  get collectibles() { return collectibles; },
+  get guards() { return guards; },
+  startMission: (id) => startMission(id),
+  applyR8: (patch) => applyR8SettingPatch(patch),
+  // ROUND 8 (coordinator, follow-up v3): mission definition (reward /
+  // timer live on the definition, not the runtime) + mini-games handle
+  // (basketball zone / SHOOT button diagnosis).
+  getMission: (id) => MISSIONS.find((m) => m.id === id),
+  get miniGames() { return miniGames; },
   enterPlay: (fromSave) => enterPlay(!!fromSave),
   showMenu: () => showMenu(),
   npcPose() {
@@ -866,6 +973,25 @@ ownedCars.forEach((m, i) => {
     cars[m] = v;
   } else spawnCar(m, i);
 });
+// ROUND 8 (Worker F — vehicles; Worker E wiring): the FREE public bus +
+// rickshaw. Spawned like the bike — NOT owned, NOT in the shop, NOT
+// persisted in ownedCars. Verified-clear spots from vehicles.js:
+// BUS_STOP (50, 8) — the brief's (60, 8) sits ON a street-tree trunk
+// and (70, 8) on a lamp pole + parked car. RICKSHAW_SPOT (-100, 10) —
+// the brief's (-110, 10) sits against the bazaar building wall.
+// They enter/exit exactly like the other cars (nearestCar below
+// includes them; tryToggleVehicle is unchanged).
+const PUBLIC_VEHICLES = ['bus', 'rickshaw'];
+function spawnPublicVehicle(model, spot) {
+  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS });
+  v.setPosition(spot.x, spot.z, spot.rotY || 0);
+  cars[model] = v;
+  return v;
+}
+spawnPublicVehicle('bus', BUS_STOP);
+spawnPublicVehicle('rickshaw', RICKSHAW_SPOT);
+addZoneLabel('CITY BUS', BUS_STOP.x, BUS_STOP.z, '#00e5ff');
+addZoneLabel('RICKSHAW', RICKSHAW_SPOT.x, RICKSHAW_SPOT.z, '#7dff5e');
 let activeCar = cars[currentCarModel] || cars.sports;
 let planeThrottle = 0; // ROUND 3 (owner item 6): held throttle 0..1 while flying
 let lastLandingKind = ''; // latch so a landing toast fires once, not every frame
@@ -1070,6 +1196,105 @@ function applyMinimapSize(size) {
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
 let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' };
+// ROUND 8 (Worker E — start flow + settings + online + UI wiring).
+// NEW settings keys (not in missions.js — its normalizeSave() drops
+// unknown keys, so these live in their own localStorage key and are
+// merged into currentSettings at boot; see loadR8Settings/saveR8Settings):
+//   viewMode: '3d' (chase camera) | '2d' (top-down camera, same scene)
+//   hd: true (pixelRatio up to 3 + shadows on) | false (DPR 1, no shadows)
+//   qualityLevel: 0 low, 1 medium, 2 high, 3 ultra (authoritative; the
+//     missions.js 'quality' field mirrors it as auto/low/medium/high —
+//     'ultra' has no missions.js equivalent, so it is stored as 'high'
+//     there and the real level lives here).
+const R8_SETTINGS_KEY = 'gcc_settings_r8_v1';
+currentSettings.viewMode = '3d';
+currentSettings.hd = true;
+currentSettings.qualityLevel = 1;
+function loadR8Settings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(R8_SETTINGS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return;
+    if (raw.viewMode === '2d' || raw.viewMode === '3d') currentSettings.viewMode = raw.viewMode;
+    if (typeof raw.hd === 'boolean') currentSettings.hd = raw.hd;
+    if (typeof raw.qualityLevel === 'number') {
+      currentSettings.qualityLevel = Math.max(0, Math.min(3, Math.floor(raw.qualityLevel)));
+    }
+  } catch (e) { /* keep defaults */ }
+}
+function saveR8Settings() {
+  try {
+    localStorage.setItem(R8_SETTINGS_KEY, JSON.stringify({
+      viewMode: currentSettings.viewMode,
+      hd: currentSettings.hd,
+      qualityLevel: currentSettings.qualityLevel,
+    }));
+  } catch (e) {}
+}
+loadR8Settings();
+// Apply pixel ratio + shadows + view distance from the CURRENT hd /
+// qualityLevel pair. Called by applyQualityLevel, applyGraphics and the
+// settings UI — the single place display settings take effect.
+function applyDisplaySettings() {
+  const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
+  if (!currentSettings.hd) {
+    renderer.setPixelRatio(1);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    if (world && world.setShadowSize) world.setShadowSize(512);
+    if (world && world.setShadowsEnabled) world.setShadowsEnabled(false);
+  } else {
+    applyQualityLevel(level);
+  }
+  // Ultra sees furthest (camera far plane); other levels keep 500.
+  const far = level === 3 ? 800 : 500;
+  if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
+}
+// Apply ONE R8 (or shared) settings patch: merge, apply live, persist
+// (R8 key + the main save's settings object, best-effort —
+// normalizeSave() drops qualityLevel, the R8 key is the source of truth).
+function applyR8SettingPatch(patch) {
+  if (!patch || typeof patch !== 'object') return;
+  currentSettings = { ...currentSettings, ...patch };
+  if (patch.qualityLevel !== undefined) {
+    currentSettings.qualityLevel = Math.max(0, Math.min(3, Math.floor(patch.qualityLevel)));
+    // Keep the missions.js 'quality' field in sync (no 'ultra' there).
+    currentSettings.quality = ['low', 'medium', 'high', 'high'][currentSettings.qualityLevel];
+    if (patch.quality === undefined && currentSettings.qualityLevel === 3) currentSettings.quality = 'high';
+  }
+  if (patch.quality !== undefined) {
+    // A missions.js quality pick (Auto/Low/Medium/High) moves the level too.
+    if (patch.quality === 'low') currentSettings.qualityLevel = 0;
+    else if (patch.quality === 'medium') currentSettings.qualityLevel = 1;
+    else if (patch.quality === 'high' && currentSettings.qualityLevel === 3) currentSettings.qualityLevel = 2;
+    else if (patch.quality === 'high') currentSettings.qualityLevel = 2;
+    // 'auto' leaves the level to the auto-scaler.
+  }
+  if (patch.viewMode !== undefined || patch.hd !== undefined ||
+      patch.qualityLevel !== undefined || patch.quality !== undefined) {
+    if (patch.quality !== undefined) applyGraphics(patch.quality);
+    else applyDisplaySettings();
+  }
+  if (patch.musicVol !== undefined || patch.musicOn !== undefined) {
+    try { audio.setMusicVolume(currentSettings.musicOn === false ? 0 : currentSettings.musicVol); } catch (e) {}
+  }
+  if (patch.sfxVol !== undefined || patch.sfxOn !== undefined) {
+    try { audio.setSfxVolume(currentSettings.sfxOn === false ? 0 : currentSettings.sfxVol); } catch (e) {}
+  }
+  if (patch.muted !== undefined) { try { audio.setMuted(!!currentSettings.muted); } catch (e) {} }
+  saveR8Settings();
+  try {
+    missionSystem.saveData.settings = {
+      ...missionSystem.saveData.settings,
+      quality: currentSettings.quality, muted: currentSettings.muted,
+      musicVol: currentSettings.musicVol, sfxVol: currentSettings.sfxVol,
+      aimAssist: currentSettings.aimAssist, autoAccel: currentSettings.autoAccel,
+      sensitivity: currentSettings.sensitivity, steerSensitivity: currentSettings.steerSensitivity,
+      cameraDistance: currentSettings.cameraDistance, vibration: currentSettings.vibration,
+      musicOn: currentSettings.musicOn, sfxOn: currentSettings.sfxOn,
+      showFps: currentSettings.showFps, minimapSize: currentSettings.minimapSize,
+    };
+    missionSystem.save();
+  } catch (e) {}
+}
 let mode = 'walk';               // 'walk' | 'drive'
 let screenPhase = 'splash';      // 'splash' | 'select' | 'story' | 'menu' | 'play'
 let shopOpen = false;
@@ -1375,29 +1600,102 @@ function useCurrentWeapon() {
   if (screenPhase !== 'play' || shopOpen || mode !== 'walk') return;
   ensureAudio();
   player.playAction('aim');
-  // MOBILE FIRST (item 4): aim assist ON (default) = nearest person within
-  // 4.5 m; OFF = only someone close and in front of the player.
-  const target = aimAssist ? nearestTarget(4.5) : nearestTarget(2, true);
-  const result = useWeapon(currentWeapon, target);
-  if (result === 'knocked-out') showToast('Knocked out! (bayhosh — not hurt, just down)', 2200);
-  else if (result === 'scared') showToast('Scared them off!', 1800);
-  else showToast('No one in range — get closer', 1800);
+  // ROUND 8 (Worker G — handheld): the USE button fires the HELD weapon
+  // (the visible mesh in the hand, attached by selectWeapon below).
+  // HOOK FOR WORKER G: handheldUseWeapon(player, weaponId, { targets,
+  // playerPos, heading }) -> { weaponId, effect, scared, knockedOut,
+  // count }. Water-blaster = scare cone (6 m, 60 deg); bat/fists =
+  // melee knock-out (2 m); other weapons = nearest in 5 m via
+  // police.useWeapon. If G changes the signature, adapt ONLY this block.
+  let handled = false;
+  try {
+    const res = handheldUseWeapon(player, currentWeapon, {
+      targets: [
+        ...guards.map((g) => g.guard),
+        ...police.footPolice.filter((fp) => fp.active),
+        ...(world && world.npcs ? world.npcs : []),
+      ],
+      playerPos: player.getPosition(),
+      heading: player.group.rotation.y,
+    });
+    handled = !!res;
+    if (res) {
+      // G's exact toasts (same pattern as the punch toasts).
+      if (res.knockedOut && res.knockedOut.length) {
+        showToast('Knocked out! (bayhosh — not hurt, just down)', 2200);
+      } else if (res.scared && res.scared.length) {
+        showToast('Scared them off!', 1800);
+      } else {
+        showToast('No one in range — get closer', 1800);
+      }
+    }
+  } catch (e) { handled = false; }
+  if (!handled) {
+    // Fallback: the pre-Round-8 police.useWeapon path (nearest target).
+    // MOBILE FIRST (item 4): aim assist ON (default) = nearest person
+    // within 4.5 m; OFF = only someone close and in front of the player.
+    const target = aimAssist ? nearestTarget(4.5) : nearestTarget(2, true);
+    const result = useWeapon(currentWeapon, target);
+    if (result === 'knocked-out') showToast('Knocked out! (bayhosh — not hurt, just down)', 2200);
+    else if (result === 'scared') showToast('Scared them off!', 1800);
+    else showToast('No one in range — get closer', 1800);
+  }
   if (currentWeapon === 'smoke-bomb' && police.wanted > 0) police.escapeRun();
+}
+/* ================= ROUND 8 (Worker E + Worker G — boxing combo) ==========
+   The PUNCH button / C key throws G's combo punch (BoxingController in
+   modules/police.js). HOOK FOR WORKER G: the combo lives in
+   police.boxing.startPunch(targets, playerPos, opts) ->
+   { combo, hit, scared, knockedOut, target }. Combo 1-2 SCARE, combo 3
+   (heavy) KNOCKS OUT for 10 s (bayhosh — never killed, no blood). If G
+   changes the signature, adapt ONLY doPunch() + updateComboHud() below.
+   The combo clock advances in police.boxing.update(dt) (called every
+   frame in animate()); resetCombo() on entering a vehicle / busted. */
+let lastPunchAt = 0; // performance.now() ms of the last punch (timing bar)
+function updateComboHud() {
+  const hud = document.getElementById('comboHud');
+  if (!hud) return;
+  let combo = 0;
+  try { combo = police.boxing ? police.boxing.getCombo() : 0; } catch (e) {}
+  if (!combo) { hud.style.display = 'none'; return; }
+  hud.style.display = 'block';
+  hud.querySelector('.comboNum').textContent = 'COMBO ×' + combo + (combo >= 3 ? ' — KNOCK-OUT!' : '');
+  const left = Math.max(0, 1.2 - (performance.now() - lastPunchAt) / 1000);
+  document.getElementById('comboFill').style.width = Math.round((left / 1.2) * 100) + '%';
 }
 function doPunch() {
   if (screenPhase !== 'play' || shopOpen || mode !== 'walk') return;
   ensureAudio();
   player.playAction('punch');
-  const target = nearestTarget(3.2);
-  if (target && target.isDown && typeof target.scare === 'function') {
-    target.scare();
-    showToast('Punch! They backed off — run!', 2000);
+  lastPunchAt = performance.now();
+  let res = null;
+  try {
+    // Targets: guards + foot police + city NPCs (startPunch reads each
+    // position via police.getTargetPos, so every NPC shape works).
+    const targets = [
+      ...guards.map((g) => g.guard),
+      ...police.footPolice.filter((fp) => fp.active),
+      ...(world && world.npcs ? world.npcs : []),
+    ];
+    res = police.boxing.startPunch(targets, player.getPosition(), { range: 3.2 });
+  } catch (e) { res = null; }
+  updateComboHud();
+  if (res && res.knockedOut) {
+    // G's exact toasts: knock-out, heavy punch at combo 3, scare, miss.
+    showToast('Knocked out! (bayhosh — not hurt, just down)', 2400);
     police.punchAndRun();
-  } else if (target) {
+  } else if (res && res.scared) {
+    showToast(res.combo >= 3 ? 'Heavy punch!' : 'Punch! They backed off — run!', 2000);
     police.punchAndRun();
-    showToast('Punch! Run!', 1800);
-  } else {
+  } else if (res && res.hit) {
+    showToast('Punch! (Combo ×' + res.combo + ')', 1400);
+  } else if (res) {
     showToast('Punch! (no one near)', 1200);
+  } else {
+    // BoxingController unavailable — fall back to the old single punch.
+    const target = nearestTarget(3.2);
+    if (target) { police.punchAndRun(); showToast('Punch! Run!', 1800); }
+    else showToast('Punch! (no one near)', 1200);
   }
 }
 // Push / shove (escape way 3): a gentler two-handed shove than a punch —
@@ -1429,7 +1727,9 @@ const crouchTouch = { v: false }; // CROUCH touch button held (mobile stealth)
 function nearestCar() {
   const pp = player.getPosition();
   let best = null, bestD = ENTER_DISTANCE;
-  for (const model of ownedCars) {
+  // ROUND 8 (Worker F): the free public bus + rickshaw are enterable
+  // exactly like owned cars, even though they are not in ownedCars.
+  for (const model of [...ownedCars, ...PUBLIC_VEHICLES]) {
     const v = cars[model];
     if (!v) continue;
     const gp = v.group.position;
@@ -1456,6 +1756,16 @@ function nearestPlane() {
   const d = Math.hypot(gp.x - pp.x, gp.z - pp.z);
   return d < ENTER_DISTANCE ? plane : null;
 }
+// ROUND 8 (Worker G — handheld): the held weapon is visible ONLY on
+// foot — detach on entering a vehicle / busted, re-attach on exit to
+// walk. 'fists' = bare hands (attachWeapon detaches the old mesh).
+// Guarded: a missing hand anchor or an unowned weapon never throws.
+function syncHandheldForMode() {
+  try {
+    if (mode === 'walk' && ownedWeapons.includes(currentWeapon)) attachWeapon(player, currentWeapon);
+    else detachWeapon(player);
+  } catch (e) {}
+}
 function tryToggleVehicle() {
   if (enterCooldown > 0) return;
   if (mode === 'walk') {
@@ -1469,6 +1779,10 @@ function tryToggleVehicle() {
       currentCarModel = car.model;
       persistCars();
       mode = 'drive';
+      // ROUND 8 (Worker G): the weapon leaves the hand while driving
+      // (no mesh through the steering wheel) and the punch combo resets.
+      syncHandheldForMode();
+      try { if (police.boxing) police.boxing.resetCombo(); } catch (e) {}
       // ROUND 3 (owner item 12): the bought gold outfit carries onto
       // the bike rider (vehicles.js applyOutfit) — without this the
       // rider reset to the default jacket on every entry.
@@ -1486,6 +1800,9 @@ function tryToggleVehicle() {
       const entered = enterPlane(player.group, plane);
       if (!entered) return;
       mode = 'fly';
+      // ROUND 8 (Worker G): same as the car — hands empty while flying.
+      syncHandheldForMode();
+      try { if (police.boxing) police.boxing.resetCombo(); } catch (e) {}
       planeThrottle = 0;
       enterBtn.textContent = 'EXIT';
       showToast('Flying! GAS / W = throttle, joystick / arrows = steer + climb, land to exit', 3400);
@@ -1509,12 +1826,16 @@ function tryToggleVehicle() {
     if (Math.hypot(pp.x - 182, pp.z + 150) > 60) plane.resetToPark();
     player.group.visible = true;
     mode = 'walk';
+    // ROUND 8 (Worker G): the held weapon comes back to the hand on foot.
+    syncHandheldForMode();
     enterBtn.textContent = 'ENTER';
     enterCooldown = 0.4;
     return;
   }
   // Exit on the driver side, clamped to the FULL city bounds.
   mode = 'walk';
+  // ROUND 8 (Worker G): the held weapon comes back to the hand on foot.
+  syncHandheldForMode();
   const car = activeCar;
   const off = new THREE.Vector3(-2.2, 0, 0)
     .applyAxisAngle(new THREE.Vector3(0, 1, 0), car.group.rotation.y);
@@ -1601,8 +1922,160 @@ document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.pr
 document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); togglePhone(); });
 document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
 
+/* ================= ROUND 8 (Worker E + Worker B2 — life actions) ==========
+   Interior zones (restaurant / market hall / library / cloth shop /
+   the 4 houses). The COORDINATOR exposes them as world.interiorZones
+   ([{ id, x, z, r, label, labelUr, action, door }]) — the proximity
+   code below reads THAT property first. The fallback list mirrors the
+   same coordinates (market hall at (-125,53) — it MOVED from (-125,0);
+   the two northern house plots are at z=-130, not -120) so the panel
+   still works if world.js has not landed the zones yet.
+   On foot inside a zone radius, #lifePanel shows the zone's action
+   buttons; the buttons call B2's pure functions (buyMeal /
+   buyMarketItem / bathe / sleep / readBook / changeOutfit) and the
+   returned coins/health are applied to the live game. Sleep also saves. */
+const lifePanelEl = document.getElementById('lifePanel');
+const shootBtnEl = document.getElementById('shootBtn');
+const INTERIOR_ZONES_FALLBACK = [
+  { id: 'restaurant', x: 30, z: 160, r: 5, label: 'Restaurant', labelUr: 'ریسٹورنٹ', action: 'restaurant' },
+  { id: 'market', x: -125, z: 53, r: 7, label: 'Market', labelUr: 'بازار', action: 'market' },
+  { id: 'library', x: -280, z: -280, r: 5, label: 'Library', labelUr: 'لائبریری', action: 'library' },
+  { id: 'clothshop', x: 130, z: -20, r: 6, label: 'Clothes Shop', labelUr: 'کپڑوں کی دکان', action: 'clothshop' },
+  ...HOUSES.map((h) => ({ id: 'house-' + h.id, x: h.x, z: h.z, r: 3.5, label: h.name, labelUr: h.nameUr, action: 'house', character: h.id })),
+];
+function getInteriorZones() {
+  const wz = world && Array.isArray(world.interiorZones) && world.interiorZones.length ? world.interiorZones : null;
+  return wz || INTERIOR_ZONES_FALLBACK;
+}
+function zoneKind(z) {
+  const a = String((z && z.action) || (z && z.id) || '').toLowerCase();
+  if (a.indexOf('restaurant') !== -1) return 'restaurant';
+  if (a.indexOf('market') !== -1) return 'market';
+  if (a.indexOf('library') !== -1) return 'library';
+  if (a.indexOf('cloth') !== -1) return 'clothshop';
+  if (a.indexOf('house') !== -1) return 'house';
+  return a;
+}
+function zoneCharacter(z) {
+  if (z && z.character) return z.character;
+  const id = String((z && z.id) || '');
+  return id.indexOf('house-') === 0 ? id.slice(6) : null;
+}
+// The state B2's pure functions read ({ coins, health, character,
+// ownedItems, currentOutfitId }) — built fresh from the live game.
+function lifeState() {
+  return {
+    coins: missionSystem.coins,
+    health: health,
+    character: characterName,
+    ownedItems: missionSystem.saveData.ownedItems || [],
+    currentOutfitId: currentOutfitId,
+  };
+}
+// Apply a B2 result back to the live game (coins / health / outfit).
+function applyLifeResult(res) {
+  if (!res) return;
+  if (typeof res.coins === 'number') missionSystem.coins = res.coins;
+  if (typeof res.health === 'number') health = res.health;
+  if (res.outfitId) currentOutfitId = res.outfitId;
+  missionSystem.save();
+}
+let lifeZoneId = null; // the zone whose panel is currently shown
+function renderLifePanel(zone) {
+  const isUr = getLanguage() === 'ur';
+  const title = isUr ? (zone.labelUr || zone.label) : (zone.label || zone.id);
+  const kind = zoneKind(zone);
+  // Ayesha's 20% haggler discount (B2) — show the price she actually pays.
+  const lp = (m) => (characterName === 'ayesha' ? Math.round(m.price * 0.8) : m.price);
+  let btns = '';
+  if (kind === 'restaurant') {
+    btns = RESTAURANT_MENU.map((m) => '<button class="lifeBtn" data-life="meal:' + m.id + '">' + (isUr ? m.nameUr : m.name) + ' $' + lp(m) + '</button>').join('');
+  } else if (kind === 'market') {
+    btns = MARKET_ITEMS.map((m) => '<button class="lifeBtn" data-life="market:' + m.id + '">' + (isUr ? m.nameUr : m.name) + ' $' + lp(m) + '</button>').join('');
+  } else if (kind === 'library') {
+    btns = '<button class="lifeBtn" data-life="read">📖 ' + (isUr ? 'پڑھو' : 'Read') + '</button>';
+  } else if (kind === 'clothshop') {
+    btns = '<button class="lifeBtn" data-life="outfit">👕 ' + (isUr ? 'لباس بدلو' : 'Change outfit') + '</button>';
+  } else if (kind === 'house') {
+    // Sleep + Bathe only in YOUR OWN house; any house lets you change.
+    const mine = zoneCharacter(zone) === characterName;
+    btns = (mine
+      ? '<button class="lifeBtn" data-life="sleep">🛏️ ' + (isUr ? 'سو جاؤ' : 'Sleep') + '</button>'
+        + '<button class="lifeBtn" data-life="bathe">🚿 ' + (isUr ? 'نہاؤ' : 'Bathe') + '</button>'
+      : '')
+      + '<button class="lifeBtn" data-life="outfit">👕 ' + (isUr ? 'لباس بدلو' : 'Change outfit') + '</button>';
+  }
+  lifePanelEl.innerHTML = '<div class="lifeTitle">' + title + '</div><div class="lifeBtns">' + btns + '</div>';
+}
+function updateLifePanel() {
+  if (!lifePanelEl) return;
+  if (screenPhase !== 'play' || mode !== 'walk' || shopOpen || wheelOpen || mapOpen || phoneOpen) {
+    lifePanelEl.style.display = 'none'; lifeZoneId = null; return;
+  }
+  const p = player.getPosition();
+  const zones = getInteriorZones();
+  let zone = null;
+  for (const z of zones) {
+    if (Math.hypot(p.x - z.x, p.z - z.z) <= (z.r || 5)) { zone = z; break; }
+  }
+  if (!zone) { lifePanelEl.style.display = 'none'; lifeZoneId = null; return; }
+  const zid = zone.id || (zone.x + ',' + zone.z);
+  if (lifeZoneId !== zid) { lifeZoneId = zid; renderLifePanel(zone); }
+  lifePanelEl.style.display = 'block';
+}
+lifePanelEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-life]');
+  if (!btn) return;
+  const parts = btn.getAttribute('data-life').split(':');
+  const kind = parts[0], arg = parts[1];
+  const isUr = getLanguage() === 'ur';
+  const st = lifeState();
+  let res = null;
+  if (kind === 'meal') res = buyMeal(st, arg);
+  else if (kind === 'market') res = buyMarketItem(st, arg);
+  else if (kind === 'read') res = readBook(st);
+  else if (kind === 'bathe') res = bathe(st);
+  else if (kind === 'sleep') {
+    res = sleep(st);
+    // Sleep also triggers a save (B2 contract) — with the player position.
+    if (res && res.ok) missionSystem.save({ playerPos: player.getPosition() });
+  } else if (kind === 'outfit') {
+    res = changeOutfit(st);
+    if (res && res.ok) { player.setOutfit(res.outfitColor); outfitOwned = true; persistGear(); }
+  }
+  if (!res) return;
+  if (!res.ok) { showToast(isUr ? (res.toastUr || res.toast) : res.toast, 2600); return; }
+  applyLifeResult(res);
+  showToast(isUr ? (res.toastUr || res.toast) : res.toast, 2600);
+  try { audio.coin(); } catch (err) {}
+});
+
+/* ================= ROUND 8 (Worker E + Worker G — basketball) ==========
+// Court at (280,260) — reachable after Worker A's map expansion to
+// ±430. The SHOOT button shows only on foot inside the court zone;
+// shoot() toasts + pays +5 coins per basket internally, max 3/day. */
+function updateShootButton() {
+  if (!shootBtnEl || !miniGames) return;
+  const show = screenPhase === 'play' && mode === 'walk' &&
+    !shopOpen && !wheelOpen && !mapOpen && !phoneOpen &&
+    miniGames.isInBasketballZone(player.getPosition());
+  shootBtnEl.style.display = show ? 'flex' : 'none';
+}
+function doShoot() {
+  if (screenPhase !== 'play' || mode !== 'walk' || !miniGames) return;
+  if (!miniGames.isInBasketballZone(player.getPosition())) {
+    showToast('Walk onto the basketball court to shoot', 2200);
+    return;
+  }
+  const res = miniGames.shoot();
+  if (res && res.scored) { try { audio.coin(); } catch (err) {} }
+  if (res && res.reason === 'daily-limit') showToast('Daily limit reached — 3 baskets a day', 2600);
+}
+if (shootBtnEl) shootBtnEl.addEventListener('click', doShoot);
+
 /* ================= Missions ================= */
 let activeMissionId = null;
+let activeTaskId = null; // ROUND 8 (Worker C): the running side task, if any
 let missionTimeLeft = 0;
 let missionPhaseLabel = '';
 let missionHint = '';
@@ -1610,24 +2083,88 @@ let itemsCollected = 0;
 let spottedPulse = false;
 let bustedHandling = false;
 
+// ROUND 8 (Worker C — missions): stage rewards, unlocks, side tasks,
+// mission-anim + mission-failed events. WARNING — stage coins are paid
+// ONLY in the 'stage-complete' branch below, never again on
+// mission-complete (missionComplete's total is reward + star bonus
+// ONLY — paying stage coins there would double-pay the player).
 function handleMissionEvent(ev) {
   if (!ev) return;
-  if (ev.type === 'mission-complete') {
+  if (ev.type === 'stage-complete') {
+    missionSystem.addCoins(ev.coins); // adds + auto-saves (missions.js)
+    showToast('Stage complete! +' + ev.coins + ' coins — ' + ev.phaseLabel, 2600);
+    try { audio.coin(); } catch (err) {}
+  } else if (ev.type === 'mission-complete') {
     try { audio.jingle(); audio.coin(); } catch (err) {}
     const stars = '★'.repeat(ev.stars || 1) + '☆'.repeat(3 - (ev.stars || 1));
-    showBig('MISSION COMPLETE!', stars + '  +$' + ev.totalCoins + ' coins', 3600);
-    showToast('Mission complete! +' + ev.totalCoins + ' coins', 3600);
+    showBig(ev.message || 'MISSION COMPLETE — YOU WIN!', stars + '  +$' + ev.totalCoins + ' coins', 3600);
+    showToast((ev.message || 'Mission complete!') + ' +' + ev.totalCoins + ' coins', 3600);
+    const u = ev.unlocks || {};
+    if (u.vehicles && u.vehicles.length) showToast('Unlocked vehicle: ' + u.vehicles.join(', ') + ' — FREE in the garage!', 3600);
+    if (u.outfits && u.outfits.length) showToast('Unlocked outfit: ' + u.outfits.join(', ') + '!', 3600);
+    if (u.locations && u.locations.length) showToast('New district open: ' + u.locations.join(', ') + '!', 3600);
+    if (ev.unlockBonusCoins) showToast('Bonus coins: +' + ev.unlockBonusCoins, 3000);
+    // ROUND 8 (Worker E — online): record the finish on the LOCAL
+    // leaderboard (best time per mission, this device only).
+    try {
+      const m = MISSIONS.find((x) => x.id === ev.missionId);
+      recordLocalResult({ mission: ev.missionId, missionName: m ? m.name : ev.missionId, time: ev.timeTaken || 0, stars: ev.stars || 0, coins: ev.totalCoins || 0 });
+    } catch (e) {}
     for (const loc of missionSystem.getUnlockedLocations()) world.unlockDistrict(loc);
     missionSystem.save();
     activeMissionId = null;
     missionPhaseLabel = '';
     hideCollectibles();
+  } else if (ev.type === 'mission-failed') {
+    showBig('MISSION FAILED', ev.message || 'Mission failed — try again!', 3400);
+    activeMissionId = null;
+    missionPhaseLabel = '';
+    hideCollectibles();
+  } else if (ev.type === 'mission-anim') {
+    playMissionAnim(ev.anim, ev.target, ev.missionId, ev.phaseIndex); // anim is only 'talk'|'run'|'idle'|'walk'|'sit'|'drive' — real clips only
+  } else if (ev.type === 'task-complete') {
+    missionSystem.addCoins(ev.totalCoins);
+    showToast('Task complete! +' + ev.totalCoins + ' coins', 3000);
+    try { audio.coin(); } catch (err) {}
+    activeTaskId = null;
+  } else if (ev.type === 'task-failed') {
+    showToast(ev.message || 'Task failed — try again!', 3000);
+    activeTaskId = null;
+  } else if (ev.type === 'steal') {
+    // ROUND 8 (Worker G — police): a steal raises wanted (default 2).
+    try { police.handleStealEvent(ev); } catch (e) { try { police.addWanted(ev.stars || 2); } catch (e2) {} }
+    showToast('Caught stealing! The police are coming!', 2600);
   } else if (ev.type === 'spotted') {
-    showToast('Guard spotted you! (' + ev.count + '/3) — run or hide!', 2600);
+    showToast('Guard spotted you! (' + ev.count + '/' + (ev.limit || 3) + ') — run or hide!', 2600);
   }
 }
+// ROUND 8 (Worker C — mission-anim): small + safe. 'talk' → the nearest
+// NPC to the target plays its talk clip (if it has a clip player);
+// 'run'/'walk'/'idle'/'sit'/'drive' need nothing here — the player's
+// clip already follows movement in the animate loop. Cosmetic only:
+// never throws, never breaks the mission.
+function playMissionAnim(anim, target, missionId, phaseIndex) {
+  if (!anim) return;
+  try {
+    if (anim === 'talk' && target && world && world.npcs) {
+      let best = null, bestD = 15;
+      for (const n of world.npcs) {
+        const p = n.position || (n.group && n.group.position);
+        if (!p) continue;
+        const d = Math.hypot(p.x - target.x, p.z - target.z);
+        if (d < bestD) { bestD = d; best = n; }
+      }
+      if (best && best._clipPlayer && typeof best._clipPlayer.play === 'function') {
+        best._clipPlayer.play('talk');
+      }
+    }
+  } catch (e) { /* mission anims are cosmetic — never break the mission */ }
+}
 function startMission(id) {
+  // ROUND 8 (Worker C): a mission and a side task never run together.
+  if (activeTaskId) { showToast('Finish the side task first — then start a mission', 2600); return false; }
   const res = missionSystem.start(id, {
+    character: missionSystem.saveData.character,
     onObjective: (label) => { missionPhaseLabel = label; },
     onEvent: handleMissionEvent,
   });
@@ -1642,6 +2179,30 @@ function startMission(id) {
   const m = MISSIONS.find((x) => x.id === id);
   missionPhaseLabel = m ? m.phases[0].label : '';
   showToast('Mission started: ' + (m ? m.name : id), 3000);
+  try { audio.jingle(); } catch (err) {}
+  return true;
+}
+// ROUND 8 (Worker C — side tasks): start a repeatable task
+// ('task-taxi' | 'task-parcel' | 'task-bus'). options is C's pattern:
+// { pickupIndex, dropoffIndex, destinationIndex } for fixed (non-random)
+// points; omit for random. The bus task only counts stops while the
+// player drives the bus (vehicleId 'bus' in the loop's gameState).
+function startSideTask(id, options) {
+  if (activeMissionId) { showToast('Finish the mission first — then start a side task', 2600); return false; }
+  if (activeTaskId) { showToast('A side task is already running — finish it first', 2600); return false; }
+  const res = sideTaskSystem.start(id, {
+    character: missionSystem.saveData.character,
+    onObjective: (label) => { missionPhaseLabel = label; },
+    onEvent: handleMissionEvent,
+  }, options || {});
+  if (!res.ok) {
+    showToast(res.reason === 'task-in-progress' ? 'A task is already running — finish it first' : 'Could not start task', 2600);
+    return false;
+  }
+  activeTaskId = id;
+  const task = SIDE_TASKS.find((x) => x.id === id);
+  missionPhaseLabel = task ? task.objective : '';
+  showToast('Task started: ' + (task ? task.name : id), 3000);
   try { audio.jingle(); } catch (err) {}
   return true;
 }
@@ -1672,6 +2233,9 @@ function handleBusted() {
   player.setPosition(spawn.x, spawn.z);
   player.group.position.y = 0;
   health = maxHealth;
+  // ROUND 8 (Worker G): busted = hands empty, combo gone.
+  syncHandheldForMode();
+  try { if (police.boxing) police.boxing.resetCombo(); } catch (e) {}
   showBig('BUSTED!', 'The police caught you. Back to the safehouse — try again!', 3400);
   showToast('Busted! Back at the safehouse.', 3400);
   missionSystem.save({ playerPos: player.getPosition() });
@@ -1695,14 +2259,21 @@ function renderShop() {
       '</div>';
   }
   html += '<h3>CARS</h3>';
-  for (const def of CAR_SHOP) {
+  // ROUND 8 (Worker F): the free public bus + rickshaw are NOT for sale —
+  // they are parked at their stops for anyone to drive. Never list them
+  // here (buyCar would spawn a duplicate at the garage).
+  for (const def of CAR_SHOP.filter((d) => !PUBLIC_VEHICLES.includes(d.id))) {
     const model = def.id;
     const owned = ownedCars.includes(model);
+    // ROUND 8 (Worker C — garage): the price comes from missions.js —
+    // 0 = free/unlocked (mission unlock, base-free, or already owned),
+    // never re-charge vehicles.js buyCar for an unlocked vehicle.
+    const price = getVehiclePrice(missionSystem.saveData, model);
     html += '<div class="shopRow"><span class="sName">' + def.name +
-      '<br><span class="sSub">Top speed ' + def.topSpeed + ' km/h • $' + def.price + '</span></span>' +
+      '<br><span class="sSub">Top speed ' + def.topSpeed + ' km/h • ' + (price === 0 ? 'FREE ✓' : '$' + price) + '</span></span>' +
       (owned ? '<span class="sOwned">OWNED ✓</span>'
-        : '<button class="sBuy" data-car="' + model + '" data-price="' + def.price + '"' +
-          (missionSystem.coins < def.price ? ' disabled' : '') + '>$' + def.price + '</button>') +
+        : '<button class="sBuy" data-car="' + model + '" data-price="' + price + '"' +
+          (missionSystem.coins < price ? ' disabled' : '') + '>' + (price === 0 ? 'FREE ✓' : '$' + price) + '</button>') +
       '</div>';
   }
   html += '<h3>WEAPONS — scare + knock out only, never kill</h3>';
@@ -1718,10 +2289,27 @@ function renderShop() {
   box.innerHTML = html;
   box.querySelectorAll('[data-shop]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const res = buyItem(
-        btn.getAttribute('data-shop'),
-        { coins: missionSystem.coins, ownedItems: missionSystem.saveData.ownedItems || [] });
-      if (!res.ok) { showToast('Cannot buy: ' + res.reason, 2400); return; }
+      // ROUND 8 (Worker C): pass the FULL saveData — buyItem reads
+      // missionsDone (Legend / Pilot lock) + character (Ayesha's 20%
+      // discount) from it. The old partial {coins, ownedItems} object
+      // made every locked outfit report 'locked' even after its mission
+      // was done, and never applied the discount. Sync the live coin
+      // ledger into saveData first (this.coins is the live value).
+      missionSystem.saveData.coins = missionSystem.coins;
+      const res = buyItem(btn.getAttribute('data-shop'), missionSystem.saveData);
+      if (!res.ok) {
+        // ROUND 8 (Worker C): a mission-locked outfit (Legend / Pilot)
+        // says WHY it is locked, not "not enough coins".
+        if (res.reason === 'locked') {
+          const m = res.item && res.item.unlockAfter ? MISSIONS.find((x) => x.id === res.item.unlockAfter) : null;
+          showToast('🔒 Locked — finish ' + (m ? m.name : 'the mission') + ' to unlock this outfit', 2800);
+        } else if (res.reason === 'already-owned') {
+          showToast('You already own this', 2200);
+        } else {
+          showToast('Cannot buy: ' + res.reason, 2400);
+        }
+        return;
+      }
       missionSystem.coins = res.coins;
       missionSystem.saveData.ownedItems = res.ownedItems;
       if (res.item.id === 'water-blaster' && !ownedWeapons.includes('water-blaster')) {
@@ -1740,6 +2328,16 @@ function renderShop() {
   box.querySelectorAll('[data-car]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const model = btn.getAttribute('data-car');
+      // ROUND 8 (Worker C): mission-unlocked / free vehicle — grant it
+      // directly, no charge. buyCar would charge the CAR_SHOP price
+      // even when the mission unlocked it for free.
+      if (getVehiclePrice(missionSystem.saveData, model) === 0) {
+        grantCar(model);
+        try { audio.coin(); } catch (err) {}
+        showToast('Unlocked: ' + (VEHICLE_STATS[model] ? VEHICLE_STATS[model].name : model) + ' — FREE! Parked at the garage.', 2800);
+        renderShop();
+        return;
+      }
       const res = buyCar(model, missionSystem.coins, ownedCars);
       if (!res.ok) {
         showToast('Cannot buy: ' + (res.error || 'not enough coins'), 2400);
@@ -2009,6 +2607,12 @@ function selectWeapon(id) {
   currentWeapon = id;
   persistGear();
   weaponLabel();
+  // ROUND 8 (Worker G — handheld): the chosen weapon appears in the
+  // player's hand. attachWeapon detaches the old mesh first. HOOK: if G
+  // changes attachWeapon, adapt here. The mesh parents under
+  // player.getHandAnchor() when the characters worker provides it,
+  // else under player.group (G's fallback).
+  try { attachWeapon(player, id); } catch (e) {}
   showToast('Weapon: ' + w.name, 1800);
   closeWheel(false);
 }
@@ -2034,6 +2638,13 @@ const MAP_FULL_DISTRICTS = [
   { key: 'beach', x: 0, z: 145, r: 50, name: 'Beach' },
   { key: 'mall', x: 130, z: 0, r: 45, name: 'Shopping Mall' },
   { key: 'village', x: 0, z: -145, r: 50, name: 'Village' },
+  // ROUND 8 (Worker A — map expanded to ±430): the 5 new districts.
+  // They show locked until Worker C's unlocks apply — correct behaviour.
+  { key: 'airport', x: 145, z: -195, r: 55, name: 'Airport' },
+  { key: 'university', x: -280, z: -280, r: 60, name: 'University' },
+  { key: 'port', x: 360, z: 0, r: 60, name: 'Port' },
+  { key: 'stadium', x: 280, z: 280, r: 55, name: 'Stadium' },
+  { key: 'industrial', x: -300, z: 280, r: 60, name: 'Industrial' },
 ];
 function openMap() {
   if (screenPhase !== 'play' || shopOpen || mapOpen) return;
@@ -2062,7 +2673,7 @@ bigMap.addEventListener('click', (e) => {
   const rect = bigMap.getBoundingClientRect();
   const cx = (e.clientX - rect.left) * (900 / rect.width);
   const cy = (e.clientY - rect.top) * (620 / rect.height);
-  const R = 225, k = Math.min(900, 620) / (R * 2);
+  const R = 440, k = Math.min(900, 620) / (R * 2);
   const ox = (900 - R * 2 * k) / 2, oy = (620 - R * 2 * k) / 2;
   const wx = (cx - ox) / k - R, wz = (cy - oy) / k - R;
   const targets = [
@@ -2078,11 +2689,11 @@ bigMap.addEventListener('click', (e) => {
     if (d < bestD) { bestD = d; best = t; }
   }
   if (best) setWaypoint(best.x, best.z, best.name);
-  else setWaypoint(Math.max(-215, Math.min(215, wx)), Math.max(-215, Math.min(215, wz)), 'Waypoint');
+  else setWaypoint(Math.max(-430, Math.min(430, wx)), Math.max(-430, Math.min(430, wz)), 'Waypoint');
   drawBigMap();
 });
 function drawBigMap() {
-  const W = 900, H = 620, R = 225; // world ±225 (ROUND 3: bounds ±215 + margin)
+  const W = 900, H = 620, R = 440; // world ±440 (ROUND 8: bounds ±430 + margin)
   const k = Math.min(W, H) / (R * 2);
   const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
   const mx = (x) => ox + (x + R) * k;
@@ -2190,9 +2801,15 @@ const MAP_DISTRICTS = [
   { x: 0, z: 145, r: 50, c: 'rgba(0,229,255,.14)', l: 'S' },
   { x: 130, z: 0, r: 45, c: 'rgba(125,255,94,.14)', l: 'M' },
   { x: 0, z: -145, r: 50, c: 'rgba(255,255,255,.10)', l: 'V' },
+  // ROUND 8 (Worker A — map expanded to ±430): the 5 new districts.
+  { x: 145, z: -195, r: 55, c: 'rgba(0,229,255,.14)', l: 'A' },
+  { x: -280, z: -280, r: 60, c: 'rgba(255,210,122,.16)', l: 'U' },
+  { x: 360, z: 0, r: 60, c: 'rgba(255,45,149,.14)', l: 'P' },
+  { x: 280, z: 280, r: 55, c: 'rgba(125,255,94,.14)', l: 'S' },
+  { x: -300, z: 280, r: 60, c: 'rgba(255,255,255,.10)', l: 'I' },
 ];
 function drawMinimap() {
-  const S = 140, k = S / 430; // world ±215 -> map (ROUND 3: bounds extended)
+  const S = 140, k = S / 860; // world ±430 -> map (ROUND 8)
   const mx = (x) => S / 2 + x * k;
   const mz = (z) => S / 2 + z * k;
   mapCtx.clearRect(0, 0, S, S);
@@ -2342,7 +2959,7 @@ function showMenu() {
       if (!s) return;
       currentSettings = { ...currentSettings, ...s };
       const st = currentSettings;
-      if (s.quality !== undefined) applyGraphics(st.quality);
+      if (s.quality !== undefined) { applyGraphics(st.quality); saveR8Settings(); }
       if (s.language !== undefined) missionSystem.saveData.language = s.language;
       if (s.muted !== undefined) { try { audio.setMuted(st.muted); } catch (e) {} }
       if (s.musicVol !== undefined || s.musicOn !== undefined) { try { audio.setMusicVolume(st.musicOn === false ? 0 : st.musicVol); } catch (e) {} }
@@ -2389,6 +3006,166 @@ function showMenu() {
     screensEl.appendChild(card);
   }
 }
+/* ================= ROUND 8 (Worker E — menu injection + interception) =====
+   missions.js owns the menu DOM (createMainMenu renders menu / settings /
+   missions / how-to views and re-renders on every settings change), so
+   the Round 8 menu additions are INJECTED by a MutationObserver on
+   #screens — it re-injects after every re-render:
+   - main menu: the Grand City Chase LOGO image above the title, the
+     🌐 ONLINE button (after PLAY), 📖 STORY + 👤 CHANGE CHARACTER
+     buttons (after HOW TO PLAY).
+   - settings view: the Round 8 rows (view mode 2D/3D, HD on/off,
+     quality Low/Medium/High/Ultra) — the legacy sound sliders + mute
+     toggles already work via onSettings, so they are NOT duplicated.
+   - missions view: the side-task buttons (taxi / parcel / bus).
+   A capture-phase click listener on #screens intercepts PLAY (→
+   character select → play), ONLINE (→ the lobby), STORY and CHANGE
+   CHARACTER before missions.js's own button handlers run. CONTINUE /
+   RESUME is untouched (already first + gold when a save exists). */
+function injectR8MenuUI() {
+  // Main menu view: has a PLAY button.
+  const playBtn = screensEl.querySelector('[data-act="play"]');
+  if (playBtn) {
+    const panel = playBtn.closest('.gcc-panel');
+    if (panel && !panel.querySelector('.gcc-logo-img')) {
+      const img = document.createElement('img');
+      img.className = 'gcc-logo-img';
+      img.src = 'assets/logo.webp';
+      img.alt = 'Grand City Chase';
+      panel.insertBefore(img, panel.firstChild);
+    }
+    if (!screensEl.querySelector('[data-act="online"]')) {
+      const onlineBtn = document.createElement('button');
+      onlineBtn.className = 'gcc-btn';
+      onlineBtn.setAttribute('data-act', 'online');
+      onlineBtn.textContent = '🌐 ONLINE';
+      playBtn.insertAdjacentElement('afterend', onlineBtn);
+    }
+    const howtoBtn = screensEl.querySelector('[data-act="howto"]');
+    if (howtoBtn && !screensEl.querySelector('[data-act="story-r8"]')) {
+      const storyBtn = document.createElement('button');
+      storyBtn.className = 'gcc-btn';
+      storyBtn.setAttribute('data-act', 'story-r8');
+      storyBtn.textContent = '📖 STORY';
+      howtoBtn.insertAdjacentElement('afterend', storyBtn);
+      const charBtn = document.createElement('button');
+      charBtn.className = 'gcc-btn';
+      charBtn.setAttribute('data-act', 'changechar-r8');
+      charBtn.textContent = '👤 CHANGE CHARACTER';
+      storyBtn.insertAdjacentElement('afterend', charBtn);
+    }
+  }
+  // Settings view: has the legacy quality buttons.
+  if (screensEl.querySelector('[data-quality]') && !screensEl.querySelector('#gccR8Settings')) {
+    const resetBtn = screensEl.querySelector('[data-act="reset"]');
+    const box = document.createElement('div');
+    box.id = 'gccR8Settings';
+    box.innerHTML =
+      '<div class="gcc-h">View mode</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-view="3d">3D</button>' +
+      '<button class="gcc-btn small" data-r8-view="2d">2D Top-down</button>' +
+      '</div>' +
+      '<div class="gcc-h">HD</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-hd="on">HD: On</button>' +
+      '<button class="gcc-btn small" data-r8-hd="off">HD: Off</button>' +
+      '</div>' +
+      '<div class="gcc-h">Quality</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small" data-r8-quality="0">Low</button>' +
+      '<button class="gcc-btn small" data-r8-quality="1">Medium</button>' +
+      '<button class="gcc-btn small" data-r8-quality="2">High</button>' +
+      '<button class="gcc-btn small" data-r8-quality="3">Ultra</button>' +
+      '</div>';
+    if (resetBtn && resetBtn.parentNode) resetBtn.parentNode.insertBefore(box, resetBtn);
+    else screensEl.appendChild(box);
+    markR8SettingsRows(box);
+    box.querySelectorAll('[data-r8-view]').forEach((b) => b.addEventListener('click', () => {
+      applyR8SettingPatch({ viewMode: b.getAttribute('data-r8-view') });
+      markR8SettingsRows(box);
+    }));
+    box.querySelectorAll('[data-r8-hd]').forEach((b) => b.addEventListener('click', () => {
+      applyR8SettingPatch({ hd: b.getAttribute('data-r8-hd') === 'on' });
+      markR8SettingsRows(box);
+    }));
+    box.querySelectorAll('[data-r8-quality]').forEach((b) => b.addEventListener('click', () => {
+      applyR8SettingPatch({ qualityLevel: parseInt(b.getAttribute('data-r8-quality'), 10) });
+      markR8SettingsRows(box);
+    }));
+  }
+  // Missions view: has the mission rows.
+  if (screensEl.querySelector('[data-mission]') && !screensEl.querySelector('#gccR8Tasks')) {
+    const backBtn = screensEl.querySelector('[data-act="back"]');
+    const box = document.createElement('div');
+    box.id = 'gccR8Tasks';
+    box.innerHTML =
+      '<div class="gcc-h">Side tasks</div>' +
+      '<div class="gcc-row">' +
+      '<button class="gcc-btn small gold" data-r8-task="task-taxi">🚕 Taxi fares</button>' +
+      '<button class="gcc-btn small gold" data-r8-task="task-parcel">📦 Parcel delivery</button>' +
+      '<button class="gcc-btn small gold" data-r8-task="task-bus">🚌 Bus route</button>' +
+      '</div>';
+    if (backBtn && backBtn.parentNode) backBtn.parentNode.insertBefore(box, backBtn);
+    else screensEl.appendChild(box);
+    box.querySelectorAll('[data-r8-task]').forEach((b) => b.addEventListener('click', () => {
+      clearScreens();
+      enterPlay(false);
+      startSideTask(b.getAttribute('data-r8-task'));
+    }));
+  }
+}
+// Mark the 'on' state of the injected R8 settings rows from the live settings.
+function markR8SettingsRows(box) {
+  const root = box || screensEl.querySelector('#gccR8Settings');
+  if (!root) return;
+  root.querySelectorAll('[data-r8-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-view') === currentSettings.viewMode));
+  root.querySelectorAll('[data-r8-hd]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-hd') === 'on') === !!currentSettings.hd));
+  root.querySelectorAll('[data-r8-quality]').forEach((b) => b.classList.toggle('on', parseInt(b.getAttribute('data-r8-quality'), 10) === currentSettings.qualityLevel));
+}
+const r8MenuObserver = new MutationObserver(() => { try { injectR8MenuUI(); } catch (e) {} });
+r8MenuObserver.observe(screensEl, { childList: true, subtree: true });
+
+// Capture-phase interception of the menu buttons (runs BEFORE
+// missions.js's own bubble-phase handlers on the same buttons).
+screensEl.addEventListener('click', (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
+  if (!btn) return;
+  const act = btn.getAttribute('data-act');
+  if (act === 'play') {
+    // NEW GAME → character select (all 4, no lock) → play.
+    e.stopPropagation();
+    e.preventDefault();
+    showCharacterSelect(() => { clearScreens(); enterPlay(false); });
+  } else if (act === 'online') {
+    e.stopPropagation();
+    e.preventDefault();
+    openOnline();
+  } else if (act === 'story-r8') {
+    e.stopPropagation();
+    e.preventDefault();
+    screenPhase = 'story';
+    clearScreens();
+    destroyScreen = createStoryIntro(screensEl, () => { clearScreens(); showMenu(); });
+  } else if (act === 'changechar-r8') {
+    e.stopPropagation();
+    e.preventDefault();
+    // Changeable from the pause menu only when no mission is active.
+    if (activeMissionId || activeTaskId) {
+      showToast('Finish the mission / task first — then change character', 2600);
+      return;
+    }
+    showCharacterSelect(() => { showMenu(); });
+  }
+}, true);
+
+// ROUND 8 (Worker E — online): the lobby screen (modules/online.js).
+// screenPhase stays 'menu' so the ambient city keeps orbiting behind it.
+function openOnline() {
+  screenPhase = 'menu';
+  clearScreens();
+  createOnlineLobby(screensEl, { onBack: () => showMenu() });
+}
 // MOBILE FIRST (item 8): a visible "Saved \u2713" toast when progress is
 // saved (throttled — at most once every 30 s, so it never spams).
 let lastSavedToast = 0;
@@ -2418,29 +3195,43 @@ let qualityMode = 'auto';
 let qualityLevel = 1; // 0 low, 1 medium, 2 high (auto starts at Medium)
 let fpsAvg = 60, fpsAvgTime = 0, fpsUpTime = 0;
 function applyQualityLevel(level) {
-  qualityLevel = level;
+  // ROUND 8 (Worker E): 4 levels — 0 low, 1 medium, 2 high, 3 ultra.
+  // Ultra: pixelRatio up to 3, shadow 2048, max view distance (the far
+  // plane is set in applyDisplaySettings). HD OFF bypasses this entirely
+  // (applyDisplaySettings forces DPR 1 + no shadows); this function is
+  // the HD-ON path.
+  qualityLevel = Math.max(0, Math.min(3, level | 0));
+  currentSettings.qualityLevel = qualityLevel;
   const dpr = window.devicePixelRatio || 1;
-  if (level === 0) renderer.setPixelRatio(1);
-  else if (level === 1) renderer.setPixelRatio(Math.min(dpr, 1.5));
-  else renderer.setPixelRatio(Math.min(dpr, 3)); // FULL HD on a capable phone
+  if (qualityLevel === 0) renderer.setPixelRatio(1);
+  else if (qualityLevel === 1) renderer.setPixelRatio(Math.min(dpr, 1.5));
+  else renderer.setPixelRatio(Math.min(dpr, 3)); // High + Ultra: FULL HD on a capable phone
   renderer.setSize(window.innerWidth, window.innerHeight);
-  if (world && world.setShadowSize) world.setShadowSize(level === 0 ? 512 : level === 1 ? 1024 : 2048);
+  if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 1024 : 2048);
   // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
   // the biggest single GPU saving on a cheap phone.
-  if (world && world.setShadowsEnabled) world.setShadowsEnabled(level > 0);
+  if (world && world.setShadowsEnabled) world.setShadowsEnabled(qualityLevel > 0);
 }
 function applyGraphics(q) {
   if (q === 'low') { qualityMode = 'manual'; applyQualityLevel(0); }
   else if (q === 'medium') { qualityMode = 'manual'; applyQualityLevel(1); }
   else if (q === 'high') { qualityMode = 'manual'; applyQualityLevel(2); }
+  else if (q === 'ultra') { qualityMode = 'manual'; applyQualityLevel(3); }
   else { qualityMode = 'auto'; applyQualityLevel(1); } // auto starts at Medium (mobile-first safe default); steps up to High after 10 s over 58 fps
 }
-function showCharacterSelect() {
+/* ROUND 8 (Worker D — characters): character select — ALL FOUR, no
+   mission lock. showCharacterSelect(container, onPick) renders D's
+   4-card select (Arslan / Sara / Danish / Ayesha) and returns
+   { show, hide }; onPick gives one of the 4 ids. onDone defaults to
+   showStoryThenMenu (first-run flow); NEW GAME passes "go straight to
+   play", the pause menu passes "back to the menu". */
+function showCharacterSelect(onDone) {
   screenPhase = 'select';
   clearScreens();
-  const sel = createCharacterSelect(screensEl, (name) => {
+  const sel = showCharacterSelectUI(screensEl, (name) => {
     sel.hide();
-    characterName = (name === 'sara') ? 'sara' : 'arslan';
+    if (!['arslan', 'sara', 'danish', 'ayesha'].includes(name)) name = 'arslan';
+    characterName = name;
     police.setCharacter(characterName);
     missionSystem.saveData.character = characterName;
     buildPlayer(characterName);
@@ -2448,7 +3239,12 @@ function showCharacterSelect() {
       const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
       if (gg && gg.outfit) { outfitOwned = true; currentOutfitId = gg.outfitId || 'new-outfit'; const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); player.setOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
     } catch (e) {}
-    showStoryThenMenu();
+    // ROUND 8 (Worker G — handheld): the held weapon re-attaches to the
+    // new character's hand (getHandAnchor, Worker D).
+    try { attachWeapon(player, currentWeapon); } catch (e) {}
+    missionSystem.save();
+    if (typeof onDone === 'function') onDone();
+    else showStoryThenMenu();
   });
   sel.show();
 }
@@ -2682,7 +3478,11 @@ function animate() {
     } else if (nearPlane) {
       promptEl.textContent = isTouch ? 'TAP to enter plane' : 'Press E to enter plane';
     } else {
-      const enterLabel = (car && car.model === 'bike') ? 'bike' : 'car';
+      // ROUND 8 (Worker F): the prompt names the vehicle — bike / bus /
+      // rickshaw / car — so the player knows what they are entering.
+      const enterLabel = (car && car.model === 'bike') ? 'bike'
+        : (car && car.model === 'bus') ? 'bus'
+        : (car && car.model === 'rickshaw') ? 'rickshaw' : 'car';
       promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
     }
     enterBtn.style.display = ((car || inMallShop || streetShop || nearPlane) && isTouch) ? 'block' : 'none';
@@ -2836,8 +3636,12 @@ function animate() {
       }
     }
     // Walking close to a guard while on the job: spotted.
+    // ROUND 8 (coordinator fix): skip guards already chasing OR returning
+    // — re-triggering seeSteal() on a returning guard every frame made it
+    // flip chase->return and re-alert the police each cycle (the guard
+    // alert itself is also rate-limited to once per 8 s in police.js).
     for (const { guard } of guards) {
-      if (guard.isDown() || guard.state === 'chase') continue;
+      if (guard.isDown() || guard.state === 'chase' || guard.state === 'return') continue;
       const gd = Math.hypot(guard.position.x - pp.x, guard.position.z - pp.z);
       if (gd < 6) { guard.seeSteal(); spottedPulse = true; }
     }
@@ -2854,6 +3658,10 @@ function animate() {
     onEvent: handleMissionEvent,
     bigJobEscape: activeMissionId === 'mission-5' &&
       missionSystem.active && missionSystem.active.phaseIndex === 3,
+    // ROUND 8 (Worker C): the driven vehicle id (e.g. 'bus' on the bus
+    // route — stops only count while driving the bus) + the character.
+    vehicleId: driving && activeCar ? activeCar.model : null,
+    character: missionSystem.saveData.character,
   };
   if (activeMissionId) {
     const res = missionSystem.update(gdt, gameState);
@@ -2862,10 +3670,9 @@ function animate() {
       missionPhaseLabel = res.phaseLabel || missionPhaseLabel;
       missionHint = res.hint || '';
     } else if (res.status === 'failed') {
-      const reason = res.reason === 'time-up' ? 'Time up!' :
-        res.reason === 'spotted' ? 'Spotted 3 times by guards!' :
-        res.reason === 'busted' ? 'Busted by the police!' : 'Mission failed';
-      showBig('MISSION FAILED', reason + ' — try again from the menu (M).', 3400);
+      // ROUND 8 (Worker C): NO banner here — the 'mission-failed' event
+      // already showed the exact message via handleMissionEvent. Showing
+      // one here too would double the banner.
       activeMissionId = null;
       missionPhaseLabel = '';
       missionHint = '';
@@ -2873,6 +3680,22 @@ function animate() {
     } else if (res.status === 'complete') {
       // Coins + toast already handled by handleMissionEvent via onEvent.
       activeMissionId = null;
+      missionPhaseLabel = '';
+      missionHint = '';
+    }
+  }
+
+  // ROUND 8 (Worker C — side tasks): same update pattern as missions.
+  // Timer / phase / hint mirror the mission HUD fields.
+  if (activeTaskId) {
+    const res = sideTaskSystem.update(gdt, gameState);
+    if (res.status === 'active') {
+      missionTimeLeft = res.timeLeft || 0;
+      missionPhaseLabel = res.phaseLabel || missionPhaseLabel;
+      missionHint = res.hint || '';
+    } else if (res.status === 'failed' || res.status === 'complete') {
+      // Coins + toast already handled by handleMissionEvent via onEvent.
+      activeTaskId = null;
       missionPhaseLabel = '';
       missionHint = '';
     }
@@ -2933,6 +3756,20 @@ function animate() {
       mesh.visible = false;
     }
   }
+
+  // ROUND 8 (Worker G — boxing + handheld): the combo clock and the
+  // weapon effects tick every frame, next to police.update.
+  try { if (police.boxing) police.boxing.update(gdt); } catch (e) {}
+  try { handheldUpdate(gdt, world.npcs); } catch (e) {}
+  // ROUND 8 (Worker G — basketball): the SHOOT button shows only inside
+  // the court zone, on foot.
+  updateShootButton();
+  // ROUND 8 (Worker B2 — life actions): the house / restaurant / market /
+  // library / cloth-shop panel shows on foot inside a zone.
+  updateLifePanel();
+  // ROUND 8 (Worker G — boxing): the combo counter fades when the 1.2 s
+  // window lapses.
+  updateComboHud();
 
   // ---- World, marker pulse, collectibles bob ----
   world.update(gdt);
@@ -3005,7 +3842,7 @@ function animate() {
   // mission countdown while a mission runs, in-game clock otherwise.
   const timerEl = document.getElementById('gtaTimer');
   if (timerEl) {
-    if (activeMissionId && missionTimeLeft > 0) {
+    if ((activeMissionId || activeTaskId) && missionTimeLeft > 0) {
       timerEl.textContent = fmtMMSS(missionTimeLeft);
       timerEl.classList.toggle('low', missionTimeLeft < 30);
     } else {
@@ -3028,7 +3865,7 @@ function animate() {
     health, maxHealth,
     coins: missionSystem.coins,
     wanted: police.wanted,
-    missionText: activeMissionId
+    missionText: (activeMissionId || activeTaskId)
       ? missionPhaseLabel + (missionHint ? ' — ' + missionHint : '')
       : missionSystem.active ? missionSystem.active.title
       : 'Free roam — M: missions • SHOP: gear & cars',
@@ -3070,13 +3907,25 @@ function animate() {
           applyQualityLevel(qualityLevel - 1); fpsAvgTime = 0;
           // MOBILE FIRST (item 9): tell the player the game lowered the
           // graphics itself to hold the frame rate.
-          try { showToast(qualityLevel === 0 ? 'Graphics set to Low to keep the game smooth' : 'Graphics set to Medium to keep the game smooth', 2600); } catch (e) {}
+          try { showToast('Graphics set to ' + ['Low', 'Medium', 'High', 'Ultra'][qualityLevel] + ' to keep the game smooth', 2600); } catch (e) {}
         }
       } else if (fpsAvg > 58) {
         fpsUpTime += 0.5; fpsAvgTime = 0;
-        if (fpsUpTime >= 10 && qualityLevel < 2) { applyQualityLevel(qualityLevel + 1); fpsUpTime = 0; }
+        // ROUND 8: the auto-scaler may step up to Ultra (level 3) now.
+        if (fpsUpTime >= 10 && qualityLevel < 3) { applyQualityLevel(qualityLevel + 1); fpsUpTime = 0; }
       } else { fpsAvgTime = 0; fpsUpTime = 0; }
     }
+  }
+
+  // ROUND 8 (Worker E — settings): 2D view mode — the SAME scene, a
+  // different camera: high above the player, looking straight down.
+  // Zero extra draw calls (no second render, no extra objects); the
+  // minimap, HUD, missions, driving and flying all keep working.
+  // camTarget is the focus point the mode branches already computed
+  // (player / car / plane), so 2D follows whatever you are driving.
+  if (currentSettings.viewMode === '2d') {
+    camera.position.set(camTarget.x, 55, camTarget.z + 0.01);
+    camera.lookAt(camTarget.x, 0, camTarget.z);
   }
 
   renderer.render(scene, camera);
@@ -3097,6 +3946,10 @@ if (save && save.language) {
 // MOBILE FIRST (items 9, 11, 14): apply the remembered settings at boot —
 // graphics quality (Auto starts at Medium), sound volumes, aim assist,
 // auto-accelerate, look sensitivity, and the Urdu RTL layout.
+// ROUND 8 (Worker E): snapshot the SAVED display settings first —
+// applyGraphics() below resets the quality level to Medium, and the
+// restore after the if/else puts the saved viewMode / HD / level back.
+const savedR8Boot = { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel };
 if (save && save.settings) {
   currentSettings = { ...currentSettings, ...save.settings };
   const st = currentSettings;
@@ -3115,6 +3968,15 @@ if (save && save.settings) {
 } else {
   applyGraphics('auto');
 }
+// ROUND 8 (Worker E): restore the saved display settings (the R8 key is
+// the source of truth for viewMode / HD / quality level) and apply them —
+// the legacy 'auto' boot call above would otherwise discard a saved
+// High/Ultra pick. Also attach the held weapon to the player's hand.
+currentSettings.viewMode = savedR8Boot.viewMode;
+currentSettings.hd = savedR8Boot.hd;
+currentSettings.qualityLevel = savedR8Boot.qualityLevel;
+applyDisplaySettings();
+try { if (ownedWeapons.includes(currentWeapon)) attachWeapon(player, currentWeapon); } catch (e) {}
 if (save && save.language === 'ur') {
   try { screensEl.dir = 'rtl'; document.documentElement.lang = 'ur'; } catch (e) {}
 }

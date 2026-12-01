@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v7'; // ROUND 7: real human characters joined CORE
+const CACHE = 'gcc-v8'; // ROUND 8: 5 new districts + interiors + handheld + online + 10 photo textures
 const CORE = [
   './',
   './index.html',
@@ -30,6 +30,10 @@ const CORE = [
   './modules/hd-lighting.js', // ROUND 4 (E): HDRI env + neon pulse
   './modules/city-events.js', // ROUND 5 (B): random events
   './modules/city-minigames.js', // ROUND 5 (C): Coin Rush + Parking Master
+  './modules/city-newdistricts.js', // ROUND 8 (B1): airport / university / port / stadium / industrial
+  './modules/city-interiors.js', // ROUND 8 (B2): restaurant / 4 houses / market / library
+  './modules/handheld.js', // ROUND 8 (G): weapons/tools held + used in hand
+  './modules/online.js', // ROUND 8 (E): online lobby + leaderboards (local + shared)
   './assets/logo.webp',
   // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
   // first and repaints with the photo when it arrives, so offline play
@@ -61,6 +65,19 @@ const CORE = [
   './assets/animations/sit.glb',
   './assets/animations/talk.glb',
   './assets/animations/walk-casual.glb',
+  // ROUND 8 (H): 10 more CC0 photo textures (Poly Haven), 1024x1024,
+  // re-encoded q75 — 1,454,726 bytes total. Files carry the _1k suffix
+  // (see modules/city-shared.js photoSurfaceTexture calls).
+  './assets/textures/brick_pavement_1k.jpg',
+  './assets/textures/painted_brick_1k.jpg',
+  './assets/textures/concrete_floor_1k.jpg',
+  './assets/textures/patterned_cobblestone_1k.jpg',
+  './assets/textures/asphalt_01_1k.jpg',
+  './assets/textures/clay_roof_tiles_1k.jpg',
+  './assets/textures/metal_plate_1k.jpg',
+  './assets/textures/wood_planks_1k.jpg',
+  './assets/textures/white_marble_1k.jpg',
+  './assets/textures/stone_wall_1k.jpg',
   // ROUND 7: 4 real human character GLBs (Remy/Claire, Blender GLB,
   // texture-optimised) — the player uses the full-res -opt files, the
   // NPCs the decimated -npc files (see modules/skinned.js).
