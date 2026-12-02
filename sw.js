@@ -6,11 +6,12 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v14'; // ROUND 12: R12 modules added to CORE (city-cricket/leisure/terrain/decor/facades) — new install replaces the gcc-v13 cache
+const CACHE = 'gcc-v15'; // ROUND 13: R13 modules + vehicle/boat GLBs added to CORE — new install replaces the gcc-v14 cache
 const CORE = [
   './',
   './index.html',
   './manifest.json',
+  './CREDITS.md', // ROUND 13 (W13): third-party model attributions
   './modules/world.js',
   './modules/characters.js',
   './modules/skinned.js', // ROUND 7: real human character loading/cloning
@@ -37,10 +38,56 @@ const CORE = [
   './modules/city-terrain.js', // ROUND 12 (W8): sea/beach extension + mountains + shop row
   './modules/city-decor.js', // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
   './modules/city-facades.js', // ROUND 12 (W4): facade dressing (windows/awnings/signage)
+  // ROUND 13 (W13 integration): every new R13 module.
+  './modules/city-achievements.js', // W7: achievements
+  './modules/city-animals.js', // W39: dogs/cats/birds
+  './modules/city-beachlife.js', // W30: promenade + beachgoers
+  './modules/city-boat.js', // W2: speedboat + jet ski
+  './modules/city-bicycle.js', // W1: pedal bicycle (helper)
+  './modules/city-civic.js', // W3: hospitals + police station
+  './modules/city-cockpit.js', // W44: in-cab dashboard
+  './modules/city-ets2-look.js', // W44: roundabout greenery + scaffolding
+  './modules/city-forest.js', // W31: Green Forest
+  './modules/city-fuel.js', // W5: fuel + pumps
+  './modules/city-furniture.js', // W32/W29: furniture + tree GLB placer
+  './modules/city-glb-fleet.js', // W27: fleet GLB map + skinned humans
+  './modules/city-helicopter.js', // W1: helipad + helicopter
+  './modules/city-newchars.js', // W40: Bilal/Kamran/Usman/Hina
+  './modules/city-npc-props.js', // W48: NPC props + bus doors
+  './modules/city-parking.js', // W11: parking lots
+  './modules/city-pedestrian.js', // W33: sidewalks + crossings + routing
+  './modules/city-pkvehicles.js', // W16: Pakistani vehicles
+  './modules/city-rail.js', // W17: train + metro
+  './modules/city-rescue.js', // W15: ambulances + injured NPCs
+  './modules/city-river.js', // W21: Grand River + bridges
+  './modules/city-roadfixes.js', // W22: road fixes
+  './modules/city-ships.js', // W18: ferry + yacht
+  './modules/city-shopgoods.js', // W28: visible shop goods
+  './modules/city-snow.js', // W41: snow
+  './modules/city-special.js', // W20: farm + tractor + crane
+  './modules/city-style.js', // W6: gym/barber/tattoo
+  './modules/city-trafficlights.js', // W47: traffic-light driver
+  './modules/city-utility.js', // W19: fire truck + garbage truck
+  './modules/city-weaponshop.js', // W4: weapon shop
+  './modules/missions-r13b.js', // W35: M12-M15 (merged into missions.js at build; kept for reference)
   './modules/handheld.js', // ROUND 8 (G): weapons/tools held + used in hand
   './modules/online.js', // ROUND 8 (E): online lobby + leaderboards (local + shared)
   './assets/logo.webp',
   './assets/logo-intro.mp4', // ROUND 11 (W6): owner-selected boot logo video (boy + girl + red car, neon night city) — precached so it plays offline on first load too
+  // ROUND 13 (W2 SPEC 0 + W0/W27): drivable-vehicle GLBs precached so
+  // offline play includes them. Furniture/trees stay lazy-loaded
+  // (113 MB total) and are NOT precached.
+  './assets/vehicles/vinish-speedboat.glb', // W2
+  './assets/vehicles/vinish-jet-ski.glb', // W2
+  './assets/vehicles/vinish-heli.glb', // W1 helicopter (if present)
+  './assets/vehicles/vinish-bus.glb', // W16 busAC
+  './assets/vehicles/vinish-sedan.glb',
+  './assets/vehicles/vinish-taxi.glb',
+  './assets/vehicles/vinish-sports.glb',
+  './assets/vehicles/vinish-suv.glb',
+  './assets/vehicles/vinish-police.glb',
+  './assets/vehicles/vinish-bike-125.glb',
+  './assets/ets2/3dassets-34194.glb', // W44-2: default drivable bus
   // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
   // first and repaints with the photo when it arrives, so offline play
   // never breaks even before these are cached.
