@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v12'; // ROUND 10: Sara repainted GLBs, real skinned bike rider, near-player car grant, 2D walk fix, W6 vehicle look (roofs/grilles/sloped windshield/bus wheels) — new install replaces the gcc-v11 cache
+const CACHE = 'gcc-v13'; // ROUND 11 (W6): logo-intro.mp4 added to CORE (boot logo video, like logo.webp) — new install replaces the gcc-v12 cache
 const CORE = [
   './',
   './index.html',
@@ -35,6 +35,7 @@ const CORE = [
   './modules/handheld.js', // ROUND 8 (G): weapons/tools held + used in hand
   './modules/online.js', // ROUND 8 (E): online lobby + leaderboards (local + shared)
   './assets/logo.webp',
+  './assets/logo-intro.mp4', // ROUND 11 (W6): owner-selected boot logo video (boy + girl + red car, neon night city) — precached so it plays offline on first load too
   // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
   // first and repaints with the photo when it arrives, so offline play
   // never breaks even before these are cached.

@@ -96,12 +96,15 @@
     background:#070812; box-shadow:0 0 16px rgba(0,229,255,.3); display:block; }
   #mapWrap .mapLabel { font-size:10px; letter-spacing:3px; color:#ddd; margin-top:3px; }
   /* ROUND 4 (reference-game HUD): health bar lives with the minimap now
-     (one cluster, bottom-left) — bar above the map, sized to the map. */
+     (one cluster, bottom-left) — bar above the map, sized to the map.
+     ROUND 11 (W6): the bar was 140px + the "100/100" text, so the whole
+     cluster ran ~190px wide and overlapped the joystick (left:180px).
+     The bar is 96px now, so the cluster stays ~144px wide and clears it. */
   #mapWrap #hpRow { margin:0 0 6px; justify-content:center; }
-  #mapWrap #hpBarThin { width:140px; }
+  #mapWrap #hpBarThin { width:96px; }
   /* ROUND 4: SHOP + PHONE shortcuts under the minimap. */
   #mapWrap .mapRow { display:flex; gap:6px; margin-top:6px; justify-content:center; }
-  #mapWrap .mapRow .miniBtn { padding:5px 8px; font-size:12px; min-width:0; }
+  #mapWrap .mapRow .miniBtn { padding:5px 7px; font-size:11px; min-width:0; }
   /* ROUND 4 (reference-game HUD): big round PUNCH button, bottom-right,
      shown only on foot. Hidden by default; the mode block toggles it. */
   #punchBtn.punchRound { position:fixed; right:14px; bottom:110px; z-index:11;
@@ -202,8 +205,51 @@
     animation:pulse 1.2s infinite; }
   @keyframes pulse { 0%,100%{ box-shadow:0 0 0 0 rgba(0,229,255,.6);} 50%{ box-shadow:0 0 18px 4px rgba(0,229,255,.6);} }
   #hint { bottom:34px; left:50%; transform:translateX(-50%); font-size:12px; color:#bbb;
-    line-height:1.5; text-align:center; white-space:nowrap; }
+    line-height:1.5; text-align:center; white-space:normal; max-width:94vw; }
   #fps { bottom:12px; left:50%; transform:translateX(-50%); font-size:11px; color:#8f8; }
+
+  /* ROUND 11 (W6 — loading screen): the HUD is gameplay UI — it must
+     never show before the game actually starts. The body carries
+     .in-play only from enterPlay() until the menu opens again, so
+     during boot / splash / select / story / menu every HUD element,
+     control and the joystick stay hidden even though their default
+     display is visible. !important beats the inline display writes
+     (fps, toast) and the body.touch joystick rule while booting. */
+  body:not(.in-play) .hud,
+  body:not(.in-play) #joy,
+  body:not(.in-play) #punchBtn,
+  body:not(.in-play) #footCol,
+  body:not(.in-play) #driveCol,
+  body:not(.in-play) #speedo,
+  body:not(.in-play) #enterBtn,
+  body:not(.in-play) #driveWheelPanel,
+  body:not(.in-play) #bikePanel,
+  body:not(.in-play) #gearPanel,
+  body:not(.in-play) #comboHud,
+  body:not(.in-play) #lifePanel,
+  body:not(.in-play) #shootBtn { display:none !important; }
+
+  /* ROUND 11 (W6 — loading screen): full-screen boot loader, visible
+     from the first paint — logo + progress bar + one tip line, and
+     NOTHING else. Hidden by JS when the splash takes over. The bar
+     animates by CSS so it moves even while the module is still
+     loading characters / the world. */
+  #bootLoader { position:fixed; inset:0; z-index:60; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center;
+    background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);
+    color:#fff; padding:16px; box-sizing:border-box; }
+  #bootLoader .bootLogo { width:min(280px,64vw); height:auto; border-radius:14px;
+    box-shadow:0 0 30px rgba(255,210,122,.35); margin-bottom:14px; }
+  #bootLoader .bootTitle { font-size:clamp(30px,6vw,58px); font-weight:bold; letter-spacing:4px;
+    color:#ffd27a; text-shadow:0 0 22px rgba(255,210,122,.55),0 2px 8px rgba(0,0,0,.9); }
+  #bootLoader .bootBar { width:min(320px,70vw); height:10px; margin-top:26px;
+    background:rgba(255,255,255,.15); border-radius:5px; overflow:hidden; }
+  #bootLoader .bootBar>div { height:100%; width:12%;
+    background:linear-gradient(90deg,#ffd27a,#ff9d00); border-radius:5px;
+    animation:bootfill 9s ease-out forwards; }
+  @keyframes bootfill { from { width:12%; } to { width:88%; } }
+  #bootLoader .bootTip { margin-top:16px; font-size:clamp(13px,2vw,16px); color:#cdd6e4; max-width:92vw; }
+  #bootLoader .bootLoading { margin-top:12px; font-size:14px; letter-spacing:3px; color:#ffd27a; }
 
   /* Toast + big centre message */
   #toast { top:64px; left:50%; transform:translateX(-50%); text-align:center;
@@ -221,6 +267,17 @@
     border-radius:20px; padding:26px 34px; box-shadow:0 8px 32px rgba(0,0,0,.7); }
   #bigMsg .bigTitle { font-size:34px; font-weight:bold; letter-spacing:3px; color:#ffd27a; }
   #bigMsg .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; }
+  /* ROUND 11 (W5 — timer rule): the mission-fail panel reuses the bigMsg
+     look, but it STAYS until the player picks RETRY or FREE ROAM — a
+     3-second banner is not a retry option. No pointer-events:none here:
+     its buttons must be clickable. */
+  #missionFailPanel { position:fixed; inset:0; z-index:41; display:none; align-items:center;
+    justify-content:center; text-align:center; }
+  #missionFailPanel .bigInner { background:rgba(8,8,16,.88); border:2px solid rgba(255,90,90,.65);
+    border-radius:20px; padding:26px 34px; box-shadow:0 8px 32px rgba(0,0,0,.7); max-width:88vw; }
+  #missionFailPanel .bigTitle { font-size:30px; font-weight:bold; letter-spacing:3px; color:#ff8a8a; }
+  #missionFailPanel .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; }
+  #missionFailPanel .failBtns { display:flex; gap:12px; justify-content:center; margin-top:20px; flex-wrap:wrap; }
 
   /* Shop overlay */
   #shopPanel { position:fixed; inset:0; z-index:45; display:none; align-items:center;
@@ -240,6 +297,9 @@
     font-size:14px; font-weight:bold; cursor:pointer; }
   .shopRow .sBuy:disabled { opacity:.45; cursor:default; }
   .shopRow .sOwned { color:#7dff5e; font-weight:bold; font-size:14px; white-space:nowrap; }
+  /* ROUND 11 (W3 — owned-car spawn): owned cars get a SPAWN button, not a
+     dead "OWNED ✓" span — green so it reads as an action, not a buy. */
+  .shopRow .sSpawn { background:rgba(125,255,94,.92); border-color:rgba(125,255,94,.7); color:#0a2400; }
   #shopClose { display:block; width:100%; margin-top:16px; padding:12px; border-radius:14px;
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:17px; font-weight:bold; letter-spacing:2px; cursor:pointer; }
@@ -358,7 +418,13 @@
     .mapTitle { font-size:18px; }
     .mapMoney { font-size:17px; }
     #minimap { width:104px; height:104px; }
-    #joy { left:140px; bottom:18px; width:100px; height:100px; }
+    /* ROUND 11 (W6): on short landscape phones the joystick was at
+       left:140px while the minimap cluster ran ~190px wide — the MAP
+       label / SHOP+PHONE row sat under the joystick circle. Cluster
+       narrowed (bar 84px, smaller buttons) and joystick moved to 170px. */
+    #mapWrap #hpBarThin { width:84px; }
+    #mapWrap .mapRow .miniBtn { padding:4px 6px; font-size:11px; }
+    #joy { left:170px; bottom:18px; width:100px; height:100px; }
     #stick { left:29px; top:29px; width:42px; height:42px; }
     .actBtn { min-width:96px; padding:9px 12px; font-size:14px; }
     #speedo { width:92px; height:92px; bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }
@@ -415,10 +481,24 @@
 </head>
 <body>
 <div id="game"></div>
+<!-- ROUND 11 (W6 — loading screen): full-screen boot loader, visible from
+     the first paint — logo + progress bar + one tip line, and NOTHING
+     else (the HUD is gated off by body:not(.in-play) until play starts).
+     Hidden by JS when the splash takes over. -->
+<div id="bootLoader">
+  <img class="bootLogo" src="assets/logo.webp" alt="Grand City Chase logo">
+  <div class="bootTitle">GRAND CITY CHASE</div>
+  <div class="bootBar"><div></div></div>
+  <div class="bootTip">Tip: Press E near a car or bike to drive it.</div>
+  <div class="bootLoading">LOADING...</div>
+</div>
 <div id="screens"></div>
 
 <div class="hud" id="topLeft">
-  <div id="gtaTimer">21:36</div>
+  <!-- ROUND 11 (W5 — timer rule): the clock/timer shows ONLY while a
+       mission or side task is running, as that challenge's countdown.
+       In free roam it is hidden (display:none) — no clock at all. -->
+  <div id="gtaTimer" style="display:none">21:36</div>
   <div id="wantedPanel">
     <div class="wTitle">WANTED 0</div>
     <div class="stars"><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span><span class="off">★</span></div>
@@ -481,6 +561,10 @@
 <div class="hud" id="fps">FPS --</div>
 
 <div id="bigMsg"><div class="bigInner"><div class="bigTitle" id="bigTitle"></div><div class="bigSub" id="bigSub"></div></div></div>
+<!-- ROUND 11 (W5 — timer rule): mission/task fail panel. Shown on any
+     mission or side-task failure (including time-up); stays until the
+     player retries the same challenge or goes back to free roam. -->
+<div id="missionFailPanel"><div class="bigInner"><div class="bigTitle" id="failTitle">MISSION FAILED</div><div class="bigSub" id="failSub"></div><div class="failBtns"><button class="gcc-btn gold" id="failRetryBtn">🔁 RETRY MISSION</button><button class="gcc-btn" id="failCloseBtn">FREE ROAM</button></div></div></div>
 
 <div id="shopPanel"><div class="shopBox">
   <h2>SHOP</h2>
@@ -643,7 +727,7 @@ import { createOnlineLobby, getPlayerName, recordLocalResult } from './modules/o
 // procedural animation plays exactly as before.
 import { MixamoClipPlayer, SkinnedClipPlayer, MIXAMO_MANIFEST, loadAllClips } from './modules/mixamo.js';
 // ROUND 7 (real human characters): preload + clone the Mixamo GLBs.
-import { preloadCharacters, cloneCharacter } from './modules/skinned.js';
+import { preloadPlayerCharacters, preloadNPCCharacters, cloneCharacter } from './modules/skinned.js';
 // ROUND 6 (Worker A — NPC Mixamo wiring): one clip per NPC, attached
 // once the clips load; updateNPCClips runs after world.update() so the
 // clip pose overwrites the procedural pose.
@@ -651,6 +735,9 @@ import { attachNPCClips, updateNPCClips } from './modules/city-people.js';
 // ROUND 4 (Worker E — HD lighting): neon pulse, called after
 // world.update() in both animate branches.
 import { updateNeon } from './modules/hd-lighting.js';
+// ROUND 11 (W1 — Low-tier texture scaling): the photo-enhancement gate
+// (city-shared.js) must be set before createWorld runs.
+import { setPhotoEnhancementEnabled } from './modules/city-shared.js';
 
 /* ================= Renderer / Scene / Camera ================= */
 // GTA research §6: on phones MSAA is expensive — turn it OFF and let the
@@ -698,9 +785,49 @@ camera.position.set(0, 4, 12);
 // playing the whole game with nulls. The 30 s cap still bounds a
 // genuinely stalled download; the wait only happens when loads are
 // actually progressing.
-const _screensEl = document.getElementById('screens');
-if (_screensEl) _screensEl.innerHTML = '<div style="color:#fff;text-align:center;padding-top:40vh;font-family:Arial,Helvetica,sans-serif">Loading Grand City…</div>';
-const characterPreload = preloadCharacters();
+// ROUND 11 (W1 — real load progress): the boot bar used to be a fake
+// CSS animation (12% -> 88% over 9 s) that stalled at 88% while the
+// game still loaded for a minute — on a weak phone that READS as a
+// hang. Now the bar follows the real stages. The CSS animation is the
+// fallback (it runs until the first real update kills it); every call
+// here paints at the next await yield, so the bar moves while loading.
+function setBootProgress(pct, tip) {
+  try {
+    const bar = document.querySelector('#bootLoader .bootBar>div');
+    if (bar) { bar.style.animation = 'none'; bar.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+    if (tip) { const tipEl = document.querySelector('#bootLoader .bootTip'); if (tipEl) tipEl.textContent = tip; }
+  } catch (e) {}
+}
+// ROUND 11 (W1 — split preload): await ONLY the 4 player GLBs before
+// the world builds (~15 MB); the 4 NPC GLBs (~10 MB) load in the
+// background and upgrade the procedural NPCs to skinned as each lands
+// (world.upgradeNPCs — the world no longer waits for them). The race
+// caps the wait at 30 s — a stalled download falls back to the
+// procedural characters instead of hanging the boot. A failed file
+// leaves its slot null and the caller falls back per character
+// (player / NPCs independently).
+// ROUND 10 (W1): the old 8 s cap was the portraits bug's second root
+// cause. On a slow load the race fired with ALL slots null — the
+// player fell back to procedural, all NPCs went procedural and all
+// four portraits stayed drawn — even though every GLB loaded fine
+// seconds later (caught live in the R10 CDP run: 'characters
+// preloaded: all false', then all 8 '[skinned] loaded' lines). A
+// missing file fails FAST, so a lost race means "slow", not "missing":
+// when the race loses, wait for the real preload result instead of
+// playing the whole game with nulls. The 30 s cap still bounds a
+// genuinely stalled download; the wait only happens when loads are
+// actually progressing.
+// ROUND 11 (W6 — loading screen): the static #bootLoader overlay (logo
+// + bar + tip) already covers the boot — no bare text is written into
+// #screens here. The old line put plain "Loading Grand City…" text over
+// the live HUD (clock, WANTED, money, minimap, joystick, FPS) with no
+// opaque background, which is the unfinished look the owner reported.
+let worldBuilt = false; // set after createWorld — the NPC upgrade callback must not run before it
+let npcClips = null; // Mixamo NPC clips, stashed when they load (the upgrade needs them for clip attach)
+function tryUpgradeNPCs() {
+  try { if (worldBuilt && world && world.upgradeNPCs) world.upgradeNPCs(characterGLBs, npcClips); } catch (e) {}
+}
+const characterPreload = preloadPlayerCharacters();
 let characterGLBs = await Promise.race([
   characterPreload,
   new Promise((resolve) => setTimeout(() => resolve(null), 30000)),
@@ -709,6 +836,16 @@ if (!characterGLBs) {
   console.log('[skinned] preload slow (>30 s) — waiting for the real result instead of nulls');
   characterGLBs = await characterPreload;
 }
+// NPC slots start null (procedural NPCs) and fill in as the background
+// loads land — the world builds with whatever is here, and each arrival
+// upgrades its rig's walkers live (tryUpgradeNPCs, above).
+characterGLBs = { ...characterGLBs, arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null };
+const npcPreload = preloadNPCCharacters('', (key, gltf) => {
+  characterGLBs[key] = gltf;
+  tryUpgradeNPCs();
+});
+npcPreload.catch(() => {}); // the per-file warnings already logged; never break the boot
+setBootProgress(45, 'Characters ready — building the city…');
 console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' danish=' + !!characterGLBs.danish + ' ayesha=' + !!characterGLBs.ayesha + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc + ' danishNpc=' + !!characterGLBs.danishNpc + ' ayeshaNpc=' + !!characterGLBs.ayeshaNpc);
 // ROUND 9 (Worker Q — real-human select portraits): render each loaded
 // character GLB's head (face) to a 360x450 PNG snapshot for the select
@@ -742,15 +879,11 @@ async function renderCharacterHeadshots() {
     hsScene.add(fill);
     const hsCam = new THREE.PerspectiveCamera(32, 360 / 450, 0.05, 20);
     // ROUND 10 (W1 — Sara portrait): per-character camera distance.
-    // Claire's head is ~1.7x wider than the others' (stylised big-head
-    // proportions), so the same 1.15 m camera made her head fill the
-    // card. Measured skin-width in the headshot render at 1.15 m:
-    // Sara 193 px vs Arslan 111 px, so Sara needs 1.15 * 193/115 =
-    // 1.93 m for the same head size in frame. The model itself is
-    // untouched — this is framing only, same as stepping back from a
-    // larger subject. Others stay at 1.15 m (head + shoulders,
-    // ~0.66 m visible height at 1.15 m, FOV 32).
-    const HS_DIST = { arslan: 1.15, sara: 1.93, danish: 1.15, ayesha: 1.15 };
+    // The old Claire model had a ~1.7x wider head (193 px vs Arslan
+    // 111 px at 1.15 m), so Sara needed 1.93 m. ROUND 11 (Megan) has a
+    // normal-size head, so Sara is back to 1.15 m like the others
+    // (head + shoulders, ~0.66 m visible height at 1.15 m, FOV 32).
+    const HS_DIST = { arslan: 1.15, sara: 1.15, danish: 1.15, ayesha: 1.15 };
     for (const name of ['arslan', 'sara', 'danish', 'ayesha']) {
       const gltf = characterGLBs[name];
       if (!gltf) continue;
@@ -775,8 +908,44 @@ async function renderCharacterHeadshots() {
   console.log('[headshot] portraits rendered: ' + Object.keys(out).join(','));
   return out;
 }
-try { await renderCharacterHeadshots(); } catch (e) { console.log('[headshot] failed', e); }
-const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
+// ROUND 11 (W1 — deferred headshots): the portraits are only shown on
+// the character-select screen, so rendering them no longer blocks the
+// boot — a second WebGLRenderer + 4 renders + 4 toDataURL calls used
+// to sit on the critical path. Kicked off after the world builds;
+// by the time the player reaches select (splash 2.5 s + taps) the GLB
+// renders are ready and setCharacterPortraits swaps them in. If the
+// render fails or is still running, the drawn portraits stay (same
+// fallback as before). Kick again from showCharacterSelect, below.
+let headshotPromise = null;
+function kickHeadshots() {
+  if (!headshotPromise) headshotPromise = renderCharacterHeadshots().catch((e) => { console.log('[headshot] failed', e); headshotPromise = null; });
+  return headshotPromise;
+}
+// ROUND 11 (W1 — early boot level): the Low-tier LOAD gates (photo
+// textures, HDRI) need the boot level BEFORE createWorld runs, but
+// currentSettings (let) is not initialized until later in this module.
+// Read the R8 key directly (same key as R8_SETTINGS_KEY below) and
+// reuse the hoisted pure decision functions — the result matches
+// bootApplyGraphics() exactly (the R8 key is the source of truth for
+// the level; see the Boot section). Low (0) skips the 1K PBR photo
+// fetches (painted canvas stays) and the 1.17 MB HDRI download + PMREM
+// bake (procedural envs stay) — QUALITY ONLY, nothing is removed.
+const earlyBootLevel = (() => {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem('gcc_settings_r8_v1') || 'null'); } catch (e) {}
+  const mode = (raw && (raw.qualityMode === 'auto' || raw.qualityMode === 'manual')) ? raw.qualityMode : 'auto';
+  if (mode === 'manual') {
+    return (raw && typeof raw.qualityLevel === 'number') ? Math.max(0, Math.min(3, raw.qualityLevel | 0)) : 1;
+  }
+  const persisted = (raw && typeof raw.autoLevel === 'number') ? raw.autoLevel : null;
+  return autoStartLevel(persisted);
+})();
+try { setPhotoEnhancementEnabled(earlyBootLevel > 0); } catch (e) {}
+const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs, forceProcedural: earlyBootLevel === 0 }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
+worldBuilt = true; // ROUND 11 (W1): background NPC upgrades may run from here
+tryUpgradeNPCs(); // any NPC GLB that already landed upgrades its walkers now
+setBootProgress(80, 'City built — almost there…');
+kickHeadshots(); // ROUND 11 (W1): portraits render behind the splash now, not on the critical path
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±430
 const plane = world.plane; // ROUND 3 (owner item 6): the flyable plane
 
@@ -1020,7 +1189,9 @@ let npcClipLoadReport = null; // { loaded, missing[] } — read by window.__gcc 
   try {
     const { clips, missing } = await loadAllClips(MIXAMO_MANIFEST);
     npcClipLoadReport = { loaded: clips.size, missing: missing.map((m) => m.name + ':' + m.error) };
+    npcClips = clips; // ROUND 11 (W1): stashed for background NPC upgrades (attach on swap)
     npcClipsAttached = attachNPCClips(world.npcs, clips);
+    tryUpgradeNPCs(); // ROUND 11 (W1): NPCs upgraded after boot get their clips now
     // ROUND 7: say out loud what loaded (round 6 swallowed this).
     console.log('[mixamo] NPC clips loaded ' + clips.size + '/' + MIXAMO_MANIFEST.length + ', missing: ' + (missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
   } catch (e) { console.log('[mixamo] NPC clip load failed: ' + (e && e.message)); }
@@ -1505,6 +1676,11 @@ function applyMinimapSize(size) {
   const px = size === 'small' ? 104 : size === 'large' ? 180 : 140;
   mm.style.width = px + 'px';
   mm.style.height = px + 'px';
+  // ROUND 11 (W6): a LARGE minimap (180px) is wider than the default
+  // joystick gap — push the joystick right so the MAP cluster never
+  // overlaps it. Any other size restores the CSS position.
+  const joy = document.getElementById('joy');
+  if (joy) joy.style.left = size === 'large' ? '228px' : '';
 }
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
@@ -1516,8 +1692,8 @@ let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol:
 //   viewMode: '3d' (chase camera) | '2d' (top-down camera, same scene)
 //   hd: true (pixelRatio up to 3 + shadows on) | false (DPR 1, no shadows)
 //   qualityLevel: 0 low, 1 medium, 2 high, 3 ultra (authoritative; the
-//     missions.js 'quality' field mirrors it as auto/low/medium/high —
-//     'ultra' has no missions.js equivalent, so it is stored as 'high'
+//     missions.js 'quality' field mirrors it as auto/low/hd/fhd —
+//     'ultra' has no missions.js equivalent, so it is stored as 'fhd'
 //     there and the real level lives here).
 //   qualityMode: 'auto' | 'manual' — a manual quality pick disables the
 //     auto-scaler until the player picks Auto again (ROUND 9).
@@ -1584,6 +1760,18 @@ loadR8Settings();
 // Apply pixel ratio + shadows + view distance from the CURRENT hd /
 // qualityLevel pair. Called by applyQualityLevel, applyGraphics and the
 // settings UI — the single place display settings take effect.
+// ROUND 11 (W2 — draw distance scales with the tier): the camera far
+// plane is the draw distance — Low sees 300 m, HD 500 m, Full HD /
+// Ultra 800 m. Fog is the binding limit anyway (day fog hides
+// everything past ~300-400 m), so Low loses only the faintest distant
+// silhouettes while the far plane genuinely culls sooner; the 2D
+// top-down camera sits 55 m up and sees at most ~90 m to a ground
+// corner, so no tier clips the 2D view. Pure — unit-tested in
+// check-r9-quality.mjs.
+function cameraFarForLevel(level) {
+  const l = Math.max(0, Math.min(3, level | 0));
+  return l === 0 ? 300 : l === 1 ? 500 : 800;
+}
 function applyDisplaySettings() {
   const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
   if (!currentSettings.hd) {
@@ -1594,8 +1782,8 @@ function applyDisplaySettings() {
   } else {
     applyQualityLevel(level);
   }
-  // Ultra sees furthest (camera far plane); other levels keep 500.
-  const far = level === 3 ? 800 : 500;
+  // Draw distance follows the tier (see cameraFarForLevel above).
+  const far = cameraFarForLevel(level);
   if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
   // ROUND 9 (Worker Q — sharpness): textures at glancing angles (roads,
   // facades, ground) blur without anisotropy. Set every scene texture
@@ -1603,6 +1791,34 @@ function applyDisplaySettings() {
   // (the single effect path) so it follows the quality level; the
   // texture is only re-uploaded when the value actually changes.
   applyAnisotropy();
+  // ROUND 11 (W1 — Low is genuinely light, QUALITY SCALING ONLY):
+  // denser fog (the far plane is 300 m there), no rain particles, no
+  // env reflections (envMapIntensity 0 — hemi/sun/fill still light
+  // everything, just flatter). Neon streaks are already Medium+ only.
+  if (world && world.setFogScale) world.setFogScale(level === 0 ? 1.5 : 1);
+  if (world && world.setRainEnabled) world.setRainEnabled(level > 0);
+  applyEnvScale();
+}
+// ROUND 11 (W1 — env reflections scale with the tier): Low kills the
+// HDRI/procedural env contribution on every material (envMapIntensity
+// 0 — no per-fragment env sampling), Medium halves it, High/Ultra keep
+// the authored values. The ORIGINAL value is remembered in
+// userData.envBase on the first pass, so repeated applies (scaler
+// steps, tier picks) never stack toward zero. Runs in
+// applyDisplaySettings (the single effect path) like applyAnisotropy.
+function applyEnvScale() {
+  const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
+  const scale = level === 0 ? 0 : level === 1 ? 0.6 : 1;
+  scene.traverse((obj) => {
+    if (!obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m || typeof m.envMapIntensity !== 'number') continue;
+      if (typeof m.userData.envBase !== 'number') m.userData.envBase = m.envMapIntensity;
+      const next = m.userData.envBase * scale;
+      if (m.envMapIntensity !== next) m.envMapIntensity = next;
+    }
+  });
 }
 // ROUND 9 (Worker Q — sharpness): see applyDisplaySettings above.
 function applyAnisotropy() {
@@ -1632,8 +1848,11 @@ function applyR8SettingPatch(patch) {
   if (patch.qualityLevel !== undefined) {
     currentSettings.qualityLevel = Math.max(0, Math.min(3, Math.floor(patch.qualityLevel)));
     // Keep the missions.js 'quality' field in sync (no 'ultra' there).
-    currentSettings.quality = ['low', 'medium', 'high', 'high'][currentSettings.qualityLevel];
-    if (patch.quality === undefined && currentSettings.qualityLevel === 3) currentSettings.quality = 'high';
+    // ROUND 11 (W2): the field stores the TIER name (low/hd/fhd), not
+    // the old level names — a legacy 'medium'/'high' written back here
+    // would regress the save; readSettings migrates old saves on read.
+    currentSettings.quality = ['low', 'hd', 'fhd', 'fhd'][currentSettings.qualityLevel];
+    if (patch.quality === undefined && currentSettings.qualityLevel === 3) currentSettings.quality = 'fhd';
     // ROUND 9: a manual quality pick disables the auto-scaler — the old
     // code left qualityMode on 'auto', so the scaler silently stepped a
     // hand-picked Low back up 10 s later. Manual stays manual until the
@@ -1658,11 +1877,12 @@ function applyR8SettingPatch(patch) {
     currentSettings.tiltSensitivity = Math.max(0.5, Math.min(2, parseFloat(patch.tiltSensitivity) || 1));
   }
   if (patch.quality !== undefined) {
-    // A missions.js quality pick (Auto/Low/Medium/High) moves the level too.
+    // A missions.js quality pick moves the level too — tier names
+    // (low/hd/fhd) plus the legacy level names (medium/high) an old
+    // save can still carry; both are tolerated here.
     if (patch.quality === 'low') currentSettings.qualityLevel = 0;
-    else if (patch.quality === 'medium') currentSettings.qualityLevel = 1;
-    else if (patch.quality === 'high' && currentSettings.qualityLevel === 3) currentSettings.qualityLevel = 2;
-    else if (patch.quality === 'high') currentSettings.qualityLevel = 2;
+    else if (patch.quality === 'medium' || patch.quality === 'hd') currentSettings.qualityLevel = 1;
+    else if (patch.quality === 'high' || patch.quality === 'fhd') currentSettings.qualityLevel = 2;
     // 'auto' leaves the level to the auto-scaler.
   }
   if (patch.viewMode !== undefined || patch.hd !== undefined ||
@@ -2671,6 +2891,37 @@ let itemsCollected = 0;
 let spottedPulse = false;
 let bustedHandling = false;
 
+// ROUND 11 (W5 — timer rule): the failed challenge waiting for a retry.
+// mission-failed carries missionId, task-failed carries taskId (both in
+// modules/missions.js); the panel offers RETRY for exactly that id.
+let lastFailedMissionId = null;
+let lastFailedTaskId = null;
+function hideFailPanel() {
+  const p = document.getElementById('missionFailPanel');
+  if (p) p.style.display = 'none';
+}
+function showFailPanel(kind, id, message) {
+  lastFailedMissionId = kind === 'mission' ? id : null;
+  lastFailedTaskId = kind === 'task' ? id : null;
+  const titleEl = document.getElementById('failTitle');
+  const subEl = document.getElementById('failSub');
+  const retryEl = document.getElementById('failRetryBtn');
+  const panel = document.getElementById('missionFailPanel');
+  if (!panel) return;
+  if (titleEl) titleEl.textContent = kind === 'task' ? 'TASK FAILED' : 'MISSION FAILED';
+  if (subEl) subEl.textContent = message || '';
+  if (retryEl) retryEl.textContent = kind === 'task' ? '🔁 RETRY TASK' : '🔁 RETRY MISSION';
+  panel.style.display = 'flex';
+}
+document.getElementById('failRetryBtn').addEventListener('click', () => {
+  const mId = lastFailedMissionId;
+  const tId = lastFailedTaskId;
+  hideFailPanel();
+  if (mId) startMission(mId);
+  else if (tId) startSideTask(tId);
+});
+document.getElementById('failCloseBtn').addEventListener('click', hideFailPanel);
+
 // ROUND 8 (Worker C — missions): stage rewards, unlocks, side tasks,
 // mission-anim + mission-failed events. WARNING — stage coins are paid
 // ONLY in the 'stage-complete' branch below, never again on
@@ -2703,8 +2954,12 @@ function handleMissionEvent(ev) {
     activeMissionId = null;
     missionPhaseLabel = '';
     hideCollectibles();
+    hideFailPanel();
   } else if (ev.type === 'mission-failed') {
     showBig('MISSION FAILED', ev.message || 'Mission failed — try again!', 3400);
+    // ROUND 11 (W5 — timer rule): the banner alone is not a retry
+    // option — the fail panel stays up with RETRY for this mission.
+    showFailPanel('mission', ev.missionId || null, ev.message || 'Mission failed — try again!');
     activeMissionId = null;
     missionPhaseLabel = '';
     hideCollectibles();
@@ -2715,8 +2970,11 @@ function handleMissionEvent(ev) {
     showToast('Task complete! +' + ev.totalCoins + ' coins', 3000);
     try { audio.coin(); } catch (err) {}
     activeTaskId = null;
+    hideFailPanel();
   } else if (ev.type === 'task-failed') {
     showToast(ev.message || 'Task failed — try again!', 3000);
+    // ROUND 11 (W5 — timer rule): same staying retry panel as missions.
+    showFailPanel('task', ev.taskId || null, ev.message || 'Task failed — try again!');
     activeTaskId = null;
   } else if (ev.type === 'steal') {
     // ROUND 8 (Worker G — police): a steal raises wanted (default 2).
@@ -2761,6 +3019,7 @@ function startMission(id) {
     return false;
   }
   activeMissionId = id;
+  hideFailPanel(); // ROUND 11 (W5 — timer rule): a fresh start clears any fail panel
   itemsCollected = 0;
   if (id === 'mission-3') resetCollectibles();
   else hideCollectibles();
@@ -2788,6 +3047,7 @@ function startSideTask(id, options) {
     return false;
   }
   activeTaskId = id;
+  hideFailPanel(); // ROUND 11 (W5 — timer rule): a fresh start clears any fail panel
   const task = SIDE_TASKS.find((x) => x.id === id);
   missionPhaseLabel = task ? task.objective : '';
   showToast('Task started: ' + (task ? task.name : id), 3000);
@@ -2862,7 +3122,7 @@ function renderShop() {
     const price = getVehiclePrice(missionSystem.saveData, model);
     html += '<div class="shopRow"><span class="sName">' + def.name +
       '<br><span class="sSub">Top speed ' + def.topSpeed + ' km/h • ' + (price === 0 ? 'FREE ✓' : '$' + price) + '</span></span>' +
-      (owned ? '<span class="sOwned">OWNED ✓</span>'
+      (owned ? '<button class="sBuy sSpawn" data-spawn-car="' + model + '">🚗 SPAWN</button>'
         : '<button class="sBuy" data-car="' + model + '" data-price="' + price + '"' +
           (missionSystem.coins < price ? ' disabled' : '') + '>' + (price === 0 ? 'FREE ✓' : '$' + price) + '</button>') +
       '</div>';
@@ -2948,6 +3208,30 @@ function renderShop() {
       renderShop();
     });
   });
+  // ROUND 11 (W3 — owned-car spawn): an owned row used to render a dead
+  // "OWNED ✓" span with no button and no handler, so clicking it did
+  // nothing and the car stayed at the garage. The green SPAWN button
+  // re-parks the owned car near the player (same spot logic + toast as
+  // the grant path). Never charges, never re-grants.
+  box.querySelectorAll('[data-spawn-car]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const model = btn.getAttribute('data-spawn-car');
+      const name = CAR_BY_ID[model] ? CAR_BY_ID[model].name : model;
+      const res = respawnOwnedCar(model);
+      if (res.placed === 'driving') {
+        showToast('You are already driving the ' + name + '!', 2200);
+        return;
+      }
+      if (res.placed === 'not-owned') {
+        showToast('You do not own the ' + name + ' yet.', 2200);
+        return;
+      }
+      try { audio.coin(); } catch (err) {}
+      showToast(name + ' — ' +
+        (res.placed === 'near' ? 'Parked right here — press E to drive!' : 'Parked at the garage.'), 2800);
+      renderShop();
+    });
+  });
   box.querySelectorAll('[data-weapon]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.getAttribute('data-weapon');
@@ -2975,6 +3259,36 @@ function grantCar(model) {
   if (!near) spawnCar(model, ownedCars.length - 1);
   persistCars();
   return near || { placed: 'garage', dist: -1 };
+}
+// ROUND 11 (W3 — owned-car spawn): the re-click path. Clicking an
+// already-owned car row used to do NOTHING — owned rows rendered a plain
+// "OWNED ✓" span with no button and no handler, and grantCar() above
+// early-returns for owned models, so a car only ever spawned at grant
+// time and then sat at the garage. This re-parks an owned car near the
+// player on demand (same roadside-spot logic + toast as the grant path).
+// The EXISTING vehicle instance is MOVED (setPosition resets speed and
+// stands it upright) — no duplicate is created, the bike keeps its real
+// rider clone. Never teleports the car the player is currently driving.
+function respawnOwnedCar(model) {
+  if (!ownedCars.includes(model)) return { placed: 'not-owned', dist: -1 };
+  if (mode === 'drive' && activeCar && cars[model] && activeCar === cars[model]) {
+    return { placed: 'driving', dist: 0 };
+  }
+  const spot = findRoadsideSpotNearPlayer();
+  if (spot && cars[model] && cars[model].group) {
+    cars[model].setPosition(spot.x, spot.z, spot.rotY);
+    return { placed: 'near', dist: spot.dist };
+  }
+  if (spot) {
+    const near = spawnCarNearPlayer(model);
+    if (near) return near;
+  }
+  // No clear spot near the player — fall back to the garage spot.
+  const idx = Math.max(0, ownedCars.indexOf(model));
+  const g = GARAGE_SPOTS[idx % GARAGE_SPOTS.length];
+  if (cars[model] && cars[model].group) cars[model].setPosition(g.x, g.z, g.rotY);
+  else spawnCar(model, idx);
+  return { placed: 'garage', dist: -1 };
 }
 function openShop() {
   if (screenPhase !== 'play') return;
@@ -3061,8 +3375,11 @@ function renderPhone() {
     const active = activeMissionId === m.id;
     const locked = !done && i > 0 && !doneSet.has(MISSIONS[i - 1].id);
     const status = done ? '✓ DONE' : active ? '▶ ACTIVE' : locked ? '🔒 LOCKED' : '○ OPEN';
+    // ROUND 11 (W5 — timer rule): each mission shows its own time limit
+    // (10 or 15 min from its timerSeconds) so the countdown is expected.
+    const mins = Math.round((m.timerSeconds || 600) / 60);
     html += '<div class="phoneRow"><span class="pName">' + m.name + '</span>' +
-      '<span class="pStatus">' + status + '</span>' +
+      '<span class="pStatus">' + status + ' • ⏱ ' + mins + ' min</span>' +
       '<span class="pReward">$' + m.reward + '</span></div>';
   });
   // ROUND 5 (Worker C): mini-games on the phone too.
@@ -3518,6 +3835,9 @@ function clearScreens() {
 }
 function enterPlay(fromSave) {
   screenPhase = 'play';
+  // ROUND 11 (W6): gameplay starts here — reveal the HUD (gated off by
+  // body:not(.in-play) during boot / splash / select / story / menu).
+  document.body.classList.add('in-play');
   mode = 'walk';
   player.group.visible = true;
   if (activeCar) activeCar.setHeadlights(false);
@@ -3559,6 +3879,9 @@ function grantDailyReward() {
 }
 function showMenu() {
   screenPhase = 'menu';
+  // ROUND 11 (W6): back to the menu — hide the HUD again until the
+  // next enterPlay(). Every return to play goes through enterPlay().
+  document.body.classList.remove('in-play');
   clearScreens();
   // Grant BEFORE the menu renders, so the coin counter shows the +100.
   const dailyGranted = grantDailyReward();
@@ -3623,16 +3946,23 @@ function showMenu() {
    missions / how-to views and re-renders on every settings change), so
    the Round 8 menu additions are INJECTED by a MutationObserver on
    #screens — it re-injects after every re-render:
-   - main menu: the Grand City Chase LOGO image above the title, the
-     🌐 ONLINE button (after PLAY), 📖 STORY + 👤 CHANGE CHARACTER
-     buttons (after HOW TO PLAY).
-   - settings view: the Round 8 rows (view mode 2D/3D, HD on/off,
-     quality Low/Medium/High/Ultra) — the legacy sound sliders + mute
-     toggles already work via onSettings, so they are NOT duplicated.
+   - main menu: 📖 STORY + 👤 CHANGE CHARACTER buttons (after
+     HOW TO PLAY). (ROUND 11, W6 — coordinator decision: the 🌐 ONLINE
+     button injection after PLAY is REMOVED — v1 is offline, no
+     MultiPlayer button, never fake online features. openOnline() /
+     createOnlineLobby stay as dead code to keep the diff small.)
+   - settings view: the Round 8 rows (view mode 2D/3D, close-up camera,
+     drive controls, time of day) — the ONE Graphics row (AUTO + Low +
+     HD + Full HD) is missions.js's own row at the top of the screen
+     (ROUND 11, W2 — the old HD on/off + Quality + Resolution rows were
+     removed); the legacy sound sliders + mute toggles already work via
+     onSettings, so they are NOT duplicated.
    - missions view: the side-task buttons (taxi / parcel / bus).
    A capture-phase click listener on #screens intercepts PLAY (→
-   character select → play), ONLINE (→ the lobby), STORY and CHANGE
-   CHARACTER before missions.js's own button handlers run. CONTINUE /
+   character select → play), STORY and CHANGE CHARACTER before
+   missions.js's own button handlers run. (The ONLINE intercept below
+   is dead code since R11 removed the ONLINE button — kept so the
+   lobby can be re-attached in v2 without re-wiring.) CONTINUE /
    RESUME is untouched (already first + gold when a save exists). */
 function injectR8MenuUI() {
   // Main menu view: has a PLAY button.
@@ -3646,13 +3976,9 @@ function injectR8MenuUI() {
       img.alt = 'Grand City Chase';
       panel.insertBefore(img, panel.firstChild);
     }
-    if (!screensEl.querySelector('[data-act="online"]')) {
-      const onlineBtn = document.createElement('button');
-      onlineBtn.className = 'gcc-btn';
-      onlineBtn.setAttribute('data-act', 'online');
-      onlineBtn.textContent = '🌐 ONLINE';
-      playBtn.insertAdjacentElement('afterend', onlineBtn);
-    }
+    // ROUND 11 (W6 — coordinator decision): NO ONLINE button here.
+    // v1 is offline; the 🌐 ONLINE injection after PLAY is removed.
+    // openOnline() / createOnlineLobby remain as dead code (v2).
     const howtoBtn = screensEl.querySelector('[data-act="howto"]');
     if (howtoBtn && !screensEl.querySelector('[data-act="story-r8"]')) {
       const storyBtn = document.createElement('button');
@@ -3667,7 +3993,8 @@ function injectR8MenuUI() {
       storyBtn.insertAdjacentElement('afterend', charBtn);
     }
   }
-  // Settings view: has the legacy quality buttons.
+  // Settings view: has the ONE Graphics row ([data-quality] buttons in
+  // missions.js) — the gate for injecting the Round 8 rows below it.
   if (screensEl.querySelector('[data-quality]') && !screensEl.querySelector('#gccR8Settings')) {
     const resetBtn = screensEl.querySelector('[data-act="reset"]');
     const box = document.createElement('div');
@@ -3678,27 +4005,11 @@ function injectR8MenuUI() {
       '<button class="gcc-btn small" data-r8-view="3d">3D</button>' +
       '<button class="gcc-btn small" data-r8-view="2d">2D Top-down</button>' +
       '</div>' +
-      '<div class="gcc-h">HD</div>' +
-      '<div class="gcc-row">' +
-      '<button class="gcc-btn small" data-r8-hd="on">HD: On</button>' +
-      '<button class="gcc-btn small" data-r8-hd="off">HD: Off</button>' +
-      '</div>' +
-      '<div class="gcc-h">Quality</div>' +
-      '<div class="gcc-row">' +
-      '<button class="gcc-btn small" data-r8-quality="auto">Auto</button>' +
-      '<button class="gcc-btn small" data-r8-quality="0">Low</button>' +
-      '<button class="gcc-btn small" data-r8-quality="1">Medium</button>' +
-      '<button class="gcc-btn small" data-r8-quality="2">High</button>' +
-      '<button class="gcc-btn small" data-r8-quality="3">Ultra</button>' +
-      '</div>' +
-      // ROUND 9 (Worker Q): manual graphics resolution — HD caps the
-      // pixel ratio at ~1.5 (lighter on a weak phone), Full HD lets it
-      // run up to the device (2-3). Applies live, persists in the R8 key.
-      '<div class="gcc-h">Resolution</div>' +
-      '<div class="gcc-row">' +
-      '<button class="gcc-btn small" data-r8-resolution="hd">HD</button>' +
-      '<button class="gcc-btn small" data-r8-resolution="fhd">Full HD</button>' +
-      '</div>' +
+      // ROUND 11 (W2 — ONE graphics row): the HD on/off, Quality
+      // Auto/Low/Medium/High/Ultra and Resolution HD/Full HD rows that
+      // used to live here are GONE — the ONE row (AUTO + Low + HD +
+      // Full HD) is the missions.js Graphics row at the top of this
+      // same Settings screen. One tap, one place, no hunting.
       // ROUND 9 (Worker Q): close-up on-foot camera — pulls the chase
       // camera closer so the character reads bigger, like a real human.
       '<div class="gcc-h">Camera</div>' +
@@ -3736,27 +4047,9 @@ function injectR8MenuUI() {
       applyR8SettingPatch({ viewMode: b.getAttribute('data-r8-view') });
       markR8SettingsRows(box);
     }));
-    box.querySelectorAll('[data-r8-hd]').forEach((b) => b.addEventListener('click', () => {
-      applyR8SettingPatch({ hd: b.getAttribute('data-r8-hd') === 'on' });
-      markR8SettingsRows(box);
-    }));
-    box.querySelectorAll('[data-r8-quality]').forEach((b) => b.addEventListener('click', () => {
-      const q = b.getAttribute('data-r8-quality');
-      // ROUND 9: Auto re-enables the auto-scaler (it restarts at the
-      // level this device already measured, else the device detection);
-      // a level pick is manual and stays manual until Auto is picked.
-      if (q === 'auto') {
-        applyGraphics('auto');
-        saveR8Settings();
-      } else {
-        applyR8SettingPatch({ qualityLevel: parseInt(q, 10) });
-      }
-      markR8SettingsRows(box);
-    }));
-    box.querySelectorAll('[data-r8-resolution]').forEach((b) => b.addEventListener('click', () => {
-      applyR8SettingPatch({ resolution: b.getAttribute('data-r8-resolution') });
-      markR8SettingsRows(box);
-    }));
+    // ROUND 11 (W2): the HD / Quality / Resolution click handlers are
+    // gone with their rows — the one Graphics row lives in missions.js
+    // and applies through applyGraphics() via onSettings.
     box.querySelectorAll('[data-r8-closeup]').forEach((b) => b.addEventListener('click', () => {
       applyR8SettingPatch({ closeUp: b.getAttribute('data-r8-closeup') === 'on' });
       markR8SettingsRows(box);
@@ -3795,9 +4088,11 @@ function injectR8MenuUI() {
     box.innerHTML =
       '<div class="gcc-h">Side tasks</div>' +
       '<div class="gcc-row">' +
-      '<button class="gcc-btn small gold" data-r8-task="task-taxi">🚕 Taxi fares</button>' +
-      '<button class="gcc-btn small gold" data-r8-task="task-parcel">📦 Parcel delivery</button>' +
-      '<button class="gcc-btn small gold" data-r8-task="task-bus">🚌 Bus route</button>' +
+      // ROUND 11 (W5 — timer rule): each side task shows its own time
+      // limit (taxi 240s = 4 min, parcel 300s = 5 min, bus 600s = 10 min).
+      '<button class="gcc-btn small gold" data-r8-task="task-taxi">🚕 Taxi fares • ⏱ 4 min</button>' +
+      '<button class="gcc-btn small gold" data-r8-task="task-parcel">📦 Parcel delivery • ⏱ 5 min</button>' +
+      '<button class="gcc-btn small gold" data-r8-task="task-bus">🚌 Bus route • ⏱ 10 min</button>' +
       '</div>';
     if (backBtn && backBtn.parentNode) backBtn.parentNode.insertBefore(box, backBtn);
     else screensEl.appendChild(box);
@@ -3813,17 +4108,15 @@ function markR8SettingsRows(box) {
   const root = box || screensEl.querySelector('#gccR8Settings');
   if (!root) return;
   root.querySelectorAll('[data-r8-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-view') === currentSettings.viewMode));
-  root.querySelectorAll('[data-r8-hd]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-hd') === 'on') === !!currentSettings.hd));
-  // ROUND 9: Auto lights when the scaler owns the level; a level button
-  // lights only for a manual pick at that level (in auto mode the level
-  // is the scaler's, not the player's).
-  root.querySelectorAll('[data-r8-quality]').forEach((b) => {
-    const q = b.getAttribute('data-r8-quality');
-    b.classList.toggle('on', q === 'auto'
-      ? qualityMode === 'auto'
-      : qualityMode !== 'auto' && parseInt(q, 10) === currentSettings.qualityLevel);
-  });
-  root.querySelectorAll('[data-r8-resolution]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-r8-resolution') === (currentSettings.resolution || 'fhd')));
+  // ROUND 11 (W2 — ONE graphics row): the missions.js Graphics row is
+  // the only quality UI, and it lives OUTSIDE this injected box, so it
+  // is marked from screensEl, not from root. The lit button follows
+  // the LIVE tier (currentQualityTier), not the missions save's quality
+  // name — the save can lag after a legacy pick, the renderer cannot.
+  try {
+    const tier = currentQualityTier();
+    screensEl.querySelectorAll('[data-quality]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-quality') === tier));
+  } catch (e) {}
   root.querySelectorAll('[data-r8-closeup]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-r8-closeup') === 'on') === !!currentSettings.closeUp));
   // ROUND 9 (Worker Q — vehicle touch controls): mark the picked scheme
   // and describe what it does, so the player always sees which control
@@ -3950,6 +4243,10 @@ function openMenu() {
 //     30 s cooldown after the last step-down (hysteresis — no flapping
 //     on a borderline phone). Auto never steps up to Ultra (level 3);
 //     Ultra is manual-only.
+//   * ROUND 11 (W1 — fast step-down): under 25 fps the phone is not
+//     "a bit slow", it is hanging — the scaler drops a level after
+//     just 1 s of it (2 consecutive 0.5 s samples) instead of the 5 s
+//     moderate rule. One bad sample (a GC hitch) never steps.
 //   * Every auto step is PERSISTED (autoLevel in the R8 key), so the
 //     next boot starts where this device settled.
 //   * applyDisplaySettings() is the SINGLE effect path: applyGraphics /
@@ -3958,9 +4255,9 @@ function openMenu() {
 //     re-enabled DPR 1.5-3 even with HD OFF).
 let qualityMode = 'auto';
 let qualityLevel = 1; // 0 low, 1 medium, 2 high, 3 ultra (auto starts at Medium on a capable device, Low on a weak one)
-let autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0 };
+let autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0, severeTime: 0 };
 function resetAutoScaler() {
-  autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0 };
+  autoState = { avg: 60, avgTime: 0, upTime: 0, upCooldown: 0, severeTime: 0 };
 }
 // ROUND 9 — device tier from the browser's own hardware signals.
 // Weak = EITHER signal says weak (memory <= 2 GB, or cores <= 4). An
@@ -3995,12 +4292,59 @@ function resolutionPixelRatioCap(level, resolution, dpr) {
     : (res === 'hd' ? 1.5 : 3);
   return Math.min(dpr || 1, cap);
 }
+// ROUND 11 (W2 — ONE graphics row): the tier table for AUTO + Low +
+// HD + Full HD. ONE row, top of Settings under Graphics — it replaces
+// the three buried rows (HD on/off, Quality Auto/Low/Medium/High/Ultra,
+// Resolution HD/Full HD) AND the old Medium/High buttons. Tiers scale
+// QUALITY ONLY — pixel ratio, shadows, texture anisotropy, draw
+// distance — ALL content and features stay on EVERY tier, including
+// Low. Reuses the existing tier keys (qualityLevel 0/1/2, resolution
+// hd/fhd, qualityMode auto/manual); nothing new invented.
+//   auto: the device decides — a weak phone gets Low load (level 0,
+//     HD cap), a capable phone gets Full HD (level 1, fhd cap); a level
+//     this device already measured (persisted autoLevel) wins.
+//   low:  level 0 + HD — pixel ratio 1, no shadows, 512 shadow map.
+//   hd:   level 1 + HD — pixel ratio 1.5, shadows on, 1024 map.
+//   fhd:  level 2 + Full HD — pixel ratio up to 3, shadows on, 2048.
+// Pure — unit-tested in check-r9-quality.mjs.
+function qualityTierSpec(tier, persistedAutoLevel, nav) {
+  if (tier === 'low') return { mode: 'manual', level: 0, resolution: 'hd' };
+  if (tier === 'hd') return { mode: 'manual', level: 1, resolution: 'hd' };
+  if (tier === 'fhd') return { mode: 'manual', level: 2, resolution: 'fhd' };
+  return { mode: 'auto', level: autoStartLevel(persistedAutoLevel, nav), resolution: detectDeviceTier(nav) === 'weak' ? 'hd' : 'fhd' };
+}
+// ROUND 11 (W2): the LIVE tier, derived from the authoritative R8
+// state — auto when the scaler owns the level, else Low/HD/Full HD by
+// level (0 -> Low, 1 -> HD, 2+ -> Full HD). Used to light the one
+// Graphics row so the lit button always matches what the renderer is
+// actually doing.
+function currentQualityTier() {
+  if (effectiveQualityMode() === 'auto') return 'auto';
+  const level = currentSettings.qualityLevel | 0;
+  if (level <= 0) return 'low';
+  if (level === 1) return 'hd';
+  return 'fhd';
+}
 // ROUND 9 — the auto-scaler's step decision, PURE (no renderer, no DOM):
 // called once per 0.5 s FPS sample. s = { avg, avgTime, upTime,
 // upCooldown }; level = the current level. Returns the new level when a
 // step happens, else null. Unit-tested in check-r9-quality.mjs.
 function autoQualityTick(s, fps, level) {
   s.avg = s.avg * 0.5 + fps * 0.5; // smooth the half-second samples
+  // ROUND 11 (W1 — fast step-down): raw fps under 25 means the phone
+  // is hanging, not just slow — drop a level after 1 s of it (2
+  // consecutive 0.5 s samples) instead of the 5 s moderate rule. One
+  // bad sample (a GC hitch) never steps: severeTime needs 2 in a row.
+  if (fps < 25) {
+    s.severeTime = (s.severeTime || 0) + 0.5;
+    if (s.severeTime >= 1 && level > 0) {
+      s.severeTime = 0; s.avgTime = 0; s.upTime = 0;
+      s.upCooldown = 30; // 30 s before ANY step-up (hysteresis: no flapping)
+      return level - 1;
+    }
+  } else {
+    s.severeTime = 0;
+  }
   if (s.avg < 50) {
     s.avgTime += 0.5; s.upTime = 0;
     if (s.avgTime >= 5 && level > 0) {
@@ -4039,16 +4383,35 @@ function applyQualityLevel(level) {
   // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
   // the biggest single GPU saving on a cheap phone.
   if (world && world.setShadowsEnabled) world.setShadowsEnabled(qualityLevel > 0);
+  // ROUND 11 (W5 — logo-video wet road): neon reflection streaks are
+  // Medium+ only — 3 draw calls, but Low stays lean (same rule as
+  // shadows above).
+  if (world && world.setNeonStreaksEnabled) world.setNeonStreaksEnabled(qualityLevel >= 1);
 }
 function setManualLevel(level) {
   qualityMode = 'manual';
   currentSettings.qualityMode = 'manual';
-  currentSettings.quality = ['low', 'medium', 'high', 'high'][level];
+  // ROUND 11 (W2): tier names (low/hd/fhd); applyGraphics overwrites
+  // this with the exact tier right after for tier picks.
+  currentSettings.quality = ['low', 'hd', 'fhd', 'fhd'][level];
   currentSettings.qualityLevel = level;
   applyDisplaySettings();
 }
 function applyGraphics(q) {
-  if (q === 'low') { setManualLevel(0); }
+  // ROUND 11 (W2 — ONE graphics row): the four tier names go through
+  // qualityTierSpec — each tier sets BOTH the level and the resolution
+  // (a tier pick is one tap, not a level tap + a resolution tap), and
+  // turns HD on (the old HD on/off toggle is gone; Low still renders
+  // at pixel ratio 1 with no shadows via level 0). The missions.js
+  // quality name stores the TIER name ('low'/'hd'/'fhd'/'auto') so the
+  // row lights the right button on the next open.
+  if (q === 'low' || q === 'hd' || q === 'fhd') {
+    const spec = qualityTierSpec(q);
+    currentSettings.resolution = spec.resolution;
+    currentSettings.hd = true;
+    setManualLevel(spec.level);
+    currentSettings.quality = q;
+  }
   else if (q === 'medium') { setManualLevel(1); }
   else if (q === 'high') { setManualLevel(2); }
   else if (q === 'ultra') { setManualLevel(3); }
@@ -4056,10 +4419,15 @@ function applyGraphics(q) {
     // 'auto' (and anything unknown): auto mode, starting at the level
     // this device already measured, else the device detection (weak ->
     // Low, capable -> Medium). Steps up to High only if FPS holds.
+    // The resolution follows the device too (weak -> HD cap, capable
+    // -> Full HD), so Auto is one tap back to full device graphics.
+    const spec = qualityTierSpec('auto', currentSettings.autoLevel);
+    currentSettings.resolution = spec.resolution;
+    currentSettings.hd = true;
     qualityMode = 'auto';
     currentSettings.qualityMode = 'auto';
     currentSettings.quality = 'auto';
-    currentSettings.qualityLevel = autoStartLevel(currentSettings.autoLevel);
+    currentSettings.qualityLevel = spec.level;
     resetAutoScaler();
     applyDisplaySettings();
   }
@@ -4075,7 +4443,9 @@ function bootApplyGraphics() {
   if (manual) {
     qualityMode = 'manual';
     currentSettings.qualityMode = 'manual';
-    currentSettings.quality = ['low', 'medium', 'high', 'high'][currentSettings.qualityLevel];
+    // ROUND 11 (W2): tier names (low/hd/fhd) — the missions save holds
+    // the same vocabulary, so the row lights the right button on open.
+    currentSettings.quality = ['low', 'hd', 'fhd', 'fhd'][currentSettings.qualityLevel];
     applyDisplaySettings();
     return;
   }
@@ -4095,6 +4465,7 @@ function bootApplyGraphics() {
 function showCharacterSelect(onDone) {
   screenPhase = 'select';
   clearScreens();
+  kickHeadshots(); // ROUND 11 (W1): portraits must be rendering by select time (boot only kicks them after the world builds)
   const sel = showCharacterSelectUI(screensEl, (name) => {
     sel.hide();
     if (!['arslan', 'sara', 'danish', 'ayesha'].includes(name)) name = 'arslan';
@@ -4804,18 +5175,20 @@ function animate() {
   }
 
   // ---- HUD ----
-  // GTA-style clock / mission timer (top-left, big red digits):
-  // mission countdown while a mission runs, in-game clock otherwise.
+  // ROUND 11 (W5 — timer rule, owner order 2 Dec): the HUD clock/timer
+  // shows ONLY while a mission or side task is running, as that
+  // challenge's own countdown (10 or 15 min per mission). In free roam
+  // with no active mission there is NO timer on screen at all — the old
+  // in-game clock (21:36) is gone, not just re-labelled. The day/night
+  // icon next to it stays (it shows DAY/NIGHT, not a time).
   const timerEl = document.getElementById('gtaTimer');
   if (timerEl) {
     if ((activeMissionId || activeTaskId) && missionTimeLeft > 0) {
+      timerEl.style.display = '';
       timerEl.textContent = fmtMMSS(missionTimeLeft);
       timerEl.classList.toggle('low', missionTimeLeft < 30);
     } else {
-      const tod = world.getTimeOfDay() * 24;
-      timerEl.textContent =
-        String(Math.floor(tod)).padStart(2, '0') + ':' +
-        String(Math.floor((tod % 1) * 60)).padStart(2, '0');
+      timerEl.style.display = 'none';
       timerEl.classList.remove('low');
     }
   }
@@ -4972,6 +5345,10 @@ if ('serviceWorker' in navigator) {
   });
 }
 hideCollectibles();
+// ROUND 11 (W6 — loading screen): the real load is done — the static
+// boot loader hands over to the splash (logo video or static logo).
+setBootProgress(100, 'Ready!');
+try { const bl = document.getElementById('bootLoader'); if (bl) bl.style.display = 'none'; } catch (e) {}
 destroyScreen = createSplash(screensEl, afterSplash);
 animate();
 </script>
