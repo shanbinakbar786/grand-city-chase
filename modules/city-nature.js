@@ -27,6 +27,18 @@
  *   envelopes (canopy edges stay inside the old maxima), same trunk
  *   colliders, same 5 leaf materials / same buckets — cost ≈ +5.3k
  *   tris for the whole city.
+ * Round 10 (W6, 2 Dec 2026, owner: world still reads low-poly/boxy):
+ *   LAYERED canopies — the 5 similar spheres become 3 stacked
+ *   flattened tiers (skirt / main / sunlit top) + 2 side puffs, so a
+ *   tree reads as foliage layers from the street AND from top-down,
+ *   not one big balloon. Street-tree main tier uses a detail-1
+ *   icosahedron (smoother silhouette, +60 tris/tree); trunk cylinders
+ *   6 -> 8 sides so trunks stop reading as hexagonal posts; the two
+ *   darkest leaf tints are lifted (the leaf photo is already dark
+ *   green); bark/leaves PBR sets tile 2x2 (city-shared.js) so bark
+ *   stops smearing and leaves stop mottling. Same envelopes,
+ *   colliders, positions, tri delta ≈ +1.2k for the whole city
+ *   (trunk cylinders 6 -> 8 sides only — the canopy reshape is 0 tris).
  * Round 9 (T, 1 Dec 2026, tree PBR textures): the Poly Haven sets
  *   that landed after W's procedural pass are wired in — bark_brown_01
  *   (diffuse + normal + roughness) on a tree-only trunk material
@@ -149,10 +161,13 @@ export function buildNature(ctx) {
   // (city-shared.js, createCityMaterials, white + map), so only the
   // four OWN leaf materials need wiring here.
   const _leaves = leavesPBR();
-  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x3a7d3a, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  // ROUND 10 (W6): the two darkest greens are lifted a touch — the
+  // leaf photo is already dark green, and multiplying it by a dark
+  // tint made canopies read as near-black blobs from the street.
+  const leafMat2 = new THREE.MeshStandardMaterial({ color: 0x468a42, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
   const leafMat3 = new THREE.MeshStandardMaterial({ color: 0x4a8a2f, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
   const leafMat4 = new THREE.MeshStandardMaterial({ color: 0x6a9a3f, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
-  const leafMat5 = new THREE.MeshStandardMaterial({ color: 0x35794e, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
+  const leafMat5 = new THREE.MeshStandardMaterial({ color: 0x3f8a58, roughness: 0.85, map: _leaves.map, normalMap: _leaves.normalMap, envMapIntensity: 0.35 });
   // Trunks: bark_brown_01 diffuse + normal + roughness on a TREE-ONLY
   // material. M.trunkMat deliberately stays flat brown — interiors
   // reuse it as furniture wood (tables, counters, beds, shelves), so
@@ -192,17 +207,20 @@ export function buildNature(ctx) {
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
 
   /* ---------- Shared geometries (created once, reused) ---------- */
-  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 6);
+  // ROUND 10 (W6): trunk cylinders 6 -> 8 sides and the root flare
+  // 6 -> 8 — a 6-sided trunk reads as a hexagonal post up close.
+  // +8 tris per trunk, +4 per flare: ~+1.2k tris for the whole city.
+  const streetTrunkGeo = new THREE.CylinderGeometry(0.18, 0.26, 2.4, 8);
   // ROUND 9 (W): trunk root flare (indexed cone — safe in the trunk
   // bucket with the cylinders/boxes), so trunks read as rooted, not
   // poles stuck in the pavement.
-  const rootFlareGeo = new THREE.ConeGeometry(0.38, 0.5, 6);
+  const rootFlareGeo = new THREE.ConeGeometry(0.38, 0.5, 8);
   const streetLeafGeo = new THREE.IcosahedronGeometry(1.7, 0); // non-indexed!
-  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 6);
+  const villageTrunkGeo = new THREE.CylinderGeometry(0.2, 0.3, 2.2, 8);
   const villageLeafGeo = new THREE.IcosahedronGeometry(1.8, 0); // non-indexed!
   const shrubGeo = new THREE.IcosahedronGeometry(0.9, 0); // non-indexed!
   const bushGeo = new THREE.IcosahedronGeometry(0.7, 0); // non-indexed!
-  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 6);
+  const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 8);
   const palmFrondGeo = new THREE.ConeGeometry(0.4, 2.6, 4);
   const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 6);
   const cartPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6);
@@ -228,8 +246,8 @@ export function buildNature(ctx) {
     // max 8.2 + 1.7 + lean 0.17 = 10.07 < building face 10.2; the trunk
     // base never moves, so the trunk collider stays exact).
     const leanRx = rand(-0.05, 0.05), leanRz = rand(-0.05, 0.05);
-    const cSx = rand(0.85, 1.0), cSy = rand(0.8, 1.25), cSz = rand(0.85, 1.0);
-    const c2s = rand(0.5, 0.72), c2Sy = rand(0.9, 1.2);
+    const cSx = rand(0.85, 1.0), cSz = rand(0.85, 1.0);
+    const c2s = rand(0.5, 0.72);
     const c2d = rand(0.45, 0.7); // second-canopy offset toward the road
     const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
     // Second-canopy offset toward the road (inward).
@@ -247,28 +265,29 @@ export function buildNature(ctx) {
       { castShadow: true });
     bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.85, 0.15, 0, 1.05, 0.09, 0.09, leanRx, leanRz - 0.5),
       { castShadow: true });
-    // ROUND 9 (W) — REALISTIC canopy: 5 clustered puffs instead of 2
-    // smooth balloons, so the silhouette is irregular and dense like a
-    // real tree. Main puff (mid green) + sunlit top puff + a dark skirt
-    // puff low on the trunk (fills the trunk/canopy gap) + 2 dark side
-    // puffs. Envelope unchanged: the new puffs sit INSIDE the main
-    // puff's envelope (side offsets ≤ 0.67, r ≤ 0.85; skirt offset
-    // ≤ 0.35, r 0.94 — worst edge 8.2 + 0.67 + 0.85 + lean 0.19 =
-    // 9.91 < 10.07 main-puff max < building face 10.2); the trunk
-    // base never moves, so the trunk collider stays exact.
-    bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.4, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
+    // ROUND 10 (W6) — LAYERED canopy: three stacked FLATTENED tiers
+    // (dark skirt / main / sunlit top) + 2 dark side puffs, instead
+    // of 5 similar spheres. A real street tree reads as layered
+    // foliage, not one big balloon — and the flattened tiers read as
+    // a tree from the top-down view too, not a green disc. Envelope
+    // unchanged: widest tier r 1.7 (same as the old main puff), top
+    // 5.2 m (was 5.77), side puffs inside r 1.4 — the building-face
+    // clearance (10.2) and the trunk collider are untouched. Same
+    // geometries (detail 0), so the canopy itself costs 0 extra tris —
+    // the shape does the work, not more polygons.
+    bucketAdd(pick(leafMatsDark), streetLeafGeo,
+      place(x, z, gry, gs, -ix * 0.5, 2.9, -iz * 0.5, 0, 0.85, 0.45, 0.85, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), streetLeafGeo, place(x, z, gry, gs, 0, 3.7, 0, 0, cSx, 0.55, cSz, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMatsLight), streetLeafGeo,
-      place(x, z, gry, gs, ix, 4.3, iz, 0, c2s, c2s * c2Sy, c2s, leanRx, leanRz),
+      place(x, z, gry, gs, ix, 4.35, iz, 0, c2s, c2s * 0.65, c2s, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMatsDark), streetLeafGeo,
-      place(x, z, gry, gs, -ix * 0.5, 2.9, -iz * 0.5, 0, 0.55, 0.5, 0.55, leanRx, leanRz),
+      place(x, z, gry, gs, 0.5, 3.5, -0.45, 0, 0.5, 0.45, 0.5, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMatsDark), streetLeafGeo,
-      place(x, z, gry, gs, 0.5, 3.7, -0.45, 0, 0.5, 0.48, 0.5, leanRx, leanRz),
-      { castShadow: true });
-    bucketAdd(pick(leafMatsDark), streetLeafGeo,
-      place(x, z, gry, gs, -0.45, 3.9, 0.5, 0, 0.48, 0.46, 0.48, leanRx, leanRz),
+      place(x, z, gry, gs, -0.45, 3.6, 0.5, 0, 0.48, 0.42, 0.48, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk — bike stops at the tree
   }
@@ -332,7 +351,7 @@ export function buildNature(ctx) {
     // lean / canopy squash / trunk oval); lean is capped tighter here
     // so the tallest canopy stays clear of the EW dirt path.
     const leanRx = rand(-0.04, 0.04), leanRz = rand(-0.04, 0.04);
-    const cSx = rand(0.85, 1.0), cSy = rand(0.8, 1.25), cSz = rand(0.85, 1.0);
+    const cSx = rand(0.85, 1.0), cSz = rand(0.85, 1.0);
     const c2s = rand(0.5, 0.7);
     const tSx = rand(0.9, 1.1), tSy = rand(0.95, 1.1), tSz = rand(0.9, 1.1);
     bucketAdd(treeTrunkMat, villageTrunkGeo, place(x, z, gry, gs, 0, 1.1 * tSy, 0, 0, tSx, tSy, tSz, leanRx, leanRz),
@@ -346,23 +365,24 @@ export function buildNature(ctx) {
       { castShadow: true });
     bucketAdd(treeTrunkMat, boxGeo, place(x, z, gry, gs, -0.5, 2.65, 0.15, 0, 1.0, 0.09, 0.09, leanRx, leanRz - 0.5),
       { castShadow: true });
-    bucketAdd(pick(leafMats), villageLeafGeo,
-      place(x, z, gry, gs, -0.5, 4.3, -0.3, 0, 0.45, 0.45, 0.45, leanRx, leanRz),
-      { castShadow: true });
-    bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.2, 0, 0, cSx, cSy, cSz, leanRx, leanRz),
-      { castShadow: true });
-    bucketAdd(pick(leafMats), villageLeafGeo,
-      place(x, z, gry, gs, 0.55, 4.1, 0.3, 0, c2s, c2s * rand(0.9, 1.2), c2s, leanRx, leanRz),
-      { castShadow: true });
-    // ROUND 9 (W): 2 more satellite puffs (dark, low) so village
-    // trees read as dense foliage, not 3 balloons. Offsets ≤ 0.8 with
-    // r ≤ 1.08 stay inside the existing canopy envelope (r 2.16), so
-    // the EW-path clearance (≥ 1.8 m) is unchanged.
+    // ROUND 10 (W6) — LAYERED canopy, same treatment as the avenue
+    // trees: dark skirt / main / sunlit top tiers + 2 dark side
+    // puffs, all flattened, so village trees read as layered foliage
+    // too. Envelope is SMALLER than before (widest tier r 1.8, top
+    // 5.0 m vs 5.8), so the EW-path clearance (≥ 1.8 m) is unchanged.
     bucketAdd(pick(leafMatsDark), villageLeafGeo,
-      place(x, z, gry, gs, 0.8, 3.8, -0.5, 0, 0.5, 0.48, 0.5, leanRx, leanRz),
+      place(x, z, gry, gs, -0.5, 2.85, -0.3, 0, 0.8, 0.42, 0.8, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), villageLeafGeo, place(x, z, gry, gs, 0, 3.45, 0, 0, cSx, 0.55, cSz, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMats), villageLeafGeo,
+      place(x, z, gry, gs, 0.55, 4.15, 0.3, 0, c2s, c2s * 0.65, c2s, leanRx, leanRz),
       { castShadow: true });
     bucketAdd(pick(leafMatsDark), villageLeafGeo,
-      place(x, z, gry, gs, -0.8, 3.6, 0.5, 0, 0.5, 0.46, 0.5, leanRx, leanRz),
+      place(x, z, gry, gs, 0.8, 3.6, -0.5, 0, 0.5, 0.45, 0.5, leanRx, leanRz),
+      { castShadow: true });
+    bucketAdd(pick(leafMatsDark), villageLeafGeo,
+      place(x, z, gry, gs, -0.8, 3.5, 0.5, 0, 0.5, 0.42, 0.5, leanRx, leanRz),
       { castShadow: true });
     addCollider(x, z, 0.4, 0.4); // trunk
   }

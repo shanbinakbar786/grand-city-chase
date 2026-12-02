@@ -186,8 +186,12 @@ export function createTraffic(ctx) {
     parts.push(part(new THREE.BoxGeometry(1.8, 0.55, 4.0), paintHex, xlate(0, 0.5, 0)));
     // Sloped hood at the nose: 1.6 x 0.08 x 0.9 at (0, 0.72, 1.6), tilted -0.21.
     parts.push(part(new THREE.BoxGeometry(1.6, 0.08, 0.9), paintHex, tiltX(-0.21, 0, 0.72, 1.6)));
-    // Roof top, dark glass: 1.5 x 0.45 x 1.9 at (0, 0.95, -0.2).
-    parts.push(part(new THREE.BoxGeometry(1.5, 0.45, 1.9), GLASS, xlate(0, 0.95, -0.2)));
+    // Roof top, dark glass: 1.4 x 0.32 x 1.7 at (0, 0.93, -0.2).
+    // ROUND 10 (W6): shorter glasshouse + a body-coloured roof panel
+    // over it (same fix as the drivable + parked cars) — the tall
+    // black glass box was the "black box cabin" read from the street.
+    parts.push(part(new THREE.BoxGeometry(1.4, 0.32, 1.7), GLASS, xlate(0, 0.93, -0.2)));
+    parts.push(part(new THREE.BoxGeometry(1.45, 0.08, 1.8), paintHex, xlate(0, 1.13, -0.2)));
     // Headlight bar (front, pale) + taillight bar (rear, red) — one wide
     // box each, merged into the car (round-2 detail, 24 tris per car).
     parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xfff6c8, xlate(0, 0.52, 2.02)));

@@ -97,7 +97,15 @@ export function loadPhotoImage(file, onLoad) {
 // what the game shows. `details` must be transform-self-contained
 // (apply its own save/scale/restore) — the helper draws with an
 // identity transform.
-export function enhanceCanvasTexture(tex, canvas, photoFile, details, tint, tintAlpha, zoom) {
+// ROUND 10 (W6 — brick scale fix): `tile` (number, or [cols, rows])
+// draws the same centre-crop in a tile grid instead of once. A 1k
+// brick photo holds ~7 courses; drawn once across a 32 m tower face
+// each course is ~9 m tall — the giant blurry checkerboard the live
+// play check saw. Tiled 8x8 the courses land at ~9 px on the 512 px
+// canvas (~0.5 m), the same scale as the painted fallback courses,
+// and the normal/roughness companions tile to match (their repeat is
+// set where the singleton is built).
+export function enhanceCanvasTexture(tex, canvas, photoFile, details, tint, tintAlpha, zoom, tile) {
   loadPhotoImage(photoFile, (img) => {
     const g = canvas.getContext('2d');
     const W = canvas.width, H = canvas.height;
@@ -109,7 +117,17 @@ export function enhanceCanvasTexture(tex, canvas, photoFile, details, tint, tint
     const sw = W / scale, sh = H / scale;
     const sx = (iw - sw) / 2, sy = (ih - sh) / 2;
     g.clearRect(0, 0, W, H);
-    g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    if (tile) {
+      const tx = Array.isArray(tile) ? tile[0] : tile;
+      const ty = Array.isArray(tile) ? tile[1] : tile;
+      for (let j = 0; j < ty; j++) {
+        for (let i = 0; i < tx; i++) {
+          g.drawImage(img, sx, sy, sw, sh, (i * W) / tx, (j * H) / ty, W / tx, H / ty);
+        }
+      }
+    } else {
+      g.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+    }
     if (tint && tintAlpha > 0) {
       g.globalAlpha = tintAlpha;
       g.fillStyle = tint;
@@ -195,6 +213,12 @@ export function brickFacadePBR() {
       g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
     }
   }, false);
+  // ROUND 10 (W6): the brick diffuse is tiled 8x8 by the facade
+  // painters (see enhanceCanvasTexture `tile`), so the companions
+  // tile the same way — same crop, same phase, brick relief at the
+  // same ~0.5 m course scale instead of one giant blurry slab.
+  normalMap.repeat.set(8, 8);
+  roughnessMap.repeat.set(8, 8);
   _brickPBR = { normalMap, roughnessMap };
   return _brickPBR;
 }
@@ -234,6 +258,11 @@ export function leavesPBR() {
   const normalMap = pbrPhotoTexture('forest_leaves_02_nor_gl_1k.jpg', 256, 256, (g, w, h) => {
     g.fillStyle = 'rgb(128,128,255)'; g.fillRect(0, 0, w, h);
   }, false);
+  // ROUND 10 (W6): drawn once across a whole canopy the leaf photo
+  // is one blurry mottled blotch. Tiled 2x2 the leaves read at half
+  // scale — finer foliage on canopies, fronds and shrubs alike.
+  map.repeat.set(2, 2);
+  normalMap.repeat.set(2, 2);
   _leavesPBR = { map, normalMap };
   return _leavesPBR;
 }
@@ -260,6 +289,12 @@ export function barkTrunkTextures() {
   const roughnessMap = pbrPhotoTexture('bark_brown_01_rough_1k.jpg', 256, 256, (g, w, h) => {
     g.fillStyle = '#909090'; g.fillRect(0, 0, w, h);
   }, false);
+  // ROUND 10 (W6): drawn once over a 2.4 m trunk the bark photo
+  // stretches into a blurry mottled smear. Tiled 2x2 the ridges read
+  // at half scale — visible bark, not a brown smudge.
+  map.repeat.set(2, 2);
+  normalMap.repeat.set(2, 2);
+  roughnessMap.repeat.set(2, 2);
   _barkPBR = { map, normalMap, roughnessMap };
   return _barkPBR;
 }
@@ -355,7 +390,12 @@ export function facadeTexture(base, litRatio) {
   const LIT = ['#ffd27a', '#ffca66', '#ffe9a8', '#e8b96a', '#d9a75e', '#f5cf7d'];
   for (let r = 0; r < rows; r++) {
     for (let col = 0; col < cols; col++) {
-      const x = gx + col * (ww + 6), y = gy + r * (hh + 14);
+      // ROUND 10 (W6): the grid is not perfect — ~5% of windows are
+      // blank wall and a quarter sit ±2 px off-column, so the facade
+      // reads as built floor by floor, not stamped from one mould.
+      if (Math.random() < 0.05) continue;
+      const x = gx + col * (ww + 6) + (Math.random() < 0.25 ? Math.round(Math.random() * 4 - 2) : 0),
+        y = gy + r * (hh + 14);
       const roll = Math.random();
       // Frame + sill (drawn for every window so the wall reads built).
       g.fillStyle = 'rgba(0,0,0,0.45)';
@@ -464,8 +504,11 @@ export function facadeTexture(base, litRatio) {
   // ROUND 4: when the photo loads, repaint ONLY the wall canvas with
   // the photo (tinted toward this base) and re-composite the details.
   // The windows-only emissive map from pass 1 stays valid.
+  // ROUND 10 (W6): brick bases tile the photo 8x8 (see
+  // enhanceCanvasTexture `tile`) — one draw is ~9 m per course.
   const photo = facadePhotoForBase(base);
-  enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha);
+  const tileBrick = (base === '#7a4a3a' || base === '#c08a68' || base === '#b0704f') ? 8 : 0;
+  enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha, undefined, tileBrick);
   return t;
 }
 
@@ -658,7 +701,10 @@ export function brickFacadeTexture(base, litRatio) {
   for (let r = 0; r < 13; r++) {
     const y = 16 + r * 33;
     for (let col = 0; col < 5; col++) {
-      const x = 10 + col * 48;
+      // ROUND 10 (W6): same grid-break as facadeTexture — ~5% of
+      // windows are blank wall, a quarter sit ±2 px off-column.
+      if (Math.random() < 0.05) continue;
+      const x = 10 + col * 48 + (Math.random() < 0.25 ? Math.round(Math.random() * 4 - 2) : 0);
       const hh = r === 12 ? 16 : 22; // shorter attic windows
       // Stone lintel above the window.
       g.fillStyle = 'rgba(230,220,200,0.55)';
@@ -677,7 +723,9 @@ export function brickFacadeTexture(base, litRatio) {
   t.userData.normalMap = pbr.normalMap;
   t.userData.roughnessMap = pbr.roughnessMap;
   const photo = facadePhotoForBase(base);
-  enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha);
+  // ROUND 10 (W6): tile the brick photo 8x8 (see enhanceCanvasTexture
+  // `tile`) — drawn once, each course is ~9 m tall on the wall.
+  enhanceCanvasTexture(t, c, photo.file, (gg) => gg.drawImage(d, 0, 0), base, photo.tintAlpha, undefined, 8);
   return t;
 }
 
@@ -1011,13 +1059,21 @@ export function roadTexture() {
 }
 
 // Striped awning for bazaar stalls / shops.
+// ROUND 10 (W6): 12 stripes (was 8) tiled 2x across — 8 broad stripes
+// stretched over a 10 m shop awning read as big pink/white blocks,
+// and the squashed stripe on the thin box edges read as checkerboard.
+// 24 fine stripes read as awning cloth at any awning width.
 export function awningTexture(colorA, colorB) {
-  return canvasTexture(128, 64, (g) => {
-    for (let i = 0; i < 8; i++) {
+  const t = canvasTexture(128, 64, (g) => {
+    for (let i = 0; i < 12; i++) {
       g.fillStyle = i % 2 === 0 ? colorA : colorB;
-      g.fillRect(i * 16, 0, 16, 64);
+      g.fillRect(i * (128 / 12), 0, 128 / 12 + 1, 64);
     }
   });
+  t.wrapS = THREE.RepeatWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 1);
+  return t;
 }
 
 // Gentle waves for the beach water.

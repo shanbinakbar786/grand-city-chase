@@ -303,6 +303,9 @@ export function buildBuildings(ctx) {
       for (const [x, ww, hh0] of wins) {
         // Top floor: shorter attic windows, like a real top storey.
         const hh = r === rows - 1 ? Math.round(hh0 * 0.75) : hh0;
+        // ROUND 10 (W6): ~5% of windows are blank wall — same
+        // grid-break as the shared painters.
+        if (Math.random() < 0.05) continue;
         const roll = Math.random();
         // Frame + sill (every window, so the wall reads built).
         g.fillStyle = 'rgba(0,0,0,0.50)';

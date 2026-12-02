@@ -95,6 +95,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeBlobShadow } from './world.js';
 import { CHARACTER_DEFS, faceTexture } from './characters.js';
 import { stepAside, getLiveNPCs } from './city-people.js';
+// ROUND 10: the bike rider is the real skinned character — clone it
+// from the preloaded GLBs (skinned.js) and play its seated clip
+// (mixamo.js). Neither module imports vehicles.js (no cycle:
+// city-people.js already imports both).
+import { cloneCharacter, tintMaterials } from './skinned.js';
+import { SkinnedClipPlayer } from './mixamo.js';
 
 /* ================= ROUND 5 (Worker E) — PEDESTRIAN STEP-ASIDE ============
    The player vehicle NEVER runs a pedestrian over: when the driven
@@ -378,141 +384,292 @@ export function repaintVehicle(vehicle, color, coins) {
   return createGarage().repaint(vehicle, color, coins);
 }
 
-/* ================= Bike rider =================
-   HD (owner: "the bike design is wrong — the rider must sit on it
-   properly, not float"): a seated human figure — same round head, painted
-   face, hair and jacket as the player — built as a child of the bike's
-   leanGroup, so it leans into turns WITH the bike. Hidden while the bike
-   is parked; enterVehicle() shows it and recolours it to the current
-   character (Arslan/Sara), so the rider always matches the player. */
+/* ================= Bike rider (ROUND 10) =================
+   The old rider was a deliberate BOX mannequin (slab torso, beam arms,
+   ball head with a painted face) — the owner saw it live and it reads
+   as a robot, not the player. Round 10 replaces it with the REAL
+   skinned character: cloneCharacter() of the player's actual GLB
+   (Arslan / Sara / Danish / Ayesha — same model, face, hair and
+   outfit as the on-foot player), seated on the bike as a child of the
+   leanGroup so it leans into turns WITH the bike, playing the Mixamo
+   seated clip (drive.glb, 'Driving — hands forward'; sit.glb as the
+   alternate pose, switchable via rider.userData.setPose('sit')).
+   Hidden while parked; enterVehicle() shows it via showRider() (which
+   rebuilds the clone when the selected character changed), and EVERY
+   exit path hides it again — module exitVehicle(), the inline exit in
+   index.html tryToggleVehicle(), handleBusted() and enterPlay() — so
+   no dummy is ever left sitting on a parked bike.
+   The clips load with hipsMode 'drop' (like the player's drive clip):
+   the game owns the seat height, so a clip Hips rise would lift the
+   rider off the bike. The group is dropped so the Hips bone lands
+   just above the seat top (0.865 m), computed per character from the
+   clone's measured Hips height — no guessed constant per character.
+   The clip player is advanced from vehicle.update(), the only place
+   that runs every frame while driving (index.html never calls
+   animPlayer.update() in drive mode). Until a clip loads (<1 s from
+   local disk) a rest-relative seated pose holds the limbs — never a
+   direct rotation write, which would destroy the bind pose.
+   Outfit: applyOutfit() tints the clone's Top/Bottom/Shoes materials
+   (Arslan/Danish — same rule as the player's setOutfit); Sara/Ayesha
+   share ONE body atlas (skin + dress + hair), so tinting it would
+   tint her skin too — her outfit stays a recorded variable only (the
+   same known limitation as the on-foot player). If a character's GLB
+   is missing, showRider() returns false and NO rider is shown — the
+   box mannequin is gone for good and is never rebuilt as a fallback. */
 
-function buildBikeRider(lean) {
+const RIDER_HIPS_TARGET_Y = 0.90; // butt just above the seat top (0.865 m)
+const RIDER_SEAT_Z = -0.12;       // hips at the FRONT of the long seat, torso over the tank
+// (measured headless, real GLB + drive clip: seat -0.22 left the hands
+// 0.77-0.95 m short of the grips; -0.12 + the ride-fit lean below
+// brings them to 0.49-0.74 m over the clip loop — the arms point at
+// the bars. The bike's seat-to-bar distance is simply longer than a
+// real human's arms, so hands ON the grips is geometrically impossible
+// without redesigning the bike; this is the closest honest fit.)
+
+function buildBikeRider(lean, characterGLBs) {
   const rider = new THREE.Group();
+  rider.name = 'bikeRider';
   rider.visible = false;
   lean.add(rider);
-  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x0d0d12, roughness: 0.7 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.85 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111116, roughness: 0.8 });
-  const pegMat = new THREE.MeshStandardMaterial({ color: 0x55555e, roughness: 0.4, metalness: 0.8 });
-  const faceMat = new THREE.MeshStandardMaterial({ map: null, roughness: 0.7 });
-  function riderBox(w, h, d, mat, x, y, z) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    rider.add(m);
-    return m;
+
+  let currentName = null;
+  let currentInstance = null; // cloneCharacter() result (own skeleton + materials)
+  let clipPlayer = null;      // SkinnedClipPlayer for this rider clone
+  let poseName = 'drive';     // 'drive' | 'sit'
+  let outfitHex = null;       // last applyOutfit colour — re-applied on rebuild
+
+  // Rest-relative seated pose (skinned.js applySkinnedProceduralPose
+  // pattern: rest * Rot — never a direct rotation write, which would
+  // destroy the bind pose). Only visible in the <1 s before the
+  // drive/sit clip loads; the clip owns the pose after that. Angles
+  // measured headless on the real Arslan GLB (not guessed): thighs
+  // RotX +1.25 + knees -1.35 put the feet 0.34-0.36 m from the pegs
+  // (the opposite signs put them 0.61+ m away); arms rest * RotY(-1.5)
+  // * RotZ(-1.0) drop the hands to the thighs — the most natural
+  // sitting look of the compounds tried (no single- or double-axis
+  // arm rotation reaches the grips from the T-pose rest).
+  function applyFallbackSeatedPose() {
+    if (!currentInstance || !currentInstance.rig || !currentInstance.restPose) return;
+    const { rig, restPose } = currentInstance;
+    const q = new THREE.Quaternion();
+    const q2 = new THREE.Quaternion();
+    const xAxis = new THREE.Vector3(1, 0, 0);
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    const zAxis = new THREE.Vector3(0, 0, 1);
+    const setX = (key, angle) => {
+      const bone = rig[key];
+      const rest = restPose[key];
+      if (!bone || !rest) return;
+      q.setFromAxisAngle(xAxis, angle);
+      bone.quaternion.copy(rest).multiply(q);
+    };
+    const setArm = (key) => {
+      const bone = rig[key];
+      const rest = restPose[key];
+      if (!bone || !rest) return;
+      q.setFromAxisAngle(yAxis, -1.5);
+      q2.setFromAxisAngle(zAxis, -1.0);
+      bone.quaternion.copy(rest).multiply(q).multiply(q2);
+    };
+    setX('Spine', 0.28);
+    setX('Head', 0.10);
+    setX('LeftUpLeg', 1.25);
+    setX('RightUpLeg', 1.25);
+    setX('LeftLeg', -1.35);
+    setX('RightLeg', -1.35);
+    setArm('LeftArm');
+    setArm('RightArm');
   }
-  // Torso — leaning forward over the tank.
-  const torso = riderBox(0.44, 0.52, 0.28, jacketMat, 0, 1.15, -0.32);
-  torso.rotation.x = 0.3;
-  // Neck — the head sat straight on the torso with a visible gap; a
-  // short skin neck joins them, as on the player (characters.js).
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 8), skinMat);
-  neck.position.set(0, 1.38, -0.22);
-  neck.rotation.x = 0.3;
-  neck.castShadow = true;
-  rider.add(neck);
-  // Head — round sphere + painted face plate + hair cap (same as the
-  // player). The face plate is a sphere section centred on +z (forward,
-  // toward the handlebars) carrying the character's faceTexture — the
-  // rider HAS a face; it is set by applyCharacter() below, recoloured
-  // on every enterVehicle(). Head tilts slightly forward with the
-  // leaning torso, so the rider looks down the road, not at the sky.
-  // ROUND 2 (coordinator fix, Worker E's patch): rider head was r 0.13
-  // vs the new player head r 0.12 — resize to exactly match the player.
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skinMat);
-  head.scale.y = 1.15;
-  head.position.set(0, 1.5, -0.14);
-  head.rotation.x = 0.12;
-  head.castShadow = true;
-  rider.add(head);
-  const facePlate = new THREE.Mesh(
-    new THREE.SphereGeometry(0.127, 10, 8, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62),
-    faceMat);
-  facePlate.scale.y = 1.15;
-  facePlate.position.set(0, 1.5, -0.14);
-  facePlate.rotation.x = 0.12;
-  rider.add(facePlate);
-  rider.userData.facePlate = facePlate; // harness: face mesh must carry a map
-  const hairCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairMat);
-  hairCap.scale.y = 1.15;
-  hairCap.position.set(0, 1.5, -0.14);
-  hairCap.rotation.x = 0.12;
-  rider.add(hairCap);
-  // Ears — small skin spheres, as on the player; without them the head
-  // reads as a ball from the side.
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 5), skinMat);
-    ear.position.set(s * 0.12, 1.5, -0.14);
-    rider.add(ear);
+
+  // Ride-fit overlay — post-mixer, one-frame deltas applied AFTER the
+  // clip player writes the pose each frame (same pattern as
+  // SkinnedClipPlayer's life overlay: the mixer rewrites the bones on
+  // the next update, so this never accumulates). The drive clip is a
+  // CAR-driving pose: hands at chest height (y ~1.25) and the right
+  // foot forward on an imaginary accelerator, 0.57 m off its peg.
+  // Measured headless on the real GLB: Spine RotX +0.35 (a rider's
+  // forward lean — head stays at 1.45+ m) brings the hands from
+  // 0.77-0.95 m to 0.49-0.74 m from the grips over the clip loop, and
+  // RightUpLeg / RightLeg RotX -0.4 each bring the right foot from
+  // 0.57 m to 0.30-0.63 m from its peg. Called from vehicle.update()
+  // right after the clip player tick. Drive-clip ONLY (guarded on
+  // currentClipName): during the <1 s before the clips load, and on
+  // the sit pose, the deltas would distort the fallback/sitting pose.
+  const _rideQ = new THREE.Quaternion();
+  const _rideX = new THREE.Vector3(1, 0, 0);
+  function applyRideFit() {
+    if (!currentInstance || !currentInstance.rig || !clipPlayer) return;
+    if (clipPlayer.currentClipName !== 'drive') return;
+    const rig = currentInstance.rig;
+    if (rig.Spine) {
+      _rideQ.setFromAxisAngle(_rideX, 0.35);
+      rig.Spine.quaternion.multiply(_rideQ);
+    }
+    _rideQ.setFromAxisAngle(_rideX, -0.4);
+    if (rig.RightUpLeg) rig.RightUpLeg.quaternion.multiply(_rideQ);
+    if (rig.RightLeg) rig.RightLeg.quaternion.multiply(_rideQ);
   }
-  // Sara's ponytail (hidden for Arslan).
-  const ponytail = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), hairMat);
-  ponytail.scale.set(0.7, 1.6, 0.7);
-  ponytail.position.set(0, 1.38, -0.28);
-  ponytail.visible = false;
-  rider.add(ponytail);
-  rider.userData.ponytail = ponytail;
-  // A limb is a box stretched from joint A to joint B (quaternion aim).
-  function limbBetween(ax, ay, az, bx, by, bz, w, mat) {
-    const len = Math.hypot(bx - ax, by - ay, bz - az);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, w, len), mat);
-    m.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
-    m.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 0, 1),
-      new THREE.Vector3(bx - ax, by - ay, bz - az).normalize());
-    m.castShadow = true;
-    rider.add(m);
-    return m;
+
+  // Drop the clone so its Hips bone lands just above the seat, and put
+  // the hips over the front of the seat (a real rider sits forward,
+  // chest over the tank, hands reaching the grips — not at the back of
+  // the long seat). Recomputed per character from the measured Hips.
+  function seatInstance() {
+    if (!currentInstance) return;
+    const hipsY = (currentInstance.modelHips && currentInstance.modelHips.worldY) || 0.95;
+    currentInstance.group.position.set(0, RIDER_HIPS_TARGET_Y - hipsY, RIDER_SEAT_Z);
+    currentInstance.group.rotation.set(0, 0, 0);
   }
-  for (const s of [-1, 1]) {
-    // Arms — bent at the elbow (upper arm shoulder → elbow, forearm
-    // elbow → grip), not one straight stick: a straight arm to a grip
-    // 1.1 m ahead is what made the rider read as a robot.
-    limbBetween(s * 0.24, 1.32, -0.28, s * 0.27, 1.18, 0.28, 0.09, jacketMat); // upper arm
-    limbBetween(s * 0.27, 1.18, 0.28, s * 0.29, 0.98, 0.82, 0.08, jacketMat); // forearm: elbow → grip
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), skinMat);
-    hand.position.set(s * 0.29, 0.98, 0.82); // hand ON the grip
-    rider.add(hand);
-    limbBetween(s * 0.14, 0.95, -0.35, s * 0.16, 0.62, 0.02, 0.13, pantsMat); // thigh: hip → knee
-    limbBetween(s * 0.16, 0.62, 0.02, s * 0.16, 0.38, -0.18, 0.11, pantsMat); // shin: knee → peg
-    riderBox(0.12, 0.08, 0.26, shoeMat, s * 0.16, 0.36, -0.08); // shoe on the peg
-    // Footpeg — a real peg under each shoe (the shoes previously floated
-    // in mid-air beside the exhaust). Sticks out sideways from the frame.
-    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.16, 6), pegMat);
-    peg.rotation.z = Math.PI / 2;
-    peg.position.set(s * 0.22, 0.34, -0.08);
-    peg.castShadow = true;
-    rider.add(peg);
+
+  function applyOutfitToInstance(hex) {
+    if (!currentInstance) return;
+    const c = new THREE.Color(hex).getHex();
+    // Male GLBs (Arslan/Danish): Top/Bottom/Shoes tint visibly — same
+    // rule as the player's setOutfit (characters.js). Sara/Ayesha share
+    // ONE body atlas (skin + dress + hair), so tinting it would tint
+    // her skin too — her outfit stays a recorded variable only (the
+    // same known limitation as the on-foot player).
+    if (currentInstance.name === 'arslan' || currentInstance.name === 'danish') {
+      tintMaterials(currentInstance.materials, ['Topmat', 'Bottommat', 'Shoesmat'], c);
+    }
   }
-  // Recolour to a character (Arslan/Sara) — called on enterVehicle, so the
-  // rider always matches the character the player picked.
+
+  // Play the current pose clip when it is loaded; otherwise hold the
+  // fallback seated pose until the load lands (the .then below plays
+  // the clip the moment it arrives).
+  function playPose() {
+    if (!currentInstance) return false;
+    if (clipPlayer && clipPlayer.hasClip(poseName)) return clipPlayer.play(poseName);
+    applyFallbackSeatedPose();
+    return false;
+  }
+
+  // (Re)build the rider clone for `name`. No-op when the right clone
+  // already exists. Returns false when the character's GLB is missing
+  // — then there is simply no rider (never the box mannequin).
+  function ensureRider(name) {
+    const want = CHARACTER_DEFS[name] ? name : 'arslan';
+    if (currentInstance && currentName === want) return true;
+    if (currentInstance) {
+      try {
+        rider.remove(currentInstance.group);
+        // Materials are per-instance clones — dispose them. Geometries
+        // are shared with the source GLTF: never dispose those.
+        currentInstance.group.traverse((o) => {
+          if (!o.material) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) { try { m.dispose(); } catch (e) {} }
+        });
+      } catch (e) {}
+      currentInstance = null;
+      clipPlayer = null;
+      rider.userData._clipPlayer = null;
+    }
+    currentName = want;
+    rider.userData.characterName = want;
+    const gltf = characterGLBs && characterGLBs[want];
+    if (!gltf) {
+      console.warn('[bike-rider] no GLB for ' + want + ' — no rider shown');
+      return false;
+    }
+    let inst = null;
+    try {
+      // npc: true — no blob contact shadow under the bike (the bike
+      // already has its own blob); nothing else about the clone changes.
+      inst = cloneCharacter(gltf, want, { npc: true });
+    } catch (e) {
+      console.warn('[bike-rider] clone failed for ' + want, e);
+      return false;
+    }
+    if (!inst) return false;
+    currentInstance = inst;
+    rider.add(inst.group);
+    seatInstance();
+    applyFallbackSeatedPose();
+    if (outfitHex !== null && outfitHex !== undefined) applyOutfitToInstance(outfitHex);
+    // Own clip player: the drive/sit clips play on THIS rig (the
+    // player's clips are converted for the player's own rest pose, and
+    // index.html never advances any clip player while driving). Both
+    // clips load with hipsMode 'drop' (like the player's drive clip):
+    // the game owns the seat height — a clip rise would double-count
+    // and lift the rider off the bike.
+    try {
+      clipPlayer = new SkinnedClipPlayer(inst, {
+        modelHips: inst.modelHips || null,
+        restPose: inst.restPose || null,
+        idleLife: false, // no idle head look-around while riding
+      });
+      rider.userData._clipPlayer = clipPlayer;
+      const cp = clipPlayer;
+      for (const [clipName, file] of [['drive', 'drive.glb'], ['sit', 'sit.glb']]) {
+        cp.loadClip(file, clipName, { hipsMode: 'drop' })
+          .then(() => {
+            if (clipPlayer === cp && rider.visible && poseName === clipName) cp.play(clipName);
+          })
+          .catch((err) => { console.log('[bike-rider] clip FAILED: ' + clipName + ' — ' + (err && err.message)); });
+      }
+    } catch (e) {
+      console.warn('[bike-rider] clip player failed', e);
+      clipPlayer = null;
+      rider.userData._clipPlayer = null;
+    }
+    return true;
+  }
+
+  // Recolour / rebuild to a character (Arslan/Sara/Danish/Ayesha) —
+  // called on every enterVehicle(), so the rider always matches the
+  // character the player picked. Same call shape as the old box rider.
   rider.userData.applyCharacter = (name) => {
-    const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
-    jacketMat.color.set(def.jacket);
-    pantsMat.color.set(def.pants);
-    skinMat.color.set(def.skin);
-    hairMat.color.set(def.hair);
-    shoeMat.color.set(def.shoes);
-    const tex = faceTexture(def);
-    if (faceMat.map) faceMat.map.dispose();
-    faceMat.map = tex;
-    faceMat.needsUpdate = true;
-    ponytail.visible = def.name === 'sara';
+    ensureRider(name);
+    playPose();
+    return !!currentInstance;
   };
-  // ROUND 3 (owner item 12, Worker B flag): the bought outfit must
-  // carry onto the rider — applyCharacter() above resets the jacket to
-  // the character default on every enterVehicle(), so the gold outfit
-  // bought in the shop vanished on the bike. The coordinator calls
-  // applyOutfit(0xffd27a) after applyCharacter() when the outfit is
-  // owned; it re-tints the rider jacket (torso + arms share jacketMat).
+  // The bought outfit carries onto the rider (gold 0xffd27a): re-tints
+  // the clone's clothing materials (male characters — see above) and
+  // is remembered, so a later character rebuild re-applies it instead
+  // of resetting to the default jacket.
   rider.userData.applyOutfit = (hex) => {
-    jacketMat.color.set(hex);
+    outfitHex = hex;
+    applyOutfitToInstance(hex);
   };
-  rider.userData.applyCharacter('arslan');
+  // Switch the seated pose: 'drive' (hands forward, default) or 'sit'.
+  // Plays the clip when loaded, else holds the fallback pose.
+  rider.userData.setPose = (name) => {
+    if (name !== 'drive' && name !== 'sit') return false;
+    poseName = name;
+    rider.userData.poseName = name;
+    return playPose();
+  };
+  // Show the real rider for `name` (rebuilding the clone on a
+  // character change). Returns false when there is no GLB — the
+  // caller must NOT force visible=true then, or an empty group shows.
+  rider.userData.showRider = (name) => {
+    if (!ensureRider(name)) { rider.visible = false; return false; }
+    rider.visible = true;
+    playPose();
+    return true;
+  };
+  // Hide the rider — the player got off; NOTHING stays on the bike.
+  rider.userData.hideRider = () => { rider.visible = false; };
+  // Harness / CDP introspection (read-only snapshot).
+  rider.userData.getRiderInfo = () => ({
+    character: currentName,
+    skinned: !!currentInstance,
+    visible: rider.visible,
+    pose: poseName,
+    clip: clipPlayer ? clipPlayer.currentClipName : null,
+    clips: clipPlayer ? [...clipPlayer.clips.keys()] : [],
+    outfit: outfitHex,
+  });
+  rider.userData.characterName = 'arslan';
+  rider.userData.poseName = poseName;
+  rider.userData._clipPlayer = null;
+  rider.userData._applyRideFit = applyRideFit;
+
+  // Build the default clone now (GLBs are preloaded before the cars
+  // are created), so the first entry has no clone hitch. A missing GLB
+  // just leaves the rider empty until a character with a GLB is picked.
+  ensureRider('arslan');
   return rider;
 }
 
@@ -603,7 +760,7 @@ function maxTurnRateRad(speedKmh) {
    body 1.9 × 0.55 × 4.4, cabin on top, wheels r=0.36 at x ±0.85, z ±1.45.
    Front wheels sit in steer pivots so they visibly turn; every wheel spins. */
 
-function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
+function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   const group = new THREE.Group();
   const frontPivots = [];
   const wheels = [];
@@ -632,6 +789,13 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   function addBumpers(frontZ, rearZ, y = 0.42, w = 1.75) {
     addBox(w, 0.16, 0.2, darkMat, 0, y, frontZ + 0.03);
     addBox(w, 0.16, 0.2, darkMat, 0, y, rearZ - 0.03);
+  }
+  // ROUND 10 (W6): chrome-framed dark grille between the headlights —
+  // the nose read as a blank painted slab without one. 0.7 m wide so
+  // it fits between the headlight boxes (inner edges at ±0.39).
+  function addGrille(frontZ, y = 0.52) {
+    addBox(0.78, 0.16, 0.04, chromeMat, 0, y, frontZ + 0.01, false);
+    addBox(0.7, 0.1, 0.05, darkMat, 0, y, frontZ + 0.02, false);
   }
   function addExhaust(rearZ, x = 0.55, y = 0.32) {
     const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 6), chromeMat);
@@ -736,7 +900,11 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     // Long cargo truck: cab up front, open bed behind. Bigger wheels.
     wheelRadius = 0.44;
     addBox(2.0, 0.7, 1.6, bodyMat, 0, 0.62, 1.7);            // cab
-    addBox(1.7, 0.55, 1.3, glassMat, 0, 1.15, 1.7);          // cab windshield band
+    // ROUND 10 (W6): the windshield band is SLOPED now (was a flat
+    // upright glass slab) + a body-coloured cab roof over it, so the
+    // cab reads as a cab, not a glass box on a box.
+    addBox(1.7, 0.55, 0.9, glassMat, 0, 1.15, 1.9, true, 0.28); // sloped windshield
+    addBox(1.9, 0.08, 1.5, bodyMat, 0, 1.32, 1.7);           // cab roof
     addBox(2.0, 0.55, 3.2, bodyMat, 0, 0.55, -0.9);          // cargo bed floor
     addBox(2.0, 0.5, 0.12, bodyMat, 0, 0.85, -2.45);         // tailgate
     addBox(0.12, 0.5, 3.2, bodyMat, -0.95, 0.85, -0.9);      // bed side L
@@ -746,6 +914,7 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.9, -1.6, wheelRadius, false);
     addWheel(0.9, -1.6, wheelRadius, false);
     addLights(2.52, -2.52, 0.6);
+    addGrille(2.52, 0.6);
     addMirrorsDoorLines(1.06, 0.95, 1.7, 1.01, 0.6, 1.7, 1.0); // cab mirrors + door line
     addBumpers(2.52, -2.52, 0.5, 2.0);
     addExhaust(-2.52, 0.6, 0.35);
@@ -756,7 +925,11 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   if (model === 'taxi') {
     // Sedan shape + roof TAXI sign.
     addBox(1.85, 0.6, 4.2, bodyMat, 0, 0.52, 0);
-    addBox(1.6, 0.55, 2.2, glassMat, 0, 1.05, -0.2);
+    // ROUND 10 (W6): the cabin is no longer one black glass box — a
+    // shorter glasshouse + a body-coloured roof panel over it (same
+    // change on the sedan / coupe / sports below).
+    addBox(1.5, 0.42, 1.9, glassMat, 0, 1.0, -0.2);
+    addBox(1.55, 0.08, 2.0, bodyMat, 0, 1.25, -0.2); // roof
     addBox(0.9, 0.22, 0.4, new THREE.MeshBasicMaterial({ color: 0xffe95e }),
       0, 1.42, -0.2, false); // lit TAXI sign
     addWheel(-0.85, 1.4, 0.34, true);
@@ -764,7 +937,8 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     addWheel(-0.85, -1.4, 0.34, false);
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
-    addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addGrille(2.12);
+    addHoodAndShield(0.72, 1.7, 1.08, 0.9);
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
@@ -776,13 +950,15 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
 
   if (model === 'sedan') {
     addBox(1.85, 0.6, 4.2, bodyMat, 0, 0.52, 0);
-    addBox(1.6, 0.55, 2.2, glassMat, 0, 1.05, -0.2);
+    addBox(1.5, 0.42, 1.9, glassMat, 0, 1.0, -0.2);
+    addBox(1.55, 0.08, 2.0, bodyMat, 0, 1.25, -0.2); // roof
     addWheel(-0.85, 1.4, 0.34, true);
     addWheel(0.85, 1.4, 0.34, true);
     addWheel(-0.85, -1.4, 0.34, false);
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
-    addHoodAndShield(0.72, 1.7, 1.12, 0.9);
+    addGrille(2.12);
+    addHoodAndShield(0.72, 1.7, 1.08, 0.9);
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
@@ -795,14 +971,17 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
   if (model === 'coupe') {
     // Sleek low coupe: lower body, swept cabin, spoiler.
     addBox(1.9, 0.5, 4.3, bodyMat, 0, 0.48, 0);
-    addBox(1.5, 0.42, 1.8, glassMat, 0, 0.9, -0.35);
+    // ROUND 10 (W6): shorter glasshouse + body-coloured roof (as the sedan).
+    addBox(1.4, 0.34, 1.6, glassMat, 0, 0.87, -0.35);
+    addBox(1.45, 0.07, 1.7, bodyMat, 0, 1.08, -0.35); // roof
     addBox(1.8, 0.07, 0.4, darkMat, 0, 0.88, -2.1, false); // spoiler
     addWheel(-0.85, 1.45, 0.36, true);
     addWheel(0.85, 1.45, 0.36, true);
     addWheel(-0.85, -1.45, 0.36, false);
     addWheel(0.85, -1.45, 0.36, false);
     addLights(2.17, -2.17, 0.5);
-    addHoodAndShield(0.66, 1.75, 1.0, 0.6);
+    addGrille(2.17, 0.5);
+    addHoodAndShield(0.66, 1.75, 0.92, 0.6);
     addMirrorsDoorLines(1.0, 0.9, 0.6, 0.96, 0.5, -0.35, 1.7);
     addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
     addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
@@ -835,13 +1014,18 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
     // Kerb-side door (local +x = world south when facing west) + mirrors.
     addBox(0.06, 1.85, 1.5, glassMat, 1.26, 1.3, 3.4, false);
     addMirrorsDoorLines(1.32, 2.15, 4.7, 1.26, 1.0, 0, 7);
-    addWheel(-1.05, 3.2, 0.45, true);
-    addWheel(1.05, 3.2, 0.45, true);
-    addWheel(-1.05, -3.2, 0.45, false);
-    addWheel(1.05, -3.2, 0.45, false);
-    addArch(-1.05, 3.2, 0.45); addArch(1.05, 3.2, 0.45);
-    addArch(-1.05, -3.2, 0.45); addArch(1.05, -3.2, 0.45);
+    // ROUND 10 (W6): wheels were SUNK — the 2.5 m body is 1.25 half-wide
+    // but the wheels sat at ±1.05 with a 0.3 tyre, so the outer face
+    // (1.20) never cleared the body side: from the street the bus had
+    // NO visible wheels at all. Now ±1.15 (outer face 1.30, arches too).
+    addWheel(-1.15, 3.2, 0.45, true);
+    addWheel(1.15, 3.2, 0.45, true);
+    addWheel(-1.15, -3.2, 0.45, false);
+    addWheel(1.15, -3.2, 0.45, false);
+    addArch(-1.15, 3.2, 0.45); addArch(1.15, 3.2, 0.45);
+    addArch(-1.15, -3.2, 0.45); addArch(1.15, -3.2, 0.45);
     addLights(5.02, -5.02, 0.75);
+    addGrille(5.02, 0.75);
     addBumpers(5.02, -5.02, 0.55, 2.4);
     addExhaust(-5.02, 0.8, 0.35);
     addPlate('GCC 606', -5.02);
@@ -1076,21 +1260,24 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
       { geo: new THREE.CylinderGeometry(0.10, 0.10, 0.35, 8), x: 0.22, y: 0.35, z: -0.62, rx: Math.PI / 2 },
     ], chromeMat, 'exhaust'));
     // ---- Rider: sits ON the bike, leans with it (child of leanGroup). ----
-    const rider = buildBikeRider(lean);
+    const rider = buildBikeRider(lean, characterGLBs);
     return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
   }
 
   // 'sports' — the Test 1 red sports car, rebuilt 1:1.
   addBox(1.9, 0.55, 4.4, bodyMat, 0, 0.5, 0);
   addBox(1.7, 0.32, 0.7, bodyMat, 0, 0.42, 2.35); // nose
-  addBox(1.6, 0.5, 2.1, glassMat, 0, 0.98, -0.25); // glass cabin
+  // ROUND 10 (W6): shorter glasshouse + body-coloured roof (as the sedan).
+  addBox(1.5, 0.38, 1.8, glassMat, 0, 0.95, -0.25); // glass cabin
+  addBox(1.55, 0.08, 1.9, bodyMat, 0, 1.18, -0.25); // roof
   addBox(1.8, 0.07, 0.4, darkMat, 0, 0.95, -2.15, false); // spoiler
   addWheel(-0.85, 1.45, 0.36, true);
   addWheel(0.85, 1.45, 0.36, true);
   addWheel(-0.85, -1.45, 0.36, false);
   addWheel(0.85, -1.45, 0.36, false);
   addLights(2.72, -2.22, 0.52);
-  addHoodAndShield(0.68, 1.8, 1.05, 0.85);
+  addGrille(2.72, 0.52);
+  addHoodAndShield(0.68, 1.8, 1.0, 0.85);
   addMirrorsDoorLines(1.0, 0.95, 0.85, 0.96, 0.52, -0.25, 1.7);
   addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
   addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
@@ -1109,6 +1296,9 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat) {
  * @param {string} [options.model='sedan']
  * @param {number|string} [options.color] — overrides the model's default colour
  * @param {Object} [options.bounds] — { minX, maxX, minZ, maxZ } street bounds
+ * @param {Object} [options.characterGLBs] — preloaded character GLTFs
+ *   (skinned.js preloadCharacters map); the bike rider clones the
+ *   selected character from these — without them the bike has no rider
  * @returns {Object} vehicle (see the API block at the top of this file)
  */
 export function createVehicle(scene, options = {}) {
@@ -1131,7 +1321,7 @@ export function createVehicle(scene, options = {}) {
   });
 
   const { group, wheels, frontPivots, wheelRadius, beam, leanGroup, rider } =
-    buildCarMeshes(model, bodyMat, glassMat, darkMat);
+    buildCarMeshes(model, bodyMat, glassMat, darkMat, options.characterGLBs);
   scene.add(group);
 
   // HD: blob contact shadow under the car/bike (grounds it off the map).
@@ -1241,6 +1431,18 @@ export function createVehicle(scene, options = {}) {
      */
     update(dt, input = {}) {
       if (dt <= 0) return;
+      // ROUND 10: the skinned bike rider's clip advances here —
+      // update() runs every frame while driving, and index.html never
+      // calls any clip player's update() in drive mode, so nobody else
+      // would. Guarded on visible: a parked (hidden) rider costs nothing.
+      if (rider && rider.visible && rider.userData._clipPlayer) {
+        try {
+          rider.userData._clipPlayer.update(dt);
+          // ROUND 10 ride-fit: lean + right-foot correction, applied
+          // after the mixer writes the pose (see applyRideFit).
+          if (rider.userData._applyRideFit) rider.userData._applyRideFit();
+        } catch (e) {}
+      }
       // (accelIn / brakeIn are computed below, after the gear is known —
       // reverse gear swaps the pedals.)
       const steerIn = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
@@ -1450,8 +1652,15 @@ export function enterVehicle(player, vehicle) {
   if (vehicle.model === 'bike' && vehicle.rider) {
     let name = 'arslan';
     try { name = localStorage.getItem('gcc_character') || 'arslan'; } catch (e) {}
-    if (vehicle.rider.userData.applyCharacter) vehicle.rider.userData.applyCharacter(name);
-    vehicle.rider.visible = true;
+    // ROUND 10: showRider() (re)builds the REAL skinned rider clone
+    // for the selected character and plays its seated clip. It returns
+    // false when the character's GLB is missing — then the rider stays
+    // hidden (never force visible=true on an empty group).
+    if (vehicle.rider.userData.showRider) vehicle.rider.userData.showRider(name);
+    else {
+      if (vehicle.rider.userData.applyCharacter) vehicle.rider.userData.applyCharacter(name);
+      vehicle.rider.visible = true;
+    }
   }
   return vehicle;
 }
@@ -1483,8 +1692,14 @@ export function exitVehicle() {
     player.position.z, b.minZ, b.maxZ);
   player.visible = true;
   vehicle.setHeadlights(false);
-  // HD: the bike rider gets off with the player (hidden while parked).
-  if (vehicle.rider) vehicle.rider.visible = false;
+  // ROUND 10: the bike rider gets off with the player (hidden while
+  // parked) — hideRider() is the one path; the inline exit in
+  // index.html must call it too (it used to skip this helper entirely,
+  // which left the rider sitting on the parked bike).
+  if (vehicle.rider) {
+    if (vehicle.rider.userData.hideRider) vehicle.rider.userData.hideRider();
+    else vehicle.rider.visible = false;
+  }
   return player;
 }
 

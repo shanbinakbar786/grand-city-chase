@@ -19,11 +19,12 @@
 // The glossy clearcoat PBR paint is kept on the InstancedMesh bodies/
 // hoods so the paint reads crisp at Medium/DPR 1.5, not blurry.
 //
-// STATIC geometry only. Parked-car bodies + sloped hoods share ONE body
-// geometry + ONE hood geometry in two InstancedMeshes with per-instance
-// paint colour (2 draw calls for 47 cars); roof tops + wheels merge into
-// shared buckets. Parked bikes merge into buckets, matching the rebuilt
-// City Bike (round torus wheels + rim discs + headlight).
+// STATIC geometry only. Parked-car bodies + sloped hoods + roof panels
+// share ONE body geometry + ONE hood geometry + ONE roof geometry in
+// three InstancedMeshes with per-instance paint colour (3 draw calls
+// for 48 cars); roof tops + wheels merge into shared buckets. Parked
+// bikes merge into buckets, matching the rebuilt City Bike (round torus
+// wheels + rim discs + headlight).
 //
 // No parked vehicle sits on a road, crossing, path or spawn sightline:
 //   - mall lot rows sit on the mall parking-lot pad (x 75..185, z 5..51);
@@ -67,7 +68,13 @@ export function buildParkedVehicles(ctx) {
 
   const parkedTyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.8 });
   const parkedCarBodyGeo = new THREE.BoxGeometry(1.8, 0.55, 4.0);
-  const parkedCarTopGeo = new THREE.BoxGeometry(1.5, 0.45, 1.9);
+  // ROUND 10 (W6): the roof glass is shorter now and a body-coloured
+  // roof panel sits over it (same fix as the drivable cars) — parked
+  // cars read as black glass boxes otherwise. The panel is a second
+  // InstancedMesh sharing the body material + per-instance colours.
+  const parkedCarTopGeo = new THREE.BoxGeometry(1.4, 0.32, 1.7);
+  const parkedRoofGeo = new THREE.BoxGeometry(1.45, 0.08, 1.8);
+  const parkedGrilleGeo = new THREE.PlaneGeometry(0.7, 0.12);
   const parkedWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.3, 12);
   const parkedHoodGeo = new THREE.BoxGeometry(1.6, 0.08, 0.9);
   // ROUND 4 (Worker C): parked-car detail, all cheap planes/boxes in
@@ -130,7 +137,9 @@ export function buildParkedVehicles(ctx) {
     const carIdx = parkedCarSpecs.length;
     parkedCarSpecs.push({ x, z, rotY, color });
     // Roof top (dark glass, shared material) + 4 wheels merge into buckets.
-    bucketAdd(darkWindowMat, parkedCarTopGeo, place(x, z, rotY, 1, 0, 0.95, -0.2),
+    // ROUND 10 (W6): glasshouse is shorter (0.32 vs 0.45) — the roof
+    // panel (instanced, body colour) goes on in buildParkedCars below.
+    bucketAdd(darkWindowMat, parkedCarTopGeo, place(x, z, rotY, 1, 0, 0.93, -0.2),
       { castShadow: true });
     for (const [wx, wz] of [[-0.85, 1.4], [0.85, 1.4], [-0.85, -1.4], [0.85, -1.4]]) {
       bucketAdd(parkedTyreMat, parkedWheelGeo,
@@ -161,6 +170,10 @@ export function buildParkedVehicles(ctx) {
     bucketAdd(parkedTyreMat, ctx.boxGeo,
       place(x, z, rotY, 1, 0, 0.42, 2.05, 0, 1.75, 0.16, 0.2),
       { castShadow: true });
+    // ROUND 10 (W6): dark grille plane between the headlights, as on
+    // the drivable cars — the nose was a blank painted slab.
+    bucketAdd(parkedTyreMat, parkedGrilleGeo,
+      place(x, z, rotY, 1, 0, 0.52, 2.03));
   }
 
   // --- Mall lot, row 1 (z = 28, nose south) — 5 cars; the 130 bay is
@@ -187,14 +200,15 @@ export function buildParkedVehicles(ctx) {
   // z 48 + car half-length 2.0 = 46..50, inside the lot pad (z 5..51);
   // the 130 bay stays the link-road aisle gap, as in row 1.
   // Per car: roof 12 + 4 wheels x48 + 4 spokes x2 + 2 mirrors x12 +
-  // 2 headlights x2 + 2 door lines x2 + plate 2 + bumper 12 = 258
-  // bucketed + 24 instanced (body 12 + hood 12) = 282 tris.
+  // 2 headlights x2 + 2 door lines x2 + plate 2 + bumper 12 + grille 2
+  // = 260 bucketed + 36 instanced (body 12 + hood 12 + roof panel 12)
+  // = 296 tris. (ROUND 10 (W6): grille + roof panel added 14/car.)
   addParkedCar(106, 48, 0xff2d95, 0.05);
   addParkedCar(114, 48, 0x21e04c, -0.06);
   addParkedCar(122, 48, 0x1a5cff, 0.04);
   addParkedCar(138, 48, 0xffd27a, -0.05);
   addParkedCar(146, 48, 0x8a5a44, 0.06);
-  addedTris += 5 * 282; // 5 row-3 cars (see arithmetic above)
+  addedTris += 5 * 296; // 5 row-3 cars (see arithmetic above)
   // --- Mall link road shoulders (x = 130 road, cars just off it). ---
   addParkedCar(124, -10, 0x8a5a44, 0);
   addParkedCar(136, 10, 0x2f6fd0, 0.1);
@@ -266,8 +280,9 @@ export function buildParkedVehicles(ctx) {
   addParkedCar(30, -136, 0x2f6fd0, Math.PI / 2 + 0.06);
   addParkedCar(-30, -136, 0xff2d95, Math.PI / 2 - 0.10);
 
-  // Bodies + hoods: ONE body geometry + ONE hood geometry, per-instance
-  // paint colour — 2 draw calls for all 48 cars (was 2 for 10 in world.js).
+  // Bodies + hoods + roof panels: ONE body geometry + ONE hood geometry
+  // + ONE roof-panel geometry, per-instance paint colour — 3 draw calls
+  // for all 48 cars (was 2 for 10 in world.js).
   (function buildParkedCars() {
     const n = parkedCarSpecs.length;
     const instBodyMat = new THREE.MeshPhysicalMaterial({
@@ -276,6 +291,9 @@ export function buildParkedVehicles(ctx) {
     });
     const bodies = new THREE.InstancedMesh(parkedCarBodyGeo, instBodyMat, n);
     const hoods = new THREE.InstancedMesh(parkedHoodGeo, instBodyMat, n);
+    // ROUND 10 (W6): body-coloured roof panels over the shorter
+    // glasshouse — one more InstancedMesh, same colours as the bodies.
+    const roofs = new THREE.InstancedMesh(parkedRoofGeo, instBodyMat, n);
     const col = new THREE.Color();
     parkedCarSpecs.forEach((spec, i) => {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, spec.rotY, 0));
@@ -290,17 +308,27 @@ export function buildParkedVehicles(ctx) {
         new THREE.Vector3(1, 1, 1));
       hoods.setMatrixAt(i, new THREE.Matrix4().compose(
         new THREE.Vector3(spec.x, 0, spec.z), q, new THREE.Vector3(1, 1, 1)).multiply(hoodLocal));
+      // Roof panel over the glasshouse (local (0, 1.13, -0.2) — the
+      // glass top is 1.09, the panel spans 1.09..1.17). No local
+      // rotation on the panel itself, so the plain compose is enough.
+      roofs.setMatrixAt(i, new THREE.Matrix4().compose(
+        new THREE.Vector3(spec.x, 1.13, spec.z), q, new THREE.Vector3(1, 1, 1))
+        .multiply(new THREE.Matrix4().makeTranslation(0, 0, -0.2)));
       col.set(spec.color);
       bodies.setColorAt(i, col);
       hoods.setColorAt(i, col);
+      roofs.setColorAt(i, col);
     });
-    bodies.castShadow = true; hoods.castShadow = true;
+    bodies.castShadow = true; hoods.castShadow = true; roofs.castShadow = true;
     bodies.instanceMatrix.needsUpdate = true;
     hoods.instanceMatrix.needsUpdate = true;
+    roofs.instanceMatrix.needsUpdate = true;
     if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
     if (hoods.instanceColor) hoods.instanceColor.needsUpdate = true;
+    if (roofs.instanceColor) roofs.instanceColor.needsUpdate = true;
     group.add(bodies);
     group.add(hoods);
+    group.add(roofs);
   })();
 
   /* ================= Parked bikes =================
