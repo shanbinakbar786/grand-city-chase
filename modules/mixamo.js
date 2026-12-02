@@ -861,7 +861,7 @@ export class MixamoClipPlayer {
     // these to 'idle', so the procedural poses were overwritten by
     // the mixer every frame.)
     if (name === 'punch' || name === 'push' || name === 'crouch' ||
-        name === 'aim' || name === 'eat' || name === 'change') {
+        name === 'aim' || name === 'eat' || name === 'drink' || name === 'change') {
       this.stop({ fadeDuration: 0 });
       return true;
     }
@@ -1301,6 +1301,8 @@ export class SkinnedClipPlayer {
     this.punchT = null; // seconds since the punch started (null = none)
     this.pushT = null; // seconds since the shove started (null = none)
     this.eatT = null; // seconds since eating started (null = none)
+    this.drinkT = null; // ROUND 12 (W1): seconds since drinking started (null = none)
+    this.phoneHeld = false; // ROUND 12 (W1): held-phone overlay (see setPhoneHeld)
     this.changeT = null; // seconds since changing clothes started (null = none)
     this.heldPose = null; // 'crouch' | 'aim' while that action lasts
     // Round 8 life overlay (see header above). idleLife off only when
@@ -1462,6 +1464,13 @@ export class SkinnedClipPlayer {
       if (this.eatT === null) this.eatT = 0;
       return true;
     }
+    // ROUND 12 (W1 — NPC drink): same one-shot overlay shape as eat
+    // (hand-to-mouth, cup instead of food). Falls back to the
+    // procedural overlay when the clip file is missing, like eat.
+    if (name === 'drink') {
+      if (this.drinkT === null) this.drinkT = 0;
+      return true;
+    }
     if (name === 'change') {
       if (this.changeT === null) this.changeT = 0;
       return true;
@@ -1492,6 +1501,15 @@ export class SkinnedClipPlayer {
   crossfadeTo(name, fadeDuration = this.fadeDuration) {
     return this.play(name, { fadeDuration });
   }
+
+  // ROUND 12 (W1 — NPC phone walkers): hold a phone while walking.
+  // A held (not one-shot) overlay: the right arm stays raised with
+  // the phone in front of the face and the head stays tilted down at
+  // it, on top of whatever locomotion clip is playing (walk/walk2).
+  // The phone CLIP itself cannot do this — it is a standing clip, so
+  // playing it while the NPC walks would freeze the legs (gliding).
+  // Set once at attach (city-people.js); cleared by setPhoneHeld(false).
+  setPhoneHeld(on) { this.phoneHeld = !!on; return this.phoneHeld; }
 
   stop({ fadeDuration = this.fadeDuration } = {}) {
     if (this.current) {
@@ -1704,6 +1722,26 @@ export class SkinnedClipPlayer {
       if (armL) { _ovE.set(-0.2, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
       if (head) { _ovE.set(0.12 + Math.max(0, -k) * 0.08, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
       if (this.eatT >= dur) this.eatT = null;
+    }
+    if (this.drinkT !== null) {
+      this.drinkT += dt || 0;
+      const dur = 1.2;
+      const k = Math.sin(Math.min(1, this.drinkT / dur) * Math.PI * 2);
+      // Raise the cup to the mouth twice, head tilts back to sip.
+      if (armR) { _ovE.set(-1.0 - Math.max(0, k) * 0.4, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-1.6, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armL) { _ovE.set(-0.2, 0, 0); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(-0.10 - Math.max(0, -k) * 0.06, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (this.drinkT >= dur) this.drinkT = null;
+    }
+    if (this.phoneHeld) {
+      // ROUND 12 (W1): walking while looking at a phone — right hand
+      // holds the phone up in front of the face, head tilted down at
+      // it. Held every frame (not a one-shot), on top of the walk
+      // clip; the LEFT arm keeps its normal walk swing.
+      if (armR) { _ovE.set(-0.95, 0, 0); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-1.25, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(0.30, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
     }
     if (this.changeT !== null) {
       this.changeT += dt || 0;

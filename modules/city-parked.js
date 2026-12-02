@@ -68,11 +68,45 @@ export function buildParkedVehicles(ctx) {
 
   const parkedTyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.8 });
   const parkedCarBodyGeo = new THREE.BoxGeometry(1.8, 0.55, 4.0);
+  // ROUND 12 (W3 — real look, ZERO extra tris): reshape the body box
+  // in place — tapered top (tumblehome) + a hood slope at the nose +
+  // a slight tail slope. The transform is a pure function of vertex
+  // position, so the 24 duplicated box vertices stay watertight, and
+  // the tri count (12) is unchanged — check-newdistricts' exact
+  // 5 x 296 = 1480 / addedTris 2196 accounting still holds.
+  (function reshapeParkedBody() {
+    const p = parkedCarBodyGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      if (y > 0) {
+        p.setX(i, x * 0.91); // narrower roof than sills
+        if (z > 1.0) p.setY(i, y - 0.08 * ((z - 1.0) / 1.0)); // hood slope
+        else if (z < -1.0) p.setY(i, y - 0.04 * ((-z - 1.0) / 1.0)); // tail slope
+      }
+    }
+    parkedCarBodyGeo.computeVertexNormals();
+  })();
   // ROUND 10 (W6): the roof glass is shorter now and a body-coloured
   // roof panel sits over it (same fix as the drivable cars) — parked
   // cars read as black glass boxes otherwise. The panel is a second
   // InstancedMesh sharing the body material + per-instance colours.
   const parkedCarTopGeo = new THREE.BoxGeometry(1.4, 0.32, 1.7);
+  // ROUND 12 (W3 — real look, ZERO extra tris): slope the glasshouse
+  // top (windshield + rear glass) so the cabin reads curved, not a
+  // slab. Drops are small (0.05 / 0.02) so the roof panel above it
+  // never floats visibly.
+  (function reshapeParkedGlass() {
+    const p = parkedCarTopGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      if (y > 0) {
+        p.setX(i, x * 0.93);
+        if (z > 0) p.setY(i, y - 0.05 * (z / 0.85));
+        else p.setY(i, y - 0.02 * (-z / 0.85));
+      }
+    }
+    parkedCarTopGeo.computeVertexNormals();
+  })();
   const parkedRoofGeo = new THREE.BoxGeometry(1.45, 0.08, 1.8);
   const parkedGrilleGeo = new THREE.PlaneGeometry(0.7, 0.12);
   const parkedWheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.3, 12);
@@ -116,14 +150,26 @@ export function buildParkedVehicles(ctx) {
     c.width = 64; c.height = 64;
     const g = c.getContext('2d');
     g.clearRect(0, 0, 64, 64);
-    g.strokeStyle = '#c8c8d0'; g.lineWidth = 5; g.lineCap = 'round';
+    // ROUND 12 (W3): a real ALLOY rim, not just spokes — bright outer
+    // ring + dark inner barrel + 5 spokes + hub + lug nuts. Same
+    // 2-tri plane, same texture slot: 0 tris added.
+    g.strokeStyle = '#d8d8de'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.stroke(); // rim ring
+    g.fillStyle = '#26262e';
+    g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();   // barrel
+    g.strokeStyle = '#c8c8d0'; g.lineWidth = 6;
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       g.beginPath(); g.moveTo(32, 32);
-      g.lineTo(32 + Math.cos(a) * 29, 32 + Math.sin(a) * 29); g.stroke();
+      g.lineTo(32 + Math.cos(a) * 24, 32 + Math.sin(a) * 24); g.stroke();
     }
     g.fillStyle = '#9a9aa2';
-    g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();    // hub
+    g.fillStyle = '#3a3a42';
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + 0.63;
+      g.beginPath(); g.arc(32 + Math.cos(a) * 5, 32 + Math.sin(a) * 5, 1.6, 0, Math.PI * 2); g.fill();
+    }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide });

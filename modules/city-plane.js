@@ -735,14 +735,40 @@ export function createPlane(THREE, scene, opts = {}) {
     { geo: new THREE.BoxGeometry(1.6, 0.08, 0.9), pos: [-0.8, 1.15, -2.6], rot: [0, 0, 0], scl: [1, 1, 1] },
     { geo: new THREE.BoxGeometry(1.6, 0.08, 0.9), pos: [0.8, 1.15, -2.6], rot: [0, 0, 0], scl: [1, 1, 1] },
     { geo: new THREE.BoxGeometry(0.1, 1.1, 1.2), pos: [0, 1.7, -2.6], rot: [-0.25, 0, 0], scl: [1, 1, 1] },
+    // ROUND 12 (W3 — real look): winglets (small upturned fins at the
+    // wingtips), a tapered tail cone, and wing-root fairings hiding
+    // the wing/fuselage joint. Same paint material = 0 new draw calls.
+    { geo: new THREE.BoxGeometry(0.06, 0.55, 0.7), pos: [-4.45, 1.25, 0.6], rot: [0, 0, 0.12], scl: [1, 1, 1] },
+    { geo: new THREE.BoxGeometry(0.06, 0.55, 0.7), pos: [4.45, 1.25, 0.6], rot: [0, 0, -0.12], scl: [1, 1, 1] },
+    { geo: new THREE.ConeGeometry(0.28, 0.5, 8).rotateX(-Math.PI / 2), pos: [0, 1.05, -2.95], rot: [0, 0, 0], scl: [1, 1, 1] },
+    { geo: new THREE.BoxGeometry(0.35, 0.08, 1.5), pos: [-0.55, 1.06, 0.6], rot: [0, 0, 0], scl: [1, 1, 1] },
+    { geo: new THREE.BoxGeometry(0.35, 0.08, 1.5), pos: [0.55, 1.06, 0.6], rot: [0, 0, 0], scl: [1, 1, 1] },
   ]);
   addMesh(airframeGeo, paintMat);
 
   // Glass: bubble canopy + sloped windshield.
   const canopyGeo = new THREE.SphereGeometry(0.5, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  // ROUND 12 (W3): passenger windows + cockpit side windows — dark
+  // glass planes on the fuselage flanks (the fuselage radius tapers
+  // 0.42 -> 0.28 from nose to tail, so each window's x sits just
+  // proud of the local radius). Same glass material = 0 new draw calls.
+  const winGeo = new THREE.PlaneGeometry(0.26, 0.18);
+  const winParts = [];
+  const winZ = [1.8, 0.9, 0.0, -0.9, -1.8];
+  for (const z of winZ) {
+    const r = 0.42 - (2.9 - z) * 0.025;
+    for (const s of [-1, 1]) {
+      winParts.push({ geo: winGeo, pos: [s * (r + 0.01), 1.18, z], rot: [0, s * Math.PI / 2, 0], scl: [1, 1, 1] });
+    }
+  }
+  const cockpitGeo = new THREE.PlaneGeometry(0.35, 0.28);
+  for (const s of [-1, 1]) {
+    winParts.push({ geo: cockpitGeo, pos: [s * 0.40, 1.20, 1.60], rot: [0, s * Math.PI / 2, 0], scl: [1, 1, 1] });
+  }
   const glassGeo = mergeParts(THREE, [
     { geo: canopyGeo, pos: [0, 1.35, 0.9], rot: [0, 0, 0], scl: [1, 0.75, 1.9] },
     { geo: new THREE.BoxGeometry(0.9, 0.5, 0.08), pos: [0, 1.35, 1.95], rot: [-0.5, 0, 0], scl: [1, 1, 1] },
+    ...winParts,
   ]);
   addMesh(glassGeo, glassMat);
 
@@ -767,6 +793,12 @@ export function createPlane(THREE, scene, opts = {}) {
     { geo: spinnerGeo, pos: [0, 1.05, 3.95], rot: [0, 0, 0], scl: [1, 1, 1] },
     { geo: exhaustGeo, pos: [0.45, 0.85, 2.2], rot: [0, 0, 0], scl: [1, 1, 1] },
     { geo: pitotGeo, pos: [-2.5, 0.85, 1.2], rot: [0, 0, 0], scl: [1, 1, 1] },
+    // ROUND 12 (W3 — real look): wheel fairings (spats) over the main
+    // gear struts + an engine intake scoop under the nose. Same dark
+    // material = 0 new draw calls.
+    { geo: new THREE.BoxGeometry(0.18, 0.62, 0.42), pos: [-0.55, 0.62, 1.2], rot: [0, 0, 0], scl: [1, 1, 1] },
+    { geo: new THREE.BoxGeometry(0.18, 0.62, 0.42), pos: [0.55, 0.62, 1.2], rot: [0, 0, 0], scl: [1, 1, 1] },
+    { geo: new THREE.BoxGeometry(0.3, 0.14, 0.4), pos: [0, 0.70, 2.55], rot: [0, 0, 0], scl: [1, 1, 1] },
   ]);
   addMesh(darkGeo, darkMat);
 
