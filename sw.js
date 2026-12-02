@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v11'; // ROUND 9: bridge + water blocking, NPC real humans + facial animation, AUTO quality + HD/FHD + touch controls, PBR textures, stadium/library — new install replaces the gcc-v10 cache
+const CACHE = 'gcc-v12'; // ROUND 10: Sara repainted GLBs, real skinned bike rider, near-player car grant, 2D walk fix, W6 vehicle look (roofs/grilles/sloped windshield/bus wheels) — new install replaces the gcc-v11 cache
 const CORE = [
   './',
   './index.html',

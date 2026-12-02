@@ -683,16 +683,32 @@ camera.position.set(0, 4, 12);
 /* ================= World (world.js owns lights, sky, fog, rain) ================= */
 // ROUND 7 — real humans: preload the character GLBs BEFORE the world
 // (the NPCs are built inside createWorld) and the player are built.
-// Top-level await is fine in a module. The race caps the wait at 8 s —
+// Top-level await is fine in a module. The race caps the wait at 30 s —
 // a stalled download falls back to the procedural characters instead
 // of hanging the boot. A failed file leaves its slot null and the
 // caller falls back per character (player / NPCs independently).
+// ROUND 10 (W1): the old 8 s cap was the portraits bug's second root
+// cause. On a slow load the race fired with ALL slots null — the
+// player fell back to procedural, all NPCs went procedural and all
+// four portraits stayed drawn — even though every GLB loaded fine
+// seconds later (caught live in the R10 CDP run: 'characters
+// preloaded: all false', then all 8 '[skinned] loaded' lines). A
+// missing file fails FAST, so a lost race means "slow", not "missing":
+// when the race loses, wait for the real preload result instead of
+// playing the whole game with nulls. The 30 s cap still bounds a
+// genuinely stalled download; the wait only happens when loads are
+// actually progressing.
 const _screensEl = document.getElementById('screens');
 if (_screensEl) _screensEl.innerHTML = '<div style="color:#fff;text-align:center;padding-top:40vh;font-family:Arial,Helvetica,sans-serif">Loading Grand City…</div>';
-const characterGLBs = await Promise.race([
-  preloadCharacters(),
-  new Promise((resolve) => setTimeout(() => resolve({ arslan: null, sara: null, danish: null, ayesha: null, arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null }), 8000)),
+const characterPreload = preloadCharacters();
+let characterGLBs = await Promise.race([
+  characterPreload,
+  new Promise((resolve) => setTimeout(() => resolve(null), 30000)),
 ]);
+if (!characterGLBs) {
+  console.log('[skinned] preload slow (>30 s) — waiting for the real result instead of nulls');
+  characterGLBs = await characterPreload;
+}
 console.log('[skinned] characters preloaded: arslan=' + !!characterGLBs.arslan + ' sara=' + !!characterGLBs.sara + ' danish=' + !!characterGLBs.danish + ' ayesha=' + !!characterGLBs.ayesha + ' arslanNpc=' + !!characterGLBs.arslanNpc + ' saraNpc=' + !!characterGLBs.saraNpc + ' danishNpc=' + !!characterGLBs.danishNpc + ' ayeshaNpc=' + !!characterGLBs.ayeshaNpc);
 // ROUND 9 (Worker Q — real-human select portraits): render each loaded
 // character GLB's head (face) to a 360x450 PNG snapshot for the select
@@ -725,6 +741,16 @@ async function renderCharacterHeadshots() {
     fill.position.set(-3, 1, 2);
     hsScene.add(fill);
     const hsCam = new THREE.PerspectiveCamera(32, 360 / 450, 0.05, 20);
+    // ROUND 10 (W1 — Sara portrait): per-character camera distance.
+    // Claire's head is ~1.7x wider than the others' (stylised big-head
+    // proportions), so the same 1.15 m camera made her head fill the
+    // card. Measured skin-width in the headshot render at 1.15 m:
+    // Sara 193 px vs Arslan 111 px, so Sara needs 1.15 * 193/115 =
+    // 1.93 m for the same head size in frame. The model itself is
+    // untouched — this is framing only, same as stepping back from a
+    // larger subject. Others stay at 1.15 m (head + shoulders,
+    // ~0.66 m visible height at 1.15 m, FOV 32).
+    const HS_DIST = { arslan: 1.15, sara: 1.93, danish: 1.15, ayesha: 1.15 };
     for (const name of ['arslan', 'sara', 'danish', 'ayesha']) {
       const gltf = characterGLBs[name];
       if (!gltf) continue;
@@ -734,8 +760,8 @@ async function renderCharacterHeadshots() {
       hsScene.updateMatrixWorld(true);
       const headPos = new THREE.Vector3(0, 1.65, 0);
       if (clone.rig && clone.rig.Head) clone.rig.Head.getWorldPosition(headPos);
-      // Head + shoulders: ~0.66 m visible height at 1.15 m, FOV 32.
-      hsCam.position.set(headPos.x, headPos.y + 0.05, headPos.z + 1.15);
+      const hsDist = HS_DIST[name] || 1.15;
+      hsCam.position.set(headPos.x, headPos.y + 0.05, headPos.z + hsDist);
       hsCam.lookAt(headPos.x, headPos.y - 0.05, headPos.z);
       hsCam.updateMatrixWorld(true);
       hsRenderer.render(hsScene, hsCam);
@@ -1131,15 +1157,126 @@ function spawnCar(model, spotIdx) {
     model,
     color: model === 'sports' ? 0xc40000 : undefined,
     bounds: WORLD_BOUNDS,
+    characterGLBs, // ROUND 10: the bike rider clones the real character from these
   });
   v.setPosition(spot.x, spot.z, spot.rotY);
   cars[model] = v;
   return v;
 }
+// ROUND 10 (Worker W3 — free sedan never appeared near the player):
+// a car granted/bought in the shop parks NEAR the player instead of at
+// the far garage. Road centrelines from city-roads.js addRoad() calls
+// (NS/EW avenues, ring roads, mall/bazaar/airport links). A roadside
+// spot sits just OFF the asphalt (half-width + 1.3 m, like the starter
+// spot on the east sidewalk) so moving traffic cannot drive through it,
+// facing along the road; off-road fallback is a clear ring around the
+// player. A spot is clear when it is inside the bounds, outside every
+// world collider AABB (expanded by a car half-length), clear of every
+// other car / the plane, and 3–15 m from the player. Nothing here
+// touches the garage (repair/spray) or persistCars.
+const NEAR_ROADS = [
+  // vertical roads (run along z): c = centre x, min/max = z range.
+  { vertical: true, c: 0, min: -430, max: 430, halfW: 5 },    // NS avenue
+  { vertical: true, c: 130, min: -30, max: 30, halfW: 5 },   // mall link
+  { vertical: true, c: -125, min: -30, max: 30, halfW: 4 },  // bazaar side
+  { vertical: true, c: -300, min: -300, max: 300, halfW: 5 }, // west ring
+  { vertical: true, c: 300, min: -300, max: 300, halfW: 5 },  // east ring
+  { vertical: true, c: 145, min: -300, max: -170, halfW: 4 }, // airport link
+  { vertical: true, c: -280, min: -300, max: -260, halfW: 4 }, // university link
+  { vertical: true, c: 280, min: 260, max: 300, halfW: 4 },   // stadium link
+  // horizontal roads (run along x): c = centre z, min/max = x range.
+  { vertical: false, c: 0, min: -430, max: 430, halfW: 5 },   // EW avenue
+  { vertical: false, c: -100, min: -430, max: 430, halfW: 4 }, // northern ring
+  { vertical: false, c: -300, min: -300, max: 300, halfW: 5 }, // north ring
+  { vertical: false, c: 300, min: -300, max: 300, halfW: 5 },  // south ring
+  { vertical: false, c: 280, min: -300, max: -280, halfW: 4 }, // industrial stub
+];
+function nearSpotClear(x, z, anchor) {
+  if (x < WORLD_BOUNDS.minX + 3 || x > WORLD_BOUNDS.maxX - 3 ||
+      z < WORLD_BOUNDS.minZ + 3 || z > WORLD_BOUNDS.maxZ - 3) return false;
+  const dPlayer = Math.hypot(x - anchor.x, z - anchor.z);
+  if (dPlayer < 3 || dPlayer > 15) return false;
+  try {
+    const colliders = (world && world.colliders) || [];
+    for (const c of colliders) {
+      if (!c || c.minX === undefined) continue;
+      if (x > c.minX - 2.2 && x < c.maxX + 2.2 && z > c.minZ - 2.2 && z < c.maxZ + 2.2) return false;
+    }
+  } catch (e) { /* no collider list — fall through to the car checks */ }
+  for (const m of Object.keys(cars)) {
+    const v = cars[m];
+    if (!v || !v.group) continue;
+    if (Math.hypot(v.group.position.x - x, v.group.position.z - z) < 4.5) return false;
+  }
+  try {
+    if (plane && plane.group && Math.hypot(plane.group.position.x - x, plane.group.position.z - z) < 6) return false;
+  } catch (e) {}
+  return true;
+}
+function findRoadsideSpotNearPlayer() {
+  let anchor = null;
+  try {
+    if (mode === 'drive' && activeCar && activeCar.group) anchor = activeCar.group.position;
+    else if (mode === 'fly' && plane && plane.group) anchor = plane.group.position;
+    else if (player) anchor = player.getPosition();
+  } catch (e) { anchor = null; }
+  if (!anchor || typeof anchor.x !== 'number' || typeof anchor.z !== 'number') return null;
+  // (1) Roadside: nearest road centreline within 16 m — try the closest
+  // point on it, then steps along it, on both shoulders.
+  let bestRoad = null, bestRoadD = Infinity;
+  for (const r of NEAR_ROADS) {
+    const along = r.vertical ? anchor.z : anchor.x;
+    const perp = r.vertical ? anchor.x : anchor.z;
+    const clamped = Math.max(r.min, Math.min(r.max, along));
+    const d = Math.hypot(perp - r.c, along - clamped);
+    if (d < bestRoadD) { bestRoadD = d; bestRoad = { r, clamped }; }
+  }
+  if (bestRoad && bestRoadD <= 16) {
+    const { r, clamped } = bestRoad;
+    const side = r.halfW + 1.3; // just off the asphalt, on the shoulder
+    for (const alongOff of [0, 4, -4, 8, -8, 12, -12]) {
+      for (const s of [1, -1]) {
+        const lat = r.c + s * side;
+        const x = r.vertical ? lat : clamped + alongOff;
+        const z = r.vertical ? clamped + alongOff : lat;
+        const rotY = r.vertical ? (alongOff >= 0 ? 0 : Math.PI)
+          : (alongOff >= 0 ? Math.PI / 2 : -Math.PI / 2);
+        if (nearSpotClear(x, z, anchor)) {
+          return { x, z, rotY, dist: Math.hypot(x - anchor.x, z - anchor.z), placed: 'near' };
+        }
+      }
+    }
+  }
+  // (2) Off-road fallback: clear ring around the player, nearest first.
+  for (const radius of [4, 6, 8, 10, 12, 14]) {
+    for (let a = 0; a < 12; a++) {
+      const ang = (a / 12) * Math.PI * 2;
+      const x = anchor.x + Math.sin(ang) * radius;
+      const z = anchor.z + Math.cos(ang) * radius;
+      if (nearSpotClear(x, z, anchor)) {
+        return { x, z, rotY: ang, dist: radius, placed: 'near' };
+      }
+    }
+  }
+  return null; // caller falls back to the garage spot
+}
+function spawnCarNearPlayer(model) {
+  const spot = findRoadsideSpotNearPlayer();
+  if (!spot) return null;
+  const v = createVehicle(scene, {
+    model,
+    color: model === 'sports' ? 0xc40000 : undefined,
+    bounds: WORLD_BOUNDS,
+    characterGLBs, // ROUND 10 (W7 merge fix): W3's new spawn path omitted this — a bike granted near the player would have no real rider clone (W2)
+  });
+  v.setPosition(spot.x, spot.z, spot.rotY);
+  cars[model] = v;
+  return { vehicle: v, x: spot.x, z: spot.z, rotY: spot.rotY, dist: spot.dist, placed: 'near' };
+}
 ownedCars.forEach((m, i) => {
   if (m === 'bike') {
     // the free City Bike — parked near the safehouse / start, not in the garage
-    const v = createVehicle(scene, { model: 'bike', bounds: WORLD_BOUNDS });
+    const v = createVehicle(scene, { model: 'bike', bounds: WORLD_BOUNDS, characterGLBs });
     v.setPosition(-3, -10, 0.5);
     cars[m] = v;
   } else spawnCar(m, i);
@@ -2110,6 +2247,11 @@ function tryToggleVehicle() {
   player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
   player.group.visible = true;
   car.setHeadlights(false);
+  // ROUND 10: the bike rider gets off with the player — this inline
+  // exit never called the module's exitVehicle(), so the rider used to
+  // stay sitting on the parked bike. hideRider() is the one path.
+  if (car.rider && car.rider.userData.hideRider) car.rider.userData.hideRider();
+  else if (car.rider) car.rider.visible = false;
   enterBtn.textContent = 'ENTER';
   enterCooldown = 0.4;
 }
@@ -2671,6 +2813,9 @@ function handleBusted() {
   }
   if (mode === 'drive' && activeCar) {
     activeCar.setHeadlights(false);
+    // ROUND 10: busted while riding the bike — the rider gets off too.
+    if (activeCar.rider && activeCar.rider.userData.hideRider) activeCar.rider.userData.hideRider();
+    else if (activeCar.rider) activeCar.rider.visible = false;
     mode = 'walk';
     player.group.visible = true;
   }
@@ -2763,11 +2908,15 @@ function renderShop() {
       }
       if (res.item.id === 'body-armour') { maxHealth = 150; health = 150; }
       if (res.item.kind === 'outfit') { outfitOwned = true; currentOutfitId = res.item.id; player.setOutfit(res.item.outfitColor); }
-      if (res.item.id === 'faster-car') grantCar('coupe');
+      let fasterCarMsg = '';
+      if (res.item.id === 'faster-car') {
+        const g = grantCar('coupe');
+        if (g.placed === 'near') fasterCarMsg = ' Your Street Coupe is parked right here — press E to drive!';
+      }
       persistGear();
       missionSystem.save();
       try { audio.coin(); } catch (err) {}
-      showToast('Bought: ' + res.item.name + '!', 2400);
+      showToast('Bought: ' + res.item.name + '!' + fasterCarMsg, 2800);
       renderShop();
     });
   });
@@ -2778,9 +2927,10 @@ function renderShop() {
       // directly, no charge. buyCar would charge the CAR_SHOP price
       // even when the mission unlocked it for free.
       if (getVehiclePrice(missionSystem.saveData, model) === 0) {
-        grantCar(model);
+        const g = grantCar(model);
         try { audio.coin(); } catch (err) {}
-        showToast('Unlocked: ' + (VEHICLE_STATS[model] ? VEHICLE_STATS[model].name : model) + ' — FREE! Parked at the garage.', 2800);
+        showToast('Unlocked: ' + (CAR_BY_ID[model] ? CAR_BY_ID[model].name : model) + ' — FREE! ' +
+          (g.placed === 'near' ? 'Parked right here — press E to drive!' : 'Parked at the garage.'), 2800);
         renderShop();
         return;
       }
@@ -2791,9 +2941,10 @@ function renderShop() {
       }
       missionSystem.coins = res.coins;
       missionSystem.save();
-      grantCar(model);
+      const g = grantCar(model);
       try { audio.coin(); } catch (err) {}
-      showToast('Bought: ' + res.car.name + '! Parked at the garage.', 2800);
+      showToast('Bought: ' + res.car.name + '! ' +
+        (g.placed === 'near' ? 'Parked right here — press E to drive!' : 'Parked at the garage.'), 2800);
       renderShop();
     });
   });
@@ -2815,11 +2966,15 @@ function renderShop() {
   });
 }
 function grantCar(model) {
-  if (!ownedCars.includes(model)) {
-    ownedCars.push(model);
-    spawnCar(model, ownedCars.length - 1);
-    persistCars();
-  }
+  if (ownedCars.includes(model)) return { placed: 'owned', dist: 0 };
+  ownedCars.push(model);
+  // ROUND 10 (Worker W3): park the new car NEAR the player (roadside,
+  // within ~15 m) so it is visible and enterable at once. Only when no
+  // clear spot exists near the player does it fall back to the garage.
+  const near = spawnCarNearPlayer(model);
+  if (!near) spawnCar(model, ownedCars.length - 1);
+  persistCars();
+  return near || { placed: 'garage', dist: -1 };
 }
 function openShop() {
   if (screenPhase !== 'play') return;
@@ -3366,6 +3521,9 @@ function enterPlay(fromSave) {
   mode = 'walk';
   player.group.visible = true;
   if (activeCar) activeCar.setHeadlights(false);
+  // ROUND 10: entering play never leaves a rider on a parked bike.
+  if (activeCar && activeCar.rider && activeCar.rider.userData.hideRider) activeCar.rider.userData.hideRider();
+  else if (activeCar && activeCar.rider) activeCar.rider.visible = false;
   if (fromSave && save && save.playerPosition) {
     player.setPosition(save.playerPosition.x, save.playerPosition.z);
   } else {
@@ -4080,6 +4238,12 @@ function animate() {
   const flying = mode === 'fly'; // ROUND 3 (owner item 6): plane mode
   const speedKmh = driving && activeCar ? activeCar.speedKmh
     : flying && plane ? (plane.getState().speedKmh || 0) : 0;
+  // ROUND 10 (Worker W3 — speedometer bug): the dial's number was never
+  // written anywhere, so it sat at 0 while driving. Update it every
+  // frame from the active vehicle — bike/car/bus/rickshaw via
+  // activeCar.speedKmh, the plane via plane.getState().speedKmh, and 0
+  // on foot (the dial is hidden on foot anyway; 0 is the safe value).
+  if (speedNum) speedNum.textContent = String(Math.round(speedKmh));
 
   // Show the right button set for the current mode
   if (mode !== lastModeShown) {
@@ -4135,7 +4299,16 @@ function animate() {
 
   if (mode === 'walk') {
     // ---- On foot ----
-    const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
+    // ROUND 10 (W4 — 2D entry root cause): the 2D top-down camera is fixed
+    // north-up and ignores camYaw, but walking stayed camYaw-relative, so
+    // after any camera drag W walked sideways on screen (CDP: camYaw -40
+    // deg sent W +5.6 m east, -1.25 m north) and the player could not steer
+    // to a vehicle by the screen — the prompt flashed while passing, and E
+    // pressed out of range did nothing. In 2D, walk with a fixed north-up
+    // yaw so W = screen-up; 3D is unchanged. Same class of fix as the R9
+    // 2D drive steering transform (screenSteerToCarSteer).
+    const moveYaw = currentSettings.viewMode === '2d' ? 0 : camYaw;
+    const sin = Math.sin(moveYaw), cos = Math.cos(moveYaw);
     const mx = (-sin * smInp.y) + (cos * smInp.x);
     const mz = (-cos * smInp.y) + (-sin * smInp.x);
     const moving = Math.hypot(mx, mz) > 0.01;
