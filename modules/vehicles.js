@@ -37,7 +37,18 @@
 //           setPosition(x, z, rotY),
 //           getPosition(),    // → { x, z, rotY }
 //           stop(),           // dead stop in place (collision hit): speed/slide/inputs → 0
-//           setHeadlights(on),
+//           setHeadlights(on), // beam + lens colours; lightsOn state
+//           toggleLights(),   // ROUND 12 (W10): flip headlights, returns new state
+//           horn(),           // ROUND 12 (W10): plays the sound wired via
+//                             //   setHornSound(() => audio.horn()); true/false
+//           setDoors(open),   // ROUND 12 (W10): bus doors — true/false force,
+//                             //   null = auto (open when stopped); doorsOpen 0..1
+//           bodyGroup,        // ROUND 12 (W10): suspension group (bobs/pitches)
+//           steerWheel,       // ROUND 12 (W10): 3D steering wheel spin ref
+//           handlingProfile,  // ROUND 12 (W10): per-model handling table entry
+//   VEHICLE_HANDLING / handlingProfile(model) — ROUND 12 (W10): per-model
+//       steering feel (bike nimble, car stable, bus heavy/slow turning).
+//   setHornSound(fn) — wire the page AudioSystem horn into vehicle.horn().
 //           repair(),         // clears damage, returns the repair cost that applied
 //           repaint(color),   // changes the body colour, returns the new hex colour
 //           applyDamage(amount), // adds damage (0…100), returns new damage
@@ -220,14 +231,26 @@ function spokeTexture() {
   c.width = 64; c.height = 64;
   const g = c.getContext('2d');
   g.clearRect(0, 0, 64, 64);
-  g.strokeStyle = '#c8c8d0'; g.lineWidth = 5; g.lineCap = 'round';
+  // ROUND 12 (W3): a real ALLOY rim — bright outer ring + dark inner
+  // barrel + 5 spokes + hub + lug nuts (same 2-tri plane, 0 tris added;
+  // the rim barrel mesh behind it supplies the metal).
+  g.strokeStyle = '#d8d8de'; g.lineWidth = 6; g.lineCap = 'round';
+  g.beginPath(); g.arc(32, 32, 27, 0, Math.PI * 2); g.stroke(); // rim ring
+  g.fillStyle = '#26262e';
+  g.beginPath(); g.arc(32, 32, 24, 0, Math.PI * 2); g.fill();   // barrel
+  g.strokeStyle = '#c8c8d0'; g.lineWidth = 6;
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
     g.beginPath(); g.moveTo(32, 32);
-    g.lineTo(32 + Math.cos(a) * 29, 32 + Math.sin(a) * 29); g.stroke();
+    g.lineTo(32 + Math.cos(a) * 24, 32 + Math.sin(a) * 24); g.stroke();
   }
   g.fillStyle = '#9a9aa2';
-  g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(32, 32, 8, 0, Math.PI * 2); g.fill();    // hub
+  g.fillStyle = '#3a3a42';
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.63;
+    g.beginPath(); g.arc(32 + Math.cos(a) * 5, 32 + Math.sin(a) * 5, 1.6, 0, Math.PI * 2); g.fill();
+  }
   _spokeTex = new THREE.CanvasTexture(c);
   _spokeTex.colorSpace = THREE.SRGBColorSpace;
   return _spokeTex;
@@ -306,6 +329,52 @@ export const VEHICLE_GEARS = {
   bus: { count: 5, tops: [0.25, 0.45, 0.65, 0.85, 1.0], accels: [1.8, 1.4, 1.2, 1.1, 1.0] },
   default: { count: 5, tops: [0.25, 0.45, 0.65, 0.85, 1.0], accels: [1.8, 1.4, 1.2, 1.1, 1.0] },
 };
+
+/* ================= Per-vehicle handling (ROUND 12, W10) ================
+   VEHICLE_STATS.handling alone was too weak a knob: update() used ONE
+   global maxTurnRateRad() cap and one steer-ease curve for every model,
+   so the bus turned almost like a car at the cap and the bike barely
+   felt nimbler. Each model now gets its own feel:
+     turnScale     — multiplies the base turn rate (nimble > 1, heavy < 1)
+     capScale      — multiplies the speed-sensitive max turn-rate cap
+     steerEase     — steer easing rate at standstill (halved at top speed)
+     suspension    — body-bob amplitude in metres at speed (see update())
+     steerWheelMax — 3D steering-wheel spin in radians at full lock
+                     (0 = no wheel mesh: bike handlebar + lean, rickshaw
+                     handlebar)
+   Bus full lock at 60 km/h ≈ 0.28 rad/s (~60 m radius, heavy/slow);
+   bike ≈ 0.58 rad/s; sedan ≈ 0.50 rad/s. */
+export const VEHICLE_HANDLING = {
+  bike:     { turnScale: 1.30, capScale: 1.15, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
+  sedan:    { turnScale: 1.00, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
+  taxi:     { turnScale: 1.05, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
+  sports:   { turnScale: 1.15, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
+  coupe:    { turnScale: 1.20, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
+  truck:    { turnScale: 0.75, capScale: 0.80, steerEase: 4.5, suspension: 0.035, steerWheelMax: 1.1 },
+  bus:      { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
+  rickshaw: { turnScale: 1.15, capScale: 1.05, steerEase: 6.5, suspension: 0.030, steerWheelMax: 0 },
+};
+export function handlingProfile(model) {
+  return VEHICLE_HANDLING[model] || VEHICLE_HANDLING.sedan;
+}
+
+/* ================= Horn sound hook (ROUND 12, W10) ====================
+   The horn SOUND lives in the page's AudioSystem (police.js, horn():
+   two-tone 370+466 Hz; KeyH already calls audio.horn() in index.html).
+   This module never creates an AudioContext. The coordinator/W5 wires
+   it once: setHornSound(() => audio.horn()). vehicle.horn() then
+   plays it and returns true; with nothing wired it returns false
+   (harness-safe, no crash). */
+let _hornSound = null;
+export function setHornSound(fn) {
+  _hornSound = typeof fn === 'function' ? fn : null;
+}
+
+// ROUND 12 (W10) — headlight lens colours: bright (on) vs dim (off).
+// The off colour is a dull grey-yellow / dark red, so OFF reads as
+// unlit glass in daylight (the beam alone is invisible by day).
+export const HEAD_ON = 0xfff6c8, HEAD_OFF = 0x555548;
+export const TAIL_ON = 0xff2020, TAIL_OFF = 0x4a0d0d;
 
 /* ================= Car shop ================= */
 
@@ -793,6 +862,57 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   const frontPivots = [];
   const wheels = [];
   let wheelRadius = 0.36;
+  // ROUND 12 (W10): light materials + wheel pivots + steering wheel,
+  // collected here so createVehicle/update can drive them.
+  //   lightMats.head / .tail — MeshBasicMaterials of every headlight /
+  //     taillight lens (setHeadlights swaps their colour, so the toggle
+  //     is visible in daylight too, not just as the beam at night).
+  //   wheelPivots — every wheel pivot group (front + rear); createVehicle
+  //     keeps these on `group` while the body goes into `bodyGroup`, so
+  //     the suspension bob moves the body, not the wheels.
+  //   steerWheelSpin — the spinning part of the 3D steering wheel
+  //     (null for bike/rickshaw: handlebar + lean instead).
+  //   busDoor — sliding door panels of the drivable bus (null otherwise).
+  const lightMats = { head: [], tail: [] };
+  const wheelPivots = [];
+  let steerWheelSpin = null;
+  let busDoor = null;
+  group.userData.lightMats = lightMats;
+  group.userData.wheelPivots = wheelPivots;
+  // ROUND 12 (W10): 3D steering wheel — torus rim + 3 spokes + hub on
+  // a tilted mount at the driver seat; the inner `spin` group is what
+  // update() rotates with the steering. x = driver side (-0.55 cars,
+  // -0.7 bus), y/z = wheel height / column position per model.
+  function addSteeringWheel(x, y, z) {
+    const mount = new THREE.Group();
+    mount.position.set(x, y, z);
+    mount.rotation.x = -0.45; // tilted toward the driver, like a column
+    const spin = new THREE.Group();
+    mount.add(spin);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 6, 18), darkMat);
+    rim.castShadow = true;
+    spin.add(rim);
+    for (let i = 0; i < 3; i++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.03), darkMat);
+      spoke.position.set(0, -0.1, 0);
+      spoke.rotation.z = (i / 3) * Math.PI * 2;
+      // rotate each spoke about the wheel centre: offset then rotate
+      spoke.position.set(Math.sin((i / 3) * Math.PI * 2) * 0.1, -Math.cos((i / 3) * Math.PI * 2) * 0.1, 0);
+      spin.add(spoke);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 8), darkMat);
+    hub.rotation.x = Math.PI / 2;
+    spin.add(hub);
+    // Column from the dash to the wheel.
+    const column = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.3, 6), darkMat);
+    column.rotation.x = 1.1;
+    column.position.set(0, -0.12, -0.12);
+    mount.add(column);
+    group.add(mount);
+    steerWheelSpin = spin;
+    group.userData.steerWheelSpin = spin;
+    return spin;
+  }
   // Round-2 detail: silver hub discs + dark side mirrors / door lines.
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
   // Round-4 (Worker C): spoked-wheel faces (texture planes on both wheel
@@ -834,6 +954,40 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     return ex;
   }
 
+  // ROUND 12 (W3 — real look): curved profile prism. A smooth side
+  // silhouette (SplineCurve through (length, height) control points,
+  // rear -> over the top -> nose) extruded across the body width.
+  // ~64 tris (16 samples) vs 12 for a box — the curved silhouette,
+  // sloped hood and roofline are what make a car read as a real car
+  // instead of a box. No bevel (it would triple the tris); the roof
+  // panel, arches and skirts give the edge read instead. Shape X is
+  // the length (front +z), shape Y the height; the closing edge of the
+  // shape is the straight underside. The prism is added to `group`
+  // like any other part mesh.
+  function profilePrism(points, width, mat, samples = 16) {
+    // Centripetal Catmull-Rom: no overshoot past the control points
+    // (the uniform spline bulged ~0.11 m past the nose/tail). The
+    // clamp is a second guard — the silhouette never leaves the
+    // control-point box, so bumpers/plates/lights stay on the nose.
+    const v3 = points.map(([z, y]) => new THREE.Vector3(z, y, 0));
+    const curve = new THREE.CatmullRomCurve3(v3, false, 'centripetal');
+    let minZ = Infinity, maxZ = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [z, y] of points) {
+      minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    const pts = curve.getPoints(samples).map((p) => new THREE.Vector2(
+      THREE.MathUtils.clamp(p.x, minZ, maxZ),
+      THREE.MathUtils.clamp(p.y, minY, maxY)));
+    const shape = new THREE.Shape(pts);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false, steps: 1 });
+    geo.rotateY(-Math.PI / 2); // shape X (length) -> world +z; extrusion -> world -x
+    geo.translate(width / 2, 0, 0);
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = true;
+    group.add(m);
+    return m;
+  }
   function addBox(w, h, d, mat, x, y, z, castShadow = true, rx = 0) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
@@ -846,10 +1000,22 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   // Side mirrors (both sides, at the cabin front) + a thin door shut-line
   // down each side — the two details that make a car read as a car from
   // the side instead of a plain box. mirrorX/doorX are the side offsets.
+  // ROUND 12 (W3, fix): a thin STALK joins each mirror to the cabin —
+  // without it the mirrors float in mid-air beside the glasshouse.
   function addMirrorsDoorLines(mirrorX, mirrorY, mirrorZ, doorX, doorY, doorZ, doorLen) {
     for (const s of [-1, 1]) {
       addBox(0.1, 0.14, 0.2, darkMat, s * mirrorX, mirrorY, mirrorZ, false);
+      addBox(0.22, 0.03, 0.05, darkMat, s * (mirrorX - 0.1), mirrorY, mirrorZ, false);
       addBox(0.03, 0.06, doorLen, darkMat, s * doorX, doorY, doorZ, false);
+    }
+  }
+
+  // ROUND 12 (W3, fix): body-colour B-PILLAR strips on the glasshouse
+  // sides — they split the one big black glass slab into front + rear
+  // side windows, like a real car. glassHalfW = glasshouse half-width.
+  function addPillars(glassHalfW, y = 0.88, h = 0.42, z = -0.25) {
+    for (const s of [-1, 1]) {
+      addBox(0.05, h, 0.12, bodyMat, s * (glassHalfW + 0.005), y, z, false);
     }
   }
 
@@ -866,41 +1032,38 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     group.add(arch);
   }
 
-  // HD: sloped hood (front, leaning down toward the nose) + sloped
-  // windshield (leaning back up to the cabin roof) — the car stops
-  // looking like a shoebox.
-  function addHoodAndShield(hoodY, hoodZ, shieldY, shieldZ) {
-    addBox(1.7, 0.1, 0.9, bodyMat, 0, hoodY, hoodZ, true, -0.21);
-    addBox(1.55, 0.08, 1.0, glassMat, 0, shieldY, shieldZ, true, 0.42);
-  }
-
   function addWheel(x, z, radius, front) {
     const pivot = new THREE.Group();
     pivot.position.set(x, radius, z);
     const tyre = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius, 0.3, 14), darkMat,
+      new THREE.CylinderGeometry(radius, radius, 0.3, 18), darkMat,
     );
     tyre.rotation.z = Math.PI / 2; // cylinder axis → across the car (Test 1 style)
     tyre.castShadow = true;
     pivot.add(tyre);
-    // Hub disc — open-ended silver cylinder, a CHILD of the tyre so it
-    // spins with the wheel; 0.32 long so both faces show past the tyre.
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, 0.32, 8, 1, true), rimMat,
+    // ROUND 12 (W3 — real look): a REAL alloy rim, not a black disc.
+    // Metallic rim barrel (child of the tyre so it spins with it),
+    // 0.02 m proud of the tyre face on each side, + the 5-spoke
+    // texture faces (scaled to sit INSIDE the rim barrel) + the hub
+    // circle drawn in the texture. The tyre stays black; the face
+    // reads silver.
+    const rim = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, 0.32, 8), rimMat,
     );
-    tyre.add(hub);
+    tyre.add(rim);
     // Round-4 (Worker C): SPOKED wheel faces — a 5-spoke texture plane on
     // each wheel face, also a child of the tyre so the spokes spin with
-    // the wheel. 2 tris per face; the hub ring frames them.
+    // the wheel. 2 tris per face; the rim barrel frames them.
     for (const sy of [-1, 1]) {
       const sp = new THREE.Mesh(spokePlaneGeo, spokeMat);
       sp.rotation.x = Math.PI / 2; // plane normal -> along the axle
-      sp.position.y = sy * 0.16;
-      sp.scale.setScalar(radius * 1.6);
+      sp.position.y = sy * 0.17;
+      sp.scale.setScalar(radius * 1.15);
       tyre.add(sp);
     }
     group.add(pivot);
     wheels.push(tyre);
+    wheelPivots.push(pivot); // ROUND 12 (W10): suspension reparenting
     if (front) frontPivots.push(pivot);
     return pivot;
   }
@@ -908,9 +1071,34 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   function addLights(frontZ, rearZ, y = 0.52) {
     const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    lightMats.head.push(headMat); // ROUND 12 (W10): lights toggle
+    lightMats.tail.push(tailMat);
     for (const s of [-1, 1]) {
       addBox(0.42, 0.14, 0.06, headMat, s * 0.6, y, frontZ, false);
+      // ROUND 12 (W3): thin LED daytime strip directly on top of each
+      // headlight (y+0.085 touches the headlight's top edge) — the
+      // bright line that makes modern headlights read at a glance.
+      // (At y+0.10 it floated above the low sports nose as a separate
+      // white wedge.)
+      addBox(0.42, 0.035, 0.06, headMat, s * 0.6, y + 0.085, frontZ, false);
       addBox(0.42, 0.12, 0.06, tailMat, s * 0.6, y + 0.03, rearZ, false);
+    }
+  }
+
+  // ROUND 12 (W3): full-width tail light bar (sports/coupe) — one red
+  // bar joining the two tail lamps across the tail.
+  function addTailBar(rearZ, y = 0.55, w = 1.5) {
+    addBox(w, 0.09, 0.05, new THREE.MeshBasicMaterial({ color: 0xff2020 }),
+      0, y, rearZ, false);
+  }
+
+  // ROUND 12 (W3): side skirts (dark sill under the doors) + chrome
+  // door handles — the two small details that stop the flank reading
+  // as a flat painted slab. halfW = body half-width, y = sill height.
+  function addSkirtsHandles(halfW, y = 0.32, len = 2.6, handleY = 0.72, handleZ = -0.1) {
+    for (const s of [-1, 1]) {
+      addBox(0.07, 0.12, len, darkMat, s * (halfW + 0.01), y, 0, false);
+      addBox(0.04, 0.03, 0.18, chromeMat, s * (halfW + 0.03), handleY, handleZ, false);
     }
   }
 
@@ -927,12 +1115,17 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   if (model === 'truck') {
     // Long cargo truck: cab up front, open bed behind. Bigger wheels.
     wheelRadius = 0.44;
-    addBox(2.0, 0.7, 1.6, bodyMat, 0, 0.62, 1.7);            // cab
-    // ROUND 10 (W6): the windshield band is SLOPED now (was a flat
-    // upright glass slab) + a body-coloured cab roof over it, so the
-    // cab reads as a cab, not a glass box on a box.
-    addBox(1.7, 0.55, 0.9, glassMat, 0, 1.15, 1.9, true, 0.28); // sloped windshield
-    addBox(1.9, 0.08, 1.5, bodyMat, 0, 1.32, 1.7);           // cab roof
+    // ROUND 12 (W3): the cab is a curved profile prism now — sloped
+    // nose, flat roof — with a glass windshield prism set into the
+    // slope, instead of a box cab + flat glass slab.
+    profilePrism([
+      [0.90, 0.30], [0.92, 0.95], [1.10, 1.02], [2.30, 0.98],
+      [2.48, 0.55], [2.50, 0.30],
+    ], 2.0, bodyMat);
+    profilePrism([
+      [1.18, 0.96], [1.32, 1.26], [1.98, 1.26], [2.34, 0.70],
+    ], 1.7, glassMat, 8);
+    addBox(1.9, 0.08, 1.3, bodyMat, 0, 1.28, 1.55);           // cab roof — ROUND 12 (W3, fix): shortened so it no longer overhangs the windshield like a visor
     addBox(2.0, 0.55, 3.2, bodyMat, 0, 0.55, -0.9);          // cargo bed floor
     addBox(2.0, 0.5, 0.12, bodyMat, 0, 0.85, -2.45);         // tailgate
     addBox(0.12, 0.5, 3.2, bodyMat, -0.95, 0.85, -0.9);      // bed side L
@@ -947,16 +1140,23 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     addBumpers(2.52, -2.52, 0.5, 2.0);
     addExhaust(-2.52, 0.6, 0.35);
     addPlate('GCC 505', -2.52);
+    addSteeringWheel(-0.55, 1.05, 1.6); // ROUND 12 (W10): steering wheel
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.5) };
   }
 
   if (model === 'taxi') {
     // Sedan shape + roof TAXI sign.
-    addBox(1.85, 0.6, 4.2, bodyMat, 0, 0.52, 0);
-    // ROUND 10 (W6): the cabin is no longer one black glass box — a
-    // shorter glasshouse + a body-coloured roof panel over it (same
-    // change on the sedan / coupe / sports below).
-    addBox(1.5, 0.42, 1.9, glassMat, 0, 1.0, -0.2);
+    // ROUND 12 (W3): curved profile body — sloped hood, beltline,
+    // tail — + a curved glasshouse with a body-coloured roof, instead
+    // of the box body + box cabin. Same footprint (1.85 x 4.2).
+    profilePrism([
+      [-2.10, 0.30], [-2.12, 0.52], [-2.05, 0.68], [-1.55, 0.76],
+      [-0.90, 0.78], [0.60, 0.78], [1.30, 0.74], [1.85, 0.62],
+      [2.08, 0.48], [2.10, 0.30],
+    ], 1.85, bodyMat);
+    profilePrism([
+      [-1.30, 0.74], [-1.15, 1.05], [-0.20, 1.22], [0.55, 1.18], [1.15, 0.76],
+    ], 1.5, glassMat, 12);
     addBox(1.55, 0.08, 2.0, bodyMat, 0, 1.25, -0.2); // roof
     addBox(0.9, 0.22, 0.4, new THREE.MeshBasicMaterial({ color: 0xffe95e }),
       0, 1.42, -0.2, false); // lit TAXI sign
@@ -966,19 +1166,28 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
     addGrille(2.12);
-    addHoodAndShield(0.72, 1.7, 1.08, 0.9);
+    addPillars(0.75, 0.97, 0.46, -0.25);
+    addSkirtsHandles(0.925);
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     addBumpers(2.12, -2.12);
     addExhaust(-2.12);
     addPlate('GCC 202', -2.12);
+    addSteeringWheel(-0.55, 0.95, 0.75); // ROUND 12 (W10): steering wheel
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
   if (model === 'sedan') {
-    addBox(1.85, 0.6, 4.2, bodyMat, 0, 0.52, 0);
-    addBox(1.5, 0.42, 1.9, glassMat, 0, 1.0, -0.2);
+    // ROUND 12 (W3): curved profile body + glasshouse (as the taxi).
+    profilePrism([
+      [-2.10, 0.30], [-2.12, 0.52], [-2.05, 0.68], [-1.55, 0.76],
+      [-0.90, 0.78], [0.60, 0.78], [1.30, 0.74], [1.85, 0.62],
+      [2.08, 0.48], [2.10, 0.30],
+    ], 1.85, bodyMat);
+    profilePrism([
+      [-1.30, 0.74], [-1.15, 1.05], [-0.20, 1.22], [0.55, 1.18], [1.15, 0.76],
+    ], 1.5, glassMat, 12);
     addBox(1.55, 0.08, 2.0, bodyMat, 0, 1.25, -0.2); // roof
     addWheel(-0.85, 1.4, 0.34, true);
     addWheel(0.85, 1.4, 0.34, true);
@@ -986,36 +1195,51 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     addWheel(0.85, -1.4, 0.34, false);
     addLights(2.12, -2.12);
     addGrille(2.12);
-    addHoodAndShield(0.72, 1.7, 1.08, 0.9);
+    addPillars(0.75, 0.97, 0.46, -0.25);
+    addSkirtsHandles(0.925);
     addMirrorsDoorLines(0.98, 0.98, 0.85, 0.94, 0.55, -0.1, 1.7);
     addArch(-0.85, 1.4, 0.34); addArch(0.85, 1.4, 0.34);
     addArch(-0.85, -1.4, 0.34); addArch(0.85, -1.4, 0.34);
     addBumpers(2.12, -2.12);
     addExhaust(-2.12);
     addPlate('GCC 101', -2.12);
+    addSteeringWheel(-0.55, 0.95, 0.75); // ROUND 12 (W10): steering wheel
     return { group, wheels, frontPivots, wheelRadius: 0.34, beam: addHeadlightBeam(2.1) };
   }
 
   if (model === 'coupe') {
     // Sleek low coupe: lower body, swept cabin, spoiler.
-    addBox(1.9, 0.5, 4.3, bodyMat, 0, 0.48, 0);
-    // ROUND 10 (W6): shorter glasshouse + body-coloured roof (as the sedan).
-    addBox(1.4, 0.34, 1.6, glassMat, 0, 0.87, -0.35);
-    addBox(1.45, 0.07, 1.7, bodyMat, 0, 1.08, -0.35); // roof
-    addBox(1.8, 0.07, 0.4, darkMat, 0, 0.88, -2.1, false); // spoiler
+    // ROUND 12 (W3): curved profile body + fastback glasshouse (as the
+    // sports, slightly taller roof) + full-width tail light bar.
+    profilePrism([
+      [-2.15, 0.30], [-2.17, 0.50], [-2.05, 0.62], [-1.75, 0.68], [-1.45, 0.74],
+      [-1.15, 0.70], [-0.50, 0.72], [0.80, 0.70], [1.15, 0.72], [1.45, 0.74],
+      [1.75, 0.60], [2.05, 0.50], [2.13, 0.34],
+    ], 1.9, bodyMat);
+    profilePrism([
+      [-1.45, 0.68], [-1.05, 1.06], [-0.10, 1.12], [0.50, 1.06], [1.10, 0.70],
+    ], 1.45, glassMat, 12);
+    addBox(1.5, 0.07, 1.7, bodyMat, 0, 1.14, -0.35); // roof
+    // ROUND 12 (W3, fix): spoiler seated on the tail (y 0.70 + struts)
+    // instead of floating; fender bulges in the profile replace the
+    // arch shells (same fix as the sports car).
+    addBox(1.8, 0.07, 0.4, darkMat, 0, 0.70, -2.10, false); // spoiler
+    addBox(0.06, 0.10, 0.06, darkMat, -0.6, 0.65, -2.10, false); // strut L
+    addBox(0.06, 0.10, 0.06, darkMat, 0.6, 0.65, -2.10, false); // strut R
     addWheel(-0.85, 1.45, 0.36, true);
     addWheel(0.85, 1.45, 0.36, true);
     addWheel(-0.85, -1.45, 0.36, false);
     addWheel(0.85, -1.45, 0.36, false);
-    addLights(2.17, -2.17, 0.5);
-    addGrille(2.17, 0.5);
-    addHoodAndShield(0.66, 1.75, 0.92, 0.6);
+    addLights(2.15, -2.15, 0.47);
+    addTailBar(-2.15, 0.53);
+    addGrille(2.15, 0.47);
+    addPillars(0.725, 0.90, 0.42, -0.25);
+    addSkirtsHandles(0.95, 0.30, 2.7, 0.68, -0.35);
     addMirrorsDoorLines(1.0, 0.9, 0.6, 0.96, 0.5, -0.35, 1.7);
-    addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
-    addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
-    addBumpers(2.17, -2.17, 0.4);
-    addExhaust(-2.17);
-    addPlate('GCC 404', -2.17);
+    addBumpers(2.15, -2.15, 0.4);
+    addExhaust(-2.15);
+    addPlate('GCC 404', -2.15);
+    addSteeringWheel(-0.55, 0.95, 0.75); // ROUND 12 (W10): steering wheel
     return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.15) };
   }
 
@@ -1033,6 +1257,42 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     addBox(2.5, 0.18, 10, whiteMat, 0, 2.5, 0);                // white roof
     addBox(2.2, 1.0, 0.08, glassMat, 0, 1.95, 4.96, true, -0.12); // windshield
     addBox(2.2, 0.9, 0.08, glassMat, 0, 1.95, -4.96);          // rear window
+    // ROUND 12 (W3): window PILLARS — thin body-colour strips over the
+    // glass band so the side reads as separate windows, not one long
+    // black slab. Full row on the left; on the kerb side the row stops
+    // short of the door (z 2.65..4.15). Planes (2 tris each), just
+    // proud of the glass.
+    {
+      const pillarGeo = new THREE.PlaneGeometry(0.09, 0.9);
+      const pillarL = [-3.9, -2.8, -1.7, -0.6, 0.5, 1.6, 2.7, 3.8];
+      const pillarR = [-3.9, -2.8, -1.7, -0.6, 0.5, 1.6];
+      for (const z of pillarL) {
+        const p = new THREE.Mesh(pillarGeo, bodyMat);
+        p.position.set(-1.27, 1.95, z); p.rotation.y = -Math.PI / 2;
+        group.add(p);
+      }
+      for (const z of pillarR) {
+        const p = new THREE.Mesh(pillarGeo, bodyMat);
+        p.position.set(1.27, 1.95, z); p.rotation.y = Math.PI / 2;
+        group.add(p);
+      }
+      // Split windshield: centre pillar down the front glass.
+      const wp = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 1.0), bodyMat);
+      wp.position.set(0, 1.95, 5.01);
+      group.add(wp);
+    }
+    // ROUND 12 (W3): roof air-con pod (every city bus has one) +
+    // fog lights + rear engine vents + door frame strips.
+    addBox(1.6, 0.22, 3.2, whiteMat, 0, 2.68, -0.5);           // AC pod
+    for (const s of [-1, 1]) {
+      const fogMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
+      lightMats.head.push(fogMat); // ROUND 12 (W10): lights toggle
+      addBox(0.2, 0.1, 0.06, fogMat,
+        s * 0.8, 0.45, 5.03, false);                            // fog lights
+      addBox(0.04, 1.9, 0.08, bodyMat, 1.28, 1.3, s > 0 ? 4.2 : 2.6, false); // door frame
+    }
+    addBox(1.2, 0.06, 0.04, darkMat, 0, 1.0, -5.03, false);    // engine vents
+    addBox(1.2, 0.06, 0.04, darkMat, 0, 1.2, -5.03, false);
     // Destination sign above the windshield (amber on dark, own text).
     const busSign = new THREE.Mesh(
       new THREE.PlaneGeometry(1.7, 0.42),
@@ -1040,7 +1300,24 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     busSign.position.set(0, 2.42, 5.03);
     group.add(busSign);
     // Kerb-side door (local +x = world south when facing west) + mirrors.
-    addBox(0.06, 1.85, 1.5, glassMat, 1.26, 1.3, 3.4, false);
+    // ROUND 12 (W10): TWO sliding glass panels (not one static box) —
+    // update() slides them apart when the bus stops (doors open) and
+    // shut when it moves. Closed centres z 3.025 / 3.775 (door spans
+    // 2.65..4.15); open they slide ±0.7 m along z into the body sides.
+    const doorPanelGeo = new THREE.BoxGeometry(0.06, 1.85, 0.72);
+    const doorPanelA = new THREE.Mesh(doorPanelGeo, glassMat);
+    doorPanelA.position.set(1.26, 1.3, 3.025);
+    const doorPanelB = new THREE.Mesh(doorPanelGeo, glassMat);
+    doorPanelB.position.set(1.26, 1.3, 3.775);
+    group.add(doorPanelA);
+    group.add(doorPanelB);
+    busDoor = {
+      panelA: doorPanelA, panelB: doorPanelB,
+      closedA: 3.025, closedB: 3.775, slide: 0.7,
+      open: 0, target: 0, mode: 'auto', // mode: 'auto' | 'open' | 'closed'
+    };
+    group.userData.busDoor = busDoor;
+    addSteeringWheel(-0.7, 1.5, 4.2); // ROUND 12 (W10): bus steering wheel
     addMirrorsDoorLines(1.32, 2.15, 4.7, 1.26, 1.0, 0, 7);
     // ROUND 10 (W6): wheels were SUNK — the 2.5 m body is 1.25 half-wide
     // but the wheels sat at ±1.05 with a 0.3 tyre, so the outer face
@@ -1069,6 +1346,8 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     // repaint and collision all work unchanged.
     const headMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    lightMats.head.push(headMat); // ROUND 12 (W10): lights toggle
+    lightMats.tail.push(tailMat);
     addBox(0.9, 0.5, 0.7, bodyMat, 0, 0.55, 0.75);             // yellow front cowl
     addBox(0.85, 0.45, 0.06, glassMat, 0, 1.05, 0.55, true, -0.15); // windshield
     addBox(1.1, 0.35, 1.5, bodyMat, 0, 0.45, -0.45);           // rear passenger tub
@@ -1087,6 +1366,14 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     const rickHead = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), headMat);
     rickHead.position.set(0, 0.68, 1.12);
     group.add(rickHead);
+    // ROUND 12 (W3): chrome nose badge strip, mirrors on stalks,
+    // rear mudflaps — the small bits a real rickshaw carries.
+    addBox(0.3, 0.06, 0.04, chromeMat, 0, 0.5, 1.12, false);
+    for (const s of [-1, 1]) {
+      addBox(0.04, 0.04, 0.18, darkMat, s * 0.55, 1.28, 0.5, false); // mirror stalk
+      addBox(0.1, 0.14, 0.03, darkMat, s * 0.55, 1.32, 0.42, false); // mirror
+      addBox(0.3, 0.25, 0.03, darkMat, s * 0.55, 0.35, -1.15, false); // mudflap
+    }
     addBox(0.18, 0.1, 0.05, tailMat, -0.35, 0.55, -1.23, false); // tail lights
     addBox(0.18, 0.1, 0.05, tailMat, 0.35, 0.55, -1.23, false);
     // "RICKSHAW" nose sign (amber on dark, own text).
@@ -1174,14 +1461,21 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
       tyre.rotation.y = Math.PI / 2;
       tyre.castShadow = true;
       spinner.add(tyre);
-      // SPOKED wheel: 3 thin chrome spokes merged into one mesh, in the
-      // wheel plane (local YZ), spinning with the wheel — the CG125 read.
+      // SPOKED wheel: 3 thick chrome spokes merged into one mesh, in
+      // the wheel plane (local YZ), spinning with the wheel — the
+      // CG125 read. ROUND 12 (W3, fix): spokes widened 0.03 -> 0.06
+      // and a chrome rim RING added — the thin spokes alone read as a
+      // black disc from more than a metre away; the ring + thick
+      // spokes read as a spoked wheel at a glance.
       const spokeGeos = [];
       for (let i = 0; i < 3; i++) {
-        const g = new THREE.BoxGeometry(0.03, 0.60, 0.05);
+        const g = new THREE.BoxGeometry(0.06, 0.60, 0.05);
         g.rotateX(i * Math.PI / 3);
         spokeGeos.push(g);
       }
+      const ringGeo = new THREE.TorusGeometry(0.24, 0.02, 6, 16);
+      ringGeo.rotateY(Math.PI / 2);
+      spokeGeos.push(ringGeo);
       const spokes = new THREE.Mesh(mergeGeometries(spokeGeos), chromeMat);
       spokes.name = front ? 'spoke-wheel-front' : 'spoke-wheel-rear';
       spokes.castShadow = true;
@@ -1192,8 +1486,20 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
       );
       hub.rotation.z = Math.PI / 2;
       spinner.add(hub);
+      // ROUND 12 (W3): front disc brake — a chrome disc on the front
+      // wheel's right side, spinning with the wheel. (Rear wheel has
+      // a drum, not a disc, on a 125.)
+      if (front) {
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.16, 0.16, 0.03, 6), chromeMat,
+        );
+        disc.rotation.z = Math.PI / 2;
+        disc.position.x = 0.08;
+        spinner.add(disc);
+      }
       lean.add(pivot);
       wheels.push(spinner);
+      wheelPivots.push(pivot); // ROUND 12 (W10): suspension reparenting
       if (front) frontPivots.push(pivot);
       return pivot;
     }
@@ -1214,7 +1520,15 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     lean.add(fenderR);
     bikeBox(0.14, 0.14, 1.6, bodyMat, 0, 0.62, 0);          // frame
     // RED FUEL TANK — deep red, lacquered, with a chrome filler cap.
-    bikeBox(0.46, 0.30, 0.62, tankMat, 0, 0.78, 0.18, true, 'tank');
+    // ROUND 12 (W3): a real tank is a rounded ellipsoid, not a box —
+    // same centre (0, 0.78, 0.18) and same extents (0.46 x 0.30 x 0.62)
+    // as the old box, so the rider's legs still clear it exactly.
+    const tank = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), tankMat);
+    tank.scale.set(0.23, 0.15, 0.31);
+    tank.position.set(0, 0.78, 0.18);
+    tank.castShadow = true;
+    tank.name = 'tank';
+    lean.add(tank);
     const tankCap = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 6), chromeMat);
     tankCap.position.set(0, 0.94, 0.18);
     tankCap.castShadow = true;
@@ -1254,12 +1568,25 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     bucket.position.set(0, 0.80, 0.98);
     bucket.castShadow = true;
     lean.add(bucket);
+    const bikeHeadMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
+    lightMats.head.push(bikeHeadMat); // ROUND 12 (W10): lights toggle
     const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xfff6c8 }));
+      bikeHeadMat);
     headlight.name = 'headlight-round';
     headlight.position.set(0, 0.80, 1.04);
     lean.add(headlight);
-    bikeBox(0.2, 0.1, 0.06, new THREE.MeshBasicMaterial({ color: 0xff2020 }), 0, 0.72, -1.02, false); // tail light
+    // ROUND 12 (W3): small fly-screen over the headlight + a body-colour
+    // cowl above the bucket — the 125's front reads finished instead of
+    // bare. The screen sits ahead of the grips (z 0.92 > 0.82), so the
+    // rider's hands never touch it.
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.3), glassMat);
+    screen.position.set(0, 1.06, 0.92);
+    screen.rotation.x = -0.45;
+    lean.add(screen);
+    bikeBox(0.28, 0.08, 0.18, bodyMat, 0, 0.90, 0.96, true, 'headlight-cowl');
+    const bikeTailMat = new THREE.MeshBasicMaterial({ color: 0xff2020 });
+    lightMats.tail.push(bikeTailMat); // ROUND 12 (W10): lights toggle
+    bikeBox(0.2, 0.1, 0.06, bikeTailMat, 0, 0.72, -1.02, false); // tail light
     // Round-4 (Worker C): bike license plate "GCC 125" under the tail light.
     {
       const bp = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({ map: plateTexture('GCC 125') }));
@@ -1294,32 +1621,56 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
       { geo: new THREE.CylinderGeometry(0.06, 0.06, 1.0, 8), x: 0.22, y: 0.35, z: -0.1, rx: Math.PI / 2 },
       { geo: new THREE.CylinderGeometry(0.10, 0.10, 0.35, 8), x: 0.22, y: 0.35, z: -0.62, rx: Math.PI / 2 },
     ], chromeMat, 'exhaust'));
+    // ROUND 12 (W3): drive chain (right side, engine to rear wheel) +
+    // FOOT PEGS — real peg meshes AT the harness peg points
+    // (±0.16, 0.34, -0.08), so the rider's feet rest ON the pegs.
+    bikeBox(0.03, 0.05, 0.85, darkMat, 0.15, 0.40, -0.30, false, 'chain');
+    for (const s of [-1, 1]) {
+      bikeBox(0.14, 0.04, 0.07, darkMat, s * 0.16, 0.34, -0.08, false, 'footpeg');
+    }
     // ---- Rider: sits ON the bike, leans with it (child of leanGroup). ----
     const rider = buildBikeRider(lean, characterGLBs);
     return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
   }
 
   // 'sports' — the Test 1 red sports car, rebuilt 1:1.
-  addBox(1.9, 0.55, 4.4, bodyMat, 0, 0.5, 0);
-  addBox(1.7, 0.32, 0.7, bodyMat, 0, 0.42, 2.35); // nose
-  // ROUND 10 (W6): shorter glasshouse + body-coloured roof (as the sedan).
-  addBox(1.5, 0.38, 1.8, glassMat, 0, 0.95, -0.25); // glass cabin
-  addBox(1.55, 0.08, 1.9, bodyMat, 0, 1.18, -0.25); // roof
-  addBox(1.8, 0.07, 0.4, darkMat, 0, 0.95, -2.15, false); // spoiler
+  // ROUND 12 (W3): low fastback profile styled after the red car in
+  // the owner's logo video #4 — long sloped hood, low roofline,
+  // fastback tail, front splitter, full-width tail bar. Ferrari-STYLE
+  // shape only: no Ferrari or other brand logo, name or badge anywhere.
+  profilePrism([
+    [-2.20, 0.28], [-2.22, 0.45], [-2.10, 0.58], [-1.75, 0.66], [-1.45, 0.74],
+    [-1.15, 0.66], [-0.60, 0.66], [0.80, 0.64], [1.15, 0.70], [1.45, 0.74],
+    [1.75, 0.58], [2.10, 0.48], [2.18, 0.34],
+  ], 1.9, bodyMat);
+  profilePrism([
+    [-1.55, 0.60], [-0.90, 0.98], [-0.10, 1.04], [0.45, 0.98], [1.05, 0.62],
+  ], 1.45, glassMat, 12);
+  addBox(1.5, 0.07, 1.5, bodyMat, 0, 1.06, -0.2); // roof
+  // ROUND 12 (W3, fix): the spoiler now SITS on the tail (y 0.68, on
+  // two struts down to the tail top 0.58) instead of floating 0.3 m
+  // above it. The fender bulges in the body profile (0.74 over each
+  // wheel, wheel top 0.72) replace the arch shells, whose tops poked
+  // 0.2 m above the low hood as separate humps.
+  addBox(1.8, 0.07, 0.4, darkMat, 0, 0.68, -2.12, false); // spoiler
+  addBox(0.06, 0.12, 0.06, darkMat, -0.6, 0.62, -2.12, false); // strut L
+  addBox(0.06, 0.12, 0.06, darkMat, 0.6, 0.62, -2.12, false); // strut R
+  addBox(1.7, 0.08, 0.25, darkMat, 0, 0.28, 2.18, false); // front splitter
   addWheel(-0.85, 1.45, 0.36, true);
   addWheel(0.85, 1.45, 0.36, true);
   addWheel(-0.85, -1.45, 0.36, false);
   addWheel(0.85, -1.45, 0.36, false);
-  addLights(2.72, -2.22, 0.52);
-  addGrille(2.72, 0.52);
-  addHoodAndShield(0.68, 1.8, 1.0, 0.85);
+  addLights(2.20, -2.20, 0.46);
+  addTailBar(-2.20, 0.55);
+  addGrille(2.20, 0.46);
+  addPillars(0.725, 0.82, 0.42, -0.25);
+  addSkirtsHandles(0.95, 0.28, 2.7, 0.64, -0.25);
   addMirrorsDoorLines(1.0, 0.95, 0.85, 0.96, 0.52, -0.25, 1.7);
-  addArch(-0.85, 1.45, 0.36); addArch(0.85, 1.45, 0.36);
-  addArch(-0.85, -1.45, 0.36); addArch(0.85, -1.45, 0.36);
-  addBumpers(2.72, -2.22, 0.42);
-  addExhaust(-2.22);
-  addPlate('GCC 303', -2.22);
-  return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.6) };
+  addBumpers(2.20, -2.20, 0.42);
+  addExhaust(-2.20);
+  addPlate('GCC 303', -2.20);
+  addSteeringWheel(-0.55, 0.95, 0.75); // ROUND 12 (W10): steering wheel
+  return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.2) };
 }
 
 /* ================= Vehicle factory ================= */
@@ -1340,6 +1691,7 @@ export function createVehicle(scene, options = {}) {
   const def = VEHICLE_STATS[options.model] || VEHICLE_STATS.sedan;
   const model = def.model;
   const bounds = { ...STREET_BOUNDS, ...(options.bounds || {}) };
+  let groundHeightFn = options.groundHeight || null; // ROUND 12 (W8): climbable terrain — null = flat ground (y stays 0)
 
   // HD: glossy car paint — clearcoat lacquer + sky reflections (only
   // ~12 cars max use MeshPhysicalMaterial; buildings/trees never do).
@@ -1359,6 +1711,25 @@ export function createVehicle(scene, options = {}) {
     buildCarMeshes(model, bodyMat, glassMat, darkMat, options.characterGLBs);
   scene.add(group);
 
+  // ROUND 12 (W10) — SUSPENSION: the body rides in its own `bodyGroup`
+  // so update() can bob/pitch/roll it over the road while the wheels
+  // stay planted. Everything moves into bodyGroup EXCEPT the wheel
+  // pivots (they carry the tyres, which must stay at road height).
+  // The bike's leanGroup moves too (its wheels bob with the body by
+  // the bike's small 0.02 m amp — a bike's suspension, not a bug).
+  // The blob shadow is added AFTER this, so it stays on `group`,
+  // grounded, and never bobs.
+  const bodyGroup = new THREE.Group();
+  bodyGroup.name = 'bodyGroup';
+  const _pivots = new Set(group.userData.wheelPivots || []);
+  group.add(bodyGroup);
+  for (const child of [...group.children]) {
+    if (child !== bodyGroup && !_pivots.has(child)) bodyGroup.add(child);
+  }
+  const steerWheelSpin = group.userData.steerWheelSpin || null;
+  const busDoor = group.userData.busDoor || null;
+  const lightMats = group.userData.lightMats || { head: [], tail: [] };
+
   // HD: blob contact shadow under the car/bike (grounds it off the map).
   const blobSize = model === 'bike' ? [0.5, 1.1]
     : model === 'truck' ? [1.2, 2.8]
@@ -1370,6 +1741,8 @@ export function createVehicle(scene, options = {}) {
   let speed = 0;          // m/s, negative = reversing
   let slide = 0;          // lateral slide velocity while handbrake drifting (m/s)
   let drifting = false;
+  let lightsOn = false;   // ROUND 12 (W10): headlights state (see setHeadlights)
+  let tAnim = 0;          // ROUND 12 (W10): suspension clock (seconds)
   // SMOOTHNESS (video feel: no jerky starts/stops, no snapping steering):
   // inputs are eased toward their targets every frame, so a key/button
   // press ramps the car up instead of kicking it.
@@ -1396,6 +1769,13 @@ export function createVehicle(scene, options = {}) {
 
     get speed() { return speed; },
     get speedKmh() { return Math.abs(speed) * 3.6; },
+    get lightsOn() { return lightsOn; }, // ROUND 12 (W10)
+    get bodyGroup() { return bodyGroup; }, // ROUND 12 (W10): suspension group
+    get steerWheel() { return steerWheelSpin; }, // ROUND 12 (W10)
+    get handlingProfile() { return handlingProfile(model); }, // ROUND 12 (W10)
+    // ROUND 12 (W10): bus doors open 0 (shut) … 1 (open); -1 when the
+    // model has no doors (only the bus).
+    get doorsOpen() { return busDoor ? busDoor.open : -1; },
 
     setPosition(x, z, rotY = 0) {
       group.position.set(x, 0, z);
@@ -1408,6 +1788,10 @@ export function createVehicle(scene, options = {}) {
       drifting = false;
       vehicle.drifting = false;
       if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
+      // ROUND 12 (W10): suspension rests too — no leftover pitch/roll/bob.
+      bodyGroup.position.y = 0;
+      bodyGroup.rotation.x = 0; bodyGroup.rotation.z = 0;
+      if (steerWheelSpin) steerWheelSpin.rotation.z = 0;
     },
 
     // D2 (collision, §10.1): bring the vehicle to a dead stop IN PLACE —
@@ -1423,14 +1807,61 @@ export function createVehicle(scene, options = {}) {
       // ROUND 9 (W): stopping also stands the vehicle upright again.
       group.rotation.x = 0; group.rotation.z = 0;
       if (leanGroup) leanGroup.rotation.z = 0; // bike stands upright again
+      // ROUND 12 (W10): suspension rests too.
+      bodyGroup.position.y = 0;
+      bodyGroup.rotation.x = 0; bodyGroup.rotation.z = 0;
+      if (steerWheelSpin) steerWheelSpin.rotation.z = 0;
     },
 
     getPosition() {
       return { x: group.position.x, z: group.position.z, rotY: group.rotation.y };
     },
 
+    // ROUND 12 (W10) — headlights: the beam (night) AND the lens
+    // colours (day). Off, the lenses go dull grey-yellow / dark red,
+    // so the toggle is visible in daylight too — the old beam-only
+    // version was invisible by day. enterVehicle() turns them on,
+    // exitVehicle() turns them off; the LIGHT button / L key call
+    // toggleLights() below.
     setHeadlights(on) {
-      beam.intensity = on ? 60 : 0; // same brightness as Test 1
+      lightsOn = !!on;
+      beam.intensity = lightsOn ? 60 : 0; // same brightness as Test 1
+      for (const m of lightMats.head) m.color.setHex(lightsOn ? HEAD_ON : HEAD_OFF);
+      for (const m of lightMats.tail) m.color.setHex(lightsOn ? TAIL_ON : TAIL_OFF);
+    },
+
+    // ROUND 12 (W10): flip the headlights; returns the new state (the
+    // LIGHT button label / L key use this). Works parked or driving.
+    toggleLights() {
+      vehicle.setHeadlights(!lightsOn);
+      return lightsOn;
+    },
+
+    // ROUND 12 (W8): set the terrain-height function after creation
+    // (index.html wires world.terrainHeight at spawn time, once the world
+    // exists). Null = flat ground again.
+    setGroundHeight(fn) {
+      groundHeightFn = (typeof fn === 'function') ? fn : null;
+      if (!groundHeightFn) group.position.y = 0;
+    },
+
+    // ROUND 12 (W10): sound the horn through the page's AudioSystem
+    // (wired once via setHornSound(() => audio.horn())). Returns true
+    // when a sound played, false when nothing is wired — never throws.
+    horn() {
+      if (!_hornSound) return false;
+      try { _hornSound(); return true; } catch (e) { return false; }
+    },
+
+    // ROUND 12 (W10): bus doors. open=true forces them open, false
+    // forces them shut, null (default) returns to auto (open when
+    // stopped, shut when moving). No-op on models without doors.
+    // Returns the mode in effect ('auto' | 'open' | 'closed' | null).
+    setDoors(open = null) {
+      if (!busDoor) return null;
+      busDoor.mode = open === null ? 'auto' : (open ? 'open' : 'closed');
+      if (open !== null) busDoor.target = open ? 1 : 0;
+      return busDoor.mode;
     },
 
     applyDamage(amount) {
@@ -1466,6 +1897,10 @@ export function createVehicle(scene, options = {}) {
      */
     update(dt, input = {}) {
       if (dt <= 0) return;
+      tAnim += dt; // ROUND 12 (W10): suspension clock
+      // ROUND 12 (W10): this model's own handling feel (bike nimble,
+      // car stable, bus heavy/slow) — see VEHICLE_HANDLING.
+      const prof = handlingProfile(model);
       // ROUND 10: the skinned bike rider's clip advances here —
       // update() runs every frame while driving, and index.html never
       // calls any clip player's update() in drive mode, so nobody else
@@ -1526,22 +1961,43 @@ export function createVehicle(scene, options = {}) {
         : applySteerCurve(steerIn, speed, topSpeedMs);
       // Slower steer easing at high speed (round 3: rate 6 at standstill
       // -> ~3 at top speed, was 7 -> ~4), so there is no sudden swerve.
-      const steerEaseRate = 6 - 3 * Math.min(1, Math.abs(speed) / topSpeedMs);
+      // ROUND 12 (W10): per-model — the bus eases slowest (3.5 -> 1.75),
+      // the bike quickest (7 -> 3.5).
+      const steerEaseRate = prof.steerEase * (1 - 0.5 * Math.min(1, Math.abs(speed) / topSpeedMs));
       steerS += (steerTarget - steerS) * easeK(steerEaseRate);
 
       // --- Accelerate / brake / reverse (smooth curves) ---
-      // Acceleration tapers near top speed: strong pull-off, gentle at the
-      // top — like the video, the car gathers speed instead of jumping.
+      // ROUND 12 (W10) — THROTTLE AUDIT FIX: speed is EXACTLY what the
+      // player gives. The old code added accel * max(0.35, taper) at
+      // ANY throttle, so even 4% throttle crept all the way to top
+      // speed (the 0.35 floor never let the pull reach zero). Now the
+      // throttle maps to a TARGET speed (throttle × top) and the pull
+      // falls to zero AT the target: half throttle ≈ half top speed,
+      // full throttle = top speed, and easing off lets the drag below
+      // bring the car to a stop. Same shape in reverse: the brake
+      // pedal reverses only up to brake × reverseMax.
+      const topFwd = reverseGear ? reverseMaxMs : top;
       if (accelS > 0.01) {
-        const taper = 1 - 0.65 * Math.max(0, speed / top);
-        speed += gearAccel * accelS * Math.max(0.35, taper) * dt;
+        const target = accelS * topFwd;
+        // Pull floor 0.5 (not 0.15): the exponential approach alone
+        // took > 8 s to reach top speed at full throttle. The floor
+        // only sets the approach speed — the pull is still exactly 0
+        // AT the target, so the target mapping is exact either way.
+        const pull = speed >= target ? 0 : Math.max(0.5, 1 - speed / target);
+        speed += gearAccel * accelS * pull * dt;
       }
       if (brakeS > 0.01) {
         if (speed > 0.5) {
           // Progressive braking: full force at speed, gentler as the car
           // crawls to a stop (no abrupt halt jerk).
           speed -= 24 * brakeS * Math.min(1, speed / 6 + 0.35) * dt;
-        } else speed -= def.accel * 0.6 * brakeS * dt;      // reversing
+        } else {
+          // Reversing: pull only up to brake × reverseMax, then stop.
+          const revTarget = brakeS * reverseMaxMs;
+          const revPull = -speed >= revTarget ? 0
+            : Math.max(0.5, 1 - (-speed) / Math.max(revTarget, 0.01));
+          speed -= def.accel * 0.6 * brakeS * revPull * dt;
+        }
       }
       if (accelS < 0.05 && brakeS < 0.05) {
         // Rolling drag, as in Test 1.
@@ -1557,7 +2013,9 @@ export function createVehicle(scene, options = {}) {
       drifting = handbrake && Math.abs(speed) > 5;
       vehicle.drifting = drifting;
       const turnBoost = drifting ? 1.9 : 1;
-      const turnRate = 2.6 * (0.7 + def.handling * 0.5) * turnBoost;
+      // ROUND 12 (W10): per-model turn rate — the bus (0.55) turns
+      // barely half as fast as the bike (1.30) at the same steer.
+      const turnRate = 2.6 * (0.7 + def.handling * 0.5) * turnBoost * prof.turnScale;
       if (Math.abs(speed) > 0.3) {
         // Speed factor: the old (speed/top) term made low-speed turns
         // nearly useless (full steer at 20 km/h was ~21 deg/s — a 15 m
@@ -1582,7 +2040,9 @@ export function createVehicle(scene, options = {}) {
         // cap asymptotically instead of clipping flat — so half steer
         // and full steer still feel different at speed (a hard clamp
         // made steer 0.5 and 1.0 turn identically at 120+ km/h).
-        const cap = maxTurnRateRad(Math.abs(speed) * 3.6);
+        // ROUND 12 (W10): per-model cap — the bus cap is 0.55×, so a
+        // hard push in the bus is a wide turn, never a swerve.
+        const cap = maxTurnRateRad(Math.abs(speed) * 3.6) * prof.capScale;
         turn = cap * Math.tanh(turn / cap);
         group.rotation.y += turn * dt;
       }
@@ -1599,6 +2059,10 @@ export function createVehicle(scene, options = {}) {
       const cos = Math.cos(group.rotation.y);
       group.position.x += (sin * speed + cos * slide) * dt;
       group.position.z += (cos * speed - sin * slide) * dt;
+
+      // ROUND 12 (W8): ride the terrain height on the mountain trail
+      // (0 on flat ground — unchanged everywhere else).
+      if (groundHeightFn) group.position.y = groundHeightFn(group.position.x, group.position.z);
 
       // --- Street bounds: soft bounce, hard hits cause damage ---
       const hitX = group.position.x < bounds.minX || group.position.x > bounds.maxX;
@@ -1620,6 +2084,37 @@ export function createVehicle(scene, options = {}) {
       for (const w of wheels) w.rotation.x += spin;
       const steerAngle = -steerS * 0.38;
       for (const p of frontPivots) p.rotation.y = steerAngle;
+
+      // --- ROUND 12 (W10) animation: steering wheel, suspension, doors ---
+      // Steering wheel turns with the steering (up to steerWheelMax at
+      // full lock); bike/rickshaw have no wheel mesh (handlebar + lean).
+      if (steerWheelSpin) steerWheelSpin.rotation.z = -steerS * prof.steerWheelMax;
+      // Suspension: the body bobs on the road (two sines = uneven road),
+      // pitches nose-up on the gas / nose-down on the brake, and rolls
+      // slightly out of turns — all eased, all small (the wheels stay
+      // planted: only bodyGroup moves). Amplitude scales with speed so
+      // a parked car sits still.
+      {
+        const spd = Math.abs(speed);
+        const bump = Math.sin(tAnim * 11) * 0.5 + Math.sin(tAnim * 23 + 1.7) * 0.5;
+        const amp = prof.suspension * Math.min(1, spd / 12);
+        bodyGroup.position.y = bump * amp;
+        const pitchT = THREE.MathUtils.clamp(-accelS * 0.02 + brakeS * 0.025, -0.03, 0.03);
+        const rollT = THREE.MathUtils.clamp(-steerS * 0.02 * Math.min(1, spd / 10), -0.03, 0.03);
+        const k = 1 - Math.exp(-6 * dt);
+        bodyGroup.rotation.x += (pitchT - bodyGroup.rotation.x) * k;
+        bodyGroup.rotation.z += (rollT - bodyGroup.rotation.z) * k;
+      }
+      // Bus doors: auto-open when stopped, auto-close when moving
+      // (setDoors() overrides to 'open'/'closed'; null returns to auto).
+      // Eased ~1 s so the panels visibly slide, not snap.
+      if (busDoor) {
+        if (busDoor.mode === 'auto') busDoor.target = Math.abs(speed) < 0.3 ? 1 : 0;
+        busDoor.open += (busDoor.target - busDoor.open) * (1 - Math.exp(-2.5 * dt));
+        if (Math.abs(busDoor.target - busDoor.open) < 0.005) busDoor.open = busDoor.target;
+        busDoor.panelA.position.z = busDoor.closedA - busDoor.slide * busDoor.open;
+        busDoor.panelB.position.z = busDoor.closedB + busDoor.slide * busDoor.open;
+      }
 
       // --- ROUND 9 (W) upright enforcement: a road vehicle can never
       // lie on its side. Nothing in this file ever sets rotation.x/z
@@ -1651,6 +2146,11 @@ export function createVehicle(scene, options = {}) {
       }
     },
   };
+
+  // ROUND 12 (W10): lights start OFF — lenses dim, beam 0. (The lens
+  // materials are built bright; without this the car reads as
+  // headlights-on while parked.)
+  vehicle.setHeadlights(false);
 
   return vehicle;
 }

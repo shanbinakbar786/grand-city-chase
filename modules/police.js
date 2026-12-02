@@ -30,18 +30,22 @@
  *     .setCharacter(name)        // 'arslan' | 'sara' (Sara: stars fade faster)
  *     .hideInStore()             // escape way 5 — hide in a store
  *     .hideInSafehouse()         // escape way 6 — hide in safehouse/garage
+ *     .hideInBuilding(id)        // ROUND 12: hide in ANY enterable building
  *     .leaveHiding()             // step back out of a hiding place
  *     .sprayRepaint()            // escape way 7 — repaint car, clears wanted
  *     .escapeRun()               // escape way 1 — run on foot
  *     .punchAndRun()             // escape way 2 — punch (fists) and run
  *     .pushAndRun()              // escape way 3 — push / shove and run
  *     .driveAway()               // escape way 4 — get in a car and drive away
+ *     .getEscapeHint(gameState, playerPos) // ROUND 12: best next escape move
  *     .reportCrime(n = 1)        // a guard / witness called the police
  *     .policeCars                // active pursuing police cars [{ position, heading, speed }]
  *     .footPolice                // pursuing police on foot [{ position, speed }]
  *     .syncWantedHUD()           // redraw the #wantedPanel stars in index.html
  *
- *   export const ESCAPE_WAYS     // the 7 escape ways from the v1 plan
+ *   export const ESCAPE_WAYS     // the 10 escape ways (7 v1 plan + 3 Round 12)
+ *   export const ESCAPE_ROUTES   // ROUND 12: hide spots (W2 enterable doors)
+ *   export function getNearestEscapeRoute(playerPos) // closest hide spot + distance
  *
  *   export class BoxingController // Round 8: 3-hit combo (see BOXING)
  *     new BoxingController()
@@ -111,7 +115,8 @@ const POLICE_DESPAWN_RANGE = 90; // police give up beyond this distance
 const FOOT_CHASE_RANGE = 40;     // foot police only chase inside this range
 const CAUGHT_RANGE = 2.2;        // foot police / car "catch" distance
 
-// The 7 escape ways (v1 plan §9) — every one must be possible in the logic.
+// The 10 escape ways (7 from the v1 plan §9 + 3 in Round 12) — every
+// one must be possible in the logic.
 export const ESCAPE_WAYS = [
   { id: 'run',        name: 'Run on foot',                 hint: 'Sprint away from police on foot.' },
   { id: 'punch-run',  name: 'Punch and run',               hint: 'Punch with fists, then run.' },
@@ -120,7 +125,45 @@ export const ESCAPE_WAYS = [
   { id: 'hide-store', name: 'Hide in a store',             hint: 'Slip into a shop and stay out of sight.' },
   { id: 'hide-house', name: 'Hide in safehouse / garage',  hint: 'Hide at home until the heat fades.' },
   { id: 'spray-shop', name: 'Spray shop — repaint the car', hint: 'Repaint the car; police lose the trail.' },
+  // ROUND 12 (W9): break line of sight, hide in ANY building, outrun.
+  { id: 'hide-alley',    name: 'Break line of sight',      hint: 'Duck into an alley or behind a building — police lose sight of you and stars fade.' },
+  { id: 'hide-building', name: 'Hide in any building',     hint: 'Slip into any house, the mall, market, library or restaurant and stay out of sight.' },
+  { id: 'outrun',        name: 'Outrun at a distance',     hint: 'Stay more than 60 m from every police car and foot cop until the stars fade.' },
 ];
+
+// ROUND 12 (W9) — ESCAPE ROUTES: every enterable building is a hiding
+// place. Positions are the W2 enterable doors (city-interiors.js
+// getEnterableDoors, `position` = just outside the door) + the M5
+// safehouse. The engine calls hideInBuilding(id) when the player steps
+// inside one while wanted; getNearestEscapeRoute() tells the HUD which
+// hide spot is closest, so the player always has a visible way out.
+export const ESCAPE_ROUTES = [
+  { id: 'safehouse',     name: 'Safehouse',          x: -9,    z: 72 },
+  { id: 'house-arslan',  name: "Arslan's House",     x: -60,   z: -134 },
+  { id: 'house-sara',    name: "Sara's House",       x: -40,   z: -160.5 },
+  { id: 'house-danish',  name: "Danish's House",     x: 40,    z: -160.5 },
+  { id: 'house-ayesha',  name: "Ayesha's House",     x: 60,    z: -134 },
+  { id: 'mall',          name: 'Shopping Mall',      x: 130,   z: -15 },
+  { id: 'market',        name: 'Big Market',         x: -125,  z: 47 },
+  { id: 'library',       name: 'Library',            x: -280,  z: -275 },
+  { id: 'restaurant',    name: 'Seaside Restaurant', x: 30,    z: 155 },
+];
+
+/**
+ * Closest escape route (hide spot) to the player.
+ * @param {Object} playerPos { x, z } or THREE.Vector3
+ * @returns {{ route: Object, distance: number } | null}
+ */
+export function getNearestEscapeRoute(playerPos) {
+  if (!playerPos || typeof playerPos.x !== 'number' || typeof playerPos.z !== 'number') return null;
+  let best = null;
+  let bestD = Infinity;
+  for (const route of ESCAPE_ROUTES) {
+    const d = Math.hypot(route.x - playerPos.x, route.z - playerPos.z);
+    if (d < bestD) { bestD = d; best = route; }
+  }
+  return best ? { route: best, distance: bestD } : null;
+}
 
 function clampWanted(n) {
   return Math.max(0, Math.min(MAX_WANTED, Math.round(n)));
@@ -340,6 +383,59 @@ export class PoliceSystem {
     return 'hidden-in-safehouse';
   }
 
+  /**
+   * ROUND 12 (W9) — hide in ANY enterable building (way 8/9): any of the
+   * ESCAPE_ROUTES (4 houses, mall, market, library, restaurant) or the
+   * safehouse. Same effect as hideInSafehouse: hidden + one star cools
+   * off at once, then stars keep fading while the player stays inside.
+   * The engine calls this when the player steps through an enterable
+   * door while wanted; unknown ids still hide the player (the door was
+   * enterable, the id is just unlisted) but return 'hidden-unknown'.
+   * @param {string} [id] escape-route id from ESCAPE_ROUTES
+   * @returns {'hidden-in-building' | 'hidden-unknown' | 'hidden-in-safehouse'}
+   */
+  hideInBuilding(id) {
+    const route = typeof id === 'string'
+      ? ESCAPE_ROUTES.find((r) => r.id === id) : null;
+    if (route && route.id === 'safehouse') return this.hideInSafehouse();
+    this.hidden = true;
+    this.hiddenTime = 0;
+    if (this.wanted > 0) {
+      this.wanted = clampWanted(this.wanted - 1);
+      this._notify();
+      this._matchPursuitToWanted();
+    }
+    return route ? 'hidden-in-building' : 'hidden-unknown';
+  }
+
+  /**
+   * ROUND 12 (W9) — best next escape move, for the HUD ("ESCAPE: hide in
+   * the Mall — 40 m"). Pure: reads state, changes nothing.
+   * @param {Object} [gameState] { hidden, inVehicle, speed, outOfSight, inAlley }
+   * @param {Object} [playerPos] { x, z } — needed for the nearest route
+   * @returns {{ action: string, route?: Object, distance?: number }}
+   *   action: 'none' (not wanted) | 'stay-hidden' | 'keep-driving' |
+   *   'drive-fast' | 'hide-nearby' | 'run-and-hide'
+   */
+  getEscapeHint(gameState = {}, playerPos = null) {
+    if (this.wanted <= 0) return { action: 'none' };
+    const hidden = Boolean(
+      gameState.hidden || gameState.inStore || gameState.inSafehouse || this.hidden);
+    if (hidden) return { action: 'stay-hidden' };
+    const outOfSight = Boolean(gameState.outOfSight || gameState.inAlley);
+    if (outOfSight) return { action: 'stay-hidden' };
+    if (gameState.inVehicle && Math.abs(gameState.speed || 0) > 55) {
+      return { action: 'keep-driving' };
+    }
+    const pos = playerPos || (this._playerPosValid ? this._playerPos : null);
+    const nearest = pos ? getNearestEscapeRoute(pos) : null;
+    if (nearest && nearest.distance <= 60) {
+      return { action: 'hide-nearby', route: nearest.route, distance: nearest.distance };
+    }
+    if (gameState.inVehicle) return { action: 'drive-fast' };
+    return { action: 'run-and-hide' };
+  }
+
   /** Step back out of a store / safehouse — no longer hidden. */
   leaveHiding() {
     this.hidden = false;
@@ -361,9 +457,13 @@ export class PoliceSystem {
    * @param {THREE.Vector3} playerPos player position
    * @param {Object} [gameState]
    *   { hidden, inVehicle, speed, inStore, inSafehouse, inSprayShop,
-   *     bigJobEscape, character, crouched }
+   *     bigJobEscape, character, crouched, outOfSight, inAlley }
    *   crouched: player is crouched / sneaking — harder to spot, so stars
    *   fade faster (shorter "far away" range, faster escape progress).
+   *   outOfSight / inAlley (ROUND 12): no pursuer currently has line of
+   *   sight on the player (ducked into an alley, behind a building) —
+   *   stars fade as if the player were far away, but pursuers keep
+   *   searching the area (they do NOT despawn, unlike true hiding).
    */
   update(dt, playerPos, gameState = {}) {
     // Round 8: the position may come from setPlayerPosition() instead.
@@ -424,10 +524,15 @@ export class PoliceSystem {
     } else {
       // Outrunning: far from every pursuer, or fast in a car and pulling away.
       // (Crouched players count as "far" sooner and bank escape faster.)
+      // ROUND 12 (W9): breaking line of sight (alley / behind a building)
+      // banks escape progress exactly like being far away — the police
+      // cannot see the player, so the trail goes cold. Pursuers keep
+      // searching (unlike true hiding, they do NOT despawn here).
       const nearest = this._nearestPursuerDistance(playerPos);
       const farAway = nearest === null || nearest > (crouched ? 30 : FLEE_DISTANCE);
       const fastGetaway = inVehicle && speed > 55 && nearest !== null && nearest > 25;
-      if (farAway || fastGetaway) {
+      const outOfSight = Boolean(gameState.outOfSight || gameState.inAlley);
+      if (farAway || fastGetaway || outOfSight) {
         this.escapeProgress += dt * (fastGetaway ? 1.5 : 1) * (crouched ? 1.6 : 1);
         if (this.escapeProgress >= this._escapeSecondsPerStar()) {
           this.escapeProgress = 0;
@@ -441,12 +546,15 @@ export class PoliceSystem {
       }
     }
 
-    // The Big Job escape keeps the heat on: stars do not fade while the
-    // getaway is still hot (player is being actively chased at close range).
+    // The Big Job escape keeps the heat on while the getaway is still hot
+    // — but ROUND 12 (W9) softens the old blanket rule: escape progress
+    // is only reset while a pursuer is CLOSE (within 30 m, actively
+    // chasing). A clean break during M5 now cools off; a close chase
+    // still keeps the heat on. (The old code reset progress every frame
+    // for the whole escape, so wanted could never fall mid-mission.)
     if (gameState.bigJobEscape && this.wanted < MAX_WANTED) {
-      // No extra stars here — addStars() is called by the mission itself —
-      // but do not let the chase cool off mid-escape.
-      this.escapeProgress = 0;
+      const nearest = this._nearestPursuerDistance(playerPos);
+      if (nearest !== null && nearest <= 30) this.escapeProgress = 0;
     }
 
     if (this.wanted === 0) return;

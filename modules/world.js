@@ -56,7 +56,11 @@ import { buildRoads } from './city-roads.js';
 import { buildBuildings } from './city-buildings.js';
 import { buildNewDistricts } from './city-newdistricts.js';
 import { buildInteriors } from './city-interiors.js';
+import { buildCricketGround } from './city-cricket.js';
+import { buildLeisure } from './city-leisure.js';
+import { buildTerrain } from './city-terrain.js'; // ROUND 12 (W8): sea/beach extension + mountains + shop row
 import { buildNature } from './city-nature.js';
+import { buildDecor } from './city-decor.js'; // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
 import { buildParkedVehicles } from './city-parked.js';
 import { buildPeople, upgradeNPCToSkinned } from './city-people.js';
 import { createTraffic } from './city-traffic.js';
@@ -68,6 +72,8 @@ import { buildAirstrip, createPlane } from './city-plane.js';
 import {
   buildEnvironment, setEnvironmentForTimeOfDay, fogDensityFor, neonPulse,
 } from './hd-lighting.js';
+// ROUND 12 (W4 — facades): post-process dressing on existing buildings.
+import { buildFacades } from './city-facades.js';
 
 // Re-exported so existing importers keep working: characters.js and
 // vehicles.js import makeBlobShadow from './world.js'; the smoke test
@@ -155,6 +161,7 @@ export function createWorld(scene, opts = {}) {
   let rainTarget = weather === 'rain' ? 1 : 0; // 0..1 rain strength (lerped)
   let rainAmount = rainTarget;
   let manualWeatherHold = 0; // seconds during which auto-weather stays off
+  let rainToNight = false; // ROUND 12 (W9): after a rain mission ends, drift to night gradually (GTA 5 style)
   let autoRainTimer = rand(45, 120); // seconds until the next auto-weather roll
   let autoRainLeft = 0; // seconds of auto rain remaining
 
@@ -307,6 +314,35 @@ export function createWorld(scene, opts = {}) {
   }));
   sunSprite.scale.set(55, 55, 1);
   group.add(sunSprite);
+  // ROUND 12 (W4 — visible sun): the glow sprite above is haze, not a sun.
+  // A crisp bright DISC (solid core + hard edge, faint halo) rides the
+  // same arc as the glow and the shadow light, so the player sees a real
+  // sun in the daytime sky — and the sunlight comes FROM the disc (all
+  // three share the one sunDirVec). Day only; the moon keeps its
+  // glow-only look at night.
+  const sunDiscTexture = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,252,240,1)');
+    grad.addColorStop(0.30, 'rgba(255,246,214,1)');
+    grad.addColorStop(0.36, 'rgba(255,236,170,0.9)');
+    grad.addColorStop(0.55, 'rgba(255,214,110,0.35)');
+    grad.addColorStop(1, 'rgba(255,200,80,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const sunDisc = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: sunDiscTexture,
+    transparent: true, opacity: 1, depthWrite: false, fog: false,
+    toneMapped: false, // stays bright under ACES — it IS the sun
+  }));
+  sunDisc.scale.set(26, 26, 1); // ~3.9° across at 380 m — clearly visible
+  group.add(sunDisc);
   const moonSprite = new THREE.Sprite(new THREE.SpriteMaterial({
     map: glowTexture('rgba(235,240,255,1)', 'rgba(160,180,255,0.45)'),
     transparent: true, opacity: 0, depthWrite: false, fog: false,
@@ -596,7 +632,7 @@ export function createWorld(scene, opts = {}) {
   // buildRoads registers its road materials in ctx.mats.roadMats, so the
   // rain wet-look lerp in applyWeather keeps working unchanged.
   // ROUND 2 (B): buildRoads also returns pole/sign/boundary colliders.
-  const { trafficLights: tlMats, colliders: roadColliders } = buildRoads(ctx);
+  const { trafficLights: tlMats, colliders: roadColliders, counts: roadCounts } = buildRoads(ctx);
   // Traffic-light cycling (old lights were static green — now all 8
   // junctions cycle together: green 6 s -> amber 1.5 s -> red 6 s).
   let tlTimer = 0;
@@ -689,6 +725,12 @@ export function createWorld(scene, opts = {}) {
   // big market hall, library; cloth shop is a zone only (room already exists).
   const interiorsResult = buildInteriors(ctx);
   allColliders.push(...interiorsResult.colliders);
+  // ROUND 12 (W7): cricket ground + cinema + park + bazaar extras.
+  const cricketResult = buildCricketGround(ctx);
+  allColliders.push(...cricketResult.colliders);
+  const leisureResult = buildLeisure(ctx);
+  allColliders.push(...leisureResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...cricketResult.facadeMats, ...leisureResult.facadeMats];
   // NIGHT (Expansion 4): register B2's lit-window material for day/night.
   dayNightFacadeMats = [...dayNightFacadeMats, ...interiorsResult.facadeMats];
   // STEP C (city round): nature — trees, palms, skyline, lamps, benches, bus stop, carts, water.
@@ -699,6 +741,10 @@ export function createWorld(scene, opts = {}) {
   // bollards) into world.colliders, and sync the skyline windows with
   // the day/night loop (dim at noon, lit at night).
   allColliders.push(...natureResult.colliders);
+  // ROUND 12 (W11): street decoration — ring-road lamps/trees, benches,
+  // bins, planters, bus stops, billboards, cones, flags.
+  const decorResult = buildDecor(ctx);
+  allColliders.push(...decorResult.colliders);
   if (natureResult.skyWinMat) dayNightFacadeMats = [...dayNightFacadeMats, natureResult.skyWinMat];
   // STEP D (city round): parked vehicles — 47 cars + 4 bikes; colliders merged.
   const parkedResult = buildParkedVehicles(ctx);
@@ -725,6 +771,9 @@ export function createWorld(scene, opts = {}) {
   if (trafficResult.colliders) allColliders.push(...trafficResult.colliders);
   // STEP G (city round, GTA 5 mountain-highway reference): horizon hills + roadside dry grass.
   const hillsResult = buildHills(ctx);
+  // ROUND 12 (W8): sea/beach extension + mountains + shop row.
+  const terrainResult = buildTerrain(ctx);
+  allColliders.push(...terrainResult.colliders);
 
   // ROUND 3 (owner item 6): airstrip + flyable plane (worker E's module).
   // The strip sits in the NE corner (runway x 100..190, z -156..-144);
@@ -755,7 +804,8 @@ export function createWorld(scene, opts = {}) {
         { minX: 102, maxX: 158, minZ: -45.3, maxZ: -44.7 },   // back wall
         { minX: 101.7, maxX: 102.3, minZ: -45, maxZ: -15 },   // west wall
         { minX: 157.7, maxX: 158.3, minZ: -45, maxZ: -15 },   // east wall
-        { minX: 124, maxX: 136, minZ: -25.15, maxZ: -24.85 }, // shop room back wall
+        { minX: 124, maxX: 128.5, minZ: -25.15, maxZ: -24.85 }, // shop room back wall, west of hall door
+        { minX: 131.5, maxX: 136, minZ: -25.15, maxZ: -24.85 }, // shop room back wall, east of hall door
         { minX: 123.9, maxX: 124.1, minZ: -25, maxZ: -15 },   // shop room west wall
         { minX: 135.9, maxX: 136.1, minZ: -25, maxZ: -15 },   // shop room east wall
       );
@@ -935,6 +985,12 @@ export function createWorld(scene, opts = {}) {
     // by day and the moon by night); clouds fade out at night.
     sunSprite.position.copy(sunDirVec).multiplyScalar(380);
     sunSprite.material.opacity = isDay ? 1 : 0;
+    // ROUND 12 (W4): the crisp disc rides with the glow, same arc, and
+    // takes the keyframe sun colour — white at noon, orange at golden
+    // hour — so the disc always matches the light it casts.
+    sunDisc.position.copy(sunDirVec).multiplyScalar(380);
+    sunDisc.material.opacity = isDay ? 1 : 0;
+    sunDisc.material.color.copy(k.sun);
     moonSprite.position.copy(sunDirVec).multiplyScalar(380);
     moonSprite.material.opacity = isDay ? 0 : 0.9;
     cloudMat.opacity = 0.85 * (1 - k.lamps);
@@ -971,6 +1027,7 @@ export function createWorld(scene, opts = {}) {
   function setWeather(w) {
     if (w !== 'clear' && w !== 'rain') return;
     weather = w;
+    if (w === 'rain') rainToNight = false; // ROUND 12 (W9): fresh rain cancels a pending rain→night drift
     rainTarget = w === 'rain' ? 1 : 0;
     manualWeatherHold = 120; // auto-weather leaves a manual choice alone for 2 min
     autoRainLeft = 0;
@@ -978,6 +1035,17 @@ export function createWorld(scene, opts = {}) {
   }
 
   function getWeather() { return weather; }
+
+  // ROUND 12 (W9): rain → night, GTA 5 style — gradual, never a snap.
+  // Call when a rain mission ends: once the rain has visually faded
+  // (rainAmount < 0.05) timeOfDay drifts to the night keyframe (0.88) at
+  // dusk pace (~4 min for the dusk span). No-op when already night.
+  function startRainToNight() {
+    if (timeOfDay >= 0.88 || timeOfDay < DAY_START) return; // already night
+    rainToNight = true;
+  }
+
+  function isRainToNight() { return rainToNight; }
 
   // 0 = full day, 1 = full night (follows the lamp level). Lets the caller
   // brighten the render (tone-mapping exposure) so night stays readable.
@@ -1007,13 +1075,26 @@ export function createWorld(scene, opts = {}) {
     // Advance the cycle: day ~17 min, night ~10 min, total ~25–30 min.
     // Transitions are slow because the sky / light values lerp across the
     // keyframes above — sunset and sunrise take minutes, not seconds.
-    timeOfDay = (timeOfDay + step / cycleSeconds) % 1;
-    applyTimeOfDay();
+    // ROUND 12 (W9): while a rain→night drift is active and the rain has
+    // faded, drift to the night keyframe (0.88) at dusk pace instead of the
+    // normal cycle pace — never a snap, never a jump.
+    if (rainToNight && rainAmount < 0.05) {
+      if (timeOfDay >= 0.88) {
+        rainToNight = false; // reached night
+      } else {
+        timeOfDay = Math.min(0.88, timeOfDay + step * (0.13 / 240));
+        if (timeOfDay >= 0.88) rainToNight = false;
+      }
+      applyTimeOfDay();
+    } else {
+      timeOfDay = (timeOfDay + step / cycleSeconds) % 1;
+      applyTimeOfDay();
+    }
 
     // --- Occasional night rain (random, automatic) ---
     if (manualWeatherHold > 0) {
       manualWeatherHold -= step;
-    } else if (autoWeather) {
+    } else if (autoWeather && !rainToNight) { // ROUND 12 (W9): no fresh auto-rain during a rain→night drift
       const nightFactor = timeOfDay < DAY_START || timeOfDay > DAY_END ? 1 : 0;
       if (weather === 'clear' && nightFactor && rainEnabled) { // ROUND 11 (W1): no auto-rain on Low
         autoRainTimer -= step;
@@ -1052,6 +1133,8 @@ export function createWorld(scene, opts = {}) {
     // --- Water shimmer (beach) ---
     waterTex.offset.x = (elapsed * 0.008) % 1;
     waterTex.offset.y = (elapsed * 0.005) % 1;
+    // ROUND 12 (W8): waves / palms / flags / smoke / pump / boats.
+    if (terrainResult.update) terrainResult.update(step, elapsed);
 
     // --- Clouds drift slowly across the sky ---
     for (const c of clouds) {
@@ -1078,7 +1161,7 @@ export function createWorld(scene, opts = {}) {
     // z 160.
     function clampWalkerWater(n) {
       if (n.mode !== 'walk' || n.axis !== 'z') return false;
-      if (n.pos > 160 && n.pos < 225 && Math.abs(n.fixed) <= 230 && Math.abs(n.fixed) > 5.7) {
+      if (n.pos > 160 && n.pos < 225 && Math.abs(n.fixed) <= 290 && Math.abs(n.fixed) > 5.7) {
         n.pos = 160;
         n.dir = -1;
         return true;
@@ -1120,6 +1203,14 @@ export function createWorld(scene, opts = {}) {
         if (n.head) n.head.rotation.y = Math.sin(elapsed * 0.7 + n.phase) * 0.2;
         continue;
       }
+      if ((n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep') && !n.speed) {
+        // ROUND 12 (W14 P1): placed NPC, not yet skinned — breathing sway
+        // so it is never a statue in the seconds before upgradeNPCs() lands.
+        const br = Math.sin(elapsed * 1.5 + n.phase) * 0.04;
+        n.armL.rotation.x = br; n.armR.rotation.x = -br;
+        if (n.head) n.head.rotation.y = Math.sin(elapsed * 0.7 + n.phase) * 0.15;
+        continue;
+      }
       n.pos += n.dir * n.speed * step;
       if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
       if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
@@ -1148,6 +1239,13 @@ export function createWorld(scene, opts = {}) {
     // ROUND 8 (Worker B1): new-district animation (tower radar, clock
     // hands, blinking beacons, floodlight pulse — material/rotation only).
     if (newDistrictsResult && newDistrictsResult.update) newDistrictsResult.update(step, elapsed);
+    // ROUND 12 (W11): billboard glow pulse + waving flags.
+    if (decorResult && decorResult.update) decorResult.update(step, elapsed);
+    // ROUND 12 (W14): ceiling fans + TV flicker (interiors), chimney
+    // smoke (buildings), cinema screen flicker (leisure).
+    if (interiorsResult && interiorsResult.update) interiorsResult.update(step, elapsed);
+    if (bResult && bResult.update) bResult.update(step, elapsed);
+    if (leisureResult && leisureResult.update) leisureResult.update(step, elapsed);
 
     // --- Traffic lights cycle (Step B): green 6 s -> amber 1.5 s -> red 6 s ---
     if (tlMats) {
@@ -1209,6 +1307,27 @@ export function createWorld(scene, opts = {}) {
 
   flushMerges();
 
+  // ROUND 12 (W4 — facades): dress the plain buildings, measured from
+  // the merged meshes (see modules/city-facades.js).
+  // Reads the building registry (colliders) + the textured facade mats;
+  // a failure here never breaks the world (buildFacades catches per
+  // building and returns counts instead of throwing).
+  let facadesResult = { dressed: 0, error: 'not-run' };
+  try {
+    facadesResult = buildFacades(ctx, {
+      buildings: [...bResult.colliders, ...newDistrictsResult.colliders],
+      facadeMats: dayNightFacadeMats,
+    });
+  } catch (e) { facadesResult = { dressed: 0, error: String((e && e.message) || e) }; }
+
+  // ROUND 12 (W14): Low-tier switch for the W14 animations (fans, TV
+  // flicker, chimney smoke, cinema screen). Default ON in each module.
+  function setWorldAnimationEnabled(on) {
+    if (interiorsResult && interiorsResult.setAnimationEnabled) interiorsResult.setAnimationEnabled(on);
+    if (bResult && bResult.setAnimationEnabled) bResult.setAnimationEnabled(on);
+    if (leisureResult && leisureResult.setAnimationEnabled) leisureResult.setAnimationEnabled(on);
+  }
+
   // Initial state.
   applyTimeOfDay();
   applyWeather(0);
@@ -1221,6 +1340,8 @@ export function createWorld(scene, opts = {}) {
     getTimeOfDay,
     setWeather,
     getWeather,
+    startRainToNight, // ROUND 12 (W9): rain → night drift (call on mission-weather-end with rainToNight)
+    isRainToNight, // ROUND 12 (W9): harness/debug
     getDarkness,
     unlockDistrict,
     getSpawnPoint,
@@ -1235,6 +1356,7 @@ export function createWorld(scene, opts = {}) {
     setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality
     setShadowsEnabled, // MOBILE FIRST (item 9): Low quality = no real shadows
     setNeonStreaksEnabled, // ROUND 11 (W5): neon road streaks — Medium+ only, Low stays lean
+    setWorldAnimationEnabled, // ROUND 12 (W14): fans/TV/smoke/screen on/off (Low tier)
     setFogScale, // ROUND 11 (W1): Low tier multiplies fog density (far plane is 300 m there)
     getFogScale,
     setRainEnabled, // ROUND 11 (W1): Low tier disables rain particles (auto-rain never rolls)
@@ -1245,7 +1367,15 @@ export function createWorld(scene, opts = {}) {
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
     upgradeNPCs,    // ROUND 11 (W1): background NPC-GLB upgrade (see above)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
+    facades: facadesResult, // ROUND 12 (W4): facade dressing counts/heights (harness/debug)
     interiorZones: interiorsResult.zones, // ROUND 8 (B2): enterable interior zones for index.html prompts
+    cricket: cricketResult.cricket, // ROUND 12 (W7): cricket ground data — centre, gate, NPC spots
+    leisure: leisureResult.leisure, // ROUND 12 (W7): cinema + park + bazaar data — centres, doors, NPC spots
+    terrain: terrainResult.terrain, // ROUND 12 (W8): beach + mountains + shops data — centres, doors, trail, NPC spots
+    terrainHeight: terrainResult.terrainHeight, // ROUND 12 (W8): analytic ground height (0 outside the mountain massif)
+    roads: roadCounts, // ROUND 12 (W11): trafficLights / crosswalks / roundabouts / roadSigns / dashedCentreDashes
+    decor: decorResult, // ROUND 12 (W11): decoration counts + update + billboards/flags (harness/debug)
+    enterableDoors: interiorsResult.doors, // ROUND 12 (W2): door registry for W1 walk-home NPCs — [{id, label, position:[x,y,z], insidePosition:[x,y,z], building}]
     traffic: trafficResult, // ROUND 8 FIX (debug): tram/cars for the harness — proves the tram no longer dwells on the spawn crossing
   };
 }

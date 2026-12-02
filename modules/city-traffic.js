@@ -85,11 +85,25 @@ import { getLiveNPCs } from './city-people.js';
 //     2.0 m => +/-427 max). Lanes cross crosswalks along their length —
 //     that is correct, as real traffic does.
 //
+//   - ROUND 12 (W10) — CITY BUSES THAT ACTUALLY RUN: 2 buses on the
+//     square RING ROAD loop (±300, right-hand-traffic lanes at ±297.5),
+//     rounded corners, 4 stops (North/East/South/West mid-side), 5 s
+//     dwell with the doors sliding open, then on. Pure-pursuit waypoint
+//     following (dense polyline, ~4 m spacing), cruise ~29 km/h, slow
+//     on corners and into stops. Buses brake for the player + NPCs
+//     ahead (same lane test as the cars) and are solid for the player
+//     (three circles, r 2.0 m at 0 / ±3.3 m along the heading). Wheels spin
+//     (separate pivots, not merged) and the door panels slide — the
+//     traffic cars stay merged single-mesh (1 draw call each; their
+//     wheels cannot spin without breaking that design — known limit,
+//     stated, not silently changed).
 // Exports: createTraffic(ctx) -> { update, setPlayerPosition, setPedestrians,
-//   checkPlayerCollision, cars, tram, colliders } — `cars` and
+//   checkPlayerCollision, cars, tram, buses, busRoutes, colliders } — `cars` and
 //   `tram` are exposed for the harness/coordinator to inspect (each car:
 //   { mesh, lane, kind ('car'|'bike'), radius, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
 //   { mesh, x, z, dir, speed, target, dwellUntil, stoppedUntil }).
+//   `buses`: { mesh, kind 'bus', x, z, rotY, speed, cruiseSpeed, doorOpen,
+//   nextStop, dwellUntil, stoppedUntil }; `busRoutes`: [{ name, stops }].
 //   `colliders` = 6 shelter-post AABBs for world.js to merge.
 //   ctx needs only THREE + group (the frozen
 //   interface from CITY-PLAN.md §4); nothing else is touched. This file
@@ -177,20 +191,40 @@ export function createTraffic(ctx) {
   const TYRE = 0x0c0c10;   // parked palette: tyre black
   const GLASS = 0x11151c;  // dark glass
 
+  // ROUND 12 (W3 — real look, ZERO extra tris on the body): reshape a
+  // box in place — tapered top + hood slope — a pure function of
+  // vertex position, so the merged mesh stays watertight and the tri
+  // count is unchanged.
+  function reshapeCarBody(geo, hoodDrop = 0.08, tailDrop = 0.04, halfLen = 2.0) {
+    const p = geo.attributes.position;
+    const mid = halfLen * 0.5;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      if (y > 0) {
+        p.setX(i, x * 0.91);
+        if (z > mid) p.setY(i, y - hoodDrop * ((z - mid) / mid));
+        else if (z < -mid) p.setY(i, y - tailDrop * ((-z - mid) / mid));
+      }
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   // Build one car mesh: body + sloped hood + dark-glass roof + 4 wheels,
   // merged into a single geometry. Local forward is +z (nose south),
   // matching the parked cars (rotY 0 = nose +z).
   function buildCarMesh(paintHex) {
     const parts = [];
     // Body 1.8 x 0.55 x 4.0, centre y 0.5.
-    parts.push(part(new THREE.BoxGeometry(1.8, 0.55, 4.0), paintHex, xlate(0, 0.5, 0)));
+    parts.push(part(reshapeCarBody(new THREE.BoxGeometry(1.8, 0.55, 4.0)), paintHex, xlate(0, 0.5, 0)));
     // Sloped hood at the nose: 1.6 x 0.08 x 0.9 at (0, 0.72, 1.6), tilted -0.21.
     parts.push(part(new THREE.BoxGeometry(1.6, 0.08, 0.9), paintHex, tiltX(-0.21, 0, 0.72, 1.6)));
     // Roof top, dark glass: 1.4 x 0.32 x 1.7 at (0, 0.93, -0.2).
     // ROUND 10 (W6): shorter glasshouse + a body-coloured roof panel
     // over it (same fix as the drivable + parked cars) — the tall
     // black glass box was the "black box cabin" read from the street.
-    parts.push(part(new THREE.BoxGeometry(1.4, 0.32, 1.7), GLASS, xlate(0, 0.93, -0.2)));
+    // ROUND 12 (W3): the glass is sloped too (windshield + rear glass).
+    parts.push(part(reshapeCarBody(new THREE.BoxGeometry(1.4, 0.32, 1.7), 0.05, 0.02, 0.85), GLASS, xlate(0, 0.93, -0.2)));
     parts.push(part(new THREE.BoxGeometry(1.45, 0.08, 1.8), paintHex, xlate(0, 1.13, -0.2)));
     // Headlight bar (front, pale) + taillight bar (rear, red) — one wide
     // box each, merged into the car (round-2 detail, 24 tris per car).
@@ -198,10 +232,15 @@ export function createTraffic(ctx) {
     parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xff2020, xlate(0, 0.55, -2.02)));
     // 4 wheels r 0.34 at x +/-0.85, z +/-1.4, y 0.34; cylinder axis
     // rotated to X (axle direction).
+    // ROUND 12 (W3): silver rim disc on each wheel's OUTER face
+    // (CircleGeometry, 10 tris each) — no more black-disc wheels.
     for (const [wx, wz] of [[-0.85, 1.4], [0.85, 1.4], [-0.85, -1.4], [0.85, -1.4]]) {
       const m = new THREE.Matrix4().makeTranslation(wx, 0.34, wz)
         .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
       parts.push(part(new THREE.CylinderGeometry(0.34, 0.34, 0.3, 12), TYRE, m));
+      const rimM = new THREE.Matrix4().makeTranslation(wx + Math.sign(wx) * 0.16, 0.34, wz)
+        .multiply(new THREE.Matrix4().makeRotationY(Math.sign(wx) * Math.PI / 2));
+      parts.push(part(new THREE.CircleGeometry(0.21, 10), 0x9a9aa2, rimM));
     }
     const geo = mergeGeometries(parts);
     for (const g of parts) g.dispose();
@@ -255,10 +294,16 @@ export function createTraffic(ctx) {
     const FRAME = 0x22242c, TANK = 0xc40000, RIDER_JACKET = 0x1a3a5c,
       RIDER_SKIN = 0xc98e6a, HELMET = 0xf2f2f2, DENIM = 0x2a4a6a;
     // Two wheels r 0.34 at z +/-0.85, y 0.34; cylinder axis to X.
+    // ROUND 12 (W3): silver hub discs on both outer faces.
     for (const wz of [0.85, -0.85]) {
       const m = new THREE.Matrix4().makeTranslation(0, 0.34, wz)
         .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
       parts.push(part(new THREE.CylinderGeometry(0.34, 0.34, 0.12, 12), TYRE, m));
+      for (const s of [-1, 1]) {
+        const rm = new THREE.Matrix4().makeTranslation(s * 0.07, 0.34, wz)
+          .multiply(new THREE.Matrix4().makeRotationY(s * Math.PI / 2));
+        parts.push(part(new THREE.CircleGeometry(0.14, 8), 0x9a9aa2, rm));
+      }
     }
     // Frame spine + tank + seat + handlebar + headlight.
     parts.push(part(new THREE.BoxGeometry(0.1, 0.1, 1.7), FRAME, xlate(0, 0.72, 0)));
@@ -301,6 +346,148 @@ export function createTraffic(ctx) {
       x: -260, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2,
       cruiseSpeed: 50 / 3.6, speed: 50 / 3.6, stoppedUntil: 0,
     });
+  }
+
+  // --- city buses (ROUND 12, W10) --------------------------------------
+  // Two buses that ACTUALLY RUN, on the square ring-road loop (±300):
+  // right-hand-traffic lanes at ±297.5, rounded corners (r 20 m), 4
+  // stops (one mid-side), 5 s dwell with the doors sliding open.
+  // Pure-pursuit waypoint following on a dense polyline (~4 m spacing);
+  // cruise ~29 km/h, slower on corners (heading error) and into stops.
+  // The route is land-locked (the ring road never meets the sea), so
+  // buses can never drive into the water. Bus A starts on the north
+  // side heading east; bus B on the south side heading west (staggered,
+  // same clockwise direction, so they never meet head-on).
+  const RING_H = 297.5; // ring-road lane centre (road centre ±300, lane ±2.5)
+  const RING_R = 20;    // corner radius (m)
+  const BUS_STOPS = [
+    { name: 'North Ring', x: 0, z: -RING_H },
+    { name: 'East Ring', x: RING_H, z: 0 },
+    { name: 'South Ring', x: 0, z: RING_H },
+    { name: 'West Ring', x: -RING_H, z: 0 },
+  ];
+  const busRoutes = [{ name: 'Ring Road Loop', stops: BUS_STOPS }];
+
+  // Dense route polyline, clockwise: north side eastbound, east side
+  // southbound, south side westbound, west side northbound.
+  function buildRingRoute() {
+    const pts = [];
+    const H = RING_H, R = RING_R;
+    const push = (x, z) => pts.push({ x, z });
+    for (let x = -H + R; x <= H - R; x += 4) push(x, -H); // north straight
+    push(H - R, -H);
+    for (let a = -80; a <= 0; a += 10) { // NE arc
+      const r = (a * Math.PI) / 180;
+      push(H - R + R * Math.cos(r), -H + R + R * Math.sin(r));
+    }
+    for (let z = -H + R + 4; z <= H - R; z += 4) push(H, z); // east straight
+    push(H, H - R);
+    for (let a = 10; a <= 90; a += 10) { // SE arc
+      const r = (a * Math.PI) / 180;
+      push(H - R + R * Math.cos(r), H - R + R * Math.sin(r));
+    }
+    for (let x = H - R - 4; x >= -H + R; x -= 4) push(x, H); // south straight
+    push(-H + R, H);
+    for (let a = 100; a <= 180; a += 10) { // SW arc
+      const r = (a * Math.PI) / 180;
+      push(-H + R + R * Math.cos(r), H - R + R * Math.sin(r));
+    }
+    for (let z = H - R - 4; z >= -H + R; z -= 4) push(-H, z); // west straight
+    push(-H, -H + R);
+    for (let a = 190; a <= 270; a += 10) { // NW arc
+      const r = (a * Math.PI) / 180;
+      push(-H + R + R * Math.cos(r), -H + R + R * Math.sin(r));
+    }
+    return pts;
+  }
+  const ringRoute = buildRingRoute();
+  busRoutes[0].waypoints = ringRoute; // ROUND 12 (W10): harness/coordinator route check
+
+  // Bus mesh: merged body (same pattern as the cars) + 4 SEPARATE wheel
+  // pivots (they spin) + 2 sliding door panels on the kerb (right)
+  // side, local -x. Local forward is +z (nose south), like the cars.
+  function buildBusMesh(paintHex) {
+    const busGroup = new THREE.Group();
+    const parts = [];
+    parts.push(part(new THREE.BoxGeometry(2.5, 1.1, 10), paintHex, xlate(0, 0.85, 0)));
+    parts.push(part(new THREE.BoxGeometry(2.52, 0.9, 8.8), GLASS, xlate(0, 1.95, -0.3)));
+    parts.push(part(new THREE.BoxGeometry(2.5, 0.18, 10), 0xf2f2ee, xlate(0, 2.5, 0)));
+    parts.push(part(new THREE.BoxGeometry(2.2, 1.0, 0.08), GLASS, tiltX(-0.12, 0, 1.95, 4.96)));
+    parts.push(part(new THREE.BoxGeometry(2.2, 0.9, 0.08), GLASS, xlate(0, 1.95, -4.96)));
+    parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xfff6c8, xlate(0, 0.75, 5.02)));
+    parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xff2020, xlate(0, 0.78, -5.02)));
+    parts.push(part(new THREE.BoxGeometry(1.7, 0.42, 0.06), 0xffb400, xlate(0, 2.42, 5.03)));
+    parts.push(part(new THREE.BoxGeometry(1.6, 0.22, 3.2), 0xf2f2ee, xlate(0, 2.68, -0.5)));
+    const geo = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    const body = new THREE.Mesh(geo, trafficMat);
+    body.castShadow = true;
+    busGroup.add(body);
+    const wheelPivots = [];
+    for (const [wx, wz] of [[-1.15, 3.2], [1.15, 3.2], [-1.15, -3.2], [1.15, -3.2]]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(wx, 0.45, wz);
+      const tyre = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.45, 0.3, 12),
+        new THREE.MeshStandardMaterial({ color: TYRE, roughness: 0.9 }));
+      tyre.rotation.z = Math.PI / 2;
+      tyre.castShadow = true;
+      pivot.add(tyre);
+      const rim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.26, 0.26, 0.32, 10),
+        new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 }));
+      rim.rotation.z = Math.PI / 2;
+      pivot.add(rim);
+      busGroup.add(pivot);
+      wheelPivots.push(pivot);
+    }
+    // Sliding door panels (kerb side, local -x): closed centres z 3.025
+    // / 3.775 (door spans 2.65..4.15); open they slide ±0.7 m along z.
+    const doorMat = new THREE.MeshStandardMaterial({ color: GLASS, roughness: 0.2, metalness: 0.4 });
+    const doorA = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.85, 0.72), doorMat);
+    doorA.position.set(-1.28, 1.3, 3.025);
+    const doorB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.85, 0.72), doorMat);
+    doorB.position.set(-1.28, 1.3, 3.775);
+    busGroup.add(doorA);
+    busGroup.add(doorB);
+    return { busGroup, wheelPivots, doorA, doorB };
+  }
+
+  const BUS_CRUISE = 29 / 3.6; // ~8 m/s
+  function nearestRouteIndex(x, z) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < ringRoute.length; i++) {
+      const dx = ringRoute[i].x - x, dz = ringRoute[i].z - z;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  const buses = [];
+  function addBus(paintHex, startX, startZ, startRotY, nextStop) {
+    const { busGroup, wheelPivots, doorA, doorB } = buildBusMesh(paintHex);
+    busGroup.position.set(startX, 0, startZ);
+    busGroup.rotation.y = startRotY;
+    group.add(busGroup);
+    const idx = nearestRouteIndex(startX, startZ);
+    buses.push({
+      mesh: busGroup, kind: 'bus', radius: 2.5,
+      x: startX, z: startZ, rotY: startRotY,
+      dx: Math.sin(startRotY), dz: Math.cos(startRotY),
+      cruiseSpeed: BUS_CRUISE, speed: 0,
+      routeIdx: (idx + 1) % ringRoute.length,
+      nextStop, dwellUntil: 0, stoppedUntil: 0,
+      doorOpen: 0, wheelPivots, doorA, doorB,
+    });
+  }
+  addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1);  // city blue, north side eastbound
+  addBus(0x0e7a5f, 0, RING_H, -Math.PI / 2, 3);  // teal, south side westbound
+  // "BUS STOP" signs at the 4 stops, on the kerb (inner) side of the road.
+  if (typeof ctx.addSign === 'function') {
+    for (const s of BUS_STOPS) {
+      const k = 3.5 / Math.hypot(s.x, s.z);
+      ctx.addSign('BUS STOP', '#00e5ff', s.x * (1 - k), 3.1, s.z * (1 - k), 0, 2.6);
+    }
   }
 
   // --- loop tram (round 2, research §5.2 #4) ---------------------------
@@ -536,6 +723,78 @@ export function createTraffic(ctx) {
       car.mesh.position.set(car.x, 0, car.z);
     }
 
+    // --- buses: ring-road loop, stops with doors, braking (ROUND 12 W10)
+    for (const bus of buses) {
+      let desired = bus.cruiseSpeed;
+      if (now < bus.stoppedUntil || now < bus.dwellUntil) desired = 0;
+      else {
+        // Stop approach: ease to a halt at the next stop — but only
+        // while the stop is AHEAD (the one behind is the stop just left).
+        const stop = BUS_STOPS[bus.nextStop];
+        const sdx = stop.x - bus.x, sdz = stop.z - bus.z;
+        const stopDist = Math.hypot(sdx, sdz);
+        const aheadStop = sdx * bus.dx + sdz * bus.dz;
+        if (aheadStop > 0 && stopDist < 30) {
+          desired = Math.min(desired, bus.cruiseSpeed * Math.max(0, (stopDist - 2) / 22));
+        }
+        if (stopDist < 2.5 && aheadStop > 0) {
+          bus.dwellUntil = now + 5; // 5 s at the stop, doors open
+          bus.nextStop = (bus.nextStop + 1) % BUS_STOPS.length;
+          desired = 0;
+        }
+      }
+      // Player / NPC ahead in the heading frame: brake, stop ~4 m short.
+      if (player && now >= bus.stoppedUntil && now >= bus.dwellUntil) {
+        const relX = player.x - bus.x;
+        const relZ = player.z - bus.z;
+        const ahead = relX * bus.dx + relZ * bus.dz;
+        const lateral = Math.abs(relX * -bus.dz + relZ * bus.dx);
+        if (ahead > 0 && ahead < DETECT_RANGE && lateral <= 2.2) {
+          desired = Math.min(desired, bus.cruiseSpeed * Math.max(0, Math.min(1, (ahead - STOP_GAP) / 8)));
+        }
+        desired = Math.min(desired,
+          npcDesiredSpeed(bus.x, bus.z, bus.dx, bus.dz, bus.cruiseSpeed, 4.0, 9));
+      }
+      // Ease speed toward desired (slow pull-off 2.5, firm brake 6).
+      // Corner slowing: the bus eases off whenever the route ahead
+      // bends away from its heading, so it never takes a corner at
+      // full cruise (a bus slows for corners).
+      {
+        const tp0 = ringRoute[bus.routeIdx];
+        const wantRot0 = Math.atan2(tp0.x - bus.x, tp0.z - bus.z);
+        let dRot0 = wantRot0 - bus.rotY;
+        while (dRot0 > Math.PI) dRot0 -= 2 * Math.PI;
+        while (dRot0 < -Math.PI) dRot0 += 2 * Math.PI;
+        desired = Math.min(desired,
+          bus.cruiseSpeed * THREE.MathUtils.clamp(1 - Math.abs(dRot0), 0.35, 1));
+      }
+      if (desired < bus.speed) bus.speed = Math.max(desired, bus.speed - 6 * dt);
+      else if (desired > bus.speed) bus.speed = Math.min(desired, bus.speed + 2.5 * dt);
+      // Pure pursuit: steer toward the next route point, turning at a
+      // bus-slow 0.45 rad/s max (a bus never whips round a corner).
+      const tp = ringRoute[bus.routeIdx];
+      const tdx = tp.x - bus.x, tdz = tp.z - bus.z;
+      if (Math.hypot(tdx, tdz) < 5) bus.routeIdx = (bus.routeIdx + 1) % ringRoute.length;
+      const wantRot = Math.atan2(tdx, tdz);
+      let dRot = wantRot - bus.rotY;
+      while (dRot > Math.PI) dRot -= 2 * Math.PI;
+      while (dRot < -Math.PI) dRot += 2 * Math.PI;
+      bus.rotY += THREE.MathUtils.clamp(dRot, -0.45 * dt, 0.45 * dt);
+      bus.dx = Math.sin(bus.rotY); bus.dz = Math.cos(bus.rotY);
+      bus.x += bus.dx * bus.speed * dt;
+      bus.z += bus.dz * bus.speed * dt;
+      bus.mesh.position.set(bus.x, 0, bus.z);
+      bus.mesh.rotation.y = bus.rotY;
+      // Wheels spin with road speed; doors slide open while dwelling.
+      const wSpin = (bus.speed * dt) / 0.45;
+      for (const w of bus.wheelPivots) w.rotation.x += wSpin;
+      const doorTarget = now < bus.dwellUntil ? 1 : 0;
+      bus.doorOpen += (doorTarget - bus.doorOpen) * (1 - Math.exp(-2.5 * dt));
+      if (Math.abs(doorTarget - bus.doorOpen) < 0.005) bus.doorOpen = doorTarget;
+      bus.doorA.position.z = 3.025 - 0.7 * bus.doorOpen;
+      bus.doorB.position.z = 3.775 + 0.7 * bus.doorOpen;
+    }
+
     // --- tram: shuttle the NS centreline, dwell at stations, turn
     // around at the ends. Movement is toward tram.target; on arrival
     // (within 1.0 m — snapped, so the asymptotic approach can never
@@ -622,6 +881,20 @@ export function createTraffic(ctx) {
         return { hit: true, car, x: hit.x, z: hit.z };
       }
     }
+    // Buses (ROUND 12 W10): three circles along the heading (0, ±3.3 m),
+    // r 2.0 m — a 10 m bus is long; two circles left the exact centre
+    // uncovered (2.5 m from each circle > r 2.0).
+    for (const bus of buses) {
+      for (const off of [3.3, 0, -3.3]) {
+        const cx = bus.x + bus.dx * off;
+        const cz = bus.z + bus.dz * off;
+        const hit = circlePush(px, pz, cx, cz, bus.dx, bus.dz, 2.0 + r);
+        if (hit) {
+          bus.stoppedUntil = now + 1;
+          return { hit: true, car: bus, x: hit.x, z: hit.z };
+        }
+      }
+    }
     // Tram: two circles (front + rear) along its heading, same radius.
     // The tram is 7 m long, circles at +/-2 m cover -3.6..+3.6 m.
     // A hit stamps the tram stopped for 1 s, like a car.
@@ -638,5 +911,5 @@ export function createTraffic(ctx) {
     return { hit: false, car: null, x: px, z: pz };
   }
 
-  return { update, setPlayerPosition, setPedestrians, cars, checkPlayerCollision, tram, colliders: shelterColliders };
+  return { update, setPlayerPosition, setPedestrians, cars, checkPlayerCollision, tram, buses, busRoutes, colliders: shelterColliders };
 }

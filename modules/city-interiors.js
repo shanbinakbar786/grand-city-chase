@@ -76,6 +76,28 @@
  *
  * Knock-out only, never kill, no blood. No ads, offline, no sign-in.
  * No copied assets.
+ *
+ * ROUND 12 (Worker W2 — enterable buildings, fully furnished):
+ *   - Visible doors on every enterable building: frame + two leaves
+ *     swung inward (mall front-door pattern) on the restaurant, the 4
+ *     houses, the market hall and the library. No fake doors on solid
+ *     buildings — a door that does nothing is worse than no door.
+ *   - MALL HALL fully furnished (shelves + goods, checkouts, promo
+ *     table, food court, lamps, planters, carpet, signs) with a NEW
+ *     doorway through the shop-room back wall (130,-25); the geometry
+ *     split is in city-buildings.js, the collider split is PATCH SPEC 1
+ *     (world.js) in r12-w2-notes.md. New zone 'mall' (130,-35) r 10.
+ *   - HOUSES fully furnished in the shared builder (all 4): living
+ *     room (sofa + TV + rug + armchair), kitchen (counter + stove +
+ *     sink + shelf), bathroom (bath + sink + mirror), dining chairs.
+ *     The 6x5 room is zoned, not walled — separate walled rooms would
+ *     need a bigger house, and the plots are fixed.
+ *   - Door registry: getEnterableDoors() (9 doors) + result.doors.
+ *     NPC spots for W1: MALL_NPC_SPOTS (8 shoppers + shopkeeper),
+ *     BED_SPOTS (4 beds, head/feet) + SEAT_SPOTS (5 seats per house).
+ *   - browseMall() fun-only action for the mall zone (mirrors
+ *     readBook); index.html wiring is PATCH SPEC 3 (optional — without
+ *     it the mall panel shows the title with no buttons, nothing breaks).
  */
 
 import { SHOP_ITEMS } from './missions.js';
@@ -221,6 +243,100 @@ export function readBook(/* state */) {
   };
 }
 
+/**
+ * Browse the mall hall: fun only — no coins, no health. Mirrors
+ * readBook (the mall zone has no purchase action; the clothes shop
+ * next door handles buying). Honest toast.
+ * @returns {{ok:true, toast, toastUr}}
+ */
+export function browseMall(/* state */) {
+  return {
+    ok: true,
+    toast: 'Browsing the mall… so many shops!',
+    toastUr: 'مال دیکھ رہے ہیں… کتنی دکانیں!',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ROUND 12 (W2) — door registry + interior NPC spots (for W1)
+// ---------------------------------------------------------------------------
+// Every enterable door in the game. Static data (positions are exact
+// build coordinates), so getEnterableDoors() is testable without
+// building the world. `position` = on the street/sidewalk just outside
+// the door; `insidePosition` = 1.5 m inside, on walkable floor.
+// `interior: true` marks the mall-hall doorway (door INSIDE the mall,
+// between the clothes-shop room and the hall) — it is not a street door.
+export const ENTERABLE_DOORS = [
+  { id: 'mall', label: 'Shopping Mall', building: 'mall', position: [130, 0, -13], insidePosition: [130, 0, -17] },
+  { id: 'restaurant', label: 'Seaside Restaurant', building: 'restaurant', position: [30, 0, 153], insidePosition: [30, 0, 157] },
+  { id: 'house-arslan', label: "Arslan's House", building: 'house-arslan', position: [-60, 0, -134], insidePosition: [-60, 0, -130.5] },
+  { id: 'house-sara', label: "Sara's House", building: 'house-sara', position: [-40, 0, -160.5], insidePosition: [-40, 0, -164.5] },
+  { id: 'house-danish', label: "Danish's House", building: 'house-danish', position: [40, 0, -160.5], insidePosition: [40, 0, -164.5] },
+  { id: 'house-ayesha', label: "Ayesha's House", building: 'house-ayesha', position: [60, 0, -134], insidePosition: [60, 0, -130.5] },
+  { id: 'market', label: 'Big Market', building: 'market', position: [-125, 0, 45], insidePosition: [-125, 0, 48.5] },
+  { id: 'library', label: 'Library', building: 'library', position: [-280, 0, -273], insidePosition: [-280, 0, -277] },
+  { id: 'mall-hall', label: 'Mall Hall Door', building: 'mall', position: [130, 0, -23.5], insidePosition: [130, 0, -26.5], interior: true },
+];
+
+/**
+ * Door registry for other workers (W1 walk-home NPCs). Returns a fresh
+ * copy each call: [{id, label, position:[x,y,z], insidePosition:[x,y,z],
+ * building}] (+ optional `interior: true` for the mall-hall doorway).
+ */
+export function getEnterableDoors() {
+  return ENTERABLE_DOORS.map((d) => ({
+    ...d, position: [...d.position], insidePosition: [...d.insidePosition],
+  }));
+}
+
+// Mall-hall NPC spots (W1 places the shoppers / shopkeeper here).
+// All verified walkable: on the hall floor, clear of every collider.
+// rotY: 0 = facing +z (south), PI = facing -z (north),
+// PI/2 = facing +x (east), -PI/2 = facing -x (west).
+export const MALL_NPC_SPOTS = {
+  shoppers: [
+    { x: 111, z: -35.5, rotY: Math.PI / 2 }, // west aisle, at the shelf
+    { x: 117, z: -38, rotY: -Math.PI / 2 }, // west aisle, at the shelf
+    { x: 143, z: -35.5, rotY: -Math.PI / 2 }, // east aisle, at the shelf
+    { x: 149, z: -39, rotY: Math.PI / 2 }, // east aisle, at the shelf
+    { x: 127.5, z: -36, rotY: -Math.PI / 2 }, // centre, at the display table
+    { x: 118, z: -30.5, rotY: Math.PI }, // by the checkouts, facing north
+    { x: 142, z: -30.5, rotY: Math.PI }, // by the checkouts, facing north
+    { x: 136, z: -41.5, rotY: 0 }, // food court, facing the tables
+  ],
+  // Behind checkout counter x=122.5 (counter z -28.9..-28.1), on the
+  // south / exit side, facing north into the hall.
+  shopkeeper: { x: 122.5, z: -27.3, rotY: Math.PI },
+};
+
+// Bed spot for one house (W1: NPC lies down / sleeps here). The bed is
+// 1.8 (x) x 2.1 (z); `head` is at the back wall, `feet` toward the
+// room; mattress top y = topY. Same numbers as buildHouse below.
+export function houseBedSpot(def) {
+  const f = def.doorSide === 'S' ? 1 : -1;
+  const bz = def.z - f * 1.55;
+  return {
+    house: def.id, x: def.x - 1.6, z: bz, topY: 0.55,
+    head: [def.x - 1.6, bz - f * 0.85], feet: [def.x - 1.6, bz + f * 0.85],
+  };
+}
+export const BED_SPOTS = HOUSES.map(houseBedSpot);
+
+// Seat spots for one house (W1: NPC sits here). rotY faces the thing
+// the sitter looks at (sofa -> TV, armchair -> room, dining chairs ->
+// table, stool -> table). Same numbers as buildHouse below.
+export function houseSeatSpots(def) {
+  const f = def.doorSide === 'S' ? 1 : -1;
+  return [
+    { house: def.id, kind: 'sofa', x: def.x + 0.35, z: def.z - f * 1.8, rotY: f > 0 ? 0 : Math.PI },
+    { house: def.id, kind: 'armchair', x: def.x - 2.5, z: def.z + f * 1.0, rotY: Math.PI / 2 },
+    { house: def.id, kind: 'chair', x: def.x - 0.9, z: def.z + f * 0.2, rotY: Math.PI / 2 },
+    { house: def.id, kind: 'chair', x: def.x + 1.7, z: def.z + f * 0.2, rotY: -Math.PI / 2 },
+    { house: def.id, kind: 'stool', x: def.x + 0.4, z: def.z + f * 1.1, rotY: f > 0 ? Math.PI : 0 },
+  ];
+}
+export const SEAT_SPOTS = HOUSES.flatMap(houseSeatSpots);
+
 /** Outfits the player owns (SHOP_ITEMS kind 'outfit' ids in ownedItems). */
 export function ownedOutfits(state) {
   const owned = Array.isArray(state && state.ownedItems) ? state.ownedItems : [];
@@ -265,6 +381,7 @@ const BOX_TRIS = 12; // BoxGeometry(1,1,1): 12 triangles
 export function buildInteriors(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform } = ctx;
+  const group = ctx.group;
   const M = ctx.mats;
   const boxGeo = ctx.boxGeo;
   const addSign = typeof ctx.addSign === 'function' ? ctx.addSign : null;
@@ -273,6 +390,74 @@ export function buildInteriors(ctx) {
   const zones = [];
   let boxes = 0;
   let tris = 0;
+
+  // ROUND 12 (W14 — ANIMATION EVERYWHERE): ceiling fans + TV flicker.
+  // Fans: one spinning mesh each (shared canvas-texture blade disc +
+  // shared material), down-rod bucketed (static). TVs: the 4 house
+  // screens are separate meshes on ONE shared tvScreenMat whose
+  // emissive flickers — the old bucketed darkWindowMat screen could
+  // never change. update() below drives both; setAnimationEnabled()
+  // stops them (Low tier). 7 fans + 4 screens = 11 new draw calls.
+  const fans = []; // { mesh, speed, phase }
+  const tvScreens = []; // separate screen meshes (share tvScreenMat)
+  let animEnabled = true;
+  const tvScreenMat = new T.MeshStandardMaterial({
+    color: 0x0a0f14, emissive: 0x9fc8ff, emissiveIntensity: 0.6,
+    roughness: 0.3, metalness: 0.1,
+  });
+  const fanTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 256, 256);
+    g.fillStyle = '#5a4632';
+    for (let i = 0; i < 3; i++) {
+      g.save();
+      g.translate(128, 128);
+      g.rotate((i * Math.PI * 2) / 3);
+      g.fillRect(6, -17, 104, 34); // blade (plain rect — the harness
+      g.restore();                 // 2D shim has no roundRect)
+    }
+    g.fillStyle = '#3a2f26';
+    g.beginPath(); g.arc(128, 128, 18, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#8a7a66';
+    g.beginPath(); g.arc(128, 128, 7, 0, Math.PI * 2); g.fill();
+    const t = new T.CanvasTexture(c);
+    t.colorSpace = T.SRGBColorSpace;
+    return t;
+  })();
+  const fanMat = new T.MeshStandardMaterial({
+    map: fanTex, transparent: true, alphaTest: 0.4,
+    side: T.DoubleSide, roughness: 0.8,
+  });
+  const fanGeo = new T.PlaneGeometry(1.7, 1.7);
+  function addCeilingFan(x, z, y, ceilingY) {
+    // Static down-rod from the ceiling slab to the fan disc.
+    const rodH = Math.max(0.1, ceilingY - y);
+    addBox(M.poleMat, x, y + rodH / 2, z, 0.06, rodH, 0.06);
+    const mesh = new T.Mesh(fanGeo, fanMat);
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, y, z);
+    mesh.userData.isCeilingFan = true;
+    group.add(mesh);
+    fans.push({ mesh, speed: 4.2 + (fans.length % 3) * 0.5, phase: fans.length * 1.7 });
+    // NOTE: the fan disc's 2 tris are NOT added to `tris` — stats.tris
+    // counts bucketed geometry only (same convention as stats.meshes,
+    // which excludes separate meshes); the W2 harness verifies that.
+  }
+  function update(dt, elapsed) {
+    if (!animEnabled) return;
+    const t = elapsed || 0;
+    for (const f of fans) f.mesh.rotation.y = t * f.speed + f.phase;
+    // TV flicker: fast shimmer + a slower "scene change" swell.
+    tvScreenMat.emissiveIntensity =
+      0.55 + 0.22 * Math.sin(t * 9.7) + 0.12 * Math.sin(t * 13.1 + 1.7);
+  }
+  function setAnimationEnabled(on) {
+    animEnabled = !!on;
+    if (!animEnabled) tvScreenMat.emissiveIntensity = 0.1; // TV goes dark-dim
+  }
 
   // NIGHT (Expansion 4): ONE local material for every lit window on the
   // houses + restaurant (+ library, same bucket, free). Dark glass by
@@ -389,6 +574,36 @@ export function buildInteriors(ctx) {
     addBox(M.warmWindowMat, x, y, z, w, 0.08, d);
   }
 
+  /**
+   * ROUND 12 (W2) — two door leaves swung inward, same pattern as the
+   * mall front door (city-buildings.js): each leaf is doorW/2 wide,
+   * centred doorW/4 off the door centre, rotated ~69 deg so it angles
+   * into the room. The open gap stays >= 1.4 m for the 0.45 m player
+   * radius. Leaves have NO collider (same as the mall front leaves).
+   * `doorSide` is the wall the door is on ('N' = -z wall, room on +z
+   * side; 'S' = +z wall, room on -z side). `cz` is the wall plane z.
+   */
+  function addDoorLeaves(cx, cz, doorSide, doorW, doorH, leafMat) {
+    const leafW = doorW / 2 - 0.05;
+    const leafH = doorH - 0.1;
+    const off = doorW / 2 - leafW / 2;
+    const inZ = doorSide === 'N' ? 0.9 : -0.9;
+    const ryW = doorSide === 'N' ? 1.2 : -1.2;
+    addBox(leafMat, cx - off, leafH / 2, cz + inZ, leafW, leafH, 0.08, ryW);
+    addBox(leafMat, cx + off, leafH / 2, cz + inZ, leafW, leafH, 0.08, -ryW);
+  }
+
+  /** ROUND 12 (W2) — door frame: two jambs + a lintel trim, proud of
+   *  the wall face so the doorway reads as a framed door from outside.
+   *  `cz` is the wall plane z; the frame sits on the OUTSIDE face. */
+  function addDoorFrame(cx, cz, doorSide, doorW, doorH, frameMat) {
+    const fz = doorSide === 'N' ? -0.12 : 0.12; // proud of the outer face
+    for (const s of [-1, 1]) {
+      addBox(frameMat, cx + s * (doorW / 2 + 0.075), doorH / 2, cz + fz, 0.15, doorH, 0.25);
+    }
+    addBox(frameMat, cx, doorH + 0.075, cz + fz, doorW + 0.3, 0.15, 0.25);
+  }
+
   // -------------------------------------------------------------------------
   // 1. RESTAURANT — "Seaside Restaurant", Beach (30,160), door faces
   //    north (-z, toward the boardwalk / cafes). Room 12 x 10, h 3.5.
@@ -398,6 +613,10 @@ export function buildInteriors(ctx) {
     const cx = 30, cz = 160, w = 12, d = 10, h = 3.5;
     const wallMat = M.houseWallMats[1];
     const door = buildRoom(cx, cz, w, d, h, wallMat, 'N');
+    // ROUND 12 (W2): visible door — frame on the street face + two
+    // leaves swung inward (door 3 m wide, wall plane z = cz - d/2).
+    addDoorFrame(cx, cz - d / 2, 'N', 3, 2.4, M.trunkMat);
+    addDoorLeaves(cx, cz - d / 2, 'N', 3, 2.4, M.darkWindowMat);
     addRoof(cx, cz, w, d, h, 1.8);
     // Counter along the east wall (blocks walking — collider).
     addBox(M.trunkMat, 34.9, 0.6, 157.5, 1.6, 1.2, 4);
@@ -415,6 +634,9 @@ export function buildInteriors(ctx) {
       }
     }
     lightPanel(cx, cz, h - 0.1, 2.5, 1.2);
+    // ROUND 12 (W14): ceiling fan between the west tables (clear of
+    // the light panel at the room centre).
+    addCeilingFan(27.5, 160, 3.05, 3.5);
     // LIT WINDOWS (night) — 2 on the street (north) face, 1 each side.
     litWindow(26.5, 1.8, 154.9, 1.4, 1.2);
     litWindow(33.5, 1.8, 154.9, 1.4, 1.2);
@@ -446,6 +668,8 @@ export function buildInteriors(ctx) {
       addBox(doorMat, cx + s * jambX, 1.1, dz, 0.15, 2.2, 0.2);
     }
     addBox(doorMat, cx, 2.25, dz, 2.45, 0.15, 0.2); // lintel trim
+    // ROUND 12 (W2): two door leaves swung inward, in the house's door colour.
+    addDoorLeaves(cx, dz, def.doorSide, 2.2, 2.2, doorMat);
     // BED (back wall, west side) — frame + mattress + pillow. Collider.
     const bz = cz - f * 1.55;
     addBox(M.trunkMat, cx - 1.6, 0.18, bz, 1.8, 0.35, 2.1);
@@ -465,7 +689,73 @@ export function buildInteriors(ctx) {
     addBox(M.trunkMat, cx + 0.4, 0.75, cz + f * 0.2, 1.2, 0.08, 1.2);
     addBox(M.trunkMat, cx + 0.4, 0.38, cz + f * 0.2, 0.15, 0.75, 0.15);
     addBox(M.trunkMat, cx + 0.4, 0.22, cz + f * 1.1, 0.45, 0.45, 0.45);
+    // ROUND 12 (W2) — FULL furnishing (owner order 2 Dec ~16:08 PKT):
+    // the one 6x5 room is zoned, not walled — bedroom (bed, already
+    // above), LIVING ROOM (sofa + TV + rug + armchair), KITCHEN
+    // (counter + stove + sink + shelf), BATHROOM (bath + sink +
+    // mirror), DINING (2 chairs at the centre table). Every new piece
+    // that should block walking gets a collider; the centre table /
+    // stool keep their Round 8 no-collider behaviour. All coordinates
+    // are the same numbers published as BED_SPOTS / SEAT_SPOTS above.
+    const sofaMat = M.houseWallMats[(def.wallIdx + 2) % 4];
+    const cushionMat = M.houseWallMats[(def.wallIdx + 3) % 4];
+    const chairMat = M.houseWallMats[(def.wallIdx + 1) % 4];
+    // LIVING ROOM — sofa on the back wall between bed and bath,
+    // facing the TV on the door wall east of the door.
+    addBox(sofaMat, cx + 0.35, 0.35, cz - f * 1.8, 1.9, 0.7, 0.9); // base
+    addBox(sofaMat, cx + 0.35, 0.85, cz - f * 2.15, 1.9, 0.7, 0.25); // backrest
+    addBox(cushionMat, cx - 0.1, 0.72, cz - f * 1.8, 0.85, 0.15, 0.7); // cushion L
+    addBox(cushionMat, cx + 0.8, 0.72, cz - f * 1.8, 0.85, 0.15, 0.7); // cushion R
+    addCollider(cx - 0.6, cx + 1.3, Math.min(cz - f * 2.25, cz - f * 1.35), Math.max(cz - f * 2.25, cz - f * 1.35));
+    // TV — stand + neck (bucketed) + screen as a SEPARATE mesh on the
+    // shared tvScreenMat (ROUND 12 W14: flickers in update() — a
+    // bucketed darkWindowMat screen could never change). Faces the sofa
+    // (door wall is +f, so the screen faces -f).
+    addBox(M.trunkMat, cx + 2.0, 0.3, cz + f * 2.2, 1.4, 0.6, 0.35); // stand
+    addBox(M.trunkMat, cx + 2.0, 0.68, cz + f * 2.2, 0.12, 0.18, 0.08); // neck
+    {
+      const screen = new T.Mesh(new T.PlaneGeometry(1.2, 0.8), tvScreenMat);
+      screen.position.set(cx + 2.0, 1.15, cz + f * 2.2);
+      screen.rotation.y = f > 0 ? Math.PI : 0;
+      screen.userData.isTVScreen = true;
+      group.add(screen);
+      tvScreens.push(screen);
+      // NOTE: the screen's 2 tris are NOT added to `tris` — stats.tris
+      // counts bucketed geometry only (same convention as stats.meshes).
+    }
+    addCollider(cx + 1.3, cx + 2.7, Math.min(cz + f * 2.025, cz + f * 2.375), Math.max(cz + f * 2.025, cz + f * 2.375));
+    // Rug under the centre table (the table is the coffee table).
+    addBox(M.roofMat, cx + 0.4, 0.13, cz + f * 0.2, 2.4, 0.02, 1.8);
+    // Armchair on the west wall, door side, facing into the room.
+    addBox(chairMat, cx - 2.5, 0.3, cz + f * 1.0, 0.8, 0.6, 0.9); // seat
+    addBox(chairMat, cx - 2.78, 0.7, cz + f * 1.0, 0.22, 0.8, 0.9); // backrest
+    addCollider(cx - 2.9, cx - 2.1, Math.min(cz + f * 0.55, cz + f * 1.45), Math.max(cz + f * 0.55, cz + f * 1.45));
+    // KITCHEN — counter on the east wall between wardrobe and bath,
+    // with stove top, sink inset and a wall shelf with goods above.
+    addBox(M.curbMat, cx + 2.55, 0.45, cz - f * 0.4, 0.6, 0.9, 1.5); // counter
+    addBox(M.darkWindowMat, cx + 2.55, 0.93, cz - f * 0.9, 0.5, 0.06, 0.4); // stove
+    addBox(M.darkWindowMat, cx + 2.55, 0.93, cz + f * 0.1, 0.5, 0.08, 0.45); // sink
+    addBox(M.trunkMat, cx + 2.55, 1.8, cz - f * 0.4, 0.4, 0.06, 1.2); // shelf
+    addBox(M.roofMat, cx + 2.55, 1.95, cz - f * 0.7, 0.3, 0.25, 0.3); // goods 1
+    addBox(M.warmWindowMat, cx + 2.55, 1.95, cz - f * 0.1, 0.3, 0.25, 0.3); // goods 2
+    addCollider(cx + 2.25, cx + 2.85, Math.min(cz - f * 1.15, cz + f * 0.35), Math.max(cz - f * 1.15, cz + f * 0.35));
+    // BATHROOM — sink pedestal + basin + mirror on the back wall,
+    // east of the bath tray (the shower itself is above).
+    addBox(M.sidewalkMat, cx + 2.68, 0.4, cz - f * 1.95, 0.45, 0.8, 0.4); // pedestal
+    addBox(M.darkWindowMat, cx + 2.68, 0.83, cz - f * 1.95, 0.5, 0.08, 0.45); // basin
+    addBox(M.darkWindowMat, cx + 2.68, 1.6, cz - f * 2.38, 0.5, 0.7, 0.06); // mirror
+    addCollider(cx + 2.45, cx + 2.9, Math.min(cz - f * 2.15, cz - f * 1.75), Math.max(cz - f * 2.15, cz - f * 1.75));
+    // DINING — two chairs flanking the centre table (seat + back each).
+    addBox(M.trunkMat, cx - 0.9, 0.45, cz + f * 0.2, 0.45, 0.08, 0.45); // seat W
+    addBox(M.trunkMat, cx - 1.15, 0.75, cz + f * 0.2, 0.08, 0.6, 0.45); // back W
+    addCollider(cx - 1.2, cx - 0.65, Math.min(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25), Math.max(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25));
+    addBox(M.trunkMat, cx + 1.7, 0.45, cz + f * 0.2, 0.45, 0.08, 0.45); // seat E
+    addBox(M.trunkMat, cx + 1.95, 0.75, cz + f * 0.2, 0.08, 0.6, 0.45); // back E
+    addCollider(cx + 1.45, cx + 2.0, Math.min(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25), Math.max(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25));
     lightPanel(cx, cz, h - 0.1, 1.6, 1.0);
+    // ROUND 12 (W14): ceiling fan over the dining side (clear of the
+    // light panel at the room centre and of the bed/sofa).
+    addCeilingFan(cx - 1.5, cz + f * 0.2, h - 0.45, h);
     // LIT WINDOWS (night) — 1 beside the door, 1 on the back wall,
     // 1 on the west wall. All use litWindowMat (registered for day/night).
     litWindow(cx - 1.9, 1.8, dz + (f > 0 ? 0.05 : -0.05), 1.2, 1.0);
@@ -494,6 +784,10 @@ export function buildInteriors(ctx) {
   {
     const cx = -125, cz = 53, w = 16, d = 12, h = 4;
     const door = buildRoom(cx, cz, w, d, h, M.houseWallMats[2], 'N', 4, 3);
+    // ROUND 12 (W2): visible door — frame + two leaves swung inward
+    // (door 4 m wide, wall plane z = cz - d/2 = 47).
+    addDoorFrame(cx, cz - d / 2, 'N', 4, 3, M.trunkMat);
+    addDoorLeaves(cx, cz - d / 2, 'N', 4, 3, M.darkWindowMat);
     // 6 stalls in two rows of three; centre aisle (x -123..-127 at the
     // door, then the gap between the middle stalls) stays walkable.
     const stallGoods = [M.roofMat, M.warmWindowMat, M.darkWindowMat, M.curbMat, M.trunkMat, M.warmWindowMat];
@@ -509,6 +803,9 @@ export function buildInteriors(ctx) {
     }
     lightPanel(cx - 4, cz, h - 0.1, 2.5, 1.2);
     lightPanel(cx + 4, cz, h - 0.1, 2.5, 1.2);
+    // ROUND 12 (W14): ceiling fan over the centre aisle (clear of both
+    // light panels and of the stall awnings).
+    addCeilingFan(cx, cz, 3.55, 4);
     if (addSign) addSign('BIG MARKET', '#ffd27a', -125, 5.0, 44.4, 0, 5, '6 STALLS');
     zones.push({ id: 'market', x: -125, z: 53, r: 7, label: 'Big Market', labelUr: 'بڑا بازار', action: 'market', door });
   }
@@ -525,6 +822,10 @@ export function buildInteriors(ctx) {
   {
     const cx = -280, cz = -280, w = 12, d = 10, h = 3.5;
     const door = buildRoom(cx, cz, w, d, h, M.houseWallMats[0], 'S');
+    // ROUND 12 (W2): visible door — frame + two leaves swung inward
+    // (door 3 m wide, wall plane z = cz + d/2 = -275).
+    addDoorFrame(cx, cz + d / 2, 'S', 3, 2.4, M.trunkMat);
+    addDoorLeaves(cx, cz + d / 2, 'S', 3, 2.4, M.darkWindowMat);
     addRoof(cx, cz, w, d, h, 1.8);
     // 4 shelf units (tall box + 3 BOOK ROWS each) along the west/east
     // walls. Each row is two book boxes in different colours with a
@@ -568,6 +869,9 @@ export function buildInteriors(ctx) {
     // Reading rug under the tables.
     addBox(M.roofMat, cx, 0.13, cz, 4.0, 0.02, 3.0);
     lightPanel(cx, cz, h - 0.1, 2.5, 1.2);
+    // ROUND 12 (W14): ceiling fan over the reading rug's north edge
+    // (clear of the light panel and of the reading tables).
+    addCeilingFan(-280, -277, 3.05, 3.5);
     // Lit windows (night, same material as the houses) on the street face.
     litWindow(cx - 3, 1.8, cz + 5.05, 1.4, 1.2);
     litWindow(cx + 3, 1.8, cz + 5.05, 1.4, 1.2);
@@ -576,7 +880,88 @@ export function buildInteriors(ctx) {
   }
 
   // -------------------------------------------------------------------------
-  // 5. CLOTH SHOP — the mall clothes-shop room ALREADY EXISTS
+  // 5. MALL HALL interior (130,-35) — ROUND 12 (W2). The big hall behind
+  //    the clothes-shop room (x 102..158, z -45..-25) was EMPTY walkable
+  //    space. Now a full supermarket: 6 shelf rows with goods, 4
+  //    checkout counters with tills, display tables, a food court, lamp
+  //    posts, planters, a carpet runner, signs. Entry is the NEW back
+  //    doorway (130,-25) through the shop-room back wall — the GEOMETRY
+  //    split is in city-buildings.js (W2), the COLLIDER split is PATCH
+  //    SPEC 1 in r12-w2-notes.md (world.js, coordinator). The central
+  //    aisle x 128.5..131.5 stays clear end to end; the cross-aisle
+  //    z -29..-33 stays clear across the hall. NPC spots for W1 are
+  //    exported as MALL_NPC_SPOTS (verified walkable in the harness).
+  // -------------------------------------------------------------------------
+  {
+    const goodsMats = [M.roofMat, M.warmWindowMat, M.darkWindowMat, M.curbMat];
+    // Shelf row: base + 2 shelf boards + goods on both faces (2 levels)
+    // + goods on top. One collider per row.
+    function shelfRow(x, z0, z1) {
+      const len = z1 - z0, zm = (z0 + z1) / 2;
+      addBox(M.trunkMat, x, 1.1, zm, 0.7, 2.2, len);
+      addCollider(x - 0.35, x + 0.35, z0, z1);
+      for (const by of [0.4, 1.2]) addBox(M.trunkMat, x, by, zm, 0.9, 0.06, len); // boards
+      let g = 0;
+      for (const gy of [0.58, 1.38, 2.35]) {
+        for (const gz of [z0 + 2, z1 - 2]) {
+          addBox(goodsMats[g % 4], x - 0.4, gy, gz, 0.25, 0.3, 0.9);
+          addBox(goodsMats[(g + 2) % 4], x + 0.4, gy, gz, 0.25, 0.3, 0.9);
+          g += 1;
+        }
+      }
+    }
+    for (const sx of [108, 114, 120, 140, 146, 152]) shelfRow(sx, -42, -33);
+    // Checkout counters (z -28.5) flanking the entry lane + tills.
+    for (const ccx of [117, 122.5, 137.5, 143]) {
+      addBox(M.trunkMat, ccx, 0.55, -28.5, 3.5, 1.1, 0.8);
+      addBox(M.darkWindowMat, ccx, 1.25, -28.5, 0.5, 0.3, 0.4); // till
+      addCollider(ccx - 1.75, ccx + 1.75, -28.9, -28.1);
+    }
+    // Display tables flanking the central aisle (the aisle itself stays
+    // clear end to end — a table ON the axis would seal the main route).
+    for (const [tx, tz] of [[125, -36], [135, -36]]) {
+      addBox(M.trunkMat, tx, 0.8, tz, 1.6, 0.08, 1.0); // top
+      addBox(M.trunkMat, tx, 0.4, tz, 0.15, 0.8, 0.15); // leg
+      addBox(M.roofMat, tx - 0.4, 0.95, tz, 0.5, 0.25, 0.5); // goods
+      addBox(M.warmWindowMat, tx + 0.4, 0.95, tz, 0.5, 0.25, 0.5); // goods
+      addCollider(tx - 0.8, tx + 0.8, tz - 0.5, tz + 0.5);
+    }
+    // Food court: 4 tables + stools along the north wall.
+    for (const [tx, tz] of [[118, -43.2], [124, -43.2], [136, -43.2], [142, -43.2]]) {
+      addBox(M.trunkMat, tx, 0.75, tz, 1.6, 0.08, 1.2);
+      addBox(M.trunkMat, tx, 0.38, tz, 0.15, 0.75, 0.15);
+      for (const s of [-1, 1]) addBox(M.trunkMat, tx + s * 1.15, 0.22, tz, 0.45, 0.45, 0.45);
+      addCollider(tx - 0.8, tx + 0.8, tz - 0.6, tz + 0.6);
+    }
+    // Display shelf at the end of the central aisle (north wall).
+    addBox(M.trunkMat, 130, 1.0, -44.2, 4, 2.0, 0.7);
+    addBox(M.roofMat, 129, 2.15, -44.2, 0.8, 0.3, 0.5);
+    addBox(M.warmWindowMat, 130.5, 2.15, -44.2, 0.8, 0.3, 0.5);
+    addCollider(128, 132, -44.55, -43.85);
+    // Lamp posts along the central aisle (warm shades glow at night).
+    for (const [lx, lz] of [[127, -31], [133, -31], [127, -39], [133, -39]]) {
+      addBox(M.poleMat, lx, 1.3, lz, 0.08, 2.6, 0.08);
+      addBox(M.warmWindowMat, lx, 2.7, lz, 0.4, 0.25, 0.4);
+      addCollider(lx - 0.1, lx + 0.1, lz - 0.1, lz + 0.1);
+    }
+    // Planters flanking the hall doorway (inside the hall).
+    for (const px of [124, 136]) {
+      addBox(M.curbMat, px, 0.3, -26.5, 1.6, 0.6, 0.8);
+      addBox(M.roofMat, px - 0.4, 0.72, -26.5, 0.4, 0.25, 0.3);
+      addBox(M.warmWindowMat, px + 0.4, 0.72, -26.5, 0.4, 0.25, 0.3);
+      addCollider(px - 0.8, px + 0.8, -26.9, -26.1);
+    }
+    // Red carpet runner down the central aisle.
+    addBox(M.roofMat, 130, 0.13, -35, 3.0, 0.02, 17);
+    // Signs: SUPERMARKET over the hall door (hall side), FOOD COURT
+    // on the back wall above the display shelf.
+    if (addSign) addSign('SUPERMARKET', '#ffd27a', 130, 4.6, -25.15, Math.PI, 5, 'EVERYTHING INSIDE');
+    if (addSign) addSign('FOOD COURT', '#ff2d95', 130, 4.6, -44.6, 0, 4, 'EAT • DRINK • RELAX');
+    zones.push({ id: 'mall', x: 130, z: -33, r: 10, label: 'Shopping Mall', labelUr: 'شاپنگ مال', action: 'mall', door: { x: 130, z: -25 } });
+  }
+
+  // -------------------------------------------------------------------------
+  // 6. CLOTH SHOP — the mall clothes-shop room ALREADY EXISTS
   //    (city-buildings.js x 124..136, z -25..-15; index.html
   //    MALL_SHOP_ROOM (130,-20) r 6). No geometry here — zone only, so
   //    the coordinator can offer CHANGE CLOTHES inside it too.
@@ -586,6 +971,16 @@ export function buildInteriors(ctx) {
   return {
     zones,
     colliders,
+    // ROUND 12 (W14): ceiling fans + TV flicker (world.js update loop
+    // calls update(); setAnimationEnabled() is the Low-tier switch).
+    update,
+    setAnimationEnabled,
+    fans, // [{ mesh, speed, phase }] — harness/debug
+    tvScreens, // separate screen meshes on the shared tvScreenMat
+    // ROUND 12 (W2): door registry — world.js exposes it as
+    // world.enterableDoors (PATCH SPEC 2); the module export
+    // getEnterableDoors() is the same data, no build needed.
+    doors: getEnterableDoors(),
     // NIGHT (Expansion 4): register in world.js dayNightFacadeMats —
     // `dayNightFacadeMats = [...dayNightFacadeMats, ...result.facadeMats]`
     // — so update() drives emissiveIntensity = k.windows on it.
@@ -596,11 +991,16 @@ export function buildInteriors(ctx) {
       meshes: 1, // ONE new merged mesh: the litWindowMat bucket. All other
       // geometry reuses materials already in the world's buckets, so it
       // merges into existing meshes (0 new). Sign planes are separate
-      // meshes (see signs below) and are NOT counted here.
-      signs: addSign ? 7 : 0, // ctx.addSign planes: restaurant + 4 houses + market + library
+      // meshes (see signs below) and are NOT counted here. ROUND 12
+      // (W14): the ceiling fans (7) + TV screens (4) ARE separate
+      // meshes too — they must move, so they cannot merge; counted in
+      // stats.fans / stats.tvScreens above, not here.
+      signs: addSign ? 9 : 0, // ctx.addSign planes: restaurant + 4 houses + market + library + SUPERMARKET + FOOD COURT
       colliders: colliders.length,
       zones: zones.length,
       litWindows: 4 + 4 * 3 + 2, // restaurant 4 + houses 3 each + library 2
+      fans: fans.length, // ROUND 12 (W14): ceiling fans (separate meshes)
+      tvScreens: tvScreens.length, // ROUND 12 (W14): TV screens (separate meshes)
     },
   };
 }

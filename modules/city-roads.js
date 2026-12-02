@@ -145,6 +145,19 @@
  * clamp, so they need no colliders; the far-shore blocks ARE inside
  * the bounds now, so they got colliders).
  *
+ * ROUND 12 (W11, 2 Dec 2026 — roads like real roads): dashed centre
+ * lines (3 m dash / 5 m gap) on every road except the two avenues (they
+ * keep continuous double yellow); bazaar street extended z 30..44 to the
+ * Big Market Hall door; crosswalks + stop lines at the 4 ring×avenue
+ * junctions (both directions) + 3 link T-junctions; +4 traffic lights at
+ * those junctions (12 total, same shared cycling dot mats); 2
+ * mini-roundabouts ((-300,-100) 4-arm, (145,-300) 3-arm) with island,
+ * ring marking, yield lines + yield signs; speed signs on the ring
+ * roads, stop signs at the link T-junctions, new street names
+ * (SOUTH/WEST/EAST RING RD, CRICKET GROUND, CITY PARK). Returned counts
+ * extended (trafficLights / crosswalks / roundabouts / roadSigns /
+ * dashedCentreDashes) for the harness.
+ *
  * NOTE (round 2): ctx.mats has NO capMat (CITY-PLAN.md §4 lists one,
  * but world.js createCityMaterials never defines it — worker A defines
  * its own capMat locally, 0x2a2a33). This file does the same: its own
@@ -513,6 +526,26 @@ export function makeChevronTexture(THREE) {
   return t;
 }
 
+/** Yield-sign texture (128x128): red-bordered white inverted triangle
+ * (point down) on a transparent background. ROUND 12 (W11). */
+export function makeYieldTexture(THREE) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 128, 128);
+  g.beginPath();
+  g.moveTo(8, 10); g.lineTo(120, 10); g.lineTo(64, 118);
+  g.closePath();
+  g.fillStyle = '#d21f26'; g.fill();
+  g.beginPath();
+  g.moveTo(20, 22); g.lineTo(108, 22); g.lineTo(64, 104);
+  g.closePath();
+  g.fillStyle = '#f4f4f4'; g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // Extended-ground colour (round 2): muted grass / urban outskirts
 // green-grey — close enough to the dark base that the step at +/-230
 // barely reads, green enough to read as fields past the city edge.
@@ -641,6 +674,10 @@ export function buildRoads(ctx) {
   addRoad(0, -100, 8, 860, false, 0.021); // northern ring road (z=-100, village approach)
   addRoad(130, 0, 10, 60, true, 0.021);   // mall link road (x=130, z -30..30)
   addRoad(-125, 0, 8, 60, true, 0.021);   // bazaar side street (x=-125, z -30..30)
+  // ROUND 12 (W11): bazaar street extension to the Big Market Hall door
+  // (hall front z=45, entrance gap x -129..-121) — the street used to
+  // stop 15 m short of the hall. Ends at z=44, at the hall front wall.
+  addRoad(-125, 37, 8, 14, true, 0.021);   // bazaar street extension (z 30..44)
 
   /* ---------- ROUND 8 — new ring road (square loop at +/-300) ---------- */
   // 10 m wide, connecting the avenues; the link roads below hang off it.
@@ -698,6 +735,30 @@ export function buildRoads(ctx) {
       start = j === to ? to : j + 7;
     }
   }
+  // ROUND 12 (W11) — DASHED centre lines: real roads dash their centre
+  // line (3 m dash / 5 m gap). Same junction breaks as centreStrips.
+  // Avenues keep their continuous double yellow (correct for a main
+  // avenue); every other road goes dashed. Counts dashes for the report.
+  let dashedDashes = 0;
+  function dashedCentreStrips(mat, fixed, halfOffset, vertical, from, to, junctions) {
+    let start = from;
+    for (const j of [...junctions, to].sort((a, b) => a - b)) {
+      const end = j === to ? to : j - 7;
+      if (end > start) {
+        for (let d = start; d + 1.5 <= end; d += 8) {
+          const dEnd = Math.min(d + 3, end);
+          if (dEnd - d < 1.5) break;
+          const len = dEnd - d, mid = (d + dEnd) / 2;
+          for (const s of [-1, 1]) {
+            if (vertical) hStrip(mat, fixed + s * halfOffset, mid, 0.42, len, true);
+            else hStrip(mat, mid, fixed + s * halfOffset, 0.42, len, false);
+          }
+          dashedDashes++;
+        }
+      }
+      start = j === to ? to : j + 7;
+    }
+  }
   // NS avenue (10 m): edges +/-4.63, centre +/-0.20; junctions z=0,+/-100.
   // ROUND 3: strips are wider (edge 0.45, centre 0.42) so the markings
   // read at phone size and driving distance — same boxes, same tri count.
@@ -712,15 +773,20 @@ export function buildRoads(ctx) {
   // Northern ring road (8 m): edges +/-3.70, centre +/-0.16; junction x=0.
   hStrip(markWhiteMat, 0, -103.7, 0.45, 860, false);
   hStrip(markWhiteMat, 0, -96.3, 0.45, 860, false);
-  centreStrips(markYellowMat, -100, 0.16, false, -430, 430, [0]);
+  // ROUND 12 (W11): dashed centre (breaks at the west/east ring crossings
+  // too — the mini-roundabout sits at (-300,-100)).
+  dashedCentreStrips(markYellowMat, -100, 0.16, false, -430, 430, [-300, 0, 300]);
   // Mall link road (10 m, x=130): edges + centre, no junctions.
   hStrip(markWhiteMat, 125.37, 0, 0.45, 56, true);
   hStrip(markWhiteMat, 134.63, 0, 0.45, 56, true);
-  centreStrips(markYellowMat, 130, 0.20, true, -28, 28, []);
+  dashedCentreStrips(markYellowMat, 130, 0.20, true, -28, 28, []);
   // Bazaar side street (8 m, x=-125): edges + centre, no junctions.
   hStrip(markWhiteMat, -128.7, 0, 0.45, 56, true);
   hStrip(markWhiteMat, -121.3, 0, 0.45, 56, true);
-  centreStrips(markYellowMat, -125, 0.16, true, -28, 28, []);
+  dashedCentreStrips(markYellowMat, -125, 0.16, true, -28, 44, []);
+  // ROUND 12 (W11): hall-door extension edges (z 30..44).
+  hStrip(markWhiteMat, -128.7, 37, 0.45, 14, true);
+  hStrip(markWhiteMat, -121.3, 37, 0.45, 14, true);
 
   /* ---------- ROUND 8 — markings for the new ring road + links ---------- */
   // Ring roads (10 m): edges +/-4.63, centre +/-0.20; centre line
@@ -728,36 +794,38 @@ export function buildRoads(ctx) {
   // North ring (z=-300): junctions x=0 (NS ave), 145 (Airport link), -280 (University link).
   hStrip(markWhiteMat, 0, -304.63, 0.45, 600, false);
   hStrip(markWhiteMat, 0, -295.37, 0.45, 600, false);
-  centreStrips(markYellowMat, -300, 0.20, false, -300, 300, [-280, 0, 145]);
+  dashedCentreStrips(markYellowMat, -300, 0.20, false, -300, 300, [-280, 0, 145]);
   // South ring (z=300): junction x=0, 280 (Stadium link).
   hStrip(markWhiteMat, 0, 295.37, 0.45, 600, false);
   hStrip(markWhiteMat, 0, 304.63, 0.45, 600, false);
-  centreStrips(markYellowMat, 300, 0.20, false, -300, 300, [0, 280]);
+  dashedCentreStrips(markYellowMat, 300, 0.20, false, -300, 300, [0, 280]);
   // West ring (x=-300): junctions z=0 (EW ave), -100 (old ring road).
   hStrip(markWhiteMat, -304.63, 0, 0.45, 600, true);
   hStrip(markWhiteMat, -295.37, 0, 0.45, 600, true);
-  centreStrips(markYellowMat, -300, 0.20, true, -300, 300, [-100, 0]);
+  dashedCentreStrips(markYellowMat, -300, 0.20, true, -300, 300, [-100, 0]);
   // East ring (x=300): junction z=0.
   hStrip(markWhiteMat, 295.37, 0, 0.45, 600, true);
   hStrip(markWhiteMat, 304.63, 0, 0.45, 600, true);
-  centreStrips(markYellowMat, 300, 0.20, true, -300, 300, [0]);
+  dashedCentreStrips(markYellowMat, 300, 0.20, true, -300, 300, [0]);
   // Link roads (8 m): edges +/-3.70, centre +/-0.16, no junctions.
   // Airport link (x=145, z -300..-170).
   hStrip(markWhiteMat, 141.3, -235, 0.45, 130, true);
   hStrip(markWhiteMat, 148.7, -235, 0.45, 130, true);
-  centreStrips(markYellowMat, 145, 0.16, true, -300, -170, []);
+  // ROUND 12 (W11): centre line starts at z=-293 — the mini-roundabout
+  // island (r 2.2) + ring marking sit at the link's south end.
+  dashedCentreStrips(markYellowMat, 145, 0.16, true, -300, -170, [-293]);
   // University link (x=-280, z -300..-260).
   hStrip(markWhiteMat, -283.7, -280, 0.45, 40, true);
   hStrip(markWhiteMat, -276.3, -280, 0.45, 40, true);
-  centreStrips(markYellowMat, -280, 0.16, true, -300, -260, []);
+  dashedCentreStrips(markYellowMat, -280, 0.16, true, -300, -260, []);
   // Stadium link (x=280, z 260..300).
   hStrip(markWhiteMat, 276.3, 280, 0.45, 40, true);
   hStrip(markWhiteMat, 283.7, 280, 0.45, 40, true);
-  centreStrips(markYellowMat, 280, 0.16, true, 260, 300, []);
+  dashedCentreStrips(markYellowMat, 280, 0.16, true, 260, 300, []);
   // Industrial stub (z=280, x -300..-280).
   hStrip(markWhiteMat, -290, 276.3, 0.45, 20, false);
   hStrip(markWhiteMat, -290, 283.7, 0.45, 20, false);
-  centreStrips(markYellowMat, 280, 0.16, false, -300, -280, []);
+  dashedCentreStrips(markYellowMat, 280, 0.16, false, -300, -280, []);
 
   /* ------------------------------------------------------------------ */
   /* Sidewalks (3 m wide) + curbs — SEGMENTED so they stop at every    */
@@ -862,7 +930,10 @@ export function buildRoads(ctx) {
   stopLineXPlaneGeo.rotateX(-Math.PI / 2);
   const stopLineZPlaneGeo = new THREE.PlaneGeometry(0.8, 9);
   stopLineZPlaneGeo.rotateX(-Math.PI / 2);
+  // ROUND 12 (W11): crosswalkCount for the harness report.
+  let crosswalkCount = 0;
   function crosswalk(cx, cz, alongX) {
+    crosswalkCount++;
     for (let i = -4; i <= 4; i++) {
       bucketAdd(markWhiteMat, stripePlaneGeo,
         xform(cx + (alongX ? i * 1.1 : 0), 0.04, cz + (alongX ? 0 : i * 1.1),
@@ -876,6 +947,15 @@ export function buildRoads(ctx) {
   crosswalk(0, 100, true); crosswalk(0, -100, true);
   crosswalk(-100, 0, false); crosswalk(100, 0, false);
   crosswalk(130, 0, false); crosswalk(-125, 0, false);
+  // ROUND 12 (W11): ring-road junctions — both directions at the four
+  // ring×avenue crossings; through-road crossing only at the link
+  // T-junctions (same pattern as the mall/bazaar T-junctions above).
+  // NO crosswalk at the two mini-roundabouts (yield lines instead).
+  crosswalk(0, -300, true); crosswalk(0, -300, false);
+  crosswalk(0, 300, true); crosswalk(0, 300, false);
+  crosswalk(-300, 0, true); crosswalk(-300, 0, false);
+  crosswalk(300, 0, true); crosswalk(300, 0, false);
+  crosswalk(-280, -300, false); crosswalk(280, 300, false); crosswalk(-300, 280, true);
 
   /* ------------------------------------------------------------------ */
   /* TRAFFIC LIGHTS — the big fix.                                       */
@@ -897,7 +977,10 @@ export function buildRoads(ctx) {
   });
   const tlDotGreenMat = new THREE.MeshBasicMaterial({ color: 0x21e04c });
 
+  // ROUND 12 (W11): trafficLightCount for the harness report.
+  let trafficLightCount = 0;
   function addTrafficLight(x, z, rotY) {
+    trafficLightCount++;
     // Merged: pole -> poleMat, head -> tlHeadMat, dots -> 3 shared dot mats.
     bucketAdd(mats.poleMat, tlPoleGeo, place(x, z, rotY, 1, 0, 2.3, 0),
       { castShadow: true });
@@ -920,6 +1003,14 @@ export function buildRoads(ctx) {
   addTrafficLight(106.8, -6.8, -Math.PI / 2); // mall junction corner
   addTrafficLight(141.8, -6.8, -Math.PI / 2); // mall-link T-junction corner
   addTrafficLight(-131.8, 6.8, Math.PI / 2);  // bazaar-street T-junction corner
+  // ROUND 12 (W11): +4 lights at the ring×avenue crossings (12 total).
+  // Same shared dot mats, so they cycle with the other 8 automatically.
+  // Corners mirror the existing pattern (one per junction, off the
+  // sidewalk corner, clear of the crossings above).
+  addTrafficLight(6.8, -306.8, Math.PI);        // north ring × NS avenue
+  addTrafficLight(-6.8, 306.8, 0);             // south ring × NS avenue
+  addTrafficLight(-306.8, 6.8, Math.PI / 2);   // west ring × EW avenue
+  addTrafficLight(306.8, -6.8, -Math.PI / 2);  // east ring × EW avenue
 
   /* ------------------------------------------------------------------ */
   /* Road signs: stop / speed / one-way at the 6 baseline positions,    */
@@ -936,7 +1027,13 @@ export function buildRoads(ctx) {
   const oneWayTex = tex.oneWayTexture();
   const oneWayMat = new THREE.MeshBasicMaterial({ map: oneWayTex, side: THREE.DoubleSide });
   const oneWayGeo = new THREE.PlaneGeometry(1.2, 0.6);
+  // ROUND 12 (W11): yield-sign face (triangle texture, transparent).
+  const yieldTex = makeYieldTexture(THREE);
+  const yieldMat = new THREE.MeshBasicMaterial({ map: yieldTex, transparent: true, side: THREE.DoubleSide });
+  const yieldGeo = new THREE.PlaneGeometry(0.9, 0.9);
+  let roadSignCount = 0;
   function addRoadSign(x, z, rotY, kind) {
+    roadSignCount++;
     bucketAdd(mats.poleMat, signPoleGeo, place(x, z, rotY, 1, 0, 1.3, 0),
       { castShadow: true });
     addCollider(x - 0.25, x + 0.25, z - 0.25, z + 0.25); // pole (round 2)
@@ -952,6 +1049,9 @@ export function buildRoads(ctx) {
         place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
       bucketAdd(signWhiteMat, signSpeedDiscGeo,
         place(x, z, rotY, 1, 0, 2.9, 0, 0, 1, 1, 1, Math.PI / 2, 0));
+    } else if (kind === 'yield') {
+      // Red-bordered white triangle (face at 2.6 m; pole is 2.6 tall).
+      bucketAdd(yieldMat, yieldGeo, place(x, z, rotY, 1, 0, 2.6, 0));
     } else { // 'oneway' — blue plate + white arrow (canvas texture).
       bucketAdd(oneWayMat, oneWayGeo, place(x, z, rotY, 1, 0, 2.9, 0));
     }
@@ -962,6 +1062,16 @@ export function buildRoads(ctx) {
   addRoadSign(-7.5, -40, 0, 'speed');
   addRoadSign(7.5, 80, Math.PI, 'oneway');
   addRoadSign(-7.5, -80, 0, 'oneway');
+  // ROUND 12 (W11): speed signs on the ring roads + stop signs at the
+  // link T-junctions (all on sidewalks / verges, clear of the roads).
+  addRoadSign(120, -293.5, 0, 'speed');       // north ring
+  addRoadSign(-120, 306.5, Math.PI, 'speed'); // south ring
+  addRoadSign(-306.5, -120, Math.PI / 2, 'speed'); // west ring
+  addRoadSign(306.5, 120, -Math.PI / 2, 'speed');  // east ring
+  addRoadSign(152, -294, 0, 'stop');          // airport link approach
+  addRoadSign(-273, -294, 0, 'stop');         // university link approach
+  addRoadSign(287, 294, Math.PI, 'stop');     // stadium link approach
+  addRoadSign(-294, 273.5, Math.PI / 2, 'stop'); // industrial stub approach
 
   /* ------------------------------------------------------------------ */
   /* Street-name signs at the avenue corners (via ctx.addSign, same as  */
@@ -974,6 +1084,47 @@ export function buildRoads(ctx) {
   addSign('MALL AVE', '#ffffff', 108.2, 3.4, -8.2, -Math.PI / 4, 4);
   addSign('VILLAGE LN', '#ffffff', -8.2, 3.4, -91.8, Math.PI / 4, 4);
   addSign('NORTH RING RD', '#ffffff', -8.2, 3.4, -108.2, Math.PI / 4, 4);
+  // ROUND 12 (W11): ring-road + location street names (corners / verges,
+  // clear of roads, crossings and the spawn sightline).
+  addSign('SOUTH RING RD', '#ffffff', -8.2, 3.4, 291.8, Math.PI / 4, 4);
+  addSign('WEST RING RD', '#ffffff', -308.2, 3.4, -8.2, Math.PI / 4, 4);
+  addSign('EAST RING RD', '#ffffff', 308.2, 3.4, -8.2, -Math.PI / 4, 4);
+  addSign('CRICKET GROUND', '#ffd27a', 293.5, 3.4, -232, Math.PI / 2, 4);
+  addSign('CITY PARK', '#21e04c', 175, 3.4, -291, Math.PI, 4);
+
+  /* ------------------------------------------------------------------ */
+  /* ROUND 12 (W11) — MINI-ROUNDABOUTS at (-300,-100) and (145,-300).  */
+  /* A low island (r 2.2) + white ring marking + a yield line across    */
+  /* each approach lane (5.5 m out) + a yield sign on the driver's     */
+  /* right (7 m out, 5.3 m to the side, on the sidewalk / verge). The  */
+  /* centre lines already break ±7 m around both junctions, so no     */
+  /* marking runs under an island; no crosswalk here (yield instead).  */
+  /* ------------------------------------------------------------------ */
+  const roundaboutIslandGeo = new THREE.CylinderGeometry(2.2, 2.2, 0.18, 24);
+  const roundaboutRingGeo = new THREE.RingGeometry(2.7, 3.2, 24);
+  roundaboutRingGeo.rotateX(-Math.PI / 2);
+  const yieldLineGeo = new THREE.PlaneGeometry(3, 0.8);
+  yieldLineGeo.rotateX(-Math.PI / 2);
+  let roundaboutCount = 0;
+  function addRoundabout(cx, cz, arms) {
+    roundaboutCount++;
+    bucketAdd(mats.curbMat, roundaboutIslandGeo, xform(cx, 0.09, cz), { receiveShadow: true });
+    bucketAdd(markWhiteMat, roundaboutRingGeo, xform(cx, 0.04, cz));
+    addCollider(cx - 2.2, cx + 2.2, cz - 2.2, cz + 2.2); // island
+    for (const [ox, oz] of arms) {
+      // Yield line across the approach lane, 5.5 m out.
+      bucketAdd(markWhiteMat, yieldLineGeo,
+        xform(cx + ox * 5.5, 0.04, cz + oz * 5.5, Math.atan2(ox, oz)));
+      // Yield sign on the driver's right (travel = -outward, so
+      // right = (oz, -ox)), 7 m out and 5.3 m to the side, facing the
+      // approaching driver (normal = outward).
+      const rx = oz, rz = -ox;
+      addRoadSign(cx + ox * 7 + rx * 5.3, cz + oz * 7 + rz * 5.3,
+        Math.atan2(ox, oz), 'yield');
+    }
+  }
+  addRoundabout(-300, -100, [[0, -1], [0, 1], [1, 0], [-1, 0]]); // west ring × old ring (4-arm)
+  addRoundabout(145, -300, [[1, 0], [-1, 0], [0, 1]]);           // north ring × airport link (3-arm)
 
   /* ------------------------------------------------------------------ */
   /* Parking-lot markings (mall lot). Row 1 keeps the baseline 8 bays   */
@@ -1323,6 +1474,12 @@ export function buildRoads(ctx) {
       boundarySegments: boundSegments,
       boundaryColliders: colliders.length,
       farGroundSize: EXTENDED_GROUND_SIZE,
+      // ROUND 12 (W11): road-network counts for the harness report.
+      trafficLights: trafficLightCount,
+      crosswalks: crosswalkCount,
+      roundabouts: roundaboutCount,
+      roadSigns: roadSignCount,
+      dashedCentreDashes: dashedDashes,
     },
   };
 }

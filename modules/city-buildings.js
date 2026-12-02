@@ -116,6 +116,7 @@ import { enhanceCanvasTexture, facadePhotoForBase, brickFacadeTexture, glassFaca
 export function buildBuildings(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform, place, boxGeo } = ctx;
+  const group = ctx.group;
   const M = ctx.mats;
   const tex = ctx.tex;
 
@@ -133,6 +134,46 @@ export function buildBuildings(ctx) {
     });
     counts.colliders = colliders.length;
   }
+  // ROUND 12 (W14 — ANIMATION EVERYWHERE): chimney smoke.
+  // Village houses have chimneys + a pot on every third house; the
+  // smoke is ONE InstancedMesh (3 puffs per pot chimney), 1 draw call.
+  // Chimney tops are recorded in addHouse() below; the mesh is built
+  // after all houses (just before the return) and animated in update().
+  const chimneyTops = []; // {x, y, z} — pot-chimney tops (smoke starts)
+  let smokeMesh = null;
+  let smokeEnabled = true;
+  const PUFFS_PER_CHIMNEY = 3;
+  const _smokeDummy = new T.Object3D();
+  function update(dt, elapsed) {
+    if (!smokeMesh) return;
+    smokeMesh.visible = smokeEnabled;
+    if (!smokeEnabled) return;
+    const t = elapsed || 0;
+    let i = 0;
+    for (const c of chimneyTops) {
+      for (let p = 0; p < PUFFS_PER_CHIMNEY; p++) {
+        const ph = (t * 0.25 + p / PUFFS_PER_CHIMNEY + c.x * 0.013 + c.z * 0.017) % 1;
+        const grow = 0.25 + ph * 0.9;
+        const fade = ph > 0.85 ? Math.max(0.001, (1 - ph) / 0.15) : 1; // dissipate
+        _smokeDummy.position.set(
+          c.x + Math.sin(t * 0.9 + p * 2.1) * 0.25 * ph,
+          c.y + ph * 3.2,
+          c.z + Math.cos(t * 0.7 + p * 1.3) * 0.2 * ph);
+        const s = grow * fade;
+        _smokeDummy.scale.set(s, s, s);
+        _smokeDummy.rotation.set(0, 0, 0);
+        _smokeDummy.updateMatrix();
+        smokeMesh.setMatrixAt(i, _smokeDummy.matrix);
+        i++;
+      }
+    }
+    smokeMesh.instanceMatrix.needsUpdate = true;
+  }
+  function setAnimationEnabled(on) {
+    smokeEnabled = !!on;
+    if (smokeMesh) smokeMesh.visible = smokeEnabled;
+  }
+
   // AABB of a w x d rectangle centred (cx, cz) rotated by ry.
   function rotAABB(cx, cz, w, d, ry) {
     const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
@@ -1274,8 +1315,29 @@ export function buildBuildings(ctx) {
     { castShadow: true });
   // --- Interior clothes-shop room: x 124..136, z -25..-15, h 4. ---
   const roomWallMat = M.houseWallMats[0];
-  bucketAdd(roomWallMat, boxGeo, xform(130, 2, -25, 0, 12, 4, 0.15),
+  // ROUND 12 (W2) — doorway through the back wall into the mall hall:
+  // the wall is split around a 3 m gap (x 128.5..131.5, y 0..3.5) with
+  // a lintel above it, matching the collider split (PATCH SPEC 1,
+  // world.js) and the hall interior in city-interiors.js. Frame jambs
+  // + two glass leaves swung into the hall, same pattern as the front
+  // door. The SHOP sign moves onto the west wall segment (it used to
+  // sit over the middle of the wall — exactly where the doorway is now).
+  bucketAdd(roomWallMat, boxGeo, xform(126.25, 2, -25, 0, 4.5, 4, 0.15),
     { receiveShadow: true });
+  bucketAdd(roomWallMat, boxGeo, xform(133.75, 2, -25, 0, 4.5, 4, 0.15),
+    { receiveShadow: true });
+  bucketAdd(roomWallMat, boxGeo, xform(130, 3.75, -25, 0, 3, 0.5, 0.15),
+    { receiveShadow: true });
+  for (const jx of [128.55, 131.45]) {
+    bucketAdd(mallServiceMat, boxGeo, xform(jx, 1.75, -25, 0, 0.25, 3.5, 0.5),
+      { castShadow: true });
+  }
+  bucketAdd(mallServiceMat, boxGeo, xform(130, 3.6, -25, 0, 3.3, 0.25, 0.5),
+    { castShadow: true });
+  bucketAdd(shopGlassMat, boxGeo, xform(129.2, 1.6, -25.9, 1.2, 1.4, 3.2, 0.08),
+    { castShadow: true });
+  bucketAdd(shopGlassMat, boxGeo, xform(130.8, 1.6, -25.9, -1.2, 1.4, 3.2, 0.08),
+    { castShadow: true });
   bucketAdd(roomWallMat, boxGeo, xform(124, 2, -20, 0, 0.15, 4, 10),
     { receiveShadow: true });
   bucketAdd(roomWallMat, boxGeo, xform(136, 2, -20, 0, 0.15, 4, 10),
@@ -1285,8 +1347,9 @@ export function buildBuildings(ctx) {
   bucketAdd(mallFloorMat, boxGeo, xform(130, 0.12, -20, 0, 12, 0.12, 10),
     { receiveShadow: true });
   // SHOP sign on the back wall (reuses the existing 'SHOP' sign
-  // material — no new draw call).
-  bucketSign('SHOP', '#ffd27a', 130, 3.0, -24.9, 0, 3.0);
+  // material — no new draw call). ROUND 12 (W2): moved onto the west
+  // wall segment (x 126.25) — the doorway is now in the middle.
+  bucketSign('SHOP', '#ffd27a', 126.25, 3.0, -24.9, 0, 3.0);
   // Clothes rack (left): rail + legs + 4 hanging garments.
   bucketAdd(M.poleMat, boxGeo, xform(127, 1.7, -22, 0, 2.4, 0.06, 0.06));
   for (const lx of [125.9, 128.1]) {
@@ -1318,6 +1381,11 @@ export function buildBuildings(ctx) {
   // Huge front sign readable from the EW avenue + back sign over the
   // mall link road, carried on poles (not floating).
   mySign('SHOPPING MALL', '#00e5ff', 130, 15.5, -14.6, 0, 12, 'OPEN 24 HRS');
+  // ROUND 12 (W2) — street-level MALL sign above the entrance, on the
+  // glass front face (0.1 proud of the glass at -14.6), so the mall is
+  // findable from the avenue: the big SHOPPING MALL sign sits at
+  // y 15.5, this one is at eye-catching height right over the door.
+  mySign('MALL', '#00e5ff', 130, 8.0, -14.5, 0, 7);
   for (const px of [124.5, 135.5]) {
     bucketAdd(M.poleMat, gantryPoleGeo, xform(px, 3.75, 9.5), { castShadow: true });
     addCollider(px - 0.3, px + 0.3, 9.2, 9.8);
@@ -1482,6 +1550,15 @@ export function buildBuildings(ctx) {
       bucketAdd(houseChimneyMat, potGeo,
         place(x, z, gry, 1, w / 4, h + 2.75, -d / 5, 0, 1, 1, 1),
         { castShadow: true });
+      // ROUND 12 (W14): record the pot-chimney top for the smoke
+      // system. Local (w/4, -d/5) rotated by gry (three.js Y rotation:
+      // x' = lx*cos + lz*sin, z' = -lx*sin + lz*cos).
+      const cc = Math.cos(gry), ss = Math.sin(gry);
+      chimneyTops.push({
+        x: x + (w / 4) * cc + (-d / 5) * ss,
+        y: h + 2.9,
+        z: z - (w / 4) * ss + (-d / 5) * cc,
+      });
     }
     // Porch: slab + roof + posts.
     bucketAdd(housePorchMat, boxGeo,
@@ -1717,9 +1794,34 @@ export function buildBuildings(ctx) {
     counts.streetShops++;
   }
 
+  // --- Chimney smoke mesh (ROUND 12 W14) — one InstancedMesh for all
+  // pot chimneys (3 puffs each), 1 draw call. Built here, after every
+  // house has recorded its chimney top. update() above animates it.
+  {
+    const smokeCount = chimneyTops.length * PUFFS_PER_CHIMNEY;
+    const smokeGeo = new T.SphereGeometry(0.35, 6, 5);
+    const smokeMat = new T.MeshBasicMaterial({
+      color: 0xdfe8ee, transparent: true, opacity: 0.30, depthWrite: false,
+    });
+    smokeMesh = new T.InstancedMesh(smokeGeo, smokeMat, Math.max(1, smokeCount));
+    smokeMesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    smokeMesh.frustumCulled = false; // instances rise above the base bounds
+    smokeMesh.userData.isChimneySmoke = true;
+    group.add(smokeMesh);
+    counts.chimneys = chimneyTops.length;
+    counts.smokePuffs = smokeCount;
+    update(0, 0); // place every puff once so frame 0 is never a clump
+  }
+
   return {
     colliders,
     counts,
+    // ROUND 12 (W14): chimney smoke animation (world.js update loop
+    // calls update(); setAnimationEnabled() is the Low-tier switch).
+    update,
+    setAnimationEnabled,
+    smokeMesh, // InstancedMesh — harness/debug
+    chimneyTops, // [{x, y, z}] pot-chimney tops — harness/debug
     facadeBases: FACADE_BASES,
     facadeMats, // Step A integration: world.js drives these with day/night
     lightWarmShare: LIGHT_WARM / FACADE_BASES.length,

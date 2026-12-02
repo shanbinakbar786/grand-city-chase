@@ -15,9 +15,11 @@
  * PUBLIC API
  * ----------
  * Constants:
- *   SAVE_KEY, MISSIONS (8 missions), SHOP_ITEMS, LOCATIONS (10 districts),
+ *   SAVE_KEY, MISSIONS (10 missions), SHOP_ITEMS, LOCATIONS (14 districts),
  *   SIDE_TASKS, VEHICLE_PRICES, STRINGS
  *   (STRINGS.en / STRINGS.ur — menu + mission strings, EN/UR)
+ *   REST_BEDS — W2 bed spots per character (rest missions)
+ *   resolveRestBed(character) -> { x, z } of that character's own bed
  * Mission data / helpers:
  *   getUnlockedLocations(missionsDone) -> string[]  (location ids)
  *   getUnlockedAbilities(missionsDone, character) -> string[]
@@ -164,6 +166,62 @@ function clearMarker(world) {
   else if (typeof world.hideMarker === 'function') world.hideMarker();
 }
 
+// ROUND 12 (W9) — mission weather. A mission with `weather: 'rain'`
+// rains for the whole mission: set at start, cleared at the end.
+// world.setWeather may be absent (the index.html missionWorld adapter
+// has no setWeather yet) — then this is a guarded no-op and the
+// 'mission-weather-start' / 'mission-weather-end' events below are the
+// signal for the coordinator to call world.setWeather directly.
+function applyMissionWeather(mission, runtime) {
+  if (!mission || !mission.weather || !runtime || !runtime.world) return;
+  const world = runtime.world;
+  if (typeof world.setWeather === 'function') world.setWeather(mission.weather);
+  runtime.weatherSet = mission.weather;
+  const emit = (typeof runtime.onEvent === 'function') ? runtime.onEvent : null;
+  if (emit) emit({ type: 'mission-weather-start', missionId: mission.id, weather: mission.weather });
+}
+
+function restoreMissionWeather(mission, runtime) {
+  if (!mission || !runtime || !runtime.weatherSet) return;
+  const world = runtime.world;
+  if (world && typeof world.setWeather === 'function') world.setWeather('clear');
+  const wasRain = runtime.weatherSet === 'rain';
+  runtime.weatherSet = null;
+  const emit = (typeof runtime.onEvent === 'function') ? runtime.onEvent : null;
+  if (emit) {
+    emit({
+      type: 'mission-weather-end',
+      missionId: mission.id,
+      weather: 'clear',
+      // Rain -> night, GTA 5 style: the world fades into night
+      // GRADUALLY after the rain (world.js startRainToNight, see
+      // r12-w9-notes.md) — never a snap to night.
+      rainToNight: wasRain,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// REST BEDS — ROUND 12 (W9). W2 bed spots (city-interiors.js
+// houseBedSpot): each house's bed, mattress top y 0.55. Rest missions
+// send the player to their OWN bed, by character.
+//   arslan (-60,-130,N) -> bed (-61.6,-128.45)
+//   sara   (-40,-165,S) -> bed (-41.6,-166.55)
+//   danish ( 40,-165,S) -> bed ( 38.4,-166.55)
+//   ayesha ( 60,-130,N) -> bed ( 58.4,-128.45)
+// ---------------------------------------------------------------------------
+export const REST_BEDS = {
+  arslan: { x: -61.6, z: -128.45 },
+  sara: { x: -41.6, z: -166.55 },
+  danish: { x: 38.4, z: -166.55 },
+  ayesha: { x: 58.4, z: -128.45 },
+};
+
+export function resolveRestBed(character) {
+  const bed = REST_BEDS[character] || REST_BEDS.arslan;
+  return new Vector3(bed.x, 0, bed.z);
+}
+
 // ---------------------------------------------------------------------------
 // STRINGS — English + Urdu (menu / mission / shop / HUD strings)
 // ---------------------------------------------------------------------------
@@ -172,7 +230,7 @@ export const STRINGS = {
     gameTitle: 'GRAND CITY CHASE',
     tagline: 'New in the city. One job at a time. Earn the house.',
     loading: 'LOADING...',
-    play: '▶ PLAY OFFLINE',
+    play: '▶ PLAY',
     onlineSoon: 'ONLINE — Coming soon',
     continue: 'CONTINUE',
     missions: 'MISSIONS',
@@ -203,6 +261,7 @@ export const STRINGS = {
     saved: 'Saved \u2713',
     back: 'BACK',
     start: 'START MISSION',
+    replay: 'REPLAY',
     locked: 'LOCKED',
     complete: 'COMPLETE',
     reward: 'Reward',
@@ -239,6 +298,13 @@ export const STRINGS = {
     ],
     missionComplete: 'Mission complete!',
     missionWin: 'MISSION COMPLETE — YOU WIN!',
+    nextLevel: 'Next level unlocked!',
+    restHint: 'Go inside your house and tap Sleep — rest {s} s to recover health',
+    aimAssistDesc: 'Helps your aim stay on target.',
+    autoAccelDesc: 'The car speeds up without holding ACCEL.',
+    steerSensitivityDesc: 'How fast the car turns.',
+    cameraDistanceDesc: 'How far behind you the camera sits.',
+    rested: 'Rested — health fully restored!',
     timeUpFail: "TIME'S UP — mission failed, try again",
     stageDone: 'Stage complete',
     needBus: 'You need the bus for this!',
@@ -257,8 +323,9 @@ export const STRINGS = {
     sara: 'Sara',
     storyTitle: 'THE STORY',
     storyContinue: 'CONTINUE',
+    storyGoMenu: '▶ GO TO MENU',
     storyLines: [
-      'Arslan is new in Grand City.',
+      'You are new in Grand City.',
       'He needs money for his family — and a house of their own.',
       'A friend gives him jobs: deliveries, taxi, the store, a street race.',
       'Then Sara joins as his partner — and the Big Job can earn them the house and the garage.',
@@ -268,7 +335,7 @@ export const STRINGS = {
     gameTitle: 'GRAND CITY CHASE',
     tagline: 'شہر میں نیا۔ ایک وقت میں ایک کام۔ گھر کمائیں۔',
     loading: 'لوڈ ہو رہا ہے...',
-    play: '▶ آف لائن کھیلو',
+    play: '▶ کھیلو',
     onlineSoon: 'آن لائن — جلد آ رہا ہے',
     continue: 'جاری رکھیں',
     missions: 'مشن',
@@ -299,6 +366,7 @@ export const STRINGS = {
     saved: 'محفوظ \u2713',
     back: 'واپس',
     start: 'مشن شروع کریں',
+    replay: 'دوبارہ کھیلیں',
     locked: 'بند ہے',
     complete: 'مکمل',
     reward: 'انعام',
@@ -335,6 +403,13 @@ export const STRINGS = {
     ],
     missionComplete: 'مشن مکمل!',
     missionWin: 'مشن مکمل — آپ جیت گئے!',
+    nextLevel: 'اگلا لیول کھل گیا!',
+    restHint: 'اپنے گھر کے اندر جا کر Sleep دبائیں — {s} سیکنڈ آرام کریں، صحت بحال ہو گی',
+    aimAssistDesc: 'آپ کے نشانے کو ہدف پر رکھنے میں مدد کرتا ہے۔',
+    autoAccelDesc: 'ACCEL دبائے بغیر گاڑی خود تیز ہوتی ہے۔',
+    steerSensitivityDesc: 'گاڑی کتنی تیزی سے مڑتی ہے۔',
+    cameraDistanceDesc: 'کیمرہ آپ کے پیچھے کتنی دور ہوتا ہے۔',
+    rested: 'آرام ہو گیا — صحت پوری بحال!',
     timeUpFail: 'وقت ختم — مشن ناکام، دوبارہ کوشش کریں',
     stageDone: 'مرحلہ مکمل',
     needBus: 'اس کے لیے بس چاہیے!',
@@ -353,8 +428,9 @@ export const STRINGS = {
     sara: 'سارہ',
     storyTitle: 'کہانی',
     storyContinue: 'جاری رکھیں',
+    storyGoMenu: 'مینیو پر جائیں',
     storyLines: [
-      'ارسلان گرینڈ سٹی میں نیا آیا ہے۔',
+      'آپ گرینڈ سٹی میں نئے آئے ہیں۔',
       'اسے اپنے خاندان کے لیے پیسے چاہییں — اور اپنا گھر۔',
       'ایک دوست اسے کام دیتا ہے: ڈیلیوری، ٹیکسی، دکان، اسٹریٹ ریس۔',
       'پھر سارہ اس کی ساتھی بن جاتی ہے — اور بڑا کام انہیں گھر اور گیراج دلا سکتا ہے۔',
@@ -390,6 +466,12 @@ export const LOCATIONS = [
   { id: 'university', name: 'University', nameUr: 'یونیورسٹی', unlockAfter: 'mission-7' },
   { id: 'stadium', name: 'Stadium', nameUr: 'اسٹیڈیم', unlockAfter: 'mission-7' },
   { id: 'industrial', name: 'Industrial Area', nameUr: 'صنعتی علاقہ', unlockAfter: 'mission-7' },
+  // ROUND 12 (W9): mountains open with the mountain mission; the W7
+  // leisure sites open with it too (cinema is a M10 stop).
+  { id: 'mountains', name: 'Mountains', nameUr: 'پہاڑ', unlockAfter: 'mission-8' },
+  { id: 'cinema', name: 'Grand Cinema', nameUr: 'گرینڈ سینما', unlockAfter: 'mission-9' },
+  { id: 'park', name: 'City Park', nameUr: 'سٹی پارک', unlockAfter: 'mission-9' },
+  { id: 'cricket', name: 'Cricket Ground', nameUr: 'کرکٹ گراؤنڈ', unlockAfter: 'mission-9' },
 ];
 
 export function getUnlockedLocations(missionsDone) {
@@ -410,7 +492,8 @@ export function getUnlockedAbilities(missionsDone, character) {
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — 8 missions, unlock one by one (plan §6 + ROUND 8).
+// MISSIONS — 10 missions, unlock one by one (plan §6 + ROUND 8; +2 in
+// ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest).
 // ROUND 8 (owner order, Expansion 4): EVERY mission timer is 10–15 min
 // (timerSeconds 600–900). Finish before the timer runs out = WIN;
 // time-up = fail. Each mission is a LONG multi-stage chain (4–10
@@ -419,6 +502,15 @@ export function getUnlockedAbilities(missionsDone, character) {
 // Targets are fallback Vector3 positions; the world module overrides
 // them via world.markers / world.districts (see resolveTarget).
 // Each mission object carries start() / update() / complete() / fail().
+// ROUND 12 (W9) — new phase kind: { rest: true, restSeconds, restHouse }.
+// A rest phase completes when the player is at the bed AND resting
+// (gameState.resting held, or gameState.rested pulse) for restSeconds;
+// it restores health to 100 and emits a 'rested' event (see missionUpdate).
+// New mission field: { weather: 'rain' } — rain starts at mission start
+// and clears at the end; the 'mission-weather-end' event carries
+// rainToNight: true so the world can fade into night gradually.
+// Missions ARE the levels: mission N completes -> mission N+1 unlocks
+// (isUnlocked chain); complete results name the next mission.
 // ---------------------------------------------------------------------------
 function missionStart(mission, runtime) {
   runtime.phaseIndex = 0;
@@ -426,6 +518,8 @@ function missionStart(mission, runtime) {
   runtime.timeTaken = 0;
   runtime.status = 'active';
   runtime.hint = null;
+  runtime.restTimer = 0; // ROUND 12 (W9): dwell timer for rest phases
+  runtime.weatherSet = null;
   // ROUND 8 — character id comes from the coordinator (MissionSystem.start
   // copies gameState.character / save character onto the runtime).
   // 'ayesha' / 'danish' are defined in characters.js (another worker);
@@ -435,10 +529,16 @@ function missionStart(mission, runtime) {
   // ROUND 8 — Ayesha in Store Run: guards must spot her 4 times, not 3.
   runtime.spottedLimit = (runtime.character === 'ayesha') ? 4 : 3;
   const phase = mission.phases[0];
-  runtime.target = resolveTarget(mission, phase, runtime.world);
+  // ROUND 12 (W9): a rest phase targets the player's OWN bed, resolved
+  // per character (see REST_BEDS) — the static phase target is a fallback.
+  runtime.target = (phase && phase.rest)
+    ? resolveRestBed(runtime.character)
+    : resolveTarget(mission, phase, runtime.world);
   runtime.targetLabel = phase ? phase.label : '';
   showMarker(runtime.world, runtime.target, { missionId: mission.id, phase: 0 });
   emitMissionAnim(runtime, mission, phase, 0);
+  // ROUND 12 (W9): rain missions start in the rain.
+  applyMissionWeather(mission, runtime);
   return runtime;
 }
 
@@ -484,11 +584,15 @@ function missionAdvance(mission, runtime, gameState) {
   }
   if (runtime.phaseIndex >= mission.phases.length) return true; // all phases done
   const phase = mission.phases[runtime.phaseIndex];
-  runtime.target = resolveTarget(mission, phase, runtime.world);
+  // ROUND 12 (W9): a rest phase targets the player's OWN bed.
+  runtime.target = (phase && phase.rest)
+    ? resolveRestBed(runtime.character)
+    : resolveTarget(mission, phase, runtime.world);
   runtime.targetLabel = phase.label;
+  runtime.restTimer = 0;
   showMarker(runtime.world, runtime.target, { missionId: mission.id, phase: runtime.phaseIndex });
   if (gameState && typeof gameState.onObjective === 'function') {
-    gameState.onObjective(phase.label);
+    gameState.onObjective(phase.label, phase.labelUr);
   }
   // ROUND 8 (Expansion 4) — animation hint for the new phase.
   if (!runtime.onEvent && gameState && typeof gameState.onEvent === 'function') {
@@ -514,6 +618,66 @@ function missionUpdate(mission, dt, gameState, runtime) {
   const vehicleId = (gameState && typeof gameState.vehicleId === 'string')
     ? gameState.vehicleId : null;
   runtime.hint = null;
+
+  // --- ROUND 12 (W9) — REST phases (any mission) -----------------------
+  // Go INTO a house, lie in your own bed and rest: health is restored
+  // to 100 (same as W2 sleep()) and the mission advances / completes.
+  // The engine reports resting via gameState.resting (held while the
+  // player lies/sleeps, e.g. ~5 s after the life-panel Sleep tap) or a
+  // one-frame gameState.rested pulse on the Sleep tap. Resting must be
+  // CONTINUOUS for phase.restSeconds (default 3) — walking away resets
+  // the dwell timer. The timer keeps running: rest before it runs out.
+  if (phase.rest) {
+    const resting = !!(gameState && (gameState.resting || gameState.rested));
+    const atBed = playerPos && runtime.target &&
+      posDistance(playerPos, runtime.target) <= (phase.radius || 3);
+    // ROUND 12 (W13b — S11): the hint names the phase's own rest time
+    // (3 s normally, 5 s in M10) — render it from the phase, never hardcode.
+    const restHint = t('restHint').replace('{s}', String(phase.restSeconds || 3));
+    if (atBed && resting) {
+      runtime.restTimer = (runtime.restTimer || 0) + dt;
+      runtime.hint = restHint;
+      if (runtime.restTimer >= (phase.restSeconds || 3)) {
+        const healthBefore = (gameState && typeof gameState.health === 'number')
+          ? gameState.health : null;
+        if (healthBefore !== null) gameState.health = 100;
+        const emit = (gameState && typeof gameState.onEvent === 'function')
+          ? gameState.onEvent
+          : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
+        if (emit) {
+          emit({
+            type: 'rested',
+            missionId: mission.id,
+            phaseId: phase.id,
+            health: 100,
+            healthRestored: healthBefore !== null ? 100 - healthBefore : null,
+            message: t('rested'),
+            messageUr: STRINGS.ur.rested,
+          });
+        }
+        if (missionAdvance(mission, runtime, gameState)) {
+          return missionComplete(mission, runtime, gameState);
+        }
+      }
+    } else {
+      runtime.restTimer = 0;
+      runtime.hint = restHint;
+    }
+    return {
+      status: 'active',
+      missionId: mission.id,
+      phaseIndex: runtime.phaseIndex,
+      phaseLabel: phase.label,
+      phaseLabelUr: phase.labelUr,
+      timeLeft: runtime.timeLeft,
+      timeTaken: runtime.timeTaken,
+      target: runtime.target,
+      hint: runtime.hint,
+      restTimer: runtime.restTimer || 0,
+      restSeconds: phase.restSeconds || 3,
+      character: runtime.character || 'arslan',
+    };
+  }
 
   // --- Mission-specific rules -------------------------------------------
   if (mission.id === 'mission-3') {
@@ -548,7 +712,8 @@ function missionUpdate(mission, dt, gameState, runtime) {
       }
     }
   } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5' ||
-    mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8') {
+    mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8' ||
+    mission.id === 'mission-9' || mission.id === 'mission-10') {
     // Driving legs: the target only counts while in a car (or, when a
     // phase names one, in that exact vehicle). Phases without
     // requiresCar (pickups, plan/meet) also count on foot.
@@ -579,6 +744,7 @@ function missionUpdate(mission, dt, gameState, runtime) {
     missionId: mission.id,
     phaseIndex: runtime.phaseIndex,
     phaseLabel: phase.label,
+    phaseLabelUr: phase.labelUr,
     timeLeft: runtime.timeLeft,
     timeTaken: runtime.timeTaken,
     target: runtime.target,
@@ -602,6 +768,12 @@ function missionComplete(mission, runtime, gameState) {
   // MissionSystem._onComplete from mission.unlocks — also NOT in total.)
   const total = mission.reward + bonus;
   clearMarker(runtime.world);
+  // ROUND 12 (W9): rain missions clear their weather at the end.
+  restoreMissionWeather(mission, runtime);
+  // ROUND 12 (W9): missions ARE the levels — completing this mission
+  // UNLOCKS the next one in order. Name it so the UI can say so.
+  const myIdx = MISSIONS.findIndex((m) => m.id === mission.id);
+  const nextMission = myIdx >= 0 && myIdx + 1 < MISSIONS.length ? MISSIONS[myIdx + 1] : null;
   const result = {
     status: 'complete',
     missionId: mission.id,
@@ -611,6 +783,9 @@ function missionComplete(mission, runtime, gameState) {
     totalCoins: total,
     timeTaken: runtime.timeTaken,
     unlocks: mission.unlocks || {},
+    nextMissionId: nextMission ? nextMission.id : null,
+    nextMissionName: nextMission ? nextMission.name : null,
+    unlockedNext: !!nextMission,
     message: t('missionWin'),
     messageUr: STRINGS.ur.missionWin,
   };
@@ -624,6 +799,8 @@ function missionFail(mission, runtime, reason, gameState) {
   runtime.status = 'failed';
   runtime.failReason = reason || 'failed';
   clearMarker(runtime.world);
+  // ROUND 12 (W9): a failed rain mission still clears its weather.
+  restoreMissionWeather(mission, runtime);
   // ROUND 8 (Expansion 4) — the win/lose rule is explicit: finish before
   // the timer runs out = WIN; time-up = fail. The fail message says so.
   const isTimeUp = runtime.failReason === 'time-up';
@@ -857,6 +1034,60 @@ export const MISSIONS = [
       { id: 'tour-university', label: 'Checkpoint 8 — University', labelUr: 'چیک پوائنٹ 8 — یونیورسٹی', location: 'university', target: new Vector3(-280, 0, -280), radius: 6, requiresCar: true, stageCoins: 200 },
       { id: 'tour-stadium', label: 'Checkpoint 9 — Stadium', labelUr: 'چیک پوائنٹ 9 — اسٹیڈیم', location: 'stadium', target: new Vector3(280, 0, 280), radius: 6, requiresCar: true, stageCoins: 200 },
       { id: 'tour-industrial', label: 'Checkpoint 10 — Industrial Area (FINISH)', labelUr: 'چیک پوائنٹ 10 — صنعتی علاقہ (اختتام)', location: 'industrial', target: new Vector3(-300, 0, 280), radius: 6, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-9',
+    name: 'Mountain Peak Run',
+    nameUr: 'پہاڑ کی چوٹی',
+    reward: 2500,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8 rule: every mission is 10–15 min)
+    location: 'mountains',
+    unlockAfter: 'mission-8',
+    unlocks: { locations: ['mountains'], bonusCoins: 200 },
+    description: 'The mountains are calling: meet your friend in Downtown, drive to the mountain base camp north of the Village, climb to the north ridge viewpoint below the tallest peak, cross to the west ridge viewpoint, deliver the summit parcel back in the Village — then go home and REST in your own bed to recover. The peaks sit outside the city, so the viewpoints are at their feet, inside the map.',
+    descriptionUr: 'پہاڑ بلا رہے ہیں: ڈاؤن ٹاؤن میں دوست سے ملیں، گاؤں کے شمال میں پہاڑی بیس کیمپ تک گاڑی چلائیں، سب سے اونچی چوٹی کے نیچے شمالی نظارہ گاہ تک چڑھیں، مغربی نظارہ گاہ تک جائیں، چوٹی کا پارسل گاؤں میں پہنچائیں — پھر گھر جا کر اپنے بستر پر آرام کریں۔ چوٹیاں شہر سے باہر ہیں، اس لیے نظارہ گاہیں ان کے دامن میں، نقشے کے اندر ہیں۔',
+    objective: 'Base camp → north ridge → west ridge → deliver in the Village → rest at home.',
+    objectiveUr: 'بیس کیمپ ← شمالی نظارہ گاہ ← مغربی نظارہ گاہ ← گاؤں میں ڈیلیوری ← گھر آرام۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'drive-base', label: 'Drive to the mountain base camp — Village north', labelUr: 'پہاڑی بیس کیمپ تک گاڑی چلائیں — گاؤں کے شمال', location: 'village', target: new Vector3(0, 0, -300), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'view-north', label: 'Climb to the north ridge viewpoint', labelUr: 'شمالی نظارہ گاہ تک چڑھیں', location: 'mountains', target: new Vector3(0, 0, -415), radius: 6, stageCoins: 250, anim: 'walk' },
+      { id: 'view-west', label: 'Reach the west ridge viewpoint', labelUr: 'مغربی نظارہ گاہ تک پہنچیں', location: 'mountains', target: new Vector3(-400, 0, -150), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'deliver-village', label: 'Deliver the summit parcel — Village', labelUr: 'چوٹی کا پارسل پہنچائیں — گاؤں', location: 'village', target: new Vector3(0, 0, -145), radius: 5, stageCoins: 200 },
+      { id: 'rest-home', label: 'Rest in your own bed — Home', labelUr: 'اپنے بستر پر آرام کریں — گھر', location: 'village', target: new Vector3(-61.6, 0, -128.45), radius: 3, rest: true, restSeconds: 3, restHouse: 'own', stageCoins: 150, anim: 'sit' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-10',
+    name: 'Rainy Night Rest',
+    nameUr: 'بارش کی رات آرام',
+    reward: 1200,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8 rule: every mission is 10–15 min)
+    location: 'downtown',
+    unlockAfter: 'mission-9',
+    weather: 'rain', // ROUND 12 (W9): this whole mission happens IN the rain
+    unlocks: { locations: ['cinema', 'park', 'cricket'] },
+    description: 'A rainy night in Grand City: meet Sara in Downtown in the rain, pick up medicine at the Pharmacy, shelter from the rain at the Grand Cinema, drive home through the rain — then SLEEP in your own bed until morning. Rest restores your health to full. When the rain ends, night falls slowly, like the city after a storm.',
+    descriptionUr: 'گرینڈ سٹی میں بارش کی رات: بارش میں ڈاؤن ٹاؤن میں سارہ سے ملیں، فارمیسی سے دوا لیں، گرینڈ سینما میں بارش سے بچیں، بارش میں گاڑی چلا کر گھر آئیں — پھر اپنے بستر پر صبح تک سوئیں۔ آرام سے صحت پوری بحال ہوتی ہے۔ بارش ختم ہونے پر رات آہستہ آہستہ آتی ہے، جیسے طوفان کے بعد شہر۔',
+    objective: 'Meet Sara → pharmacy → shelter at the cinema → drive home in the rain → sleep.',
+    objectiveUr: 'سارہ سے ملیں ← فارمیسی ← سینما میں پناہ ← بارش میں گھر ← سوئیں۔',
+    phases: [
+      { id: 'meet-sara', label: 'Meet Sara in the rain — Downtown', labelUr: 'بارش میں سارہ سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(8, 0, 20), radius: 4, stageCoins: 100, anim: 'talk' },
+      { id: 'pickup-medicine', label: 'Pick up the medicine — Pharmacy', labelUr: 'دوا لیں — فارمیسی', location: 'downtown', target: new Vector3(-10.5, 0, -88), radius: 4, stageCoins: 150 },
+      { id: 'shelter-cinema', label: 'Shelter from the rain — Grand Cinema', labelUr: 'بارش سے بچیں — گرینڈ سینما', location: 'cinema', target: new Vector3(250, 0, -105), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'drive-home', label: 'Drive home through the rain', labelUr: 'بارش میں گاڑی چلا کر گھر آئیں', location: 'village', target: new Vector3(-60, 0, -134), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'sleep-home', label: 'Sleep in your own bed — rest until morning', labelUr: 'اپنے بستر پر سوئیں — صبح تک آرام', location: 'village', target: new Vector3(-61.6, 0, -128.45), radius: 3, rest: true, restSeconds: 5, restHouse: 'own', stageCoins: 200, anim: 'sit' },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -1110,6 +1341,7 @@ function taskUpdate(task, dt, gameState, runtime) {
     taskId: task.id,
     phaseIndex: runtime.phaseIndex,
     phaseLabel: phase.label,
+    phaseLabelUr: phase.labelUr,
     timeLeft: runtime.timeLeft,
     timeTaken: runtime.timeTaken,
     target: runtime.target,
@@ -1494,7 +1726,7 @@ export function updateHUD(state) {
   const coins = typeof state.coins === 'number' ? state.coins
     : (typeof state.money === 'number' ? state.money : 0);
   const moneyPanel = $('moneyPanel') || $('money');
-  if (moneyPanel) moneyPanel.textContent = '$' + Math.floor(coins).toLocaleString('en-US');
+  if (moneyPanel) moneyPanel.textContent = '◉ ' + Math.floor(coins).toLocaleString('en-US') + ' coins';
 
   const wanted = typeof state.wanted === 'number' ? clamp(Math.round(state.wanted), 0, 5) : 0;
   const wantedPanel = $('wantedPanel') || $('wanted');
@@ -1516,6 +1748,11 @@ export function updateHUD(state) {
   const missionText = $('missionText') || $('mission');
   if (missionText) {
     let text = state.missionText || state.objective || '';
+    // ROUND 12 (W13b — S2): distance to the target, after the label,
+    // before the timer. Display only — the loop supplies distanceM.
+    if (typeof state.distanceM === 'number') {
+      text += '  •  ' + state.distanceM + ' m';
+    }
     if (typeof state.timeLeft === 'number' && state.timeLeft > 0) {
       text += '  •  ⏱ ' + formatTime(state.timeLeft);
     }
@@ -1666,7 +1903,10 @@ export function createSplash(container, onDone) {
     '<div class="gcc-tag">New in the city. One job at a time. Earn the house.</div>' +
     '<div class="gcc-tag-ur">شہر میں نیا۔ ایک وقت میں ایک کام۔ گھر کمائیں۔</div>' +
     '<div class="gcc-bar"><div id="gcc-load-fill"></div></div>' +
-    '<div class="gcc-loading">LOADING...</div>';
+    '<div class="gcc-loading">LOADING...</div>' +
+    // ROUND 12 (W13b — S7): labels the existing tap-to-continue behaviour;
+    // the splash already finishes on any click. No % number is faked.
+    '<div class="gcc-loading">TAP TO CONTINUE</div>';
   container.appendChild(el);
   // ROUND 4 (owner: GTA 5-style start flow): the splash reads as a
   // SEQUENCE — logo first, then the tagline line, then the loading bar —
@@ -1675,12 +1915,13 @@ export function createSplash(container, onDone) {
   const tagUrEl = el.querySelector('.gcc-tag-ur');
   const barEl = el.querySelector('.gcc-bar');
   const loadingEl = el.querySelector('.gcc-loading');
-  for (const n of [tagEl, tagUrEl, barEl, loadingEl]) {
+  const tapEl = el.querySelectorAll('.gcc-loading')[1];
+  for (const n of [tagEl, tagUrEl, barEl, loadingEl, tapEl]) {
     if (n) { n.style.opacity = '0'; n.style.transition = 'opacity .6s'; }
   }
   const stageTimers = [
     setTimeout(() => { if (tagEl) tagEl.style.opacity = '1'; if (tagUrEl) tagUrEl.style.opacity = '1'; }, 700),
-    setTimeout(() => { if (barEl) barEl.style.opacity = '1'; if (loadingEl) loadingEl.style.opacity = '1'; }, 1300),
+    setTimeout(() => { if (barEl) barEl.style.opacity = '1'; if (loadingEl) loadingEl.style.opacity = '1'; if (tapEl) tapEl.style.opacity = '1'; }, 1300),
   ];
   const fill = el.querySelector('#gcc-load-fill');
   let progress = 0;
@@ -1732,7 +1973,7 @@ export function createSplash(container, onDone) {
   el.appendChild(logoVideo);
   let videoAllowed = true; // cleared if the file is slow/missing/blocked — a late canplay must not pop the video over the static splash
   let videoShown = false;
-  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; startStaticTimer(); }, 3000);
+  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; startStaticTimer(); }, 8000);
   const showLogoVideo = () => {
     if (videoShown || done || !videoAllowed) return;
     videoShown = true;
@@ -1786,7 +2027,7 @@ export function createStoryIntro(container, onDone) {
   panel.appendChild(storyUr);
   const btn = document.createElement('button');
   btn.className = 'gcc-btn gold';
-  btn.textContent = t('storyContinue');
+  btn.textContent = t('storyGoMenu');
   btn.addEventListener('click', () => {
     if (typeof onDone === 'function') onDone();
   });
@@ -1855,17 +2096,23 @@ export function createMainMenu(container, callbacks) {
         // ROUND 11 (W5 — timer rule): each mission shows its own time
         // limit (10 or 15 min from its timerSeconds).
         const mins = Math.round((m.timerSeconds || 600) / 60);
+        // ROUND 12 (W13b — S5c): each row shows its objective under the
+        // name, so the player knows the job before starting; a finished
+        // mission offers REPLAY instead of COMPLETE.
+        const objective = currentLanguage === 'ur' ? m.objectiveUr : m.objective;
         return '<div class="gcc-mission"><span>' + (i + 1) + '. ' + label +
-          ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + ' • ⏱ ' + mins + ' min</span></span>' +
+          ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + ' • ⏱ ' + mins + ' min</span>' +
+          '<br><span class="gcc-sub">' + t('objective') + ': ' + objective + '</span></span>' +
           (unlocked
             ? '<span>' + (isDone ? '<span class="stars">' + starStr + '</span> ' : '') +
               '<button class="gcc-btn small gold" data-mission="' + m.id + '">' +
-              (isDone ? t('complete') : t('start')) + '</button></span>'
+              (isDone ? t('replay') : t('start')) + '</button></span>'
             : '<span class="lock">🔒 ' + t('locked') + '</span>') +
           '</div>';
       }).join('');
       el.innerHTML =
         '<div class="gcc-panel"><div class="gcc-logo" style="font-size:28px">' + t('missions') + '</div>' +
+        '<div class="gcc-h">' + t('missionBrief') + '</div>' +
         '<div class="gcc-sub">' + t('yourCoins') + ': ◉ $' + coins.toLocaleString('en-US') + '</div>' +
         '<div style="margin-top:10px">' + rows + '</div>' +
         '<button class="gcc-btn" data-act="back">' + t('back') + '</button></div>';
@@ -1875,6 +2122,8 @@ export function createMainMenu(container, callbacks) {
       const onOff = (v) => (v ? ' on' : '');
       el.innerHTML =
         '<div class="gcc-panel"><div class="gcc-logo" style="font-size:28px">' + t('settings') + '</div>' +
+        // ROUND 12 (W13b — S16): How To Play is re-openable from Settings.
+        '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +
         '<div class="gcc-h">' + t('language') + '</div>' +
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + (currentLanguage === 'en' ? ' on' : '') + '" data-lang="en">English</button>' +
@@ -1907,16 +2156,20 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn small' + onOff(!st.sfxOn) + '" data-set="sfxOn" data-val="false">' + t('effects') + ': ' + t('off') + '</button>' +
         '</div>' +
         '<div class="gcc-h">' + t('controls') + '</div>' +
+        '<div class="gcc-sub">' + t('aimAssistDesc') + '</div>' +
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + onOff(st.aimAssist) + '" data-set="aimAssist" data-val="true">' + t('aimAssist') + ': ' + t('on') + '</button>' +
         '<button class="gcc-btn small' + onOff(!st.aimAssist) + '" data-set="aimAssist" data-val="false">' + t('aimAssist') + ': ' + t('off') + '</button>' +
         '</div>' +
+        '<div class="gcc-sub">' + t('autoAccelDesc') + '</div>' +
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + onOff(st.autoAccel) + '" data-set="autoAccel" data-val="true">' + t('autoAccel') + ': ' + t('on') + '</button>' +
         '<button class="gcc-btn small' + onOff(!st.autoAccel) + '" data-set="autoAccel" data-val="false">' + t('autoAccel') + ': ' + t('off') + '</button>' +
         '</div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('sensitivity') + '</span><input type="range" min="0.5" max="2" step="0.1" value="' + st.sensitivity + '" data-slider="sensitivity" class="gcc-slider" aria-label="' + t('sensitivity') + '"></div>' +
+        '<div class="gcc-sub">' + t('steerSensitivityDesc') + '</div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('steerSensitivity') + '</span><input type="range" min="0.5" max="2" step="0.1" value="' + st.steerSensitivity + '" data-slider="steerSensitivity" class="gcc-slider" aria-label="' + t('steerSensitivity') + '"></div>' +
+        '<div class="gcc-sub">' + t('cameraDistanceDesc') + '</div>' +
         '<div class="gcc-row"><span class="gcc-sub" style="margin:0 8px 0 0">' + t('cameraDistance') + '</span><input type="range" min="0.7" max="1.4" step="0.1" value="' + st.cameraDistance + '" data-slider="cameraDistance" class="gcc-slider" aria-label="' + t('cameraDistance') + '"></div>' +
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + onOff(st.vibration) + '" data-set="vibration" data-val="true">' + t('vibration') + ': ' + t('on') + '</button>' +
@@ -1946,7 +2199,10 @@ export function createMainMenu(container, callbacks) {
       // CHANGE CHARACTER button after HOW TO PLAY — unchanged), quality
       // (the ONE Graphics row in Settings — unchanged).
       el.classList.add('gcc-menu-screen');
-      const hasSave = !!save;
+      // ROUND 12 (W13b — S5a): a save object always exists (showMenu
+      // passes toSaveState()), so gate CONTINUE on real progress: a
+      // stored save, a finished mission, or earned coins.
+      const hasSave = loadGame() !== null || missionsDone.length > 0 || coins > 0;
       const charName = (save && save.character ? String(save.character) : 'arslan');
       const charLabel = charName.charAt(0).toUpperCase() + charName.slice(1);
       const totalStars = Object.values((save && save.stars) || {}).reduce((a, s) => a + (Number(s) || 0), 0);
@@ -2144,8 +2400,9 @@ export class MissionSystem {
   }
 
   getAvailableMissions() {
-    return MISSIONS.map((m) => ({
+    return MISSIONS.map((m, i) => ({
       id: m.id,
+      level: i + 1, // ROUND 12 (W9): missions ARE the levels, 1..10 in order
       name: m.name,
       nameUr: m.nameUr,
       reward: m.reward,
@@ -2156,6 +2413,17 @@ export class MissionSystem {
       done: this.missionsDone.includes(m.id),
       stars: this.stars[m.id] || 0,
     }));
+  }
+
+  // ROUND 12 (W9): the next level to play — the first mission that is
+  // unlocked but not done yet (null when every mission is done). The
+  // menu's CONTINUE button should start this one, so the player keeps
+  // playing mission after mission in order.
+  getNextMission() {
+    for (const m of MISSIONS) {
+      if (this.isUnlocked(m.id) && !this.missionsDone.includes(m.id)) return m;
+    }
+    return null;
   }
 
   getUnlockedLocations() {
@@ -2200,7 +2468,7 @@ export class MissionSystem {
     mission.start(runtime);
     this.active = runtime;
     if (gameState && typeof gameState.onObjective === 'function') {
-      gameState.onObjective(mission.objective);
+      gameState.onObjective(mission.objective, mission.objectiveUr);
     }
     return { ok: true, status: 'active', missionId: id, runtime };
   }

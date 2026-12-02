@@ -164,14 +164,19 @@ const NPC_WALK_NATURAL = Object.freeze({
   // stride is ~21% shorter than Arslan's (shorter legs / dress rig),
   // so one global constant made every Sara walker slide ~1.26x:
   //   arslan walk 1.17 / walk2 1.22; danish 1.16 / 1.21;
-  //   sara   walk 0.93 / walk2 0.97; ayesha 1.10 / 1.14.
+  //   sara   walk 1.21 / walk2 1.26; ayesha 1.10 / 1.14.
+  // ROUND 12 (W1): Sara's constants were WRONG (0.93/0.97 — measured
+  // 1.21/1.26 in the R12 harness, same foot-excursion method as R9):
+  // her walkers were driven ~30% slower than their legs stepped, so
+  // their feet slid backwards (direct slide ratio 0.72 — the R9 FAIL
+  // nobody fixed). All four rigs are now measured values.
   // A walker's ground speed is derived from its own rig's + clip's
   // natural speed (see addNPC), so its feet plant instead of sliding;
   // the action timeScale (see applyWalkCadence) corrects the residual
   // ±15% so cadence always matches ground speed.
   arslan: { walk: 1.17, walk2: 1.22 },
   danish: { walk: 1.16, walk2: 1.21 },
-  sara: { walk: 0.93, walk2: 0.97 },
+  sara: { walk: 1.21, walk2: 1.26 },
   ayesha: { walk: 1.10, walk2: 1.14 },
 });
 // Natural stride speed for one NPC: its rig's table (above), falling
@@ -212,13 +217,23 @@ const WALKER_PATHS = [
   // One each: bazaar street, beach boardwalk, mall forecourt, village path.
   ['z', -125, -28, 28],   // bazaar street
   ['x', 112, -50, 50],    // beach boardwalk
-  ['x', 10, 100, 122],    // mall forecourt, WEST of the mall link road
-  ['z', -24, -178, -112], // village path
+  ['x', -30, 106, 154],    // ROUND 12 (W1): MALL SHOPPER — inside the mall hall,
+  // walking its length south of the clothes-shop room (room back wall
+  // z=-25; this line at z=-30 stays 5 m clear of it). Was a forecourt
+  // walker (z=10); the forecourt keeps one walker (line below, density).
+  ['z', -60, -178, -132.5], // ROUND 12 (W1): WALK-HOME lane — Arslan's
+  // house door (-60,-132.5, W2 registry). Was a plain village path
+  // (x=-24); the lane runs in the gap between the village house rows
+  // (cols -48/-32 are 8+ m clear) and ends AT the front door.
   // 11 more walkers so the streets feel full (23 walking total).
   ['z', -140, -28, 28], ['z', -110, -28, 28], // bazaar
   ['x', 118, -50, 50], ['x', 106, -50, 50],   // beach
-  ['x', 18, 138, 160],                          // mall forecourt, EAST of the link road
-  ['z', 24, -178, -112], ['z', -40, -178, -112], // village
+  ['x', -40, 106, 154],                          // ROUND 12 (W1): MALL SHOPPER — hall lengthwise near the
+  // back wall (z=-40; back wall z=-45). Was a forecourt walker.
+  ['z', 40, -178, -162.5], ['z', -40, -178, -162.5], // ROUND 12 (W1): WALK-HOME
+  // lanes — Danish's door (40,-162.5) + Sara's door (-40,-162.5, W2
+  // registry). Both lanes run in the gaps between the village house
+  // rows and end AT the front door. Were plain village paths.
   // DENSITY (§9, owner playtest 29 Nov 2026): 17 more walkers so the
   // streets are full wherever the player goes — the outer stretches of
   // both avenues (same sidewalks, extended to the map edges) and second
@@ -245,8 +260,16 @@ const WALKER_PATHS = [
   // walked straight ACROSS the link road, which is a road, not a path.
   ['z', -125, -28, 28], ['z', -140, -28, 28], // bazaar
   ['x', 112, -50, 50], ['x', 106, -50, 50],   // beach
-  ['x', 10, 138, 160], ['x', 18, 100, 122],   // mall forecourt (split by the link road)
-  ['z', -24, -178, -112], ['z', 24, -178, -112], ['z', -40, -178, -112], // village
+  ['z', 130, -24, -10], ['x', 18, 100, 122],   // ROUND 12 (W1): MALL SHOPPER
+  // through the front door — walks x=130 from the hall (z=-24, just
+  // outside the shop-room front) out through the door gap (x 128.5..
+  // 131.5 at z=-15) to the forecourt (z=-10) and back, so shoppers
+  // visibly ENTER/EXIT the mall. The second entry stays a forecourt
+  // walker (split by the link road).
+  ['z', -24, -178, -112], ['z', 60, -178, -132.5], ['z', -40, -178, -112], // village
+  // ROUND 12 (W1): the middle entry is Ayesha's WALK-HOME lane — her
+  // door (60,-132.5, W2 registry), same gap-between-rows reasoning as
+  // the other home lanes. The other two stay plain village paths.
   // ROUND 8 — 5 NEW DISTRICTS (one walker each, 45 -> 50 adults).
   // FIXED walk lines from the round-8 brief — another worker builds
   // the streets there, these lines must match. The 5th element is
@@ -268,6 +291,15 @@ const WALKER_PATHS = [
   ['z', 340, -20, 20, 'female'], ['z', 340, -20, 20, 'male'],       // Port 2nd + 3rd
   ['x', 260, 260, 300, 'male'], ['x', 260, 260, 300, 'female'],     // Stadium 2nd + 3rd
   ['z', -280, 260, 300, 'female'], ['z', -280, 260, 300, 'male'],   // Industrial 2nd + 3rd
+  // ROUND 12 (W1 — W7 extras): 2 park path walkers (PARK_NPC_SPOTS).
+  // NS path x=175 (z -282..-248) + EW path z=-265 (x 158..192), both
+  // inside the park (x 155..195, z -285..-245), clear of the hedges
+  // and the playground. Appended last so the activity caps (phone 6 /
+  // eat 3 / drink 3 / shop 3 / home 4) are already filled — these two
+  // walk with activity 'none'. W7 spots (175,-275) + (165,-265) lie
+  // on these lines.
+  ['z', 175, -282, -248], // Park NS path
+  ['x', -265, 158, 192],  // Park EW path
 ];
 
 // ROUND 8 — 4 CHILD NPCs (procedural, scale ~0.65, 2 boys + 2 girls).
@@ -436,8 +468,12 @@ export function attachNPCClips(npcs, clips) {
       } else if (n.mode === 'sit') {
         clipName = 'sit';
         exclude = ['LeftUpLeg', 'RightUpLeg'];
+      } else if (n.mode === 'browse' || n.mode === 'shopkeep') {
+        // ROUND 12 (W1): placed interior NPCs stand with the idle clip
+        // (breathing + head look-around) — never a walk clip.
+        clipName = 'idle';
       } else {
-        continue;
+        continue; // 'sleep' has no clip — breathing is procedural (updateNPCClips)
       }
       const clip = get(clipName);
       if (!clip) continue; // clip missing — NPC stays procedural
@@ -461,6 +497,10 @@ export function attachNPCClips(npcs, clips) {
         sp.addClip(clip, clipName, { hipsMode: 'y' });
         if (!sp.play(clipName)) continue;
         n._clipPlayer = sp;
+        // ROUND 12 (W1): phone walkers hold the phone while walking
+        // (held overlay in SkinnedClipPlayer — the standing phone clip
+        // itself would freeze the legs).
+        if (n.activity === 'phone' && typeof sp.setPhoneHeld === 'function') sp.setPhoneHeld(true);
         if (n.mode === 'walk') {
           n._walkClipName = clipName;
           applyWalkCadence(n, clipName);
@@ -494,10 +534,79 @@ export function attachNPCClips(npcs, clips) {
 // it crossfades to its idle clip; the moment it moves again it
 // crossfades back to its walk clip (cadence re-applied). The 0.4 s
 // hysteresis keeps brief separation flickers from churning fades.
+// ROUND 12 (W1) — SLEEPER BREATHING (no clip player at all): a slow
+// spine rise + a tiny y bob on a ~4 s breath cycle, so the lying body
+// is visibly alive, never frozen. Rest-relative (applySkinnedProceduralPose
+// only touches the Spine), so the lying pose is never disturbed.
+function applySleepBreathing(n, dt) {
+  if (!n.skinned || !n.rig || !n._restPose) return;
+  n._sleepT = (n._sleepT || 0) + (dt || 0);
+  const s = Math.sin((n._sleepT * Math.PI * 2) / 4); // ~4 s breath
+  applySkinnedProceduralPose(n.rig, n._restPose, { spineX: 0.03 * s });
+  if (n.group) n.group.position.y = (n._sleepBaseY || 0.67) + 0.008 * s;
+}
+
+// ROUND 12 (W1) — HUMAN ACTIVITY CYCLES. Walkers with activity eat /
+// drink / shop walk for walkDur, then PAUSE (their _baseSpeed is set
+// to 0, which separateNPCs turns into speed 0 next frame, and the
+// pause-to-idle logic below crossfades them to the idle clip), eat /
+// drink (hand-to-mouth overlay + prop in hand) or browse (idle +
+// head look), then walk on. The food-court sitter (mode 'sit',
+// activity 'eat') eats on a 4.5 s timer instead. Overlays are only
+// triggered once the idle clip is current — triggering them on the
+// walk clip would raise the arm while the legs still step.
+function updateNPCActivity(n, dt) {
+  if (n.mode === 'sit' && n.activity === 'eat') {
+    const a = n._act;
+    if (!a) return;
+    a.t += dt || 0;
+    const eating = a.t < 1.2;
+    if (n._prop) n._prop.visible = eating;
+    if (eating && n.skinned && n._clipPlayer) {
+      try { n._clipPlayer.play('eat'); } catch (e) {}
+    }
+    if (a.t >= 4.5) a.t = 0;
+    return;
+  }
+  if (n.mode !== 'walk' || !n._act) return;
+  const a = n._act;
+  a.t += dt || 0;
+  if (a.phase === 'walk') {
+    if (a.t >= a.walkDur) {
+      a.phase = 'pause'; a.t = 0;
+      a.pauseDur = n.activity === 'shop' ? 3 + Math.random() * 2 : 4 + Math.random() * 2;
+      n._baseSpeed = 0; // separateNPCs turns this into speed 0 next frame
+    }
+    return;
+  }
+  // Paused: show the prop; trigger the hand-to-mouth overlay once the
+  // idle clip has taken over (shoppers just browse — no overlay).
+  if (n._prop) n._prop.visible = (n.activity === 'eat' || n.activity === 'drink');
+  if (n.skinned && n._clipPlayer && n._clipPlayer.currentClipName === 'idle') {
+    try {
+      if (n.activity === 'eat') n._clipPlayer.play('eat');
+      else if (n.activity === 'drink') n._clipPlayer.play('drink');
+    } catch (e) {}
+  }
+  if (a.t >= a.pauseDur) {
+    a.phase = 'walk'; a.t = 0; a.walkDur = 6 + Math.random() * 6;
+    n._baseSpeed = n._actBaseSpeed || n._baseSpeed;
+    if (n._prop) n._prop.visible = false;
+  }
+}
+
 export function updateNPCClips(npcs, dt) {
   for (const n of npcs || []) {
+    // Sleeper breathing (no clip player — handled here, not skipped).
+    if (n.mode === 'sleep') {
+      try { applySleepBreathing(n, dt); } catch (e) {}
+      continue;
+    }
     if (!n._clipPlayer) continue;
     try {
+      // Activity cycles BEFORE the pause-to-idle check (they set
+      // _baseSpeed) and BEFORE p.update(dt) (overlays apply there).
+      updateNPCActivity(n, dt);
       if (n.mode === 'walk' && n._walkClipName) {
         const p = n._clipPlayer;
         if (n.speed === 0) {
@@ -558,14 +667,17 @@ function disposeProceduralNPCGroup(group) {
 // upgraded (no child GLB exists); already-skinned NPCs are a no-op.
 // Returns true when the NPC was upgraded.
 export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
-  if (!npc || npc.skinned || npc.child || !npc.pendingRig) return false;
+  // ROUND 12 (W1): children upgrade too (no `npc.child` block — a
+  // scaled skinned rig replaces the box child, same as adults).
+  if (!npc || npc.skinned || !npc.pendingRig) return false;
   const chars = characters || {};
   const rigName = npc.pendingRig;
   const gltf = chars[rigName + 'Npc'];
   if (!gltf) return false; // this rig's GLB has not arrived (yet)
+  const childScale = npc.childScale || (npc.child ? 0.65 : 1);
   let inst = null;
   try {
-    inst = cloneCharacter(gltf, rigName, { npc: true, scaleJitter: npc.heightScale || 1 });
+    inst = cloneCharacter(gltf, rigName, { npc: true, scaleJitter: (npc.heightScale || 1) * childScale });
   } catch (e) { inst = null; }
   if (!inst) return false;
   try {
@@ -574,7 +686,9 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
     const parent = oldGroup ? oldGroup.parent : null;
     inst.group.position.copy(oldGroup.position);
     inst.group.rotation.copy(oldGroup.rotation);
-    if (typeof makeBlobShadow === 'function') inst.group.add(makeBlobShadow(0.45, 0.45, 0.9));
+    inst.group.quaternion.copy(oldGroup.quaternion);
+    const blobR = npc.child ? 0.3 : 0.45;
+    if (typeof makeBlobShadow === 'function') inst.group.add(makeBlobShadow(blobR, blobR, 0.9));
     varyNPCAppearance(inst, Math.random);
     if (parent) { parent.remove(oldGroup); parent.add(inst.group); }
     disposeProceduralNPCGroup(oldGroup);
@@ -585,6 +699,28 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
     npc.rig = inst.rig; npc.skinned = true; npc._restPose = inst.restPose;
     npc.modelHips = inst.modelHips; npc._clipPlayer = null;
     npc.rigName = rigName;
+    // ROUND 12 (W1): move the hand prop to the new rig's hand (the old
+    // procedural arm pivot is disposed with the old group), and
+    // re-apply a placed NPC's intended transform (sleeper lying pose,
+    // sitters' seat height) — the swap above copied the standing
+    // procedural transform, which is wrong for those modes.
+    if (npc._prop) {
+      try {
+        if (npc._prop.parent) npc._prop.parent.remove(npc._prop);
+        const hand = inst.bones.RightHand || inst.bones.RightForeArm;
+        if (hand) { hand.add(npc._prop); npc._prop.position.set(0, 0.07, 0.03); }
+      } catch (e) { /* prop is cosmetic — never break the upgrade */ }
+    }
+    if (npc._place) {
+      try {
+        inst.group.position.set(npc._place.x, npc._place.y, npc._place.z);
+        if (npc._place.quat) {
+          inst.group.quaternion.set(npc._place.quat[0], npc._place.quat[1], npc._place.quat[2], npc._place.quat[3]);
+        } else {
+          inst.group.rotation.set(0, npc._place.rotY || 0, 0);
+        }
+      } catch (e) { /* placed transform is best-effort */ }
+    }
     // Re-derive speed from the new rig's natural stride (same relative
     // factor as before — speedMult already carries swingAmp + the
     // ±15% roll + the child factor, so it is NOT multiplied again).
@@ -594,6 +730,10 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
         if (natural > 0) {
           npc.speed = natural * (npc.speedMult || 1);
           npc._baseSpeed = npc.speed;
+          npc._actBaseSpeed = npc.speed;
+          // ROUND 12 (W1): a walker mid-eat/drink/shop pause stays
+          // paused after the upgrade (its _act phase says so).
+          if (npc._act && npc._act.phase === 'pause') npc._baseSpeed = 0;
         }
       } catch (e) { /* speed stays as built — cadence absorbs the rest */ }
     }
@@ -611,12 +751,66 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
 // The walk advance (position / direction / facing) is identical to
 // the procedural loop. The group bob is skipped while a clip plays
 // (the clip's Hips track already bobs); the fallback keeps it.
+// ROUND 12 (W1) — WALK HOME phase machine (see _home on the record).
+// walk: normal lane walking (returns false = let the caller advance).
+// enter: walk from the door point into the house centre. inside: the
+// NPC is home — invisible for insideDur. exit: walk back out to the
+// door point, then resume the lane walking AWAY (dir is set to -1 on
+// exit, so the arrival trigger cannot re-fire on the next frame).
+// Returns true when the machine owned this frame (caller must skip
+// the normal advance); false when the caller should advance normally.
+function updateHomeNPC(n, step) {
+  const h = n._home;
+  if (!h) return false;
+  if (h.phase === 'walk') {
+    if (n.dir > 0 && n.pos >= n.to - 0.3) h.phase = 'enter';
+    return false;
+  }
+  const speed = Math.max(0.3, n._actBaseSpeed || n._baseSpeed || 1);
+  const moveToward = (tx, tz) => {
+    const p = n.group.position;
+    const dx = tx - p.x, dz = tz - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.12) return true;
+    const s = Math.min(d, speed * step);
+    p.x += (dx / d) * s;
+    p.z += (dz / d) * s;
+    n.group.rotation.y = Math.atan2(dx, dz);
+    return false;
+  };
+  if (h.phase === 'enter') {
+    if (moveToward(h.doorX, h.doorZ + h.doorIn)) {
+      h.phase = 'inside'; h.t = 0;
+      n.group.visible = false;
+    }
+    return true;
+  }
+  if (h.phase === 'inside') {
+    h.t += step;
+    if (h.t >= h.insideDur) { h.phase = 'exit'; n.group.visible = true; }
+    return true;
+  }
+  if (h.phase === 'exit') {
+    if (moveToward(h.doorX, h.doorZ)) {
+      h.phase = 'walk';
+      n.dir = -1; // walk away — never re-trigger on the next frame
+      n.pos = n.to;
+    }
+    return true;
+  }
+  return false;
+}
+
 export function poseSkinnedNPC(n, step, elapsed) {
   if (!n || !n.skinned) return;
   const clipActive = !!(n._clipPlayer && !n._clipPlayer.procedural);
   const pose = (spec) => {
     if (!clipActive) applySkinnedProceduralPose(n.rig, n._restPose, spec);
   };
+  // ROUND 12 (W1): placed interior NPCs + the sleeper never walk —
+  // their transform is fixed at build (idle/sit clips + life overlay
+  // animate them; sleep breathing runs in updateNPCClips).
+  if (n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep') return;
   if (n.mode === 'sit') {
     // Sitting on a bench: legs folded, gentle idle sway.
     const sway = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
@@ -630,6 +824,9 @@ export function poseSkinnedNPC(n, step, elapsed) {
            headY: Math.sin(elapsed * 0.7 + n.phase) * 0.2 });
     return;
   }
+  // ROUND 12 (W1): walk-home machine owns the frame while the NPC is
+  // entering / inside / leaving its house (see updateHomeNPC).
+  if (n.activity === 'home' && n._home && updateHomeNPC(n, step)) return;
   n.pos += n.dir * n.speed * step;
   if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
   if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
@@ -922,6 +1119,39 @@ export function buildPeople(ctx) {
     return mesh;
   }
 
+  // ROUND 12 (W1) — HAND PROPS (phone / food / drink / cricket bat).
+  // One shared material + geometry per kind (no per-NPC material cost);
+  // the mesh is parented to the NPC's right hand so it follows the
+  // walk/eat/drink arm poses exactly. Food/drink start HIDDEN and are
+  // shown only while the NPC is eating/drinking (updateNPCClips);
+  // phone/bat are always in hand. attachProp(rec, handObj, kind,
+  // skinned): handObj is the RightHand bone (skinned) or the armR
+  // pivot (procedural fallback). The skinned offset (0, 0.07, 0.03)
+  // puts the prop in the palm (the hand bone's +Y runs toward the
+  // fingers); verified visually in the R12 CDP close-ups.
+  const propPhoneMat = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.4 });
+  const propFoodMat = new THREE.MeshStandardMaterial({ color: 0xc98d4a, roughness: 0.8 });
+  const propDrinkMat = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.5 });
+  const propBatMat = new THREE.MeshStandardMaterial({ color: 0x8a6b45, roughness: 0.7 });
+  const propDrinkGeo = new THREE.CylinderGeometry(0.045, 0.04, 0.13, 10);
+  function attachProp(rec, handObj, kind, skinned) {
+    if (!kind || !handObj || !rec) return null;
+    let mesh = null;
+    if (kind === 'phone') { mesh = new THREE.Mesh(boxGeo, propPhoneMat); mesh.scale.set(0.09, 0.16, 0.02); }
+    else if (kind === 'food') { mesh = new THREE.Mesh(boxGeo, propFoodMat); mesh.scale.set(0.16, 0.1, 0.12); }
+    else if (kind === 'drink') { mesh = new THREE.Mesh(propDrinkGeo, propDrinkMat); }
+    else if (kind === 'bat') { mesh = new THREE.Mesh(boxGeo, propBatMat); mesh.scale.set(0.11, 0.7, 0.04); }
+    if (!mesh) return null;
+    mesh.castShadow = false;
+    mesh.visible = (kind === 'phone' || kind === 'bat');
+    if (skinned) mesh.position.set(0, 0.07, 0.03);
+    else mesh.position.set(0, -0.58, 0.04);
+    handObj.add(mesh);
+    rec._prop = mesh;
+    rec._propKind = kind;
+    return mesh;
+  }
+
   const npcs = [];
 
   // --- One NPC: same silhouette / colours / variety as round 3, but
@@ -941,28 +1171,32 @@ export function buildPeople(ctx) {
     // clip code can tell the two rigs apart. The procedural build
     // below stays as the fallback when the GLBs failed to load.
     const chars = ctx.characters;
-    // ROUND 8 — children are ALWAYS procedural (small, scale ~0.65),
-    // never a skinned GLB: a decimated adult model scaled to 0.65
-    // would read as a shrunken adult, and there is no child GLB.
+    // ROUND 12 (W1 — robots out): children are SKINNED too. There is
+    // still no child GLB, but a decimated adult rig scaled to ~0.65
+    // (≈1.2 m tall, child walk speed + cadence) reads as a small human
+    // with a real face, hair and clothes — the old box/sphere child
+    // with a painted face was one of the four guaranteed robots the
+    // owner saw. A small adult face is the known limit (honest: no
+    // distinct child model exists to download — see the report); it
+    // is still far more human than the mannequin. Children get a
+    // pendingRig like adults (boy: arslan/danish, girl: sara/ayesha)
+    // and upgrade the same way when their GLB lands.
     // ROUND 11 (W1 — split preload): the rig alternation is decided
-    // for EVERY non-child NPC up front (the same sequence as before
-    // when the GLBs are present), and the intended rig is remembered
-    // as pendingRig on the procedural record — when that rig's NPC
-    // GLB arrives in the background, upgradeNPCToSkinned swaps this
-    // walker to its rig. The counter increments per NPC either way,
-    // so the rig sequence is identical with or without GLBs.
+    // for EVERY NPC up front, and the intended rig is remembered as
+    // pendingRig on the procedural record — when that rig's NPC GLB
+    // arrives in the background, upgradeNPCToSkinned swaps this NPC
+    // to its rig. ROUND 12: SEPARATE counters per sex (the old single
+    // counter alternated across sexes, so a run of male variants
+    // starved Sara — the live census was arslan 18 / sara 5).
     // ROUND 9 — 4 NPC rigs: male variants alternate Arslan/Danish,
     // female variants alternate Sara/Ayesha (danish-npc / ayesha-npc
     // are decimated Adam/Jody, ~6.5k tris each). A missing file
     // falls back to the Arslan/Sara rig of the same sex, as before.
-    let pendingRig = null;
     const female = variant === 'female';
-    if (!opts.child) {
-      pendingRig = female
-        ? ((npcRigCounter % 2 === 0) ? 'sara' : 'ayesha')
-        : ((npcRigCounter % 2 === 0) ? 'arslan' : 'danish');
-      npcRigCounter++;
-    }
+    const pendingRig = female
+      ? ((npcRigCounterFemale++ % 2 === 0) ? 'sara' : 'ayesha')
+      : ((npcRigCounterMale++ % 2 === 0) ? 'arslan' : 'danish');
+    const childScale = opts.child ? 0.65 : 1;
     if (pendingRig && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
       const rigName = pendingRig;
       const npcKey = rigName + 'Npc';
@@ -972,22 +1206,26 @@ export function buildPeople(ctx) {
         : (gltf === chars.ayeshaNpc) ? 'ayesha'
         : (gltf === chars.danishNpc) ? 'danish' : 'arslan';
       const heightScale = rand(0.93, 1.07);
-      const inst = cloneCharacter(gltf, charName, { npc: true, scaleJitter: heightScale });
+      const inst = cloneCharacter(gltf, charName, { npc: true, scaleJitter: heightScale * childScale });
       if (inst) {
-        inst.group.add(makeBlobShadow(0.45, 0.45, 0.9));
+        const blobR = opts.child ? 0.3 : 0.45;
+        inst.group.add(makeBlobShadow(blobR, blobR, 0.9));
         varyNPCAppearance(inst, Math.random);
-        return {
+        const rec = {
           group: inst.group,
           legL: inst.bones.LeftUpLeg, legR: inst.bones.RightUpLeg,
           armL: inst.bones.LeftArm, armR: inst.bones.RightArm,
           head: inst.bones.Head,
           phase: rand(0, Math.PI * 2),
           variant, hairStyle: female ? 'long' : 'short',
-          skinHex: 0xc98d64, heightScale,
+          skinHex: 0xc98d64, heightScale, childScale,
           rig: inst.rig, skinned: true, _restPose: inst.restPose,
           modelHips: inst.modelHips, _clipPlayer: null,
           rigName: charName, // ROUND 9: which NPC GLB this walker uses
+          pendingRig,
         };
+        attachProp(rec, inst.bones.RightHand || inst.bones.RightForeArm, opts.prop, true);
+        return rec;
       }
       // clone failed — fall through to the procedural build below.
     }
@@ -1069,8 +1307,9 @@ export function buildPeople(ctx) {
     // Heights: real crowds are not all the same height — 0.93..1.07 in
     // height (≈1.63..1.87 m on the 1.75 m base), shoulders 0.96..1.04.
     // ROUND 8 — children: the whole NPC scaled ~0.65 (≈1.14 m tall).
+    // (childScale is declared at the top of makeNPC — shared with the
+    // skinned branch above, so it is not re-declared here.)
     const heightScale = rand(0.93, 1.07);
-    const childScale = opts.child ? 0.65 : 1;
     npc.scale.set(rand(0.96, 1.04) * childScale, heightScale * childScale, rand(0.96, 1.04) * childScale);
     // Mixamo rig map (modules/mixamo.js): NPCs have head + shoulders +
     // hips only — no torso, elbow or knee pivots, so those clip tracks
@@ -1079,8 +1318,10 @@ export function buildPeople(ctx) {
       root: npc, Head: headPivot,
       LeftUpLeg: legL, RightUpLeg: legR, LeftArm: armL, RightArm: armR,
     };
-    return { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
-             variant, hairStyle, skinHex, heightScale, rig, pendingRig };
+    const rec = { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
+             variant, hairStyle, skinHex, heightScale, childScale, rig, pendingRig };
+    attachProp(rec, armR, opts.prop, false);
+    return rec;
   }
 
   // Lane counters, one per path line, so walkers sharing a path centre get
@@ -1098,11 +1339,37 @@ export function buildPeople(ctx) {
   // walkers (15 of every 50) — so the crowd's walk mix is stable run
   // to run instead of re-rolled per build.
   let walkerIndex = 0;
-  // ROUND 9 — NPC rig alternation counter (male Arslan/Danish, female
-  // Sara/Ayesha — see the skinned branch of makeNPC above).
-  let npcRigCounter = 0;
+  // ROUND 9 — NPC rig alternation counters (male Arslan/Danish, female
+  // Sara/Ayesha — see the skinned branch of makeNPC above). ROUND 12:
+  // separate counters per sex, so each sex alternates evenly (the old
+  // single counter starved Sara: live census arslan 18 / sara 5).
+  let npcRigCounterMale = 0;
+  let npcRigCounterFemale = 0;
+  // ROUND 12 (W1) — activity counters: how many walkers have been
+  // given each human activity (caps keep the crowd varied, not uniform).
+  let phoneCount = 0, eatCount = 0, drinkCount = 0;
   function addNPC(axis, pathFixed, from, to, opts = {}) {
-    const npc = makeNPC(pick(npcShirtHex), opts);
+    // ROUND 12 (W1) — HUMAN ACTIVITIES, decided BEFORE the NPC is
+    // built (makeNPC needs the prop kind up front). Shoppers walk the
+    // mall interior lines (see WALKER_PATHS); home walkers walk the
+    // door lanes (their door is the `to` end — see _home below).
+    // Phone/eat/drink walkers are picked from the avenue / bazaar /
+    // beach lines; children never get an activity (they just walk).
+    const isShopper = (axis === 'x' && (pathFixed === -30 || pathFixed === -40))
+      || (axis === 'z' && pathFixed === 130 && from === -24);
+    const isHomeLane = axis === 'z' && [-60, -40, 40, 60].includes(pathFixed)
+      && (to === -132.5 || to === -162.5);
+    const isAvenue = (axis === 'z' && (pathFixed === -6.5 || pathFixed === 6.5))
+      || (axis === 'x' && (pathFixed === -6.5 || pathFixed === 6.5));
+    const isBeachBazaar = (axis === 'x' && [106, 112, 118].includes(pathFixed))
+      || (axis === 'z' && [-125, -140, -110].includes(pathFixed));
+    let activity = null, prop = null;
+    if (isShopper) activity = 'shop';
+    else if (isHomeLane) activity = 'home';
+    else if (!opts.child && phoneCount < 6 && isAvenue) { activity = 'phone'; prop = 'phone'; phoneCount++; }
+    else if (!opts.child && eatCount < 3 && isBeachBazaar) { activity = 'eat'; prop = 'food'; eatCount++; }
+    else if (!opts.child && drinkCount < 3 && isBeachBazaar) { activity = 'drink'; prop = 'drink'; drinkCount++; }
+    const npc = makeNPC(pick(npcShirtHex), { ...opts, prop });
     const lane = nextLane(axis, pathFixed);
     // ROUND 8 — per-NPC variety: swing amplitude 0.8-1.3x, phase offset
     // (n.phase, already random per NPC). Children walk a little slower.
@@ -1118,7 +1385,8 @@ export function buildPeople(ctx) {
     const walkStyle = ([2, 5, 8].includes(walkerIndex % 10)) ? 'walk2' : 'walk';
     const swingAmp = rand(0.9, 1.35);
     const speed = npcNaturalSpeed(npc, walkStyle) * swingAmp
-      * rand(0.85, 1.15) * (opts.child ? 0.65 : 1);
+      * rand(0.85, 1.15) * (opts.child ? 0.65 : 1)
+      * (activity === 'shop' ? 0.6 : 1); // ROUND 12: shoppers browse slowly
     const speedMult = speed / npcNaturalSpeed(npc, walkStyle);
     walkerIndex++;
     const dir = Math.random() < 0.5 ? 1 : -1;
@@ -1148,7 +1416,23 @@ export function buildPeople(ctx) {
       speedMult, // ROUND 9: speed / clip natural speed (0.77-1.55x)
       walkStyle, // ROUND 8: 'walk' (~70%) or 'walk2' walk-casual (~30%)
       swingAmp, // ROUND 9: walk swing amplitude (0.9-1.35x)
-      child: !!opts.child, // ROUND 8: child NPC (procedural, scale ~0.65)
+      child: !!opts.child, // ROUND 8: child NPC (skinned since R12, scale ~0.65)
+      activity, // ROUND 12 (W1): null | 'phone' | 'eat' | 'drink' | 'shop' | 'home'
+      // Activity state (eat/drink/shop pause cycle): walk for walkDur,
+      // then pause (speed 0 -> idle clip + eat/drink overlay) for
+      // pauseDur, then walk on. _actBaseSpeed is the walking speed the
+      // pause restores (separateNPCs owns _baseSpeed every frame).
+      _act: (activity === 'eat' || activity === 'drink' || activity === 'shop')
+        ? { phase: 'walk', t: 0, walkDur: 6 + rand(0, 6), pauseDur: 0 } : null,
+      _actBaseSpeed: speed,
+      // Walk-home state (activity 'home'): the door is the `to` end of
+      // the lane (W2 registry: door at (fixed, to)); doorIn steps from
+      // the door into the house centre (+2.5 door on the north wall,
+      // -2.5 door on the south wall). Phase machine runs in
+      // poseSkinnedNPC (walk -> enter -> inside -> exit -> walk).
+      _home: activity === 'home'
+        ? { phase: 'walk', t: 0, doorX: pathFixed, doorZ: to,
+            doorIn: (to === -132.5 ? 2.5 : -2.5), insideDur: 8 + rand(0, 12) } : null,
       dir,
       pos,
       _baseSpeed: speed,
@@ -1193,14 +1477,190 @@ export function buildPeople(ctx) {
   }
   for (const [x, z, alongX] of CHAT_PAIRS) addChatPair(x, z, alongX);
 
-  // Sitting NPC — on the downtown bench.
+  // Sitting NPC — on the downtown bench. Group Y is calibrated from
+  // the sit clip's measured seated hips (0.587 m above the group
+  // origin): bench seat top 0.51 + 0.10 buttock offset - 0.587 = 0.02,
+  // so the hips rest ON the seat instead of sinking into it (the old
+  // -0.28 put the hips 0.20 m below the seat — same bug fixed for the
+  // sofa + food-court sitters below, R12 W1 resumed, probe-sit-seat).
   (function addSitNPC(x, z, rotY) {
     const npc = makeNPC(pick(npcShirtHex));
-    npc.group.position.set(x, -0.28, z);
+    npc.group.position.set(x, 0.02, z);
     npc.group.rotation.y = rotY;
     npcs.push({ ...npc, mode: 'sit' });
     group.add(npc.group);
   })(SIT_SPOT[0], SIT_SPOT[1], SIT_SPOT[2]);
+
+  // ROUND 12 (W1) — INTERIOR NPCs at W2's published spots
+  // (r12-w2-notes.md: mall spots + Arslan's sofa). These are ADDED
+  // NPCs (+6: 54 -> 60); no existing NPC is removed or moved for them.
+  // Every placed NPC carries walker-shaped fallback fields
+  // (axis/fixed/from/to/pos/dir/speed 0) so world.js's procedural
+  // branch — which assumes any non-sit / non-chat NPC walks — can
+  // never NaN before the skinned upgrade lands (speed 0 = it stands
+  // still; the skinned pose path in poseSkinnedNPC owns these modes
+  // and returns early). _place records the intended transform so
+  // upgradeNPCToSkinned can re-apply it after swapping the group
+  // (the swap otherwise copies the standing procedural transform).
+  function addPlacedNPC(mode, x, y, z, rotY, opts = {}) {
+    const npc = makeNPC(pick(npcShirtHex), opts);
+    npc.group.position.set(x, y, z);
+    npc.group.rotation.y = rotY;
+    const rec = {
+      ...npc,
+      mode,
+      activity: opts.activity || null,
+      axis: 'z', fixed: x, from: z, to: z, pos: z, dir: 1,
+      speed: 0, _baseSpeed: 0, speedMult: 0, walkStyle: 'walk',
+      swingAmp: 1, child: !!opts.child, _act: null, _actBaseSpeed: 0, _home: null,
+      _place: { x, y, z, rotY, quat: null },
+    };
+    if (opts.activity === 'eat') {
+      // Food-court sitter eats on a timer (see updateNPCClips).
+      rec._act = { phase: 'eat', t: 2 + Math.random() * 2, walkDur: 0, pauseDur: 0 };
+    }
+    npcs.push(rec);
+    group.add(npc.group);
+    return rec;
+  }
+
+  // SLEEPER — lying asleep on Arslan's bed (R8 bed: centre (-61.6,
+  // -128.45), pillow at the south end z≈-127.65, mattress top y≈0.55).
+  // The group origin is at the FEET; the lying quaternion turns the
+  // body's head axis (+Y) to +Z (south, toward the pillow) and the
+  // face (+Z) up: q = RotY(180°) * RotX(-90°). Group y 0.67 rests the
+  // back on the mattress (0.55 top + ~0.12 body half-thickness).
+  // Breathing (slow spine rise + y bob) runs in updateNPCClips — the
+  // sleeper has NO walk clip, so it can never read as frozen mid-walk.
+  // VERIFIED 2 Dec (R12 W1 resumed): W2's BED_SPOTS publish matches —
+  // Arslan bed (-61.6,-128.45), head (-61.6,-127.6), feet (-61.6,-129.3);
+  // this sleeper's feet-origin at z=-129.45 puts the head at ≈-127.65.
+  (function addSleeper() {
+    const npc = makeNPC(pick(npcShirtHex), { variant: 'male' });
+    const qx = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+    const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    npc.group.quaternion.copy(qy).multiply(qx);
+    npc.group.position.set(-61.6, 0.67, -129.45);
+    const rec = {
+      ...npc,
+      mode: 'sleep',
+      activity: null,
+      axis: 'z', fixed: -61.6, from: -129.45, to: -129.45, pos: -129.45, dir: 1,
+      speed: 0, _baseSpeed: 0, speedMult: 0, walkStyle: 'walk',
+      swingAmp: 1, child: false, _act: null, _actBaseSpeed: 0, _home: null,
+      _sleepBaseY: 0.67, _sleepT: 0,
+      _place: { x: -61.6, y: 0.67, z: -129.45, rotY: 0,
+        quat: [npc.group.quaternion.x, npc.group.quaternion.y,
+               npc.group.quaternion.z, npc.group.quaternion.w] },
+    };
+    npcs.push(rec);
+    group.add(npc.group);
+  })();
+  // SOFA SITTER — Arslan's sofa (W2 spot, faces the TV on the north
+  // wall). FOOD-COURT SITTER — mall table (136,-42.8), eats on a timer.
+  // SHOPKEEPER + SHELF BROWSERS — W2 mall spots (see the notes file).
+  // VERIFIED 2 Dec (R12 W1 resumed): W2's sofa + mall shelves/counters
+  // geometry HAS landed in city-interiors.js — the "at a shelf / on a
+  // sofa" context is verified visually in the R12 CDP run.
+  // SEAT HEIGHTS (probe-sit-seat.mjs, measured sit-clip hips 0.58-0.61
+  // above the group origin; groupY = seatTop + 0.10 - hipsAboveOrigin):
+  // sofa seat 0.70 -> y 0.19 (old -0.28 sank the hips 0.37 m INTO the
+  // sofa); food-court stool top 0.445 -> y -0.04. The food-court sitter
+  // also MOVED off the table: the old (136,-42.8) sat inside the table
+  // collider (x 135.2..136.8, z -43.8..-42.6); it now sits on the east
+  // stool of table 136 (137.15,-43.2), facing the table (rotY -PI/2).
+  addPlacedNPC('sit', -59.65, 0.19, -128.2, Math.PI, { variant: 'male' });
+  addPlacedNPC('sit', 137.15, -0.04, -43.2, -Math.PI / 2, { variant: 'female', activity: 'eat', prop: 'food' });
+  addPlacedNPC('shopkeep', 122.5, 0, -27.3, Math.PI, { variant: 'male' });
+  addPlacedNPC('browse', 111, 0, -35.5, Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('browse', 149, 0, -39, Math.PI / 2, { variant: 'male' });
+
+  // ROUND 12 (W1 — W7 EXTRAS, lowest priority): 48 placed NPCs at
+  // W7's published spots (CRICKET_NPC_SPOTS in modules/city-cricket.js,
+  // CINEMA/PARK/BAZAAR_NPC_SPOTS in modules/city-leisure.js — every
+  // POSITION kept exactly as published). FACINGS corrected where W7's
+  // rotY contradicted the game's convention (rotY 0 = +z = south,
+  // PI = -z = north, verified against W2's shopkeeper/sofa spots and
+  // the walk direction in poseSkinnedNPC): W7 wrote PI for south and
+  // 0 for north on the pitch players, spectators, ticket seller, usher
+  // and moviegoers, which would face them AWAY from the game / screen
+  // / field — those are flipped below, each marked (flip). Fielders,
+  // bazaar keepers, cart sellers and park bench sitters were verified
+  // correct against the geometry and kept as published. Total
+  // 60 -> 110 (48 placed here + 2 park walkers in WALKER_PATHS).
+  // Modes: 'browse' = standing idle (players, spectators, shoppers,
+  // usher, kids); 'shopkeep' = standing idle behind a counter
+  // (keepers, ticket seller, cart sellers); 'sit' = seated (cinema
+  // seats 0.45 -> y -0.04; park benches seat 0.51 -> y 0.02 — same
+  // calibration as the sofa/bench sitters, probe-sit-seat.mjs).
+  // --- CRICKET (18): players + fielders + stand spectators ---
+  // Batsman faces the bowler (south, 0); bowler faces the batsman
+  // (north, PI); keeper behind the north stumps faces the bowler.
+  addPlacedNPC('browse', 246, 0, -247.5, 0, { variant: 'male', prop: 'bat' }); // batsman (flip: W7 PI) + bat
+  addPlacedNPC('browse', 246, 0, -234, Math.PI, { variant: 'male' }); // bowler (flip: W7 0)
+  addPlacedNPC('browse', 246, 0, -251.5, 0, { variant: 'male' }); // wicket-keeper (flip: W7 PI)
+  addPlacedNPC('browse', 243.5, 0, -232.5, Math.PI, { variant: 'male' }); // umpire (flip: W7 0)
+  addPlacedNPC('browse', 222, 0, -240, Math.PI / 2, { variant: 'male' }); // fielder W
+  addPlacedNPC('browse', 270, 0, -240, -Math.PI / 2, { variant: 'female' }); // fielder E
+  addPlacedNPC('browse', 246, 0, -268, 0, { variant: 'male' }); // fielder N
+  addPlacedNPC('browse', 246, 0, -212, Math.PI, { variant: 'female' }); // fielder S
+  addPlacedNPC('browse', 228, 0, -258, Math.PI / 4, { variant: 'male' }); // fielder NW
+  addPlacedNPC('browse', 264, 0, -258, -Math.PI / 4, { variant: 'female' }); // fielder NE
+  addPlacedNPC('browse', 228, 0, -222, (3 * Math.PI) / 4, { variant: 'male' }); // fielder SW
+  addPlacedNPC('browse', 264, 0, -222, (-3 * Math.PI) / 4, { variant: 'female' }); // fielder SE
+  // Spectators STAND on the stand rows (y = row top 1.8), facing the
+  // field (W7's facings were all 180 deg off — flipped below).
+  addPlacedNPC('browse', 206.7, 1.8, -262, Math.PI / 2, { variant: 'male' }); // west stand (flip: W7 -PI/2)
+  addPlacedNPC('browse', 206.7, 1.8, -218, Math.PI / 2, { variant: 'female' }); // west stand (flip)
+  addPlacedNPC('browse', 230, 1.8, -281.3, 0, { variant: 'male' }); // north stand (flip: W7 PI)
+  addPlacedNPC('browse', 262, 1.8, -281.3, 0, { variant: 'female' }); // north stand (flip)
+  addPlacedNPC('browse', 230, 1.8, -198.7, Math.PI, { variant: 'male' }); // south stand (flip: W7 0)
+  addPlacedNPC('browse', 262, 1.8, -198.7, Math.PI, { variant: 'female' }); // south stand (flip)
+  // --- CINEMA (6): seller + usher + 4 moviegoers in seats ---
+  // Seller behind the counter faces the door (south, 0 — flip: W7 PI);
+  // usher in the hall doorway faces the screen (north, PI — flip: W7 0);
+  // moviegoers face the north screen (PI — flip: W7 0), seated y -0.04.
+  addPlacedNPC('shopkeep', 250, 0, -119.2, 0, { variant: 'male' }); // ticket seller (flip)
+  addPlacedNPC('browse', 250, 0, -123.5, Math.PI, { variant: 'female' }); // usher (flip)
+  addPlacedNPC('sit', 243.75, -0.04, -129.5, Math.PI, { variant: 'male' }); // moviegoer row 2 (flip)
+  addPlacedNPC('sit', 256.25, -0.04, -129.5, Math.PI, { variant: 'female' }); // moviegoer row 2 (flip)
+  addPlacedNPC('sit', 241.25, -0.04, -135.5, Math.PI, { variant: 'male' }); // moviegoer row 4 (flip)
+  addPlacedNPC('sit', 258.75, -0.04, -135.5, Math.PI, { variant: 'female' }); // moviegoer row 4 (flip)
+  // --- PARK (5 placed + 2 walkers): bench sitters + playground kids ---
+  // Bench sitters keep W7's facings (verified against the bench
+  // backrests in city-leisure.js). Kids face the equipment they play
+  // on (swings north of the swings kid, slide east of the slide kid).
+  addPlacedNPC('sit', 168, 0.02, -262, 0, { variant: 'male' }); // bench sitter
+  addPlacedNPC('sit', 182, 0.02, -268, Math.PI, { variant: 'female' }); // bench sitter
+  addPlacedNPC('sit', 190, 0.02, -256, -Math.PI / 2, { variant: 'male' }); // bench sitter
+  addPlacedNPC('browse', 188, 0, -255.5, Math.PI, { variant: 'male', child: true }); // kid by the swings (flip: W7 0)
+  addPlacedNPC('browse', 186, 0, -258, Math.PI / 2, { variant: 'female', child: true }); // kid by the slide (flip: W7 PI)
+  // --- BAZAAR (19): 12 stall keepers + 5 lane shoppers + 2 cart sellers ---
+  // Keepers stand behind their stall counters facing the lane (W7's
+  // facings verified: west row faces east, east row faces west).
+  // Lane shoppers stand in the lane browsing (the bazaar already has
+  // 2 walking shoppers on this street; 5 more walkers on one line
+  // would jam the 3 lanes, so these stand at their exact spots).
+  // Cart sellers stand beside their carts (carts at (-125,+-17)).
+  addPlacedNPC('shopkeep', -134, 0, -40, Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -134, 0, -24, Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('shopkeep', -134, 0, -10, Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -134, 0, 10, Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('shopkeep', -134, 0, 24, Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -134, 0, 40, Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('shopkeep', -116, 0, -40, -Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -116, 0, -24, -Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('shopkeep', -116, 0, -10, -Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -116, 0, 10, -Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('shopkeep', -116, 0, 24, -Math.PI / 2, { variant: 'male' });
+  addPlacedNPC('shopkeep', -116, 0, 40, -Math.PI / 2, { variant: 'female' });
+  addPlacedNPC('browse', -125, 0, -32, 0, { variant: 'male' }); // lane shopper
+  addPlacedNPC('browse', -125, 0, -20, Math.PI, { variant: 'female' }); // lane shopper
+  addPlacedNPC('browse', -125, 0, 2, 0, { variant: 'male' }); // lane shopper
+  addPlacedNPC('browse', -125, 0, 20, Math.PI, { variant: 'female' }); // lane shopper
+  addPlacedNPC('browse', -125, 0, 32, 0, { variant: 'male' }); // lane shopper
+  addPlacedNPC('shopkeep', -126.5, 0, -17, Math.PI / 2, { variant: 'male' }); // cart seller
+  addPlacedNPC('shopkeep', -123.5, 0, 17, -Math.PI / 2, { variant: 'female' }); // cart seller
 
   // --- Player position (for the player-avoidance part of separation) ---
   let playerPos = null;

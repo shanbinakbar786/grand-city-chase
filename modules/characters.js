@@ -1019,6 +1019,7 @@ export function createPlayer(scene, options = {}) {
   // (direct rotation writes would destroy the bind pose); movement,
   // jump physics and the blob shadow still apply unchanged.
   const skinned = options.skinned || null;
+  const groundHeight = options.groundHeight || null; // ROUND 12 (W8): climbable terrain — null = flat ground
   let group;
   let parts;
   if (skinned) {
@@ -1218,7 +1219,7 @@ export function createPlayer(scene, options = {}) {
       state.py += state.vy * dt;
       if (state.py <= 0) { state.py = 0; state.vy = 0; }
     }
-    group.position.y = state.py;
+    group.position.y = state.py + (groundHeight ? groundHeight(group.position.x, group.position.z) : 0); // ROUND 12 (W8): ride the terrain height (0 on flat ground)
     // HD: the blob contact shadow stays on the ground while jumping.
     if (parts.blob) parts.blob.position.y = 0.02 - state.py;
 
@@ -1469,21 +1470,45 @@ export function createPlayer(scene, options = {}) {
 // gold accents, neon pink / cyan. No images needed — each card shows the
 // character's colours, hair, ability and unlock.
 // ---------------------------------------------------------------------------
-export function createCharacterSelect(container, onSelect) {
+export function createCharacterSelect(container, onSelect, onBack) {
   const host = container || document.body;
   const overlay = document.createElement('div');
   overlay.id = 'gcc-character-select';
-  // LANDSCAPE FIX (owner, 29 Nov 2026): the old overlay was a centred flex
-  // box with NO overflow — on a landscape phone (only ~360 px tall) the
-  // Arslan detail text pushed the SELECT button below the screen and the
-  // screen could not scroll at all, so the button was unreachable.
-  // Now: (1) the overlay scrolls (overflow-y:auto + touch-action:pan-y),
-  // (2) the single inner wrapper uses margin:auto, which centres it when
-  // it fits AND lets it scroll from the top when it doesn't (plain
-  // align-items:center clips the top when content overflows),
-  // (3) every size is a vh-based clamp(), so the whole screen — title,
-  // both cards and both SELECT buttons — fits inside one landscape screen
-  // with no scrolling needed, in English and in Urdu.
+  // ROUND 12 (W5 — owner order, 2 Dec 2026): SMALL cards — all FOUR
+  // characters visible at once in LANDSCAPE on one screen. Short title
+  // only ("Characters"), name below the portrait, NO descriptions, and
+  // each ability as ONE small line. The abilities themselves are
+  // unchanged (Danish sprinter x1.25 run, Ayesha haggler -20% shop
+  // prices) — only the card text shrank. Portraits stay the real GLB
+  // headshots (portraitDataURL). Selection is unchanged: the SELECT
+  // button (or the close-up's SELECT) picks, then PLAY proceeds.
+  // The overlay still scrolls (overflow-y:auto, margin:auto wrapper)
+  // as a fallback for very short screens (29 Nov landscape fix).
+  // ROUND 12 ability one-liners (the full ability text still lives in
+  // CHARACTER_DEFS.ability and the mechanics are untouched).
+  const ABILITY_LINE = {
+    'driving-focus': '⭐ Driving Focus — time slows while driving',
+    'police-fade': '⭐ Police stars fade faster',
+    sprinter: '⭐ Sprinter — runs 25% faster',
+    haggler: '⭐ Haggler — shops 20% cheaper',
+  };
+  // ROUND 12 (W13b — S6b): append the unlock note from the already-defined
+  // ability data (unlockAfterMission / isAbilityUnlocked) — only while the
+  // ability is still locked; nothing extra once it is unlocked. The
+  // finished-mission count comes from the game save (same key as
+  // missions.js SAVE_KEY); a missing/unreadable save reads as 0 done,
+  // which is correct for the first-time select screen.
+  function abilityLineFor(def) {
+    const base = ABILITY_LINE[def.ability.id] || ('⭐ ' + def.ability.name);
+    let done = 0;
+    try {
+      const raw = (typeof localStorage !== 'undefined') ? localStorage.getItem('gcc_save_v1') : null;
+      const saved = raw ? JSON.parse(raw) : null;
+      done = Array.isArray(saved && saved.missionsDone) ? saved.missionsDone.length : 0;
+    } catch (e) { /* private mode / no save — treat as 0 done */ }
+    if (isAbilityUnlocked(def.name, done)) return base;
+    return base + ' • Unlocks after Mission ' + def.ability.unlockAfterMission;
+  }
   overlay.setAttribute('style', [
     'position:fixed', 'inset:0', 'z-index:200', 'display:none',
     'overflow-y:auto', 'overscroll-behavior:contain',
@@ -1493,41 +1518,43 @@ export function createCharacterSelect(container, onSelect) {
   ].join(';'));
 
   const cardStyle = [
-    'flex:1', 'min-width:200px', 'max-width:300px',
-    'padding:clamp(8px,2vh,16px) clamp(10px,2vw,16px)',
+    // ROUND 12 (W5, follow-up 2): min-content was ~110 px/card (SELECT
+    // button + card padding), so 4 x 110 + gaps = ~462 > the 460 px row
+    // at 480 px wide and the 4th card wrapped by ~2 px. Shrink the
+    // horizontal paddings (card + SELECT button) AND border-box the card
+    // so padding/border count inside the flex size: min-content ~95 px,
+    // 4 x 95 + gaps = ~402 < 460, all four fit on one row at 480x270.
+    'flex:1 1 0', 'min-width:95px', 'max-width:180px', 'box-sizing:border-box',
+    'padding:clamp(5px,1.2vh,10px) clamp(4px,1vw,10px)',
     'background:rgba(8,8,16,.85)', 'border:2px solid rgba(255,210,122,.55)',
-    'border-radius:16px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
+    'border-radius:14px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
   ].join(';');
   const btnStyle = [
-    'margin-top:clamp(6px,1.8vh,14px)',
-    'padding:clamp(8px,2.2vh,12px) clamp(18px,4vw,26px)',
-    'font-size:clamp(13px,3.4vh,16px)', 'font-weight:bold',
+    'margin-top:clamp(4px,1.4vh,8px)',
+    'padding:clamp(6px,1.8vh,9px) clamp(8px,2vw,18px)',
+    'font-size:clamp(12px,3vh,14px)', 'font-weight:bold',
     'letter-spacing:1px', 'color:#201400', 'background:#ffd27a', 'border:none',
-    'border-radius:12px', 'cursor:pointer', 'touch-action:manipulation',
+    'border-radius:10px', 'cursor:pointer', 'touch-action:manipulation',
   ].join(';');
 
   function cardHTML(def, accent) {
-    const ability = def.ability;
+    const abilityLine = abilityLineFor(def);
     return `
-      <div data-char-card="${def.name}" style="${cardStyle};border-top:5px solid ${accent}">
-        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(80px,20vh,132px);height:clamp(100px,25vh,165px);border-radius:12px;border:2px solid ${accent}">
-        <div style="font-size:clamp(15px,4.2vh,22px);font-weight:bold;margin-top:clamp(3px,1vh,8px)">${def.displayName}</div>
-        <div style="font-size:clamp(11px,2.9vh,13px);color:#9fb3c8;margin-top:clamp(2px,0.8vh,6px);line-height:1.4">${def.tagline}</div>
-        <div style="font-size:clamp(11px,2.9vh,13px);color:#ddd;margin-top:clamp(4px,1.2vh,10px);line-height:1.4">🧥 ${def.jacketLabel}<br>💇 ${def.hairStyle}</div>
-        <div style="margin-top:clamp(4px,1.2vh,12px);font-size:clamp(12px,3.2vh,14px);color:#ffd27a;font-weight:bold">⭐ ${ability.name}</div>
-        <div style="font-size:clamp(11px,2.9vh,13px);color:#ccc;line-height:1.35">${ability.description}</div>
-        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Special ability unlocks after Mission ${ability.unlockAfterMission} — the character is playable from the start</div>
-        <div style="font-size:clamp(10px,2.6vh,12px);color:#9fb3c8;margin-top:4px">Tap the card for a close-up 👆</div>
-        <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
+      <div data-char-card="${def.name}" style="${cardStyle};border-top:4px solid ${accent}">
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(64px,22vh,96px);height:clamp(80px,27vh,120px);border-radius:10px;border:2px solid ${accent}">
+        <div style="font-size:clamp(13px,3.6vh,17px);font-weight:bold;margin-top:clamp(2px,0.8vh,5px)">${def.displayName}</div>
+        <div style="font-size:clamp(10px,2.6vh,12px);color:#ffd27a;margin-top:2px;line-height:1.3">${abilityLine}</div>
+        <button data-char="${def.name}" style="${btnStyle}">SELECT</button>
       </div>`;
   }
 
   overlay.innerHTML = `
-    <div style="margin:auto;width:100%;max-width:1080px;padding:8px 12px;box-sizing:border-box">
-      <div style="font-size:clamp(16px,4.5vh,26px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">GRAND CITY CHASE</div>
-      <div style="font-size:clamp(13px,3.6vh,17px);font-weight:bold;margin-top:clamp(2px,0.8vh,6px)">Choose your character</div>
-      <div style="font-size:clamp(11px,3vh,13px);color:#9fb3c8;margin-top:2px">اپنا کردار چنیں &nbsp;•&nbsp; You can change outfits later in the shop.</div>
-      <div style="display:flex;gap:clamp(8px,2vw,16px);justify-content:center;flex-wrap:wrap;margin-top:clamp(6px,1.6vh,14px)">
+    <div style="margin:auto;width:100%;max-width:860px;padding:6px 10px;box-sizing:border-box">
+      <div style="font-size:clamp(16px,4.5vh,24px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">Characters &nbsp;•&nbsp; کریکٹر</div>
+      <div style="font-size:clamp(11px,3vh,14px);color:#cdd6e4;margin-top:4px">Pick your hero — tap a card to see them, tap SELECT to play</div>
+      <div style="font-size:clamp(11px,3vh,14px);color:#9fb3c8;margin-top:2px">اپنا ہیرو چنیں — دیکھنے کے لیے کارڈ پر ٹیپ کریں، کھیلنے کے لیے SELECT دبائیں</div>
+      <div style="margin-top:clamp(4px,1.4vh,8px)"><button data-char-back style="${btnStyle};background:#2a2a33;color:#fff">← BACK</button></div>
+      <div style="display:flex;gap:clamp(6px,1.5vw,12px);justify-content:center;flex-wrap:wrap;margin-top:clamp(5px,1.4vh,10px)">
         ${cardHTML(CHARACTER_DEFS.arslan, '#00e5ff')}
         ${cardHTML(CHARACTER_DEFS.sara, '#ff2d95')}
         ${cardHTML(CHARACTER_DEFS.danish, '#2ecc71')}
@@ -1539,6 +1566,16 @@ export function createCharacterSelect(container, onSelect) {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
       pick(btn.getAttribute('data-char'));
+    });
+  });
+  // ROUND 12 (W13b — S6a): BACK calls the optional onBack callback
+  // (index.html passes () => showMenu() for the boot flow); with no
+  // callback it just closes the select screen.
+  overlay.querySelectorAll('button[data-char-back]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (typeof onBack === 'function') onBack();
+      else hide();
     });
   });
   // ROUND 9 (Worker Q — close-up): tapping a card (anywhere except its
@@ -1559,15 +1596,16 @@ export function createCharacterSelect(container, onSelect) {
   function openPreview(name) {
     const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
     const accent = { arslan: '#00e5ff', sara: '#ff2d95', danish: '#2ecc71', ayesha: '#b06bff' }[def.name] || '#ffd27a';
+    // ROUND 12 (W5): same small style as the cards — name + ONE ability
+    // line only, no tagline/description.
+    const abilityLine = abilityLineFor(def);
     preview.innerHTML = `
       <div style="margin:auto;width:100%;max-width:480px;padding:16px 12px;box-sizing:border-box">
         <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:min(78vw,320px);height:auto;border-radius:16px;border:3px solid ${accent}">
         <div style="font-size:26px;font-weight:bold;margin-top:12px">${def.displayName}</div>
-        <div style="font-size:14px;color:#9fb3c8;margin-top:4px;line-height:1.4">${def.tagline}</div>
-        <div style="margin-top:10px;font-size:15px;color:#ffd27a;font-weight:bold">⭐ ${def.ability.name}</div>
-        <div style="font-size:13px;color:#ccc;line-height:1.35">${def.ability.description}</div>
+        <div style="margin-top:8px;font-size:14px;color:#ffd27a;line-height:1.35">${abilityLine}</div>
         <div style="margin-top:16px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-          <button data-char="${def.name}" style="${btnStyle}">SELECT ${def.displayName.toUpperCase()}</button>
+          <button data-char="${def.name}" style="${btnStyle}">SELECT</button>
           <button data-closeup-back style="${btnStyle};background:#2a2a33;color:#fff">← BACK</button>
         </div>
       </div>`;
@@ -1606,6 +1644,6 @@ export function createCharacterSelect(container, onSelect) {
 // onPick receives one of 'arslan' | 'sara' | 'danish' | 'ayesha'.
 // The choice is saved to localStorage key 'gcc_character' by the
 // card button handler (same as before).
-export function showCharacterSelect(container, onPick) {
-  return createCharacterSelect(container, onPick);
+export function showCharacterSelect(container, onPick, onBack) {
+  return createCharacterSelect(container, onPick, onBack);
 }
