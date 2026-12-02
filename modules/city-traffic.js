@@ -1,4 +1,8 @@
 import { getLiveNPCs } from './city-people.js';
+import { PK_TRAFFIC } from './city-pkvehicles.js'; // ROUND 13 (W16 P6): PK traffic variants
+import { attachBusDoors, BUS_DOOR_PRESETS } from './city-npc-props.js';
+import { createPedestrianYield } from './city-pedestrian.js'; // ROUND 13 (W33): traffic yields to pedestrians on crossings
+import { buildTrafficBikeRider, syncTrafficBikeRider } from './city-glb-fleet.js'; // ROUND 13 (W27 P-RIDER): skinned traffic-bike rider
 
 // ============================================================================
 // Grand City Chase — MOVING TRAFFIC (Worker F)
@@ -93,12 +97,20 @@ import { getLiveNPCs } from './city-people.js';
 //     on corners and into stops. Buses brake for the player + NPCs
 //     ahead (same lane test as the cars) and are solid for the player
 //     (three circles, r 2.0 m at 0 / ±3.3 m along the heading). Wheels spin
-//     (separate pivots, not merged) and the door panels slide — the
-//     traffic cars stay merged single-mesh (1 draw call each; their
-//     wheels cannot spin without breaking that design — known limit,
-//     stated, not silently changed).
+//     (separate pivots, not merged) and the door panels slide.
+//   - ROUND 13 (W10) — SPINNING WHEELS (P2): the traffic cars, the bike
+//     and the tram now have SPLIT wheels too (one merged mesh per wheel
+//     on a pivot, spinning at distance/radius — no sliding) on Medium+
+//     quality, +38 draw calls; Low keeps the old merged mesh (1 draw
+//     call each) via setWheelDetail(false) — quality scaling only, the
+//     vehicles are never removed. U-TURNS (P5) are real semicircles
+//     now (r 2.5 m) with a target-lane clearance hold + a 5 m queue gap,
+//     so U-turning cars no longer overlap each other; same-lane
+//     following on the open straight is still out of scope
+//     (pre-existing: cars never avoid each other there).
 // Exports: createTraffic(ctx) -> { update, setPlayerPosition, setPedestrians,
-//   checkPlayerCollision, cars, tram, buses, busRoutes, colliders } — `cars` and
+//   setWheelDetail, getWheelsSplit, checkPlayerCollision, cars, tram, buses,
+//   busRoutes, colliders } — `cars` and
 //   `tram` are exposed for the harness/coordinator to inspect (each car:
 //   { mesh, lane, kind ('car'|'bike'), radius, x, z, speed, cruiseSpeed, stoppedUntil }; tram:
 //   { mesh, x, z, dir, speed, target, dwellUntil, stoppedUntil }).
@@ -210,10 +222,48 @@ export function createTraffic(ctx) {
     return geo;
   }
 
+  // ROUND 13 (W10) — SPLIT WHEELS (P2). One wheel = ONE merged mesh
+  // (tyre + rim disc + spoke cross, vertex colours on the shared
+  // trafficMat) inside a pivot Group whose local X axis is the axle:
+  // spinning = pivot.rotation.x += (speed * dt) / radius. The spoke
+  // cross is what makes the spin READABLE at street distance — a
+  // plain 12-gon tyre barely changes silhouette as it turns. 1 draw
+  // call per wheel: 8 cars x 4 + bike x 2 + tram x 4 = 38 extra draw
+  // calls on Medium+; Low keeps the old merged mesh (see
+  // setWheelDetail). `outerSign` = +1/-1: the visible outer face
+  // (+x / -x side); 0 = both faces (bike wheels are thin and seen
+  // from both sides).
+  function buildWheelPivot(r, w, rimR, outerSign) {
+    const parts = [];
+    parts.push(part(new THREE.CylinderGeometry(r, r, w, 12), TYRE,
+      new THREE.Matrix4().makeRotationZ(Math.PI / 2)));
+    const faces = outerSign === 0 ? [-1, 1] : [outerSign];
+    for (const s of faces) {
+      parts.push(part(new THREE.CircleGeometry(rimR, 10), 0x9a9aa2,
+        new THREE.Matrix4().makeTranslation(s * (w / 2 + 0.005), 0, 0)
+          .multiply(new THREE.Matrix4().makeRotationY(s * Math.PI / 2))));
+      // Spoke cross on the outer face (dark on silver — reads as it turns).
+      parts.push(part(new THREE.BoxGeometry(0.02, rimR * 1.7, 0.08), 0x2a2a30,
+        new THREE.Matrix4().makeTranslation(s * (w / 2 + 0.015), 0, 0)));
+      parts.push(part(new THREE.BoxGeometry(0.02, 0.08, rimR * 1.7), 0x2a2a30,
+        new THREE.Matrix4().makeTranslation(s * (w / 2 + 0.015), 0, 0)));
+    }
+    const geo = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    const mesh = new THREE.Mesh(geo, trafficMat);
+    mesh.castShadow = true;
+    const pivot = new THREE.Group();
+    pivot.add(mesh);
+    return pivot;
+  }
+
   // Build one car mesh: body + sloped hood + dark-glass roof + 4 wheels,
   // merged into a single geometry. Local forward is +z (nose south),
   // matching the parked cars (rotY 0 = nose +z).
-  function buildCarMesh(paintHex) {
+  // ROUND 13 (W10): the body parts alone (no wheels) — shared by the
+  // merged Low mesh and the split Medium+ body mesh, so the two can
+  // never drift apart visually.
+  function carBodyParts(paintHex) {
     const parts = [];
     // Body 1.8 x 0.55 x 4.0, centre y 0.5.
     parts.push(part(reshapeCarBody(new THREE.BoxGeometry(1.8, 0.55, 4.0)), paintHex, xlate(0, 0.5, 0)));
@@ -230,6 +280,10 @@ export function createTraffic(ctx) {
     // box each, merged into the car (round-2 detail, 24 tris per car).
     parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xfff6c8, xlate(0, 0.52, 2.02)));
     parts.push(part(new THREE.BoxGeometry(1.5, 0.12, 0.06), 0xff2020, xlate(0, 0.55, -2.02)));
+    return parts;
+  }
+  function buildCarMesh(paintHex) {
+    const parts = carBodyParts(paintHex);
     // 4 wheels r 0.34 at x +/-0.85, z +/-1.4, y 0.34; cylinder axis
     // rotated to X (axle direction).
     // ROUND 12 (W3): silver rim disc on each wheel's OUTER face
@@ -247,6 +301,37 @@ export function createTraffic(ctx) {
     const mesh = new THREE.Mesh(geo, trafficMat);
     mesh.castShadow = true;
     return mesh;
+  }
+  // ROUND 13 (W10): the split (Medium+) body — same parts, no wheels.
+  function buildCarBodyMesh(paintHex) {
+    const parts = carBodyParts(paintHex);
+    const geo = mergeGeometries(parts);
+    for (const g of parts) g.dispose();
+    const mesh = new THREE.Mesh(geo, trafficMat);
+    mesh.castShadow = true;
+    return mesh;
+  }
+  // ROUND 13 (W10): one car as a Group — merged mesh (Low) + split
+  // body + 4 spinning wheel pivots (Medium+). Both meshes are built
+  // from the same body parts, so the car looks identical either way;
+  // only the wheels differ (frozen merged vs spinning split).
+  // Wheel positions match the merged mesh exactly (x +/-0.85, z +/-1.4,
+  // y 0.34, r 0.34) so swapping versions never moves a wheel.
+  const CAR_WHEELS = [[-0.85, 1.4], [0.85, 1.4], [-0.85, -1.4], [0.85, -1.4]];
+  function buildCar(paintHex) {
+    const group = new THREE.Group();
+    const mergedMesh = buildCarMesh(paintHex);
+    const bodyMesh = buildCarBodyMesh(paintHex);
+    group.add(mergedMesh);
+    group.add(bodyMesh);
+    const wheelPivots = [];
+    for (const [wx, wz] of CAR_WHEELS) {
+      const pivot = buildWheelPivot(0.34, 0.3, 0.21, Math.sign(wx));
+      pivot.position.set(wx, 0.34, wz);
+      group.add(pivot);
+      wheelPivots.push(pivot);
+    }
+    return { group, mergedMesh, bodyMesh, wheelPivots, wheelRadius: 0.34 };
   }
 
   // --- car specs ----------------------------------------------------------
@@ -267,20 +352,50 @@ export function createTraffic(ctx) {
     { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xff2d95, cruiseKmh: 38 },
     // EW westbound (z = -2.5, toward -x / Bazaar), nose -x => rotY -PI/2.
     { lane: 'EW-west', x: 60, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x21e04c, cruiseKmh: 34 },
+    // ROUND 13 (W16 P6): Pakistani traffic variants — same merged-mesh
+    // pattern as the existing cars (colours + cruiseKmh + radius from PK_TRAFFIC).
+    { lane: 'NS-north', x: 2.5, z: 140, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 38, radius: 1.6 }, // wagon (ROUND 13 W13: was z=200 — in the sea, coast at z~164)
+    { lane: 'NS-south', x: -2.5, z: -200, dx: 0, dz: 1, rotY: 0, paint: 0x2f6fd0, cruiseKmh: 36, radius: 1.6 }, // hi-roof
+    { lane: 'EW-east', x: -200, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0x8a5a44, cruiseKmh: 40, radius: 1.6 }, // pickup
+    { lane: 'EW-west', x: 200, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x2e8b57, cruiseKmh: 32, radius: 2.0 }, // cargo truck
+    { lane: 'NS-north', x: 2.5, z: -160, dx: 0, dz: -1, rotY: Math.PI, paint: 0xff7a00, cruiseKmh: 30, radius: 2.0 }, // dumper
+    { lane: 'NS-south', x: -2.5, z: 160, dx: 0, dz: 1, rotY: 0, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.0 }, // tanker
   ];
 
+  // ROUND 13 (W10) — wheel-detail gate (P2): `wheelsSplit` is the
+  // live state (default ON = Medium+); setWheelDetail(false) restores
+  // the old merged mesh on Low. Quality scaling only — the vehicles
+  // themselves are never removed, and the merged mesh is always
+  // built, so toggling costs no rebuild.
+  let wheelsSplit = true;
+  function applyWheelDetail(car) {
+    if (!car.mergedMesh) return; // buses keep their own pivots
+    car.mergedMesh.visible = !wheelsSplit;
+    car.bodyMesh.visible = wheelsSplit;
+    for (const p of car.wheelPivots) p.visible = wheelsSplit;
+  }
+  function setWheelDetail(on) {
+    wheelsSplit = !!on;
+    for (const car of cars) applyWheelDetail(car);
+    applyWheelDetail(tram);
+  }
+
   const cars = specs.map((s) => {
-    const mesh = buildCarMesh(s.paint);
+    const { group: mesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildCar(s.paint);
     mesh.rotation.y = s.rotY;
     mesh.position.set(s.x, 0, s.z);
     group.add(mesh);
     const cruiseSpeed = s.cruiseKmh / 3.6; // km/h -> m/s
-    return {
-      mesh, lane: s.lane, paint: s.paint, kind: 'car', radius: 1.6,
+    const car = {
+      mesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius,
+      lane: s.lane, paint: s.paint, kind: 'car', radius: s.radius || 1.6, // ROUND 13 (W16 P6): PK trucks radius 2.0
       x: s.x, z: s.z, dx: s.dx, dz: s.dz, rotY: s.rotY,
       cruiseSpeed, speed: cruiseSpeed,
       stoppedUntil: 0, // sim-seconds; car brakes to a stop while now < this
+      turning: null, // ROUND 13 (W10): U-turn arc state, or null
     };
+    applyWheelDetail(car);
+    return car;
   });
 
   // --- traffic motorcycle (ROUND 8) --------------------------------------
@@ -289,10 +404,24 @@ export function createTraffic(ctx) {
   // colours), same lane/braking/collision code path as the cars — it
   // IS an entry in `cars` (kind 'bike', radius 1.2 m). Local forward
   // is +z (nose south), same as the cars.
-  function buildBikeMesh() {
+  // ROUND 13 (W10): body parts alone (no wheels) — same split as the cars.
+  function bikeBodyParts(tankHex) { // ROUND 13 (W16 P6): tank colour param for PK bikes
     const parts = [];
-    const FRAME = 0x22242c, TANK = 0xc40000, RIDER_JACKET = 0x1a3a5c,
-      RIDER_SKIN = 0xc98e6a, HELMET = 0xf2f2f2, DENIM = 0x2a4a6a;
+    const FRAME = 0x22242c, TANK = tankHex || 0xc40000; // ROUND 13 (W27 P-RIDER): rider colours removed with the box rider
+    // Frame spine + tank + seat + handlebar + headlight.
+    parts.push(part(new THREE.BoxGeometry(0.1, 0.1, 1.7), FRAME, xlate(0, 0.72, 0)));
+    parts.push(part(new THREE.BoxGeometry(0.34, 0.22, 0.5), TANK, xlate(0, 0.86, 0.25)));
+    parts.push(part(new THREE.BoxGeometry(0.3, 0.09, 0.5), 0x111111, xlate(0, 0.82, -0.45)));
+    parts.push(part(new THREE.BoxGeometry(0.62, 0.06, 0.06), FRAME, xlate(0, 1.02, 0.78)));
+    parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 0.06), 0xfff6c8, xlate(0, 0.78, 0.92)));
+    parts.push(part(new THREE.BoxGeometry(0.2, 0.1, 0.06), 0xff2020, xlate(0, 0.72, -0.92)));
+    // ROUND 13 (W27 P-RIDER): no box rider — the rider is a real skinned
+    // human (buildTrafficBikeRider), added to the world group below. If
+    // ctx.characters is null, the rider stays missing — never a box rider.
+    return parts;
+  }
+  function buildBikeMesh(tankHex) {
+    const parts = bikeBodyParts(tankHex);
     // Two wheels r 0.34 at z +/-0.85, y 0.34; cylinder axis to X.
     // ROUND 12 (W3): silver hub discs on both outer faces.
     for (const wz of [0.85, -0.85]) {
@@ -305,48 +434,60 @@ export function createTraffic(ctx) {
         parts.push(part(new THREE.CircleGeometry(0.14, 8), 0x9a9aa2, rm));
       }
     }
-    // Frame spine + tank + seat + handlebar + headlight.
-    parts.push(part(new THREE.BoxGeometry(0.1, 0.1, 1.7), FRAME, xlate(0, 0.72, 0)));
-    parts.push(part(new THREE.BoxGeometry(0.34, 0.22, 0.5), TANK, xlate(0, 0.86, 0.25)));
-    parts.push(part(new THREE.BoxGeometry(0.3, 0.09, 0.5), 0x111111, xlate(0, 0.82, -0.45)));
-    parts.push(part(new THREE.BoxGeometry(0.62, 0.06, 0.06), FRAME, xlate(0, 1.02, 0.78)));
-    parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 0.06), 0xfff6c8, xlate(0, 0.78, 0.92)));
-    parts.push(part(new THREE.BoxGeometry(0.2, 0.1, 0.06), 0xff2020, xlate(0, 0.72, -0.92)));
-    // Rider, seated and leaning forward to the bars: legs bent to the
-    // pegs, torso forward, arms to the grips, helmeted head.
-    const legL = new THREE.Matrix4().makeTranslation(-0.14, 0.62, 0.05)
-      .multiply(new THREE.Matrix4().makeRotationX(0.9));
-    parts.push(part(new THREE.BoxGeometry(0.13, 0.55, 0.13), DENIM, legL));
-    const legR = new THREE.Matrix4().makeTranslation(0.14, 0.62, 0.05)
-      .multiply(new THREE.Matrix4().makeRotationX(0.9));
-    parts.push(part(new THREE.BoxGeometry(0.13, 0.55, 0.13), DENIM, legR));
-    const torso = new THREE.Matrix4().makeTranslation(0, 1.08, -0.28)
-      .multiply(new THREE.Matrix4().makeRotationX(0.55));
-    parts.push(part(new THREE.BoxGeometry(0.42, 0.55, 0.24), RIDER_JACKET, torso));
-    for (const ax of [-0.2, 0.2]) {
-      const arm = new THREE.Matrix4().makeTranslation(ax, 1.12, 0.42)
-        .multiply(new THREE.Matrix4().makeRotationX(1.0));
-      parts.push(part(new THREE.BoxGeometry(0.09, 0.5, 0.09), RIDER_JACKET, arm));
-      parts.push(part(new THREE.SphereGeometry(0.05, 6, 5), RIDER_SKIN, xlate(ax, 1.02, 0.72)));
-    }
-    parts.push(part(new THREE.SphereGeometry(0.14, 10, 8), HELMET, xlate(0, 1.42, -0.05)));
     const geo = mergeGeometries(parts);
     for (const g of parts) g.dispose();
     const mesh = new THREE.Mesh(geo, trafficMat);
     mesh.castShadow = true;
     return mesh;
   }
-  {
-    const bikeMesh = buildBikeMesh();
-    bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
-    bikeMesh.position.set(-260, 0, 2.5);
-    group.add(bikeMesh);
-    cars.push({
-      mesh: bikeMesh, lane: 'EW-east', paint: 0xc40000, kind: 'bike', radius: 1.2,
-      x: -260, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2,
-      cruiseSpeed: 50 / 3.6, speed: 50 / 3.6, stoppedUntil: 0,
-    });
+  // ROUND 13 (W10): split bike — merged mesh (Low) + body + 2 spinning
+  // wheel pivots (Medium+). Wheels at (0, 0.34, +/-0.85), r 0.34.
+  function buildBike(tankHex) {
+    const group = new THREE.Group();
+    const mergedMesh = buildBikeMesh(tankHex);
+    const bodyParts = bikeBodyParts(tankHex);
+    const bodyGeo = mergeGeometries(bodyParts);
+    for (const g of bodyParts) g.dispose();
+    const bodyMesh = new THREE.Mesh(bodyGeo, trafficMat);
+    bodyMesh.castShadow = true;
+    group.add(mergedMesh);
+    group.add(bodyMesh);
+    const wheelPivots = [];
+    for (const wz of [0.85, -0.85]) {
+      const pivot = buildWheelPivot(0.34, 0.12, 0.14, 0);
+      pivot.position.set(0, 0.34, wz);
+      group.add(pivot);
+      wheelPivots.push(pivot);
+    }
+    return { group, mergedMesh, bodyMesh, wheelPivots, wheelRadius: 0.34 };
   }
+  // ROUND 13 (W16 P6): traffic motorcycles — the existing red bike plus
+  // bike70 / bike125 / superbike (cruise 40/50/65 km/h from PK_TRAFFIC).
+  // Only the first bike gets the skinned rider (W27 P-RIDER).
+  function addBike(x, z, cruiseKmh, tankHex, withRider) {
+    const { group: bikeMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildBike(tankHex);
+    bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
+    bikeMesh.position.set(x, 0, z);
+    group.add(bikeMesh);
+    const bike = {
+      mesh: bikeMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius,
+      lane: 'EW-east', paint: tankHex || 0xc40000, kind: 'bike', radius: 1.2,
+      x, z, dx: 1, dz: 0, rotY: Math.PI / 2,
+      cruiseSpeed: cruiseKmh / 3.6, speed: cruiseKmh / 3.6, stoppedUntil: 0,
+      turning: null, // bikes never U-turn (EW lane teleports at the edge)
+    };
+    applyWheelDetail(bike);
+    cars.push(bike);
+    if (withRider) {
+      const bikeRider = ctx.characters ? buildTrafficBikeRider(ctx.characters, 'arslan') : null;
+      if (bikeRider) { group.add(bikeRider.group); bike.rider = bikeRider; }
+    }
+    return bike;
+  }
+  addBike(-260, 2.5, 50, 0xc40000, true);
+  addBike(-120, 2.5, PK_TRAFFIC.bike70.cruiseKmh, 0x1a1a1a, false); // bike70
+  addBike(40, 2.5, PK_TRAFFIC.bike125.cruiseKmh, 0x8f0f0f, false); // bike125
+  addBike(180, 2.5, PK_TRAFFIC.superbike.cruiseKmh, 0xc40000, false); // superbike
 
   // --- city buses (ROUND 12, W10) --------------------------------------
   // Two buses that ACTUALLY RUN, on the square ring-road loop (±300):
@@ -406,7 +547,7 @@ export function createTraffic(ctx) {
   // Bus mesh: merged body (same pattern as the cars) + 4 SEPARATE wheel
   // pivots (they spin) + 2 sliding door panels on the kerb (right)
   // side, local -x. Local forward is +z (nose south), like the cars.
-  function buildBusMesh(paintHex) {
+  function buildBusMesh(paintHex, kind) { // ROUND 13 (W16 P6): kind 'ac' (default) / 'nonac'
     const busGroup = new THREE.Group();
     const parts = [];
     parts.push(part(new THREE.BoxGeometry(2.5, 1.1, 10), paintHex, xlate(0, 0.85, 0)));
@@ -417,7 +558,14 @@ export function createTraffic(ctx) {
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xfff6c8, xlate(0, 0.75, 5.02)));
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xff2020, xlate(0, 0.78, -5.02)));
     parts.push(part(new THREE.BoxGeometry(1.7, 0.42, 0.06), 0xffb400, xlate(0, 2.42, 5.03)));
-    parts.push(part(new THREE.BoxGeometry(1.6, 0.22, 3.2), 0xf2f2ee, xlate(0, 2.68, -0.5)));
+    if (kind === 'nonac') {
+      // Non-AC bus: roof vent bumps instead of the AC pod + darker
+      // open-window gaps on the glass band.
+      for (const vz of [-2.5, 0, 2.5]) parts.push(part(new THREE.BoxGeometry(0.5, 0.14, 0.5), 0x8a8a8a, xlate(0, 2.62, vz)));
+      for (const vz of [-1.5, 1.5]) parts.push(part(new THREE.BoxGeometry(0.06, 0.5, 1.0), 0x1a1a1a, xlate(1.27, 1.95, vz)));
+    } else {
+      parts.push(part(new THREE.BoxGeometry(1.6, 0.22, 3.2), 0xf2f2ee, xlate(0, 2.68, -0.5))); // AC pod
+    }
     const geo = mergeGeometries(parts);
     for (const g of parts) g.dispose();
     const body = new THREE.Mesh(geo, trafficMat);
@@ -443,13 +591,12 @@ export function createTraffic(ctx) {
     }
     // Sliding door panels (kerb side, local -x): closed centres z 3.025
     // / 3.775 (door spans 2.65..4.15); open they slide ±0.7 m along z.
-    const doorMat = new THREE.MeshStandardMaterial({ color: GLASS, roughness: 0.2, metalness: 0.4 });
-    const doorA = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.85, 0.72), doorMat);
-    doorA.position.set(-1.28, 1.3, 3.025);
-    const doorB = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.85, 0.72), doorMat);
-    doorB.position.set(-1.28, 1.3, 3.775);
-    busGroup.add(doorA);
-    busGroup.add(doorB);
+    // ROUND 13 (W48): framed doors with a LIGHT lower panel + recess +
+    // step light — the old bare glass panels were invisible against the
+    // glass bus side. Same closed centres / slide, so the bus loop
+    // (doorOpen, ±0.7 m) drives them unchanged.
+    const busDoor = attachBusDoors(busGroup, { ...BUS_DOOR_PRESETS.traffic });
+    const doorA = busDoor.doorA, doorB = busDoor.doorB;
     return { busGroup, wheelPivots, doorA, doorB };
   }
 
@@ -464,8 +611,8 @@ export function createTraffic(ctx) {
     return best;
   }
   const buses = [];
-  function addBus(paintHex, startX, startZ, startRotY, nextStop) {
-    const { busGroup, wheelPivots, doorA, doorB } = buildBusMesh(paintHex);
+  function addBus(paintHex, startX, startZ, startRotY, nextStop, kind) {
+    const { busGroup, wheelPivots, doorA, doorB } = buildBusMesh(paintHex, kind);
     busGroup.position.set(startX, 0, startZ);
     busGroup.rotation.y = startRotY;
     group.add(busGroup);
@@ -482,6 +629,10 @@ export function createTraffic(ctx) {
   }
   addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1);  // city blue, north side eastbound
   addBus(0x0e7a5f, 0, RING_H, -Math.PI / 2, 3);  // teal, south side westbound
+  // ROUND 13 (W16 P6): 2 more PK buses on the loop — AC (blue, north side)
+  // + non-AC (green, south side). 4 buses total on the ring road.
+  addBus(0x1e5fd6, 100, -RING_H, Math.PI / 2, 1, 'ac');
+  addBus(0x0e7a5f, -100, RING_H, -Math.PI / 2, 3, 'nonac');
   // "BUS STOP" signs at the 4 stops, on the kerb (inner) side of the road.
   if (typeof ctx.addSign === 'function') {
     for (const s of BUS_STOPS) {
@@ -509,7 +660,8 @@ export function createTraffic(ctx) {
   // on it. The route-stop list below MUST match (it is a separate
   // literal) and the tram now starts at the new Central station.
   const TRAM_STATIONS = [-60, 20, 60];
-  function buildTramMesh() {
+  // ROUND 13 (W10): body parts alone (no wheels) — same split as the cars.
+  function tramBodyParts() {
     const parts = [];
     const TEAL = 0x0e7a5f, GOLD = 0xffc400, ROOF = 0x22303a;
     // Body 2.0 x 1.0 x 7.0, centre y 1.15.
@@ -524,6 +676,10 @@ export function createTraffic(ctx) {
     // Headlight bar (front, pale) + taillight bar (rear, red).
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xfff6c8, xlate(0, 0.9, 3.52)));
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xff2020, xlate(0, 0.9, -3.52)));
+    return parts;
+  }
+  function buildTramMesh() {
+    const parts = tramBodyParts();
     // 4 small wheels r 0.3 (mostly hidden under the skirt).
     for (const [wx, wz] of [[-0.85, 2.2], [0.85, 2.2], [-0.85, -2.2], [0.85, -2.2]]) {
       const m = new THREE.Matrix4().makeTranslation(wx, 0.3, wz)
@@ -536,17 +692,43 @@ export function createTraffic(ctx) {
     mesh.castShadow = true;
     return mesh;
   }
-  const tramMesh = buildTramMesh();
+  // ROUND 13 (W10): split tram — merged mesh (Low) + body + 4 spinning
+  // wheel pivots (Medium+). Wheels at (+/-0.85, 0.3, +/-2.2), r 0.3.
+  const TRAM_WHEELS = [[-0.85, 2.2], [0.85, 2.2], [-0.85, -2.2], [0.85, -2.2]];
+  function buildTram() {
+    const group = new THREE.Group();
+    const mergedMesh = buildTramMesh();
+    const bodyParts = tramBodyParts();
+    const bodyGeo = mergeGeometries(bodyParts);
+    for (const g of bodyParts) g.dispose();
+    const bodyMesh = new THREE.Mesh(bodyGeo, trafficMat);
+    bodyMesh.castShadow = true;
+    group.add(mergedMesh);
+    group.add(bodyMesh);
+    const wheelPivots = [];
+    for (const [wx, wz] of TRAM_WHEELS) {
+      const pivot = buildWheelPivot(0.3, 0.25, 0.18, Math.sign(wx));
+      pivot.position.set(wx, 0.3, wz);
+      group.add(pivot);
+      wheelPivots.push(pivot);
+    }
+    return { group, mergedMesh, bodyMesh, wheelPivots, wheelRadius: 0.3 };
+  }
+  const { group: tramMesh, mergedMesh: tramMergedMesh, bodyMesh: tramBodyMesh,
+    wheelPivots: tramWheelPivots, wheelRadius: tramWheelRadius } = buildTram();
   tramMesh.position.set(0, 0, 20);
   group.add(tramMesh);
   // Tram state: starts at Central station (z=20), heading north (dir -1).
   // dir: -1 north (toward -z), +1 south. rotY: PI = nose -z, 0 = nose +z.
   const tram = {
-    mesh: tramMesh, x: 0, z: 20, dir: -1, dx: 0, dz: -1,
+    mesh: tramMesh, mergedMesh: tramMergedMesh, bodyMesh: tramBodyMesh,
+    wheelPivots: tramWheelPivots, wheelRadius: tramWheelRadius,
+    x: 0, z: 20, dir: -1, dx: 0, dz: -1,
     cruiseSpeed: TRAM_CRUISE, speed: 0,
     dwellUntil: 0, stoppedUntil: 0, target: -60, // next station z
   };
   tramMesh.rotation.y = Math.PI;
+  applyWheelDetail(tram);
   // Tram infrastructure (one merged mesh, 1 draw call): two steel rails
   // along x=+/-0.9 (z -90..90), 3 station platforms on the east sidewalk
   // (x 5.75..7.25, 8 m long, 0.25 high — a step, no collider) + shelter
@@ -590,6 +772,7 @@ export function createTraffic(ctx) {
   // Sim clock (seconds), advanced by update(dt) — checkPlayerCollision
   // stamps stoppedUntil against this same clock.
   let now = 0;
+  const pedYield = createPedestrianYield(); // ROUND 13 (W33): yield to pedestrians on crossings
   function setPlayerPosition(x, z) {
     player = { x, z };
   }
@@ -645,6 +828,51 @@ export function createTraffic(ctx) {
     return nearest;
   }
 
+  // ROUND 13 (W10) — REAL U-TURNS (P5). The old code snapped a car
+  // across the avenue (x -2.5 -> +2.5, heading flipped in one frame)
+  // and admitted a U-turn could overlap a car already in the target
+  // lane. Now the car drives a real semicircle (radius 2.5 m, centre
+  // on the avenue centreline at the turn point) at a slowed turn
+  // speed, and it WAITS at the turn point while the target lane is
+  // occupied. Turn state: { end, cz, theta, thetaEnd } — theta
+  // decreases from theta0 to thetaEnd; position =
+  // (2.5 cos theta, cz + 2.5 sin theta); heading rotY =
+  // atan2(sin theta, -cos theta). South end: theta PI -> 0, cz 158
+  // (bulge to z 160.5, clear of the water at 165); north end: theta
+  // 0 -> -PI, cz -425 (bulge to z -427.5, inside the +/-430 edge).
+  const TURN_RADIUS = 2.5;
+  const TURN_SPEED = 5.5; // m/s max on the arc — a car slows for a U-turn
+  const TURN_CLEAR = 20; // m of clear target lane each side of the point
+  // (a fast follower at 12 m/s closes ~8.5 m during the 1.3 s arc, so
+  // 20 m leaves a safe gap when the turning car pulls out; 14 m let
+  // the gap shrink to ~3.5 m — too tight for a 4 m car).
+  const TURN_SOUTH_Z = 158;
+  function turnClear(car, end) {
+    const targetLane = end === 'south' ? 'NS-north' : 'NS-south';
+    const tz = end === 'south' ? TURN_SOUTH_Z : -EDGE;
+    for (const other of cars) {
+      if (other === car) continue;
+      if (other.turning) {
+        if (other.turning.end === end) return false; // mid-turn at this end
+        continue;
+      }
+      if (other.lane !== targetLane) continue;
+      if (Math.abs(other.z - tz) < TURN_CLEAR) return false;
+    }
+    return true;
+  }
+  function startTurn(car, end) {
+    const cz = end === 'south' ? TURN_SOUTH_Z : -EDGE;
+    car.turning = {
+      end, cz,
+      theta: end === 'south' ? Math.PI : 0,
+      thetaEnd: end === 'south' ? 0 : -Math.PI,
+    };
+    // Snap onto the arc start (the car is already at the point).
+    car.x = end === 'south' ? -2.5 : 2.5;
+    car.z = cz;
+  }
+
   function update(dt) {
     if (!dt || dt <= 0) return;
     if (dt > 0.05) dt = 0.05; // clamp a hitch so cars never jump
@@ -669,6 +897,7 @@ export function createTraffic(ctx) {
       if (now >= car.stoppedUntil) {
         desired = Math.min(desired,
           npcDesiredSpeed(car.x, car.z, car.dx, car.dz, car.cruiseSpeed));
+        desired = Math.min(desired, pedYield.forVehicle(car, pedestrians(), now, { nose: 2 })); // ROUND 13 (W33)
       }
       // Tram crossing: EW cars brake for the tram at the (0, +/-2.5)
       // crossings — but only when the car itself is near the crossing
@@ -695,32 +924,99 @@ export function createTraffic(ctx) {
       } else if (desired > car.speed) {
         car.speed = Math.min(desired, car.speed + ACCEL * dt);
       }
-      car.x += car.dx * car.speed * dt;
-      car.z += car.dz * car.speed * dt;
-      // ROUND 9 (W): NS cars NEVER enter the sea. A southbound car
-      // turns around at the beach (z 158, just before the water at
-      // 165) onto the northbound lane, and a northbound car turns at
-      // the north end (z -425) onto the southbound lane — the avenues
-      // are a loop, not a teleport through the water (the old code
-      // teleported a northbound car to z +425, south of the sea, so it
-      // drove back north straight through the water and the far-shore
-      // buildings). EW cars still teleport at the map edge (land at
-      // both ends). NOTE: a U-turning car joins the opposite lane at
-      // the same speed — like every other car pair here, two cars in
-      // one lane never avoid each other, so a U-turn can briefly
-      // overlap a car already in that lane (same pre-existing
-      // limitation as same-lane following).
-      if (car.lane.startsWith('NS')) {
-        if (car.dz > 0 && car.z > 158) {
-          car.z = 158; car.x = 2.5; car.dx = 0; car.dz = -1;
-          car.rotY = Math.PI; car.mesh.rotation.y = Math.PI; car.lane = 'NS-north';
+      // ROUND 13 (W10): U-turn hold + arc speed cap, applied AFTER the
+      // braking above (so a held car still stops for a pedestrian)
+      // and BEFORE the speed adjustment below — the hold sets the
+      // desired speed, the adjustment below enforces it. A car about
+      // to reach its turn point waits there (desired 0) while the
+      // target lane is occupied; the trigger distance is the full
+      // stopping distance from cruise + 1 m, so the car stops ~1 m
+      // SHORT of the point (never past it, never in the arc zone);
+      // a car mid-turn never exceeds TURN_SPEED.
+      if (car.turning) {
+        desired = Math.min(desired, TURN_SPEED);
+      } else if (car.lane === 'NS-south' && car.dz > 0) {
+        // Hold line: the turn point, pulled back 5 m behind any car
+        // ahead in this lane that is itself waiting/turning at the
+        // point — so a queue forms with 5 m gaps instead of piling
+        // onto the car ahead. (Same-lane following on the open
+        // straight is still out of scope — pre-existing; this only
+        // guards the turn-point queue the hold itself creates.)
+        let holdZ = TURN_SOUTH_Z;
+        for (const other of cars) {
+          if (other === car || other.lane !== 'NS-south') continue;
+          if (other.z > car.z && other.z > TURN_SOUTH_Z - 25) {
+            holdZ = Math.min(holdZ, other.z - 5);
+          }
+        }
+        const stopDist = (car.cruiseSpeed * car.cruiseSpeed) / (2 * BRAKE) + 1;
+        if (car.z >= holdZ - stopDist && (holdZ < TURN_SOUTH_Z || !turnClear(car, 'south'))) desired = 0;
+      } else if (car.lane === 'NS-north' && car.dz < 0) {
+        let holdZ = -EDGE;
+        for (const other of cars) {
+          if (other === car || other.lane !== 'NS-north') continue;
+          if (other.z < car.z && other.z < -EDGE + 25) {
+            holdZ = Math.max(holdZ, other.z + 5);
+          }
+        }
+        const stopDist = (car.cruiseSpeed * car.cruiseSpeed) / (2 * BRAKE) + 1;
+        if (car.z <= holdZ + stopDist && (holdZ > -EDGE || !turnClear(car, 'north'))) desired = 0;
+      }
+      if (desired < car.speed) {
+        car.speed = Math.max(desired, car.speed - BRAKE * dt);
+      } else if (desired > car.speed) {
+        car.speed = Math.min(desired, car.speed + ACCEL * dt);
+      }
+      if (car.turning) {
+        // Advance along the U-turn arc at the (capped) road speed.
+        const dTheta = (car.speed * dt) / TURN_RADIUS;
+        car.turning.theta -= dTheta;
+        const th = car.turning.theta;
+        car.x = TURN_RADIUS * Math.cos(th);
+        car.z = car.turning.cz + TURN_RADIUS * Math.sin(th);
+        car.rotY = Math.atan2(Math.sin(th), -Math.cos(th));
+        car.dx = Math.sin(car.rotY);
+        car.dz = Math.cos(car.rotY);
+        car.mesh.rotation.y = car.rotY;
+        if (car.turning.theta <= car.turning.thetaEnd) {
+          // Arc complete: snap onto the target lane and drive on.
+          const south = car.turning.end === 'south';
+          car.turning = null;
+          car.x = south ? 2.5 : -2.5; car.z = south ? TURN_SOUTH_Z : -EDGE;
+          car.dx = 0; car.dz = south ? -1 : 1;
+          car.rotY = south ? Math.PI : 0;
+          car.mesh.rotation.y = car.rotY;
+          car.lane = south ? 'NS-north' : 'NS-south';
+        }
+      } else {
+        car.x += car.dx * car.speed * dt;
+        car.z += car.dz * car.speed * dt;
+      }
+      // ROUND 13 (W10) — U-turns are real arcs now (see turnClear /
+      // startTurn above): a car reaching the end of an NS lane drives
+      // the semicircle onto the opposite lane instead of snapping
+      // across, and it waits at the point while the target lane is
+      // occupied. EW cars still teleport at the map edge (land at
+      // both ends). NS cars NEVER enter the sea.
+      if (!car.turning && car.lane.startsWith('NS')) {
+        if (car.dz > 0 && car.z > TURN_SOUTH_Z) {
+          if (turnClear(car, 'south')) startTurn(car, 'south');
+          else { car.z = TURN_SOUTH_Z; car.speed = 0; } // held at the point
         } else if (car.dz < 0 && car.z < -EDGE) {
-          car.z = -EDGE; car.x = -2.5; car.dx = 0; car.dz = 1;
-          car.rotY = 0; car.mesh.rotation.y = 0; car.lane = 'NS-south';
+          if (turnClear(car, 'north')) startTurn(car, 'north');
+          else { car.z = -EDGE; car.speed = 0; } // held at the point
         }
       } else if (car.dx > 0 && car.x > EDGE) car.x = -EDGE;
       else if (car.dx < 0 && car.x < -EDGE) car.x = EDGE;
+      // ROUND 13 (W10): wheels spin at road speed — no sliding:
+      // angle = distance / radius, so a wheel rolling 10 m at r 0.34
+      // turns 10/0.34 rad. (Low tier: pivots are hidden, nothing to spin.)
+      if (wheelsSplit && car.wheelPivots) {
+        const wSpin = (car.speed * dt) / car.wheelRadius;
+        for (const p of car.wheelPivots) p.rotation.x += wSpin;
+      }
       car.mesh.position.set(car.x, 0, car.z);
+      if (car.kind === 'bike' && car.rider) syncTrafficBikeRider(car.rider, car.mesh); // ROUND 13 (W27 P-RIDER)
     }
 
     // --- buses: ring-road loop, stops with doors, braking (ROUND 12 W10)
@@ -754,6 +1050,7 @@ export function createTraffic(ctx) {
         }
         desired = Math.min(desired,
           npcDesiredSpeed(bus.x, bus.z, bus.dx, bus.dz, bus.cruiseSpeed, 4.0, 9));
+        desired = Math.min(desired, pedYield.forVehicle(bus, pedestrians(), now, { nose: 5 })); // ROUND 13 (W33)
       }
       // Ease speed toward desired (slow pull-off 2.5, firm brake 6).
       // Corner slowing: the bus eases off whenever the route ahead
@@ -835,6 +1132,7 @@ export function createTraffic(ctx) {
       if (now >= tram.stoppedUntil && now >= tram.dwellUntil) {
         tramDesired = Math.min(tramDesired,
           npcDesiredSpeed(0, tram.z, 0, tram.dz, tram.cruiseSpeed, 5.0, 10));
+        tramDesired = Math.min(tramDesired, pedYield.forVehicle({ x: 0, z: tram.z, dx: 0, dz: tram.dz, cruiseSpeed: tram.cruiseSpeed }, pedestrians(), now, { nose: 3.5 })); // ROUND 13 (W33)
       }
       if (tramDesired < tram.speed) {
         tram.speed = Math.max(tramDesired, tram.speed - BRAKE * dt);
@@ -842,6 +1140,12 @@ export function createTraffic(ctx) {
         tram.speed = Math.min(tramDesired, tram.speed + ACCEL * dt);
       }
       tram.z += tram.dir * tram.speed * dt;
+      // ROUND 13 (W10): tram wheels spin at road speed (r 0.3), same
+      // no-sliding rule as the cars. (Low tier: pivots hidden.)
+      if (wheelsSplit && tram.wheelPivots) {
+        const wSpin = (tram.speed * dt) / tram.wheelRadius;
+        for (const p of tram.wheelPivots) p.rotation.x += wSpin;
+      }
       tramMesh.position.set(0, 0, tram.z);
     }
   }
@@ -911,5 +1215,7 @@ export function createTraffic(ctx) {
     return { hit: false, car: null, x: px, z: pz };
   }
 
-  return { update, setPlayerPosition, setPedestrians, cars, checkPlayerCollision, tram, buses, busRoutes, colliders: shelterColliders };
+  return { update, setPlayerPosition, setPedestrians, setWheelDetail,
+    getWheelsSplit: () => wheelsSplit, // ROUND 13 (W10): harness/debug
+    cars, checkPlayerCollision, tram, buses, busRoutes, colliders: shelterColliders };
 }

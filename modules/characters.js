@@ -42,6 +42,7 @@
 import * as THREE from 'three';
 import { makeBlobShadow } from './world.js';
 import { tintMaterials } from './skinned.js';
+import { NEW_CHARACTER_DEFS, NEW_CHARACTER_URDU, NEW_CHARACTER_IDS } from './city-newchars.js'; // ROUND 13 (W40)
 
 export const STORAGE_KEY = 'gcc_character';
 
@@ -165,6 +166,7 @@ export const CHARACTER_DEFS = {
       unlockAfterMission: 5,
     },
   },
+  ...NEW_CHARACTER_DEFS, // ROUND 13 (W40): bilal/kamran/usman/hina
 };
 
 // Urdu display strings for the character-select cards (the owner reads
@@ -174,11 +176,12 @@ export const CHARACTER_URDU = Object.freeze({
   sara: { nameUr: 'سارہ', abilityUr: 'پولیس اسٹار جلدی ختم', descriptionUr: 'ارسلان کی ساتھی — گرینڈ سٹی کے کاموں میں اس کے ساتھ۔' },
   danish: { nameUr: 'دانش', abilityUr: 'تیز دوڑ (سپرنٹر)', descriptionUr: 'گرینڈ سٹی کا تیز ترین دوڑنے والا — چلنے کے بجائے دوڑتا ہے۔' },
   ayesha: { nameUr: 'عائشہ', abilityUr: 'سودے بازی (ہیگلر)', descriptionUr: 'تیز نظر، تیز سودا — گرینڈ سٹی کا ہر دکاندار اسے جانتا ہے۔' },
+  ...NEW_CHARACTER_URDU, // ROUND 13 (W40)
 });
 
-export const CHARACTER_IDS = Object.freeze(['arslan', 'sara', 'danish', 'ayesha']);
+export const CHARACTER_IDS = Object.freeze(['arslan', 'sara', 'danish', 'ayesha', ...NEW_CHARACTER_IDS]); // ROUND 13 (W40)
 
-// ROUND 8 — the four playable characters, in select-screen order.
+// ROUND 8 — the eight playable characters, in select-screen order. // ROUND 13 (W40): 4 more
 // Returns [{ id, name, nameUr, ability, abilityId, abilityUr,
 // description, descriptionUr }] — `ability` is the ability's display
 // name; `abilityId` is the machine id the shop / police systems key
@@ -291,7 +294,7 @@ export function faceTexture(def, expression = 'neutral') {
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
   const g = c.getContext('2d');
-  const female = def.name === 'sara' || def.name === 'ayesha';
+  const female = def.name === 'sara' || def.name === 'ayesha' || def.name === 'hina';
   const stern = expression === 'stern';
   const smile = expression === 'smile';
   const u = S / 128; // all drawing coordinates are in 128-space, scaled up
@@ -603,7 +606,7 @@ function portraitDataURL(def) {
   c.width = 320; c.height = 400;
   const g = c.getContext('2d');
   g.scale(2, 2); // draw in the old 160x200 space, at 2x sharpness
-  const female = def.name === 'sara' || def.name === 'ayesha';
+  const female = def.name === 'sara' || def.name === 'ayesha' || def.name === 'hina';
   const grad = g.createLinearGradient(0, 0, 0, 200);
   grad.addColorStop(0, '#141428');
   grad.addColorStop(1, female ? '#3a1024' : '#0a2038');
@@ -649,8 +652,14 @@ function portraitDataURL(def) {
     g.quadraticCurveTo(118, 156, 122, 148); g.closePath(); g.fill();
     // Sara only: the bun (Megan wears her dark hair in a bun).
     // Ayesha wears her long hair loose (same as her in-game build).
-    if (def.name === 'sara') {
+    if (def.name === 'sara' || def.name === 'hina') {
       g.beginPath(); g.arc(122, 42, 13, 0, Math.PI * 2); g.fill();
+    }
+    if (def.cap && typeof def.cap.color === 'number') {
+      // ROUND 13 (W40): Hina's red cap (matches the in-game cap).
+      g.fillStyle = cssHex(def.cap.color);
+      g.beginPath(); g.ellipse(80, 36, 44, 12, 0, 0, Math.PI * 2); g.fill();
+      g.fillRect(36, 42, 88, 6); // brim band across the crown
     }
   }
   // Eyes — almond, lid-cut iris, warm off-white (never a white oval).
@@ -752,8 +761,8 @@ function buildCharacter(def) {
   // ROUND 8: female build = Sara + Ayesha (slimmer torso, narrower
   // stance, long hair); athletic build = Danish (broader shoulders /
   // chest — his height comes from def.scale in createPlayer).
-  const female = def.name === 'sara' || def.name === 'ayesha';
-  const athletic = def.name === 'danish';
+  const female = def.name === 'sara' || def.name === 'ayesha' || def.name === 'hina';
+  const athletic = def.name === 'danish' || def.name === 'usman'; // ROUND 13 (W40): Usman gets Danish's spiky-hair athletic build
   const skin = mat(def.skin, 0.7);
   const jacket = mat(def.jacket, 0.55); // leather: slightly glossy
   const jacketTrim = mat(def.jacketTrim, 0.6);
@@ -912,7 +921,7 @@ function buildCharacter(def) {
     headPivot.add(strand);
   }
   let ponytail = null;
-  if (def.name === 'sara') {
+  if (def.name === 'sara' || def.name === 'hina') {
     // ROUND 11 (Megan): a bun, not a ponytail — Megan wears her dark
     // hair tied back in a bun. Kept in the `ponytail` variable so the
     // guarded sway code below still runs (a sphere's sway is invisible).
@@ -1129,8 +1138,12 @@ export function createPlayer(scene, options = {}) {
     // tint her skin too — her outfit stays a recorded variable only
     // (known limitation; splitting the atlas is a future step).
     if (skinned) {
-      if (name === 'arslan' || name === 'danish') {
+      // ROUND 13 (W40): per-rig outfit tint — Remy names work on Arslan/Bilal/Kamran; Adam has ONE outfit material (Ch08_body1) and NO Topmat/Bottommat/Shoesmat (the old code silently no-opped on Danish). Hina/Sara/Ayesha stay variable-only (shared atlas).
+      if (name === 'arslan' || name === 'bilal' || name === 'kamran') {
         tintMaterials(skinned.materials, ['Topmat', 'Bottommat', 'Shoesmat'],
+          new THREE.Color(color).getHex());
+      } else if (name === 'danish' || name === 'usman') {
+        tintMaterials(skinned.materials, ['Ch08_body1'],
           new THREE.Color(color).getHex());
       }
       const c = new THREE.Color(color);
@@ -1491,6 +1504,10 @@ export function createCharacterSelect(container, onSelect, onBack) {
     'police-fade': '⭐ Police stars fade faster',
     sprinter: '⭐ Sprinter — runs 25% faster',
     haggler: '⭐ Haggler — shops 20% cheaper',
+    lucky: '⭐ Lucky — earns 15% more coins', // ROUND 13 (W40)
+    medic: '⭐ Medic — food heals 50% more', // ROUND 13 (W40)
+    dealer: '⭐ Dealer — vehicles 15% cheaper', // ROUND 13 (W40)
+    ghost: '⭐ Ghost — stars fade in 3 seconds', // ROUND 13 (W40)
   };
   // ROUND 12 (W13b — S6b): append the unlock note from the already-defined
   // ability data (unlockAfterMission / isAbilityUnlocked) — only while the
@@ -1524,7 +1541,7 @@ export function createCharacterSelect(container, onSelect, onBack) {
     // horizontal paddings (card + SELECT button) AND border-box the card
     // so padding/border count inside the flex size: min-content ~95 px,
     // 4 x 95 + gaps = ~402 < 460, all four fit on one row at 480x270.
-    'flex:1 1 0', 'min-width:95px', 'max-width:180px', 'box-sizing:border-box',
+    'flex:1 1 0', 'min-width:80px', 'max-width:180px', 'box-sizing:border-box', // ROUND 13 (W40): 8 cards fit one row
     'padding:clamp(5px,1.2vh,10px) clamp(4px,1vw,10px)',
     'background:rgba(8,8,16,.85)', 'border:2px solid rgba(255,210,122,.55)',
     'border-radius:14px', 'box-shadow:0 6px 24px rgba(0,0,0,.6)',
@@ -1541,7 +1558,7 @@ export function createCharacterSelect(container, onSelect, onBack) {
     const abilityLine = abilityLineFor(def);
     return `
       <div data-char-card="${def.name}" style="${cardStyle};border-top:4px solid ${accent}">
-        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(64px,22vh,96px);height:clamp(80px,27vh,120px);border-radius:10px;border:2px solid ${accent}">
+        <img src="${portraitDataURL(def)}" alt="${def.displayName}" style="width:clamp(56px,20vh,84px);height:clamp(70px,24vh,105px) // ROUND 13 (W40): 8 cards;border-radius:10px;border:2px solid ${accent}">
         <div style="font-size:clamp(13px,3.6vh,17px);font-weight:bold;margin-top:clamp(2px,0.8vh,5px)">${def.displayName}</div>
         <div style="font-size:clamp(10px,2.6vh,12px);color:#ffd27a;margin-top:2px;line-height:1.3">${abilityLine}</div>
         <button data-char="${def.name}" style="${btnStyle}">SELECT</button>
@@ -1549,6 +1566,7 @@ export function createCharacterSelect(container, onSelect, onBack) {
   }
 
   overlay.innerHTML = `
+    <button data-char-x style="position:absolute;top:10px;right:10px;min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(255,210,122,.7);background:rgba(8,8,16,.85);color:#ffd27a;font-size:20px;font-weight:bold;cursor:pointer" aria-label="Close">✕</button>
     <div style="margin:auto;width:100%;max-width:860px;padding:6px 10px;box-sizing:border-box">
       <div style="font-size:clamp(16px,4.5vh,24px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">Characters &nbsp;•&nbsp; کریکٹر</div>
       <div style="font-size:clamp(11px,3vh,14px);color:#cdd6e4;margin-top:4px">Pick your hero — tap a card to see them, tap SELECT to play</div>
@@ -1559,6 +1577,10 @@ export function createCharacterSelect(container, onSelect, onBack) {
         ${cardHTML(CHARACTER_DEFS.sara, '#ff2d95')}
         ${cardHTML(CHARACTER_DEFS.danish, '#2ecc71')}
         ${cardHTML(CHARACTER_DEFS.ayesha, '#b06bff')}
+        ${cardHTML(CHARACTER_DEFS.bilal, '#ffd27a')}
+        ${cardHTML(CHARACTER_DEFS.kamran, '#ff7a2a')}
+        ${cardHTML(CHARACTER_DEFS.usman, '#e74c3c')}
+        ${cardHTML(CHARACTER_DEFS.hina, '#00b8a9')}
       </div>
     </div>`;
 
@@ -1578,6 +1600,9 @@ export function createCharacterSelect(container, onSelect, onBack) {
       else hide();
     });
   });
+  overlay.querySelectorAll('button[data-char-x]').forEach((btn) => {
+    btn.addEventListener('click', () => { if (typeof onBack === 'function') onBack(); });
+  });
   // ROUND 9 (Worker Q — close-up): tapping a card (anywhere except its
   // SELECT button) opens a full close-up of that character's face — the
   // portrait is shown ~3x larger than on the card, so the player sees
@@ -1595,7 +1620,7 @@ export function createCharacterSelect(container, onSelect, onBack) {
   overlay.appendChild(preview);
   function openPreview(name) {
     const def = CHARACTER_DEFS[name] || CHARACTER_DEFS.arslan;
-    const accent = { arslan: '#00e5ff', sara: '#ff2d95', danish: '#2ecc71', ayesha: '#b06bff' }[def.name] || '#ffd27a';
+    const accent = { arslan: '#00e5ff', sara: '#ff2d95', danish: '#2ecc71', ayesha: '#b06bff', bilal: '#ffd27a', kamran: '#ff7a2a', usman: '#e74c3c', hina: '#00b8a9' }[def.name] || '#ffd27a'; // ROUND 13 (W40)
     // ROUND 12 (W5): same small style as the cards — name + ONE ability
     // line only, no tagline/description.
     const abilityLine = abilityLineFor(def);
@@ -1607,6 +1632,7 @@ export function createCharacterSelect(container, onSelect, onBack) {
         <div style="margin-top:16px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
           <button data-char="${def.name}" style="${btnStyle}">SELECT</button>
           <button data-closeup-back style="${btnStyle};background:#2a2a33;color:#fff">← BACK</button>
+          <button data-closeup-x style="position:absolute;top:10px;right:10px;min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(255,210,122,.7);background:rgba(8,8,16,.85);color:#ffd27a;font-size:20px;font-weight:bold;cursor:pointer" aria-label="Close">✕</button>
         </div>
       </div>`;
     preview.querySelector('button[data-char]').addEventListener('click', (ev) => {
@@ -1616,6 +1642,8 @@ export function createCharacterSelect(container, onSelect, onBack) {
     preview.querySelector('[data-closeup-back]').addEventListener('click', () => {
       preview.style.display = 'none';
     });
+    const _cx = preview.querySelector('[data-closeup-x]');
+    if (_cx) _cx.addEventListener('click', () => { preview.style.display = 'none'; });
     preview.style.display = 'flex';
   }
   overlay.querySelectorAll('[data-char-card]').forEach((card) => {

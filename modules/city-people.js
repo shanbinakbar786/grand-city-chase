@@ -1,6 +1,7 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MixamoClipPlayer, SkinnedClipPlayer } from './mixamo.js';
 import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkinnedPlayer } from './skinned.js';
+import { applyPedestrianRouting, nextPedLeg } from './city-pedestrian.js'; // ROUND 13 (W33): sidewalk routing + detour legs
 
 // ============================================================================
 // Grand City Chase — city-people.js (Worker E — HUMANS)
@@ -226,7 +227,9 @@ const WALKER_PATHS = [
   // (x=-24); the lane runs in the gap between the village house rows
   // (cols -48/-32 are 8+ m clear) and ends AT the front door.
   // 11 more walkers so the streets feel full (23 walking total).
-  ['z', -140, -28, 28], ['z', -110, -28, 28], // bazaar
+  ['z', -128, -28, 28], ['z', -122, -28, 28], // bazaar (ROUND 13 W13/W39: was -140/-110 — walked through the shop buildings behind the stall rows; lane is x -130..-120)
+  ['z', 105, 324, 406], // ROUND 13 (W31): Green Forest main trail
+  ['x', 368, 44, 166],  // ROUND 13 (W31): Green Forest loop trail
   ['x', 118, -50, 50], ['x', 106, -50, 50],   // beach
   ['x', -40, 106, 154],                          // ROUND 12 (W1): MALL SHOPPER — hall lengthwise near the
   // back wall (z=-40; back wall z=-45). Was a forecourt walker.
@@ -258,7 +261,7 @@ const WALKER_PATHS = [
   // mall forecourt (2), village paths (3). Forecourt walkers stay on
   // their side of the mall link road (x=130) — the old 100..160 range
   // walked straight ACROSS the link road, which is a road, not a path.
-  ['z', -125, -28, 28], ['z', -140, -28, 28], // bazaar
+  ['z', -125, -28, 28], ['z', -128, -28, 28], // bazaar (ROUND 13 W13/W39: was -140 — see above)
   ['x', 112, -50, 50], ['x', 106, -50, 50],   // beach
   ['z', 130, -24, -10], ['x', 18, 100, 122],   // ROUND 12 (W1): MALL SHOPPER
   // through the front door — walks x=130 from the hall (z=-24, just
@@ -810,7 +813,7 @@ export function poseSkinnedNPC(n, step, elapsed) {
   // ROUND 12 (W1): placed interior NPCs + the sleeper never walk —
   // their transform is fixed at build (idle/sit clips + life overlay
   // animate them; sleep breathing runs in updateNPCClips).
-  if (n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep') return;
+  if (n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep' || n.mode === 'injured') return; // ROUND 13 (W15): injured NPCs stay lying
   if (n.mode === 'sit') {
     // Sitting on a bench: legs folded, gentle idle sway.
     const sway = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
@@ -828,8 +831,15 @@ export function poseSkinnedNPC(n, step, elapsed) {
   // entering / inside / leaving its house (see updateHomeNPC).
   if (n.activity === 'home' && n._home && updateHomeNPC(n, step)) return;
   n.pos += n.dir * n.speed * step;
-  if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
-  if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
+  // ROUND 13 (W13): ped-routing legs can be INVERTED (from > to when the
+  // route runs in the negative direction — attachRoute sets from/to from
+  // the route points, not sorted). Clamp to the leg's min/max ends, not
+  // to from/to directly, or an inverted leg pins the walker at `from`
+  // forever (both clamps fire every frame). Normal legs are unaffected
+  // (lo === from, hi === to).
+  const _lo = Math.min(n.from, n.to), _hi = Math.max(n.from, n.to);
+  if (n.pos > _hi) { n.pos = _hi; if (!nextPedLeg(n)) n.dir = -1; }
+  if (n.pos < _lo) { n.pos = _lo; if (!nextPedLeg(n)) n.dir = 1; } // ROUND 13 (W33): crossing detour legs
   if (n.axis === 'z') {
     n.group.position.set(n.fixed, 0, n.pos);
     n.group.rotation.y = n.dir > 0 ? 0 : Math.PI;
@@ -1460,6 +1470,11 @@ export function buildPeople(ctx) {
   for (const [axis, fixed, from, to, variant] of CHILD_WALKERS) {
     addNPC(axis, fixed, from, to, { child: true, variant });
   }
+  // ROUND 13 (W33): sidewalk routing — moves university walkers onto
+  // sidewalks, attaches the 6 detour routes. (Sequencing: the university
+  // move reads clean only after W22 F17 moves the reading hall; until
+  // then the university walkers cross the hall walls, as they do today.)
+  const pedRouting = applyPedestrianRouting(npcs);
 
   // Chatting pairs — two NPCs standing face-to-face, idle sway.
   function addChatPair(x, z, alongX) {
@@ -1635,6 +1650,16 @@ export function buildPeople(ctx) {
   addPlacedNPC('sit', 190, 0.02, -256, -Math.PI / 2, { variant: 'male' }); // bench sitter
   addPlacedNPC('browse', 188, 0, -255.5, Math.PI, { variant: 'male', child: true }); // kid by the swings (flip: W7 0)
   addPlacedNPC('browse', 186, 0, -258, Math.PI / 2, { variant: 'female', child: true }); // kid by the slide (flip: W7 PI)
+  // --- GREEN FOREST (6, ROUND 13 W31 P4): 4 trail-walkers + 2 clearing-log sitters ---
+  // Spots from FOREST_NPC_SPOTS (modules/city-forest.js) — harness-verified:
+  // inside the forest, not in any collider, not in the pond. Sitters use the
+  // existing 'sit' mode (same y 0.02 calibration as the park bench sitters).
+  addPlacedNPC('browse', 105, 0, 340, 0, { variant: 'male' }); // trail-walker, main trail S
+  addPlacedNPC('browse', 105, 0, 390, Math.PI, { variant: 'female' }); // trail-walker, main trail N
+  addPlacedNPC('browse', 60, 0, 368, Math.PI / 2, { variant: 'male' }); // trail-walker, loop W
+  addPlacedNPC('browse', 150, 0, 368, -Math.PI / 2, { variant: 'female' }); // trail-walker, loop E
+  addPlacedNPC('sit', 99, 0.02, 362, 0.35, { variant: 'male' }); // sitter, clearing log W
+  addPlacedNPC('sit', 112, 0.02, 360, 0.35, { variant: 'female' }); // sitter, clearing log E
   // --- BAZAAR (19): 12 stall keepers + 5 lane shoppers + 2 cart sellers ---
   // Keepers stand behind their stall counters facing the lane (W7's
   // facings verified: west row faces east, east row faces west).
@@ -1723,19 +1748,46 @@ export function buildPeople(ctx) {
         const dx = p.x - playerPos.x;
         const dz = p.z - playerPos.z;
         const d = Math.hypot(dx, dz);
+        // R13 W48 P-FREEZE-1: time-bound the player pause — after ~4 s of
+        // continuous player pause, exempt the NPC for ~3 s so it steps
+        // aside and walks on instead of standing frozen while the player
+        // follows. NPC-vs-NPC pauses are untouched.
+        if ((n._playerPauseExempt || 0) > 0) n._playerPauseExempt = Math.max(0, n._playerPauseExempt - (dt || 0));
         if (d < PLAYER_NEAR) {
-          paused.add(n);
-          // Sidestep sideways (perpendicular to the walker's path), away
-          // from the player; if dead-centre, step to the walker's left.
-          const away = n.axis === 'z'
-            ? (dx >= 0 ? 1 : -1)
-            : (dz >= 0 ? 1 : -1);
-          shift.set(n, away * PLAYER_SHIFT);
-          n._shiftPeer = 'player';
+          if ((n._playerPauseExempt || 0) > 0) {
+            // Exempt: keep walking (sidestep still applies so it passes the player).
+            const away = n.axis === 'z'
+              ? (dx >= 0 ? 1 : -1)
+              : (dz >= 0 ? 1 : -1);
+            shift.set(n, away * PLAYER_SHIFT);
+            n._shiftPeer = 'player';
+          } else {
+            n._playerPauseT = (n._playerPauseT || 0) + (dt || 0);
+            if (n._playerPauseT > 4) {
+              n._playerPauseExempt = 3; // walk on for the next ~3 s
+              n._playerPauseT = 0;
+              const away = n.axis === 'z'
+                ? (dx >= 0 ? 1 : -1)
+                : (dz >= 0 ? 1 : -1);
+              shift.set(n, away * PLAYER_SHIFT);
+              n._shiftPeer = 'player';
+            } else {
+              paused.add(n);
+              // Sidestep sideways (perpendicular to the walker's path), away
+              // from the player; if dead-centre, step to the walker's left.
+              const away = n.axis === 'z'
+                ? (dx >= 0 ? 1 : -1)
+                : (dz >= 0 ? 1 : -1);
+              shift.set(n, away * PLAYER_SHIFT);
+              n._shiftPeer = 'player';
+            }
+          }
         } else if (n._shiftPeer === 'player' && d < PLAYER_CLEAR) {
           // Player just left: hold the sidestep a moment, keep walking.
+          n._playerPauseT = 0;
           shift.set(n, n._shift || 0);
         } else if (n._shiftPeer === 'player') {
+          n._playerPauseT = 0;
           n._shiftPeer = null;
         }
       }
@@ -1867,5 +1919,5 @@ export function buildPeople(ctx) {
   // live-registry note at the top of this file).
   liveNPCs = npcs;
 
-  return { npcs, setPlayerPosition, separateNPCs, poseSkinnedNPC };
+  return { npcs, setPlayerPosition, separateNPCs, poseSkinnedNPC, nextPedLeg, pedRouting }; // ROUND 13 (W33): nextPedLeg for world.js
 }

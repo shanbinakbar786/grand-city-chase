@@ -35,6 +35,7 @@
  */
 
 import { brickFacadeTexture } from './city-shared.js';
+import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W32): real park / cart GLBs
 
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, circle(n) n,
 // icosahedron(0) 20.
@@ -119,11 +120,7 @@ export function buildLeisure(ctx) {
   // icosahedrons ever go in the treeLeafMat bucket.
   const poleGeo = new T.CylinderGeometry(0.09, 0.12, 5.2, 6);
 
-  function addTree(x, z, s = 1) {
-    add(M.trunkMat, trunkGeo, xform(x, 1.2 * s, z, 0, s, s, s), { castShadow: true });
-    add(M.treeLeafMat, leafGeo, xform(x, 3.4 * s, z, 0, s, s * 0.9, s), { castShadow: true });
-    addCol(x - 0.4, x + 0.4, z - 0.4, z + 0.4); // trunk
-  }
+  // ROUND 13 (W29 Phase 1): addTree retired — the park/cricket trees are real GLBs now (see below).
   function addLamp(x, z) {
     add(M.lampPoleMat, poleGeo, xform(x, 2.6, z), { castShadow: true });
     add(M.lampHeadMat, M.lampHeadGeo, xform(x, 5.15, z));
@@ -264,39 +261,38 @@ export function buildLeisure(ctx) {
   add(darkMat, boxGeo, xform(175, 2.5, -285.2, 0, 5, 1.2, 0.2), { castShadow: true });
   sign('PARK', '#7dff5e', 175, 2.5, -285.35, Math.PI, 4);
   /* ----- Playground (SE corner) ----- */
-  // Swing set: A-frame (legs splay in z, tops meet at the bar) + top
-  // bar + 2 swings (seat + chains).
-  add(steelMat, boxGeo, xform(188, 2.2, -252, 0, 3.4, 0.15, 0.15), { castShadow: true });
-  for (const [lx, lz, rx] of [[186.6, -252.5, 0.45], [186.6, -251.5, -0.45], [189.4, -252.5, 0.45], [189.4, -251.5, -0.45]]) {
-    add(steelMat, boxGeo, xform(lx, 1.1, lz, 0, 0.12, 2.2, 0.12, rx, 0), { castShadow: true });
-  }
-  for (const sx of [187.2, 188.8]) {
-    add(swingMat, boxGeo, xform(sx, 0.9, -252, 0, 0.5, 0.08, 0.4));
-    for (const cx of [-0.2, 0.2]) {
-      add(steelMat, boxGeo, xform(sx + cx, 1.55, -252, 0, 0.03, 1.3, 0.03));
-    }
-  }
-  addCol(186, 190, -254, -250); // swing frame
-  // Slide: platform + ladder + sloped chute (descends toward the south).
-  add(steelMat, boxGeo, xform(188, 1.2, -258.8, 0, 1, 0.1, 1), { castShadow: true });
-  add(slideMat, boxGeo, xform(188, 0.75, -257.5, 0, 0.9, 0.08, 2.4, 0.45, 0), { castShadow: true });
-  for (const rx of [-0.4, 0.4]) {
-    add(steelMat, boxGeo, xform(188 + rx, 0.6, -259.3, 0, 0.08, 1.2, 0.08));
-  }
-  for (let r = 0; r < 3; r++) {
-    add(steelMat, boxGeo, xform(188, 0.3 + r * 0.4, -259.3, 0, 0.9, 0.06, 0.06));
-  }
-  addCol(186.5, 189.5, -260, -256); // slide
-  // Seesaw: pivot + plank.
-  add(steelMat, boxGeo, xform(182, 0.4, -252, 0, 0.3, 0.8, 0.3), { castShadow: true });
-  add(swingMat, boxGeo, xform(182, 0.85, -252, 0, 3, 0.12, 0.3, 0, 0, 0.12), { castShadow: true });
-  addCol(180.5, 183.5, -253, -251); // seesaw
+  // ROUND 13 (W32 PS-9, decision (a)): the real playground.glb at
+  // scale 0.7 (14.1 x 11.4 m) replaces the boxy swings/slide/seesaw.
+  // Centre (186.5,-254) — shifted 1 m west so the tree at (192,-248)
+  // stands clear of the set's SE corner. Bandstand / fountain-plaza:
+  // NEITHER (one plaza only, playground wins). Clock-tower: SKIP.
+  placeFurniture(ctx.group, 'assets/props/playground.glb', 186.5, 0, -254, 0, 0.7);
+  addCol(179.45, 193.55, -259.7, -248.3); // playground AABB 14.1 x 11.4
   /* ----- Benches, trees, lamps, flower beds ----- */
-  addBench(168, -262, 0); addBench(182, -262, 0); // north of the EW path, face south
-  addBench(168, -268, Math.PI); addBench(182, -268, Math.PI); // south of the path, face north
-  addBench(190, -256, Math.PI / 2); addBench(190, -274, Math.PI / 2); // by the playground / east path, face west
-  addTree(158, -282); addTree(192, -282); addTree(158, -248); addTree(192, -248);
-  addTree(163, -280); addTree(187, -280); addTree(163, -250); addTree(192, -258);
+  // ROUND 13 (W32 PS-9): real park benches at the same spots/rotations.
+  // (The boxy addBench is retired — bench-park.glb replaces it.)
+  for (const [bx, bz, br] of [[168, -262, 0], [182, -262, 0], [168, -268, Math.PI], [182, -268, Math.PI], [190, -256, Math.PI / 2], [190, -274, Math.PI / 2]]) {
+    placeFurniture(ctx.group, 'assets/props/bench-park.glb', bx, 0, bz, br);
+    const c = Math.abs(Math.cos(br)), sn = Math.abs(Math.sin(br));
+    addCol(bx - (c * 0.95 + sn * 0.3), bx + (c * 0.95 + sn * 0.3),
+      bz - (sn * 0.95 + c * 0.3), bz + (sn * 0.95 + c * 0.3));
+  }
+  // ROUND 13 (W32 PS-9): picnic table, stone fountain, canopy swing,
+  // park kiosk, birdbath, terracotta pots (all verified clear).
+  placeFurniture(ctx.group, 'assets/props/table-picnic.glb', 165, 0, -275, 0);
+  placeFurniture(ctx.group, 'assets/props/fountain-stone.glb', 185, 0, -275, 0);
+  placeFurniture(ctx.group, 'assets/props/seat-canopy-swing.glb', 165, 0, -255, 0);
+  placeFurniture(ctx.group, 'assets/props/kiosk-park.glb', 185, 0, -248, 0);
+  placeFurniture(ctx.group, 'assets/props/birdbath.glb', 170, 0, -280, 0);
+  placeFurniture(ctx.group, 'assets/props/pots-terracotta.glb', 157, 0, -262.5, 0);
+  placeFurniture(ctx.group, 'assets/props/pots-terracotta.glb', 157, 0, -267.5, 0);
+  // ROUND 13 (W29 Phase 1): real decimated maple/oak trees replace the
+  // plain puffs @0.5-0.6 (5-8 m wide; nearest road is the airport link
+  // x=145, >=13 m away — clear). Trunk collider 0.4.
+  for (const [tx, tz, tf, ts] of [[158, -282, 'vinish-maple-dec2500', 0.55], [192, -282, 'vinish-oak-dec2500', 0.55], [158, -248, 'vinish-maple-dec2500', 0.5], [192, -248, 'vinish-oak-dec2500', 0.5], [163, -280, 'vinish-maple-dec2500', 0.6], [187, -280, 'vinish-oak-dec2500', 0.6], [163, -250, 'vinish-maple-dec2500', 0.5], [192, -258, 'vinish-oak-dec2500', 0.55]]) {
+    placeFurniture(ctx.group, 'assets/trees/' + tf + '.glb', tx, 0, tz, 0, ts);
+    addCol(tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4); // trunk
+  }
   addLamp(171.5, -275); addLamp(178.5, -255);
   // Flower beds along the EW path (low, no colliders).
   const bedGeo = boxGeo;
@@ -310,16 +306,13 @@ export function buildLeisure(ctx) {
   // The bazaar street already has 12 stalls + hall (Rounds 3/8).
   // Two fruit carts in the walking lane (10.6 m wide — carts narrow it,
   // never block it) + two goods sacks by the hall door.
-  function addCart(cx, cz) {
-    add(counterMat, boxGeo, xform(cx, 0.5, cz, 0, 2, 1, 1.2), { castShadow: true });
-    for (let k = 0; k < 3; k++) {
-      add(goodsMats[k % 3], boxGeo, xform(cx - 0.6 + k * 0.6, 1.2, cz, 0, 0.5, 0.4, 0.5));
-    }
-    add(M.poleMat, boxGeo, xform(cx, 1.6, cz, 0, 0.08, 1.4, 0.08));
-    add(flowerMats[1], boxGeo, xform(cx, 2.35, cz, 0, 2.4, 0.08, 1.6, 0.25, 0), { castShadow: true }); // umbrella canopy
-    addCol(cx - 1, cx + 1, cz - 0.6, cz + 0.6);
-  }
-  addCart(-125, -17); addCart(-125, 17);
+  // ROUND 13 (W32 PS-4): real fruit thela + food cart replace the boxy
+  // carts (box counter + goods + pole + umbrella canopy). The 10.6 m lane
+  // stays open — verified.
+  placeFurniture(ctx.group, 'assets/props/thela-fruit-barrow.glb', -125, 0, -17, 0);
+  addCol(-126.17, -123.83, -17.84, -16.16); // thela footprint
+  placeFurniture(ctx.group, 'assets/props/food-cart.glb', -125, 0, 17, Math.PI);
+  addCol(-126.2, -123.8, 15.79, 18.21); // food-cart 2.4 x 2.42 AABB
   for (const [sx, sz] of [[-133, 43], [-117, 43]]) {
     add(goodsMats[0], boxGeo, xform(sx, 0.35, sz, 0, 0.7, 0.7, 0.7), { castShadow: true });
     addCol(sx - 0.35, sx + 0.35, sz - 0.35, sz + 0.35);

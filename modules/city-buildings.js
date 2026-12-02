@@ -112,6 +112,7 @@
 // and the per-base facade photo map. Plain `new Image()` loading
 // (not THREE.TextureLoader) so the headless harness stub keeps working.
 import { enhanceCanvasTexture, facadePhotoForBase, brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture, brickFacadePBR } from './city-shared.js';
+import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W32): real shop GLBs
 
 export function buildBuildings(ctx) {
   const T = ctx.THREE;
@@ -739,6 +740,10 @@ export function buildBuildings(ctx) {
   const shopFrontGeo = new T.PlaneGeometry(3, 1.8);
   const shopAwningGeo = new T.PlaneGeometry(2.8, 1.2);
   const potGeo = new T.CylinderGeometry(0.28, 0.28, 0.5, 5);
+  // ROUND 13 (W11): one shared 1×1 plane for the distinct tower faces
+  // (scaled per face in addBuilding — 2 tris per face, indexed, so it
+  // merges into the facade buckets exactly like the old box did).
+  const facePlaneGeo = new T.PlaneGeometry(1, 1);
 
   // Deterministic varied heights: neighbours never share a height.
   const SEQ = [0.92, 0.45, 0.78, 0.32, 1.0, 0.58, 0.85, 0.4, 0.95, 0.5, 0.8, 0.3];
@@ -780,7 +785,34 @@ export function buildBuildings(ctx) {
      face: '-x' | '+x' | '-z' | '+z' — the street face (sign +
      awning + balconies + AC boxes all go on it). */
   function addBuilding(x, z, w, h, d, mat, opts = {}) {
-    bucketAdd(mat, boxGeo, xform(x, h / 2, z, 0, w, h, d),
+    const face = opts.face || (x > 0 ? '-x' : '+x');
+    // ROUND 13 (W11): DISTINCT FACES — one material per face, not one
+    // shared texture on the whole box. A real tower never shows the
+    // identical facade on all four sides: the street face keeps the
+    // assigned material (its painted shopfront + the 3D shopfront/door
+    // sit on it), the other three faces get DIFFERENT materials from
+    // the same 10 facadeMats (offsets +3/+5/+7 mod 10 — all distinct,
+    // deterministic per building). The 4 faces are 1×1 planes scaled
+    // per face (8 tris vs the box's 12); the top stays covered by the
+    // parapet cap / gable prism in every roof mode, and the bottom is
+    // underground. Zero new materials, zero new draw calls (the same
+    // 10 buckets). Beach cafes pass beachMat (not a facadeMat) — all
+    // their faces keep it, unchanged.
+    const matIdx = facadeMats.indexOf(mat);
+    const faceOrder = ['+x', '-x', '+z', '-z'];
+    let faceK = 0;
+    const matsByFace = faceOrder.map((f) => {
+      if (matIdx < 0 || f === face) return mat;
+      faceK++;
+      return facadeMats[(matIdx + [3, 5, 7][faceK - 1]) % facadeMats.length];
+    });
+    bucketAdd(matsByFace[0], facePlaneGeo, xform(x + w / 2, h / 2, z, Math.PI / 2, d, h, 1),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(matsByFace[1], facePlaneGeo, xform(x - w / 2, h / 2, z, -Math.PI / 2, d, h, 1),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(matsByFace[2], facePlaneGeo, xform(x, h / 2, z + d / 2, 0, w, h, 1),
+      { castShadow: true, receiveShadow: true });
+    bucketAdd(matsByFace[3], facePlaneGeo, xform(x, h / 2, z - d / 2, Math.PI, w, h, 1),
       { castShadow: true, receiveShadow: true });
     // Roofline (round 2): gabled prism / setback top box / rooftop
     // plant room, or the plain parapet cap. A gable costs the same
@@ -806,7 +838,6 @@ export function buildBuildings(ctx) {
           { castShadow: true });
       }
     }
-    const face = opts.face || (x > 0 ? '-x' : '+x');
     const fx = face === '-x' ? x - w / 2 : face === '+x' ? x + w / 2 : x;
     const fz = face === '-z' ? z - d / 2 : face === '+z' ? z + d / 2 : z;
     const alongX = face === '-x' || face === '+x';
@@ -1309,10 +1340,7 @@ export function buildBuildings(ctx) {
   }
   bucketAdd(mallServiceMat, boxGeo, xform(130, 3.6, -15, 0, 3.3, 0.25, 0.5),
     { castShadow: true });
-  bucketAdd(shopGlassMat, boxGeo, xform(129.2, 1.6, -15.9, 1.2, 1.4, 3.2, 0.08),
-    { castShadow: true });
-  bucketAdd(shopGlassMat, boxGeo, xform(130.8, 1.6, -15.9, -1.2, 1.4, 3.2, 0.08),
-    { castShadow: true });
+  // ROUND 13 (W10): the front-door leaves are swinging doors now — built in city-interiors.js (addSwingDoor, 130,-15). Frame/lintel above stay.
   // --- Interior clothes-shop room: x 124..136, z -25..-15, h 4. ---
   const roomWallMat = M.houseWallMats[0];
   // ROUND 12 (W2) — doorway through the back wall into the mall hall:
@@ -1350,25 +1378,30 @@ export function buildBuildings(ctx) {
   // material — no new draw call). ROUND 12 (W2): moved onto the west
   // wall segment (x 126.25) — the doorway is now in the middle.
   bucketSign('SHOP', '#ffd27a', 126.25, 3.0, -24.9, 0, 3.0);
-  // Clothes rack (left): rail + legs + 4 hanging garments.
-  bucketAdd(M.poleMat, boxGeo, xform(127, 1.7, -22, 0, 2.4, 0.06, 0.06));
-  for (const lx of [125.9, 128.1]) {
-    bucketAdd(M.poleMat, boxGeo, xform(lx, 0.85, -22, 0, 0.06, 1.7, 0.06));
-  }
-  for (let k = 0; k < 4; k++) {
-    bucketAdd(stallGoodsMats[k % stallGoodsMats.length], boxGeo,
-      xform(126.2 + k * 0.6, 1.2, -22, 0, 0.5, 0.9, 0.06));
-  }
-  // Shelf of folded clothes on the back wall (right).
-  bucketAdd(housePorchMat, boxGeo, xform(133, 1.2, -24.7, 0, 2.4, 0.08, 0.5));
-  for (let k = 0; k < 3; k++) {
-    bucketAdd(stallGoodsMats[(k + 2) % stallGoodsMats.length], boxGeo,
-      xform(132.2 + k * 0.8, 1.38, -24.7, 0, 0.7, 0.28, 0.4));
-  }
-  // Counter + till (right of the entry lane — the doorway stays clear).
-  bucketAdd(stallCounterMat, boxGeo, xform(134.3, 0.6, -17, 0, 1.6, 1.2, 0.7),
-    { castShadow: true });
-  bucketAdd(acMat, boxGeo, xform(134.3, 1.35, -17, 0, 0.5, 0.3, 0.4));
+  // ROUND 13 (W32 PS-7): real clothes-shop furniture. Entry lane
+  // x 128.5..131.5 stays CLEAR end to end. Room shell, ceiling light,
+  // signs, door leaves/frame stay procedural.
+  placeFurniture(group, 'assets/furniture/rack-clothing.glb', 126.5, 0, -22, 0);
+  placeFurniture(group, 'assets/furniture/wall-shoe.glb', 133, 0, -24.7, 0);
+  placeFurniture(group, 'assets/furniture/bay-hanging.glb', 125.5, 0, -24.7, 0);
+  placeFurniture(group, 'assets/furniture/shelving-cubby.glb', 127.5, 0, -24.7, 0);
+  placeFurniture(group, 'assets/furniture/table-folded-clothes.glb', 134, 0, -21.5, 0);
+  placeFurniture(group, 'assets/furniture/table-jeans-display.glb', 134, 0, -19.5, 0);
+  placeFurniture(group, 'assets/furniture/rack-garment-round.glb', 126, 0, -18.5, 0);
+  placeFurniture(group, 'assets/furniture/fitting-room-row.glb', 124.6, 0, -21, Math.PI / 2);
+  placeFurniture(group, 'assets/furniture/mirror-fitting.glb', 124.6, 0, -18.5, Math.PI / 2);
+  placeFurniture(group, 'assets/furniture/display-scarf.glb', 124.6, 0, -24, Math.PI / 2);
+  placeFurniture(group, 'assets/furniture/display-slatwall.glb', 135.5, 0, -22, -Math.PI / 2);
+  placeFurniture(group, 'assets/furniture/stand-shoe-display.glb', 133, 0, -23, 0);
+  placeFurniture(group, 'assets/furniture/form-dress.glb', 128, 0, -17, 0);
+  placeFurniture(group, 'assets/furniture/spinner-card.glb', 132, 0, -17, 0);
+  placeFurniture(group, 'assets/furniture/gate-security.glb', 130, 0, -15.5, 0);
+  // Cash desk (right of the entry lane) + till + jewellery + sunglasses.
+  placeFurniture(group, 'assets/furniture/desk-cash.glb', 134.3, 0, -17, 0);
+  placeFurniture(group, 'assets/furniture/register-cash.glb', 134.3, 1.27, -17, 0);
+  placeFurniture(group, 'assets/furniture/display-jewellery.glb', 134.3, 1.27, -16.5, 0);
+  placeFurniture(group, 'assets/furniture/spinner-sunglasses.glb', 134.3, 1.27, -17.5, 0);
+  addCollider(133.5, 135.1, -17.35, -16.65); // cash-desk AABB
   // Glowing ceiling light panel (MeshBasic warm — reads lit with no
   // extra light in the scene).
   bucketAdd(M.warmWindowMat, boxGeo, xform(130, 3.95, -20, 0, 2.5, 0.08, 1.2));
@@ -1766,10 +1799,13 @@ export function buildBuildings(ctx) {
     const counterX = s.x - dir * 0.95;
     bucketAdd(stallCounterMat, boxGeo, xform(counterX, 0.55, s.z, 0, 0.6, 1.1, 1.2),
       { castShadow: true });
-    bucketAdd(acMat, boxGeo, xform(counterX, 1.25, s.z - 0.3, 0, 0.5, 0.3, 0.4));
-    for (let k = 0; k < 2; k++) {
-      bucketAdd(stallGoodsMats[k % stallGoodsMats.length], boxGeo,
-        xform(counterX, 1.28, s.z + 0.15 + k * 0.35, 0, 0.3, 0.25, 0.3));
+    // ROUND 13 (W32 PS-8): real cash register on each counter (replaces
+    // the boxy till); food dressing on the bakery + juice counters.
+    placeFurniture(group, 'assets/furniture/register-cash.glb', counterX, 1.1, s.z - 0.3, Math.PI / 2);
+    if (s.id === 'bakery') placeFurniture(group, 'assets/props/food-bread.glb', counterX, 1.1, s.z + 0.3, 0);
+    if (s.id === 'juice') {
+      placeFurniture(group, 'assets/props/food-ice-cream.glb', counterX, 1.1, s.z + 0.3, 0);
+      placeFurniture(group, 'assets/props/food-fruit-set.glb', counterX, 1.1, s.z + 0.3, 0);
     }
     bucketAdd(housePorchMat, boxGeo, xform(s.x, 1.2, s.z - 1.5, 0, 1.4, 0.08, 0.5));
     for (let k = 0; k < 3; k++) {

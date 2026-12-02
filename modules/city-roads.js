@@ -18,7 +18,10 @@
  * Owns ONLY this file. Built against the frozen ctx from CITY-PLAN.md §4
  * (see modules/world.js createWorld — the ctx object built there).
  *
- *   export function buildRoads(ctx) -> { trafficLights: { redMat, amberMat, greenMat } }
+ *   export function buildRoads(ctx) -> { trafficLights: { redMat, amberMat, greenMat },
+ *     trafficLightsB: { redMat, amberMat, greenMat } }
+ *   export function trafficLightPhase(timer) -> { a, b } — opposite-phase
+ *     lit states ('green'|'amber'|'red') for groups A (NS) and B (EW).
  *
  * What lives here (plan §2 + §5 + §9 + §10):
  *   - Ground base (460x460) + district pads (beach sand, village grass,
@@ -552,6 +555,23 @@ export function makeYieldTexture(THREE) {
 export const EXTENDED_GROUND_FILL = '#3d4a38';
 export const EXTENDED_GROUND_SIZE = 2400; // ROUND 8: 1600 -> 2400 (bounds ±430)
 
+// ROUND 13 (W10) — OPPOSITE-PHASE TRAFFIC LIGHTS (pure, testable).
+// The cycle timings are the R12 W11 ones, UNCHANGED: 13.5 s total,
+// group A green 6 s -> amber 1.5 s -> red 6 s. Group B is the exact
+// opposite: red while A is green/amber, green for the first 4.5 s of
+// A's red, amber for the last 1.5 s (its own warning before A turns
+// green again). Invariants: never both green, never both amber, and
+// whenever one group is green the other is red — N/S green while E/W
+// red, and vice versa. world.js calls this every frame with its
+// shared tlTimer and sets both dot-material sets.
+export function trafficLightPhase(timer) {
+  const CYCLE = 13.5;
+  const phase = ((timer % CYCLE) + CYCLE) % CYCLE;
+  const a = phase < 6 ? 'green' : phase < 7.5 ? 'amber' : 'red';
+  const b = phase < 7.5 ? 'red' : phase < 12 ? 'green' : 'amber';
+  return { a, b };
+}
+
 export function buildRoads(ctx) {
   const THREE = ctx.THREE;
   const { group, bucketAdd, xform, place, boxGeo, mats, tex, addSign } = ctx;
@@ -640,10 +660,12 @@ export function buildRoads(ctx) {
     group.add(p);
     return p;
   }
-  groundPad(0, 155, 200, 110, 0xc2a878, 0.012, 'sand', 6, 3);   // beach sand (z 100..210)
-  groundPad(0, -155, 190, 110, 0x2c3a24, 0.012, 'grass', 6, 3);  // village grass (z -210..-100)
-  groundPad(-125, 0, 90, 80, 0x241d18, 0.012, 'earth', 3, 3);   // bazaar packed earth
-  groundPad(130, 28, 110, 46, 0x181820, 0.012, 'lot', 4, 2);  // mall parking lot
+  const groundPadMats = [ // ROUND 13 (W41 §3): snow cover registers these
+    groundPad(0, 155, 200, 110, 0xc2a878, 0.012, 'sand', 6, 3).material,   // beach sand (z 100..210)
+    groundPad(0, -155, 190, 110, 0x2c3a24, 0.012, 'grass', 6, 3).material,  // village grass (z -210..-100)
+    groundPad(-125, 0, 90, 80, 0x241d18, 0.012, 'earth', 3, 3).material,   // bazaar packed earth
+    groundPad(130, 28, 110, 46, 0x181820, 0.012, 'lot', 4, 2).material,  // mall parking lot
+  ];
 
   /* ------------------------------------------------------------------ */
   /* Roads (one connected network). Each road gets its own material     */
@@ -672,27 +694,27 @@ export function buildRoads(ctx) {
   addRoad(0, 0, 10, 860, true, 0.02);     // NS avenue (x=0, z -430..430)
   addRoad(0, 0, 10, 860, false, 0.022);   // EW avenue (z=0, x -430..430)
   addRoad(0, -100, 8, 860, false, 0.021); // northern ring road (z=-100, village approach)
-  addRoad(130, 0, 10, 60, true, 0.021);   // mall link road (x=130, z -30..30)
-  addRoad(-125, 0, 8, 60, true, 0.021);   // bazaar side street (x=-125, z -30..30)
+  addRoad(130, 0, 10, 60, true, 0.023);   // mall link road (x=130, z -30..30)
+  addRoad(-125, 0, 8, 60, true, 0.023);   // bazaar side street (x=-125, z -30..30)
   // ROUND 12 (W11): bazaar street extension to the Big Market Hall door
   // (hall front z=45, entrance gap x -129..-121) — the street used to
   // stop 15 m short of the hall. Ends at z=44, at the hall front wall.
-  addRoad(-125, 37, 8, 14, true, 0.021);   // bazaar street extension (z 30..44)
+  addRoad(-125, 37, 8, 14, true, 0.023);   // bazaar street extension (z 30..44)
 
   /* ---------- ROUND 8 — new ring road (square loop at +/-300) ---------- */
   // 10 m wide, connecting the avenues; the link roads below hang off it.
   addRoad(0, -300, 10, 600, false, 0.021); // north ring (z=-300, x -300..300)
   addRoad(0, 300, 10, 600, false, 0.021);  // south ring (z=300)
-  addRoad(-300, 0, 10, 600, true, 0.021);  // west ring (x=-300, z -300..300)
-  addRoad(300, 0, 10, 600, true, 0.021);   // east ring (x=300)
+  addRoad(-300, 0, 10, 600, true, 0.023);  // west ring (x=-300, z -300..300)
+  addRoad(300, 0, 10, 600, true, 0.023);   // east ring (x=300)
 
   /* ---------- ROUND 8 — link roads to the 5 new districts ---------- */
   // Axis-aligned, 8 m wide. Port (360,0) sits ON the EW avenue and
   // Industrial (-300,280) sits ON the west ring road — no link needed
   // for those two (Industrial gets a 20 m stub into the district).
-  addRoad(145, -235, 8, 130, true, 0.021);  // Airport link (x=145, z -300..-170)
-  addRoad(-280, -280, 8, 40, true, 0.021);  // University link (x=-280, z -300..-260)
-  addRoad(280, 280, 8, 40, true, 0.021);    // Stadium link (x=280, z 260..300)
+  addRoad(145, -245, 8, 110, true, 0.023);  // Airport link (x=145, z -300..-190 — R13 W22: ends at the terminal south face; was running through the terminal)
+  addRoad(-280, -280, 8, 40, true, 0.023);  // University link (x=-280, z -300..-260)
+  addRoad(266, 274, 8, 52, true, 0.023);    // Stadium link (x=266, z 248..300 — R13 W22: bowl moved to (266,266); ends at the concourse slab edge z=248; y 0.023 per W22-3)
   addRoad(-290, 280, 8, 20, false, 0.021);  // Industrial stub (x -300..-280, z=280)
 
   /* ------------------------------------------------------------------ */
@@ -765,11 +787,11 @@ export function buildRoads(ctx) {
   // ROUND 8: avenue runs to +/-430 now.
   hStrip(markWhiteMat, -4.63, 0, 0.45, 860, true);
   hStrip(markWhiteMat, 4.63, 0, 0.45, 860, true);
-  centreStrips(markYellowMat, 0, 0.20, true, -430, 430, [-100, 0, 100]);
+  centreStrips(markYellowMat, 0, 0.20, true, -430, 430, [-300, -100, 0, 100, 300]);
   // EW avenue (10 m): edges +/-4.63, centre +/-0.20; junctions x=0,+/-100.
   hStrip(markWhiteMat, 0, -4.63, 0.45, 860, false);
   hStrip(markWhiteMat, 0, 4.63, 0.45, 860, false);
-  centreStrips(markYellowMat, 0, 0.20, false, -430, 430, [-100, 0, 100]);
+  centreStrips(markYellowMat, 0, 0.20, false, -430, 430, [-300, -100, 0, 100, 300]);
   // Northern ring road (8 m): edges +/-3.70, centre +/-0.16; junction x=0.
   hStrip(markWhiteMat, 0, -103.7, 0.45, 860, false);
   hStrip(markWhiteMat, 0, -96.3, 0.45, 860, false);
@@ -779,11 +801,11 @@ export function buildRoads(ctx) {
   // Mall link road (10 m, x=130): edges + centre, no junctions.
   hStrip(markWhiteMat, 125.37, 0, 0.45, 56, true);
   hStrip(markWhiteMat, 134.63, 0, 0.45, 56, true);
-  dashedCentreStrips(markYellowMat, 130, 0.20, true, -28, 28, []);
+  dashedCentreStrips(markYellowMat, 130, 0.20, true, -28, 28, [0]);
   // Bazaar side street (8 m, x=-125): edges + centre, no junctions.
   hStrip(markWhiteMat, -128.7, 0, 0.45, 56, true);
   hStrip(markWhiteMat, -121.3, 0, 0.45, 56, true);
-  dashedCentreStrips(markYellowMat, -125, 0.16, true, -28, 44, []);
+  dashedCentreStrips(markYellowMat, -125, 0.16, true, -28, 44, [0]);
   // ROUND 12 (W11): hall-door extension edges (z 30..44).
   hStrip(markWhiteMat, -128.7, 37, 0.45, 14, true);
   hStrip(markWhiteMat, -121.3, 37, 0.45, 14, true);
@@ -798,7 +820,7 @@ export function buildRoads(ctx) {
   // South ring (z=300): junction x=0, 280 (Stadium link).
   hStrip(markWhiteMat, 0, 295.37, 0.45, 600, false);
   hStrip(markWhiteMat, 0, 304.63, 0.45, 600, false);
-  dashedCentreStrips(markYellowMat, 300, 0.20, false, -300, 300, [0, 280]);
+  dashedCentreStrips(markYellowMat, 300, 0.20, false, -300, 300, [0, 266]);
   // West ring (x=-300): junctions z=0 (EW ave), -100 (old ring road).
   hStrip(markWhiteMat, -304.63, 0, 0.45, 600, true);
   hStrip(markWhiteMat, -295.37, 0, 0.45, 600, true);
@@ -806,26 +828,26 @@ export function buildRoads(ctx) {
   // East ring (x=300): junction z=0.
   hStrip(markWhiteMat, 295.37, 0, 0.45, 600, true);
   hStrip(markWhiteMat, 304.63, 0, 0.45, 600, true);
-  dashedCentreStrips(markYellowMat, 300, 0.20, true, -300, 300, [0]);
+  dashedCentreStrips(markYellowMat, 300, 0.20, true, -300, 300, [-100, 0]);
   // Link roads (8 m): edges +/-3.70, centre +/-0.16, no junctions.
   // Airport link (x=145, z -300..-170).
-  hStrip(markWhiteMat, 141.3, -235, 0.45, 130, true);
-  hStrip(markWhiteMat, 148.7, -235, 0.45, 130, true);
+  hStrip(markWhiteMat, 141.3, -245, 0.45, 110, true);
+  hStrip(markWhiteMat, 148.7, -245, 0.45, 110, true);
   // ROUND 12 (W11): centre line starts at z=-293 — the mini-roundabout
   // island (r 2.2) + ring marking sit at the link's south end.
-  dashedCentreStrips(markYellowMat, 145, 0.16, true, -300, -170, [-293]);
+  dashedCentreStrips(markYellowMat, 145, 0.16, true, -293, -190, []);
   // University link (x=-280, z -300..-260).
   hStrip(markWhiteMat, -283.7, -280, 0.45, 40, true);
   hStrip(markWhiteMat, -276.3, -280, 0.45, 40, true);
-  dashedCentreStrips(markYellowMat, -280, 0.16, true, -300, -260, []);
-  // Stadium link (x=280, z 260..300).
-  hStrip(markWhiteMat, 276.3, 280, 0.45, 40, true);
-  hStrip(markWhiteMat, 283.7, 280, 0.45, 40, true);
-  dashedCentreStrips(markYellowMat, 280, 0.16, true, 260, 300, []);
+  dashedCentreStrips(markYellowMat, -280, 0.16, true, -293, -260, []);
+  // Stadium link (x=266, z 248..300).
+  hStrip(markWhiteMat, 262.3, 274, 0.45, 52, true);
+  hStrip(markWhiteMat, 269.7, 274, 0.45, 52, true);
+  dashedCentreStrips(markYellowMat, 266, 0.16, true, 248, 293, []);
   // Industrial stub (z=280, x -300..-280).
   hStrip(markWhiteMat, -290, 276.3, 0.45, 20, false);
   hStrip(markWhiteMat, -290, 283.7, 0.45, 20, false);
-  dashedCentreStrips(markYellowMat, 280, 0.16, false, -300, -280, []);
+  dashedCentreStrips(markYellowMat, 280, 0.16, false, -293, -280, []);
 
   /* ------------------------------------------------------------------ */
   /* Sidewalks (3 m wide) + curbs — SEGMENTED so they stop at every    */
@@ -878,10 +900,12 @@ export function buildRoads(ctx) {
   // Northern ring road sidewalks + curbs (z=-100 +/-6.5 / +/-5.1),
   // skipping the NS avenue (x -8..8). ROUND 8: extended to +/-430.
   for (const sz of [-106.5, -93.5]) {
-    addSidewalkRun(-219, sz, 422, false); addSidewalkRun(219, sz, 422, false);
+    addSidewalkRun(-369, sz, 122, false); addSidewalkRun(-150, sz, 284, false);
+    addSidewalkRun(150, sz, 284, false); addSidewalkRun(369, sz, 122, false);
   }
   for (const sz of [-105.1, -94.9]) {
-    addCurbRun(-217.5, sz, 425, false); addCurbRun(217.5, sz, 425, false);
+    addCurbRun(-369, sz, 122, false); addCurbRun(-150, sz, 284, false);
+    addCurbRun(150, sz, 284, false); addCurbRun(369, sz, 122, false);
   }
 
   /* ---------- ROUND 8 — ring-road (±300) sidewalks + curbs ---------- */
@@ -903,13 +927,13 @@ export function buildRoads(ctx) {
     }
   }
   // North ring (z=-300): breaks at NS ave (x -8..8), Airport link (141..149), University link (-284..-276).
-  addRoadEdge(-300, false, [[-292, 16], [-142, 268], [74.5, 133], [224.5, 151]]);
+  addRoadEdge(-300, false, [[-288, 8], [-142, 268], [74.5, 133], [220.5, 143]]);
   // South ring (z=300): breaks at NS ave (x -8..8), Stadium link (276..284).
-  addRoadEdge(300, false, [[-154, 292], [142, 268], [292, 16]]);
+  addRoadEdge(300, false, [[-150, 284], [135, 254], [281, 22]]);
   // West ring (x=-300): breaks at EW ave (z -8..8), old ring road (z -104..-96).
-  addRoadEdge(-300, true, [[-202, 196], [-52, 88], [154, 292]]);
+  addRoadEdge(-300, true, [[-198, 188], [-52, 88], [142, 268], [288, 8]]);
   // East ring (x=300): break at EW ave (z -8..8).
-  addRoadEdge(300, true, [[-154, 292], [154, 292]]);
+  addRoadEdge(300, true, [[-198, 188], [-52, 88], [150, 284]]);
 
   /* ------------------------------------------------------------------ */
   /* Crosswalks + stop lines at all 8 junction crossings: (0,0) both    */
@@ -932,8 +956,10 @@ export function buildRoads(ctx) {
   stopLineZPlaneGeo.rotateX(-Math.PI / 2);
   // ROUND 12 (W11): crosswalkCount for the harness report.
   let crosswalkCount = 0;
+  const crosswalksList = []; // R13 W22: crossings for the mirrored stop lines
   function crosswalk(cx, cz, alongX) {
     crosswalkCount++;
+    crosswalksList.push([cx, cz, alongX]);
     for (let i = -4; i <= 4; i++) {
       bucketAdd(markWhiteMat, stripePlaneGeo,
         xform(cx + (alongX ? i * 1.1 : 0), 0.04, cz + (alongX ? 0 : i * 1.1),
@@ -955,32 +981,60 @@ export function buildRoads(ctx) {
   crosswalk(0, 300, true); crosswalk(0, 300, false);
   crosswalk(-300, 0, true); crosswalk(-300, 0, false);
   crosswalk(300, 0, true); crosswalk(300, 0, false);
-  crosswalk(-280, -300, false); crosswalk(280, 300, false); crosswalk(-300, 280, true);
+  crosswalk(-280, -300, false); crosswalk(266, 300, false); crosswalk(-300, 280, true);
+  crosswalk(300, -100, true); crosswalk(300, -100, false); // R13 W22: east ring x old ring was the only untreated 4-way
 
   /* ------------------------------------------------------------------ */
   /* TRAFFIC LIGHTS — the big fix.                                       */
-  /* 8 lights, one per junction, each on a sidewalk corner so no light  */
+  /* 12 lights, one per junction, each on a sidewalk corner so no light  */
   /* stands on a road or crossing. The 3 dot colours are THREE SHARED   */
-  /* module materials — one redMat for ALL lights, one amberMat, one    */
-  /* greenMat — returned so the coordinator cycles them red -> amber    */
-  /* -> green in the update loop. Initial state: green lit for the      */
-  /* player direction (as before), red/amber dimmed to 0.25.            */
+  /* module materials PER PHASE GROUP — one redMat/amberMat/greenMat     */
+  /* for group A (the 6 lights facing NS traffic, rotY 0/PI) and a       */
+  /* SECOND set for group B (the 6 facing EW traffic, rotY +/-PI/2) —   */
+  /* ROUND 13 (W10): the two groups cycle in OPPOSITE phases (N/S      */
+  /* green while E/W red, and vice versa), via trafficLightPhase()       */
+  /* below. The groups are returned so the coordinator cycles them in   */
+  /* the update loop. Initial state: group A green lit, group B red     */
+  /* lit (t = 0 of the cycle), the others dimmed to 0.25.               */
   /* ------------------------------------------------------------------ */
   const tlHeadMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.6 });
   const tlPoleGeo = new THREE.CylinderGeometry(0.09, 0.11, 4.6, 6);
   const tlDotGeo = new THREE.SphereGeometry(0.13, 6, 4);
-  const tlDotRedMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xff2020).multiplyScalar(0.25),
-  });
-  const tlDotAmberMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0xffa500).multiplyScalar(0.25),
-  });
-  const tlDotGreenMat = new THREE.MeshBasicMaterial({ color: 0x21e04c });
+  function tlDotMats(lit) {
+    // lit: which dot starts lit ('green' for group A, 'red' for group B).
+    return {
+      red: new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xff2020).multiplyScalar(lit === 'red' ? 1 : 0.25),
+      }),
+      amber: new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xffa500).multiplyScalar(lit === 'amber' ? 1 : 0.25),
+      }),
+      green: new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0x21e04c).multiplyScalar(lit === 'green' ? 1 : 0.25),
+      }),
+    };
+  }
+  const tlDotsA = tlDotMats('green');
+  const tlDotsB = tlDotMats('red');
+  const tlDotRedMat = tlDotsA.red;
+  const tlDotAmberMat = tlDotsA.amber;
+  const tlDotGreenMat = tlDotsA.green;
+  const tlDotRedMatB = tlDotsB.red;
+  const tlDotAmberMatB = tlDotsB.amber;
+  const tlDotGreenMatB = tlDotsB.green;
 
   // ROUND 12 (W11): trafficLightCount for the harness report.
   let trafficLightCount = 0;
+  let trafficLightCountA = 0;
+  let trafficLightCountB = 0;
   function addTrafficLight(x, z, rotY) {
     trafficLightCount++;
+    // ROUND 13 (W10): phase group from the facing — rotY 0/PI faces
+    // NS traffic (group A), rotY +/-PI/2 faces EW traffic (group B).
+    const groupB = Math.abs(Math.sin(rotY)) > 0.5;
+    if (groupB) trafficLightCountB++;
+    else trafficLightCountA++;
+    const dots = groupB ? tlDotsB : tlDotsA;
     // Merged: pole -> poleMat, head -> tlHeadMat, dots -> 3 shared dot mats.
     bucketAdd(mats.poleMat, tlPoleGeo, place(x, z, rotY, 1, 0, 2.3, 0),
       { castShadow: true });
@@ -988,10 +1042,10 @@ export function buildRoads(ctx) {
     bucketAdd(tlHeadMat, boxGeo, place(x, z, rotY, 1, 0, 4.4, 0, 0, 0.45, 1.1, 0.45),
       { castShadow: true });
     // Three dots: red / amber / green — green lit (player direction).
-    const dots = [
-      [tlDotRedMat, 4.75], [tlDotAmberMat, 4.4], [tlDotGreenMat, 4.05],
+    const dotList = [
+      [dots.red, 4.75], [dots.amber, 4.4], [dots.green, 4.05],
     ];
-    for (const [mat, dy] of dots) {
+    for (const [mat, dy] of dotList) {
       bucketAdd(mat, tlDotGeo, place(x, z, rotY, 1, 0, dy, 0.24));
     }
   }
@@ -1070,7 +1124,9 @@ export function buildRoads(ctx) {
   addRoadSign(306.5, 120, -Math.PI / 2, 'speed');  // east ring
   addRoadSign(152, -294, 0, 'stop');          // airport link approach
   addRoadSign(-273, -294, 0, 'stop');         // university link approach
-  addRoadSign(287, 294, Math.PI, 'stop');     // stadium link approach
+  addRoadSign(273, 294, Math.PI, 'stop');     // stadium link approach
+  addRoadSign(292, -107.5, Math.PI / 2, 'stop');  // old-ring eastbound approach to (300,-100)
+  addRoadSign(308, -92.5, -Math.PI / 2, 'stop'); // old-ring westbound approach to (300,-100)
   addRoadSign(-294, 273.5, Math.PI / 2, 'stop'); // industrial stub approach
 
   /* ------------------------------------------------------------------ */
@@ -1141,7 +1197,7 @@ export function buildRoads(ctx) {
     // No z=28 line at x=126/134 (i=3,4): those bounded the 130 bay, which
     // is now the link-road aisle gap — a line there would sit in the lane.
     if (i !== 3 && i !== 4) bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.04, 28));
-    bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.04, 38));
+    if (i !== 3 && i !== 4) bucketAdd(markWhiteMat, parkLineGeo, xform(102 + i * 8, 0.04, 38));
   }
 
   /* ------------------------------------------------------------------ */
@@ -1469,6 +1525,12 @@ export function buildRoads(ctx) {
 
   return {
     trafficLights: { redMat: tlDotRedMat, amberMat: tlDotAmberMat, greenMat: tlDotGreenMat },
+    // ROUND 13 (W41 §3): snow cover registration handles.
+    groundMat: ground.material, farGroundMat: farGround.material,
+    sidewalkMats: [sidewalkMat, brickSidewalkMat], groundPadMats,
+    // ROUND 13 (W10): 2nd dot-material set for the opposite-phase
+    // group B (EW-facing lights) — world.js cycles both sets.
+    trafficLightsB: { redMat: tlDotRedMatB, amberMat: tlDotAmberMatB, greenMat: tlDotGreenMatB },
     colliders,
     counts: {
       boundarySegments: boundSegments,
@@ -1476,7 +1538,10 @@ export function buildRoads(ctx) {
       farGroundSize: EXTENDED_GROUND_SIZE,
       // ROUND 12 (W11): road-network counts for the harness report.
       trafficLights: trafficLightCount,
+      trafficLightsA: trafficLightCountA, // ROUND 13 (W10): NS-facing (rotY 0/PI)
+      trafficLightsB: trafficLightCountB, // ROUND 13 (W10): EW-facing (rotY +/-PI/2)
       crosswalks: crosswalkCount,
+      crosswalksList, // R13 W22: [[cx, cz, alongX]] — buildRoadFixes mirrors these
       roundabouts: roundaboutCount,
       roadSigns: roadSignCount,
       dashedCentreDashes: dashedDashes,

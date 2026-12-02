@@ -11,10 +11,15 @@
 //
 //   createVehicle(scene, { model, color, bounds })
 //       model: 'sports' | 'sedan' | 'taxi' | 'coupe' | 'truck' | 'bike'
-//              | 'bus' | 'rickshaw'  (8 vehicles from round 8)
+//              | 'bus' | 'rickshaw' | 'helicopter' | 'bicycle'
+//              (helicopter + bicycle: ROUND 13 W1 — see the R13 section
+//              at the bottom of the stats/handling tables)
 //       color: hex number / CSS string (optional — each model has a default)
 //       bounds: { minX, maxX, minZ, maxZ } (optional — defaults to the
 //               Test 1 street bounds, x ±8, z ±61)
+//       vehicleGLB: a preloaded GLTF scene (or null) — when present for
+//               'helicopter'/'bicycle' the GLB is used instead of the
+//               procedural placeholder (see registerVehicleGLB)
 //       → vehicle object:
 //         {
 //           group,            // THREE.Group added to the scene
@@ -111,7 +116,25 @@ import { stepAside, getLiveNPCs } from './city-people.js';
 // (mixamo.js). Neither module imports vehicles.js (no cycle:
 // city-people.js already imports both).
 import { cloneCharacter, tintMaterials } from './skinned.js';
+import { fuelTick, fuelTopSpeedMs } from './city-fuel.js'; // ROUND 13 (W5): fuel drain + empty-tank crawl
 import { SkinnedClipPlayer } from './mixamo.js';
+// ROUND 13 (W1): helicopter + bicycle model builders (procedural
+// placeholders; the GLB swap in registerVehicleGLB replaces them when
+// W0 delivers real GLBs — neither module imports vehicles.js, no cycle).
+import { buildHelicopter, HELI_NODE_NAMES } from './city-helicopter.js';
+import { buildBicycle, BICYCLE_NODE_NAMES } from './city-bicycle.js';
+// ROUND 13 (W16/W27): Pakistani roster + GLB fleet swap.
+import { FLEET_GLB_MAP, wireFleetGLBNodes } from './city-glb-fleet.js';
+import { PK_VEHICLE_TYPES, PK_GLB_MAP, PK_VEHICLE_STATS, PK_VEHICLE_HANDLING,
+  PK_VEHICLE_GEARS, PK_FUEL_TANK_MINUTES, PK_BLOB_SIZE, registerPKVehicles,
+  buildPKVehicle, wirePKVehicleGLBNodes } from './city-pkvehicles.js';
+// ROUND 13 (W15/W19/W20): ambulance / fire + garbage trucks / tractor + crane.
+import { buildAmbulanceMeshes } from './city-rescue.js';
+import { buildFireTruckMeshes, buildGarbageTruckMeshes } from './city-utility.js';
+import { buildTractor, buildCraneTruck, TRACTOR_STATS, CRANE_TRUCK_STATS,
+  TRACTOR_HANDLING, CRANE_TRUCK_HANDLING } from './city-special.js';
+// ROUND 13 (W48): framed bus doors for the GLB bus.
+import { attachBusDoors, BUS_DOOR_PRESETS } from './city-npc-props.js';
 
 /* ================= ROUND 5 (Worker E) — PEDESTRIAN STEP-ASIDE ============
    The player vehicle NEVER runs a pedestrian over: when the driven
@@ -176,6 +199,23 @@ export const ENTER_DISTANCE = 4.2;
      fallback is clear. */
 export const BUS_STOP = { x: 50, z: 8, rotY: -Math.PI / 2 };
 export const RICKSHAW_SPOT = { x: -100, z: 10, rotY: -Math.PI / 2 };
+
+/* ================= ROUND 13 (W1) — helicopter + bicycle spawn spots ===
+   Verified CLEAR against the real world colliders (createWorld, 1315
+   colliders — probe-r13-w1-spots.mjs, 2 Dec 2026):
+   - HELI_PAD (118,-136): south of the runway (south edge -144), 8 m off
+     it, 21.8 m from the nearest collider (windsock pole at 140,-138).
+     The first choice (120,-160) sat ON a parked-plane AABB and was
+     rejected. A helicopter takes off vertically, so it needs no runway.
+   - BICYCLE_SPOTS: park plaza edge (176,-258, nearest collider 3.5 m),
+     beach east (10,122) + beach west (-12,124), both clear. The park
+     first choice (170,-262) sat on a bench collider and was rejected. */
+export const HELI_PAD = { x: 118, z: -136, rotY: 0 };
+export const BICYCLE_SPOTS = [
+  { x: 176, z: -258, rotY: 0.4 },
+  { x: 10, z: 122, rotY: -0.5 },
+  { x: -12, z: 124, rotY: 0.5 },
+];
 
 // Garage / spray-shop pricing (coins).
 export const REPAIR_COST_PER_DAMAGE = 2; // coins per damage point (max 200)
@@ -301,6 +341,41 @@ export const VEHICLE_STATS = {
     color: 0xf7b500, // yellow
     topSpeed: 50, accel: 8, handling: 0.85, price: 0, // free — parked at the Bazaar
   },
+  // ROUND 13 (W1): flyable helicopter (free — parked at the airport
+  // helipad) + rideable bicycle (free — park + beach). The helicopter's
+  // topSpeed is its FORWARD speed; vertical speed is climb-driven
+  // (see update()'s helicopter branch: climb ±1 → ±6 m/s, max alt 60 m,
+  // same ceiling as the plane).
+  helicopter: {
+    name: 'City Helicopter', model: 'helicopter',
+    color: 0xf2f2ee, // white + orange livery (see city-helicopter.js)
+    topSpeed: 90, accel: 6, handling: 0.8, price: 0,
+  },
+  bicycle: {
+    name: 'City Bicycle', model: 'bicycle',
+    color: 0x1e6fd9, // city blue frame
+    topSpeed: 25, accel: 4, handling: 0.9, price: 0, // free — park + beach
+  },
+  // ROUND 13 (W15): ambulance — free, parked at the hospital bay.
+  ambulance: {
+    name: 'Ambulance', model: 'ambulance',
+    color: 0xf2f2ee, // white
+    topSpeed: 140, accel: 10, handling: 0.5, price: 0,
+  },
+  // ROUND 13 (W19): fire truck + garbage truck — free, public.
+  firetruck: {
+    name: 'Fire Truck', model: 'firetruck',
+    color: 0xd21f26, // fire red
+    topSpeed: 110, accel: 7, handling: 0.4, price: 0,
+  },
+  garbagetruck: {
+    name: 'Garbage Truck', model: 'garbagetruck',
+    color: 0x0e7a5f, // city green
+    topSpeed: 90, accel: 6, handling: 0.4, price: 0,
+  },
+  // ROUND 13 (W20): tractor + crane truck — free, at the farm.
+  tractor: { ...TRACTOR_STATS },
+  craneTruck: { ...CRANE_TRUCK_STATS },
 };
 
 /* ================= Manual gears (ROUND 9, Worker W) =================
@@ -353,9 +428,188 @@ export const VEHICLE_HANDLING = {
   truck:    { turnScale: 0.75, capScale: 0.80, steerEase: 4.5, suspension: 0.035, steerWheelMax: 1.1 },
   bus:      { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
   rickshaw: { turnScale: 1.15, capScale: 1.05, steerEase: 6.5, suspension: 0.030, steerWheelMax: 0 },
+  // ROUND 13 (W1): the helicopter yaws at hover (no speed needed — a heli
+  // turns on the spot), so its steerEase is about response, not road feel;
+  // the bicycle is as nimble as the motorbike (same lean, slower top).
+  helicopter: { turnScale: 1.00, capScale: 1.00, steerEase: 5.0, suspension: 0.010, steerWheelMax: 0 },
+  bicycle:  { turnScale: 1.25, capScale: 1.10, steerEase: 7.0, suspension: 0.015, steerWheelMax: 0 },
+  // ROUND 13 (W15/W19/W20)
+  ambulance: { turnScale: 0.75, capScale: 0.80, steerEase: 4.5, suspension: 0.035, steerWheelMax: 1.1 },
+  firetruck: { turnScale: 0.7, capScale: 0.75, steerEase: 4.0, suspension: 0.04, steerWheelMax: 1.2 },
+  garbagetruck: { turnScale: 0.65, capScale: 0.7, steerEase: 4.0, suspension: 0.045, steerWheelMax: 1.2 },
+  tractor: { ...TRACTOR_HANDLING },
+  craneTruck: { ...CRANE_TRUCK_HANDLING },
 };
+// ROUND 13 (W16 P1): merge the 11 Pakistani-roster entries into the live tables.
+registerPKVehicles(VEHICLE_STATS, VEHICLE_HANDLING, VEHICLE_GEARS);
 export function handlingProfile(model) {
   return VEHICLE_HANDLING[model] || VEHICLE_HANDLING.sedan;
+}
+
+/* ================= ROUND 13 (W1) — plane steering in 2D (W11 spec) ====
+   ROOT CAUSE (verified in index.html): the DRIVE branch transforms the
+   steer input through screenSteerToCarSteer() when viewMode === '2d'
+   (index.html ~L5638), but the FLY branch passes the raw joystick steer
+   straight into plane.update() (~L5540) — so in the north-up 2D top-down
+   view the plane steers car-relative and reads BACKWARDS whenever it
+   heads south/west (the plane's right = screen-left when heading south).
+   The plane code itself is correct (steer +1 = the plane's right, same
+   sign as the cars); only the 2D input mapping was missing.
+   FIX: index.html applies screenSteerToPlaneSteer() to the fly steer in
+   2D mode (patch spec P4 in r13-w1-notes.md) — the SAME proportional
+   screen-relative transform as screenSteerToCarSteer (desired heading
+   east/west ±PI/2, gain 1.5, clamped, scaled by input magnitude), so the
+   plane turns toward the screen side pressed, straightening as it gets
+   there. It covers ground taxiing too (same input path). The transform
+   only remaps the input; city-plane.js turn rates are untouched.
+   PURE — proven in check-r13-w1-vehicles.mjs (heading south, yaw 0:
+   raw steer +1 turns the nose screen-left; transformed steer +1 turns
+   it screen-right). */
+function _wrapRad(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+export function screenSteerToPlaneSteer(steerScreen, yaw) {
+  if (!steerScreen) return 0;
+  const desiredYaw = steerScreen > 0 ? Math.PI / 2 : -Math.PI / 2;
+  const err = _wrapRad(desiredYaw - yaw);
+  return THREE.MathUtils.clamp(-err * 1.5, -1, 1) * Math.min(1, Math.abs(steerScreen));
+}
+
+/* ================= ROUND 13 (W1) — GLB vehicle swap (W0 delivery) ====
+   The FINAL helicopter/bicycle models are real GLBs sourced by W0
+   (Mint/Vinish/Sketchfab shortlist — owner order 2 Dec ~22:40 PKT).
+   The procedural builders in city-helicopter.js / city-bicycle.js are
+   PLACEHOLDERS; this registry swaps them for GLBs WITHOUT touching the
+   physics, enter/exit, rotor or pedal animation (those drive the refs
+   below, whichever model built them).
+   USAGE (index.html patch spec P8, once at boot after the GLTFLoader
+   preload — same pattern as characterGLBs):
+     registerVehicleGLB('helicopter', gltf.scene, {
+       scale: 1.0, nodes: { mainRotor: 'MainRotor', tailRotor: 'TailRotor' } });
+     registerVehicleGLB('bicycle', gltf.scene, {
+       scale: 1.0, nodes: { wheelFront: 'WheelFront', wheelRear: 'WheelRear',
+                            crank: 'Crank', seat: 'Seat' } });
+   createVehicle() checks the registry FIRST (or options.vehicleGLB for a
+   one-off scene) and clones the GLB scene — clone() shares geometry, so
+   the one heli / three bicycles cost no extra geometry memory. Node
+   wiring: exact manifest names win; fuzzy fallback matches names
+   containing 'rotor' / 'wheel' / 'crank' / 'pedal' (main rotor = the
+   rotor node with the longest bounding-box span; front wheel = max
+   local z). A missing node degrades that ONE animation (recorded on
+   vehicle.glbMissing) and never throws. A failed GLB load simply never
+   registers, and the placeholder builds instead — a vehicle is never
+   missing. Manifest fields W0 must supply per vehicle: file path,
+   licence, scale, node names, forward axis ('+z' default — a rotY
+   correction from opts.forwardAxis is applied otherwise), real size,
+   and the bicycle's wheel axle direction (opts.wheelAxis 'x' default,
+   'z' when the GLB models its wheels axle-along-Z). */
+const _vehicleGLBs = new Map(); // model -> { scene, scale, nodes, forwardAxis, wheelAxis }
+export function registerVehicleGLB(model, scene, opts = {}) {
+  if (!model || !scene || !scene.isGroup && !scene.isObject3D) return false;
+  _vehicleGLBs.set(model, {
+    scene,
+    scale: opts.scale !== undefined ? opts.scale : 1,
+    nodes: opts.nodes || {},
+    forwardAxis: opts.forwardAxis || '+z',
+    wheelAxis: opts.wheelAxis || 'x',
+  });
+  return true;
+}
+export function getRegisteredVehicleGLB(model) {
+  return _vehicleGLBs.get(model) || null;
+}
+export function clearVehicleGLB(model) {
+  if (model) return _vehicleGLBs.delete(model);
+  _vehicleGLBs.clear();
+  return true;
+}
+// Find one node by exact name, then by fuzzy substring (case-insensitive).
+function _findGLBNode(root, exact, fuzzy) {
+  if (!root) return null;
+  if (exact) {
+    let found = null;
+    root.traverse((o) => { if (!found && o.name === exact) found = o; });
+    if (found) return found;
+  }
+  if (fuzzy) {
+    const hits = [];
+    root.traverse((o) => {
+      if (o.name && o.name.toLowerCase().includes(fuzzy)) hits.push(o);
+    });
+    return hits.length ? hits[0] : null;
+  }
+  return null;
+}
+function _nodeSpan(node) {
+  try {
+    const box = new THREE.Box3().setFromObject(node);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    return Math.max(size.x, size.y, size.z);
+  } catch (e) { return 0; }
+}
+// Wire the animation nodes of a cloned GLB scene. Returns refs in the
+// same shape the procedural builders return, plus glbMissing[] (names of
+// animations that could not be wired — recorded, never fatal).
+export function wireVehicleGLBNodes(model, root, nodeSpec = {}) {
+  const refs = {
+    mainRotor: null, tailRotor: null, crankGroup: null,
+    wheels: [], frontPivots: [], wheelRadius: 0.35,
+    glbMissing: [],
+  };
+  if (model === 'helicopter') {
+    // Main rotor: exact name, else any 'rotor' node with the LONGEST span
+    // (the main rotor dwarfs the tail rotor); tail rotor: exact, else a
+    // 'rotor' node whose name also contains 'tail', else the other rotor.
+    let rotors = [];
+    root.traverse((o) => {
+      if (o.name && o.name.toLowerCase().includes('rotor')) rotors.push(o);
+    });
+    refs.mainRotor = _findGLBNode(root, nodeSpec.mainRotor, null)
+      || (rotors.length ? rotors.reduce((a, b) => (_nodeSpan(a) >= _nodeSpan(b) ? a : b)) : null);
+    refs.tailRotor = _findGLBNode(root, nodeSpec.tailRotor, null)
+      || rotors.find((r) => r !== refs.mainRotor && r.name.toLowerCase().includes('tail'))
+      || rotors.find((r) => r !== refs.mainRotor) || null;
+    if (!refs.mainRotor) refs.glbMissing.push('mainRotor');
+    if (!refs.tailRotor) refs.glbMissing.push('tailRotor');
+  }
+  if (model === 'bicycle') {
+    const wf = _findGLBNode(root, nodeSpec.wheelFront, 'wheel')
+      || null;
+    // Fuzzy 'wheel' hits the first wheel only — find BOTH wheels by
+    // scanning all wheel-named nodes and splitting by local z.
+    const wheelNodes = [];
+    root.traverse((o) => {
+      if (o.name && o.name.toLowerCase().includes('wheel')) wheelNodes.push(o);
+    });
+    let front = _findGLBNode(root, nodeSpec.wheelFront, null);
+    let rear = _findGLBNode(root, nodeSpec.wheelRear, null);
+    if ((!front || !rear) && wheelNodes.length >= 2) {
+      const sorted = [...wheelNodes].sort((a, b) => b.position.z - a.position.z);
+      front = front || sorted[0];
+      rear = rear || sorted[sorted.length - 1];
+    } else if (wheelNodes.length === 1) {
+      front = front || wheelNodes[0];
+    }
+    if (front) { refs.wheels.push(front); refs.frontPivots.push(front); }
+    if (rear) refs.wheels.push(rear);
+    if (!front || !rear) refs.glbMissing.push('wheels');
+    refs.crankGroup = _findGLBNode(root, nodeSpec.crank, 'crank')
+      || _findGLBNode(root, null, 'pedal');
+    if (!refs.crankGroup) refs.glbMissing.push('crank');
+    // Wheel radius from the front wheel's bounding span (fallback 0.35).
+    if (front) {
+      try {
+        const box = new THREE.Box3().setFromObject(front);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        refs.wheelRadius = Math.max(0.2, Math.min(0.5, Math.max(size.x, size.y) / 2));
+      } catch (e) { /* keep 0.35 */ }
+    }
+  }
+  return refs;
 }
 
 /* ================= Horn sound hook (ROUND 12, W10) ====================
@@ -602,6 +856,28 @@ function buildBikeRider(lean, characterGLBs) {
     if (rig.RightLeg) rig.RightLeg.quaternion.multiply(_rideQ);
   }
 
+  // ROUND 13 (W1) — bicycle pedalling overlay. Post-mixer, same pattern
+  // as applyRideFit (the mixer rewrites the bones next frame, so this
+  // never accumulates): the thighs counter-rotate with the crank angle
+  // (left/right in opposite phase, like real pedalling) and the shins
+  // follow at half amplitude. Called from vehicle.update() for the
+  // bicycle only, right after the clip player tick. No-op without a rig
+  // (never throws); the crank + pedals on the bicycle itself always turn
+  // even if the rider has no GLB.
+  function applyPedal(angle) {
+    if (!currentInstance || !currentInstance.rig) return;
+    const rig = currentInstance.rig;
+    const s1 = Math.sin(angle), s2 = Math.sin(angle + Math.PI);
+    _rideQ.setFromAxisAngle(_rideX, 0.45 * s1);
+    if (rig.LeftUpLeg) rig.LeftUpLeg.quaternion.multiply(_rideQ);
+    _rideQ.setFromAxisAngle(_rideX, 0.45 * s2);
+    if (rig.RightUpLeg) rig.RightUpLeg.quaternion.multiply(_rideQ);
+    _rideQ.setFromAxisAngle(_rideX, -0.35 * s1);
+    if (rig.LeftLeg) rig.LeftLeg.quaternion.multiply(_rideQ);
+    _rideQ.setFromAxisAngle(_rideX, -0.35 * s2);
+    if (rig.RightLeg) rig.RightLeg.quaternion.multiply(_rideQ);
+  }
+
   // Drop the clone so its Hips bone lands just above the seat, and put
   // the hips over the front of the seat (a real rider sits forward,
   // chest over the tank, hands reaching the grips — not at the back of
@@ -762,6 +1038,7 @@ function buildBikeRider(lean, characterGLBs) {
   rider.userData.poseName = poseName;
   rider.userData._clipPlayer = null;
   rider.userData._applyRideFit = applyRideFit;
+  rider.userData._applyPedal = applyPedal; // ROUND 13 (W1): bicycle pedalling
 
   // Build the default clone now (GLBs are preloaded before the cars
   // are created), so the first entry has no clone hitch. A missing GLB
@@ -1112,6 +1389,19 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     return beam;
   }
 
+  // ROUND 13 (W15/W19): ambulance + fire/garbage trucks build from their own modules.
+  if (model === 'ambulance') {
+    const r = buildAmbulanceMeshes(THREE, { bodyMat, glassMat, darkMat });
+    return { ...r, glbMissing: [] };
+  }
+  if (model === 'firetruck') {
+    const r = buildFireTruckMeshes(THREE, { bodyMat, glassMat, darkMat });
+    return { ...r, glbMissing: [] };
+  }
+  if (model === 'garbagetruck') {
+    const r = buildGarbageTruckMeshes(THREE, { bodyMat, glassMat, darkMat });
+    return { ...r, glbMissing: [] };
+  }
   if (model === 'truck') {
     // Long cargo truck: cab up front, open bed behind. Bigger wheels.
     wheelRadius = 0.44;
@@ -1633,6 +1923,32 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
   }
 
+  if (model === 'helicopter') {
+    // ROUND 13 (W1): flyable helicopter — procedural placeholder
+    // (city-helicopter.js); the GLB swap in createVehicle replaces this
+    // whole branch when W0 registers a real GLB (see buildVehicleFromGLB).
+    return buildHelicopter({ bodyMat, glassMat, darkMat });
+  }
+
+  if (model === 'bicycle') {
+    // ROUND 13 (W1): rideable bicycle — procedural placeholder
+    // (city-bicycle.js); the GLB swap in createVehicle replaces this
+    // whole branch when W0 registers a real GLB. The rider is the real
+    // skinned character (buildBikeRider, pose 'sit' set by the builder).
+    return buildBicycle({ bodyMat, glassMat, darkMat },
+      (lean) => buildBikeRider(lean, characterGLBs));
+  }
+
+  // ROUND 13 (W20): tractor + crane truck build from city-special.js.
+  if (model === 'tractor') {
+    const built = buildTractor({ bodyMat, glassMat, darkMat });
+    return { ...built, beam: built.beam };
+  }
+  if (model === 'craneTruck') {
+    const built = buildCraneTruck({ bodyMat, glassMat, darkMat });
+    return { ...built, beam: built.beam, crane: built.crane };
+  }
+
   // 'sports' — the Test 1 red sports car, rebuilt 1:1.
   // ROUND 12 (W3): low fastback profile styled after the red car in
   // the owner's logo video #4 — long sloped hood, low roofline,
@@ -1673,6 +1989,99 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.2) };
 }
 
+/* ================= ROUND 13 (W1) — GLB vehicle build =================
+   Clone a registered/preloaded GLB scene into a drivable vehicle, in the
+   same return shape as buildCarMeshes (so createVehicle treats it
+   identically). Scale + forward-axis correction come from the registry
+   entry (W0 manifest); animation nodes are wired by wireVehicleGLBNodes.
+   The bicycle keeps the real skinned rider (attached to the GLB group at
+   the seat — GLB bikes ship without a rider); the helicopter has no rider
+   (the pilot is the hidden player, as with the plane). */
+function buildVehicleFromGLB(model, entry, characterGLBs) {
+  const group = entry.scene.clone(true);
+  const s = entry.scale;
+  if (typeof s === 'number') group.scale.setScalar(s);
+  else if (Array.isArray(s) && s.length >= 3) group.scale.set(s[0], s[1], s[2]);
+  if (entry.forwardAxis && entry.forwardAxis !== '+z') {
+    // Nose must point +z (like every other vehicle): +x -> -90°, -x -> +90°,
+    // -z -> 180° about Y.
+    const corr = { '+x': -Math.PI / 2, '-x': Math.PI / 2, '-z': Math.PI };
+    group.rotation.y = corr[entry.forwardAxis] || 0;
+  }
+  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  // ROUND 13 (W27 P-CAR): cars/bikes wire with the fleet wirer (the W1
+  // wirer only knows helicopter/bicycle); the car branch below re-wires.
+  const isBikeModel = model === 'bike' || model === 'bike70' || model === 'bike125' || model === 'superbike';
+  const refs = (model === 'helicopter' || model === 'bicycle')
+    ? wireVehicleGLBNodes(model, group, entry.nodes || {})
+    : isBikeModel
+      ? wireFleetGLBNodes(group, entry.nodes || {})
+      : { wheels: [], frontPivots: [], wheelRadius: 0.35, glbMissing: [] };
+  const lightMats = { head: [], tail: [] };
+  group.userData.lightMats = lightMats;
+  group.userData.wheelPivots = refs.frontPivots || [];
+  // Wheel spin axis: procedural wheels spin about local X (axle across
+  // the vehicle). A downloaded GLB may model its wheels with the axle
+  // along local Z instead — the manifest sets opts.wheelAxis ('x' | 'z')
+  // and update() spins the wheels about that axis. Default 'x'.
+  const wheelAxis = entry.wheelAxis === 'z' ? 'z' : 'x';
+  if (model === 'helicopter') {
+    const beam = new THREE.SpotLight(0xfff2c0, 0, 32, 0.55, 0.4, 1.2);
+    beam.position.set(0, 1.0, 1.8);
+    beam.target.position.set(0, 0, 13.8);
+    group.add(beam);
+    group.add(beam.target);
+    return {
+      group, wheels: [], frontPivots: [], wheelRadius: 0, beam,
+      mainRotor: refs.mainRotor, tailRotor: refs.tailRotor, beaconMat: null,
+      lightMats, leanGroup: null, rider: null, glbMissing: refs.glbMissing,
+      wheelAxis,
+    };
+  }
+  // ROUND 13 (W27 P-CAR): CAR / TRUCK / BUS branch — real GLB cars: no
+  // bike rider, no bike lean, headlight beam at the nose. (Helicopter
+  // returns earlier; bicycle + PK bikes keep the rider branch below.)
+  if (model !== 'bicycle' && model !== 'bike70' && model !== 'bike125' && model !== 'superbike' && model !== 'bike') {
+    const carRefs = PK_VEHICLE_TYPES.includes(model)
+      ? wirePKVehicleGLBNodes(model, group, entry.nodes || {})
+      : wireFleetGLBNodes(group, entry.nodes || {});
+    // W13: keep the wheel pivots out of bodyGroup (createVehicle moves
+    // non-pivot children into the suspension group) so wheels stay planted.
+    group.userData.wheelPivots = carRefs.frontPivots || [];
+    const noseZ = (FLEET_GLB_MAP[model] && FLEET_GLB_MAP[model].size)
+      ? FLEET_GLB_MAP[model].size[2] / 2 : 2.2;
+    const carBeam = new THREE.SpotLight(0xfff2c0, 0, 32, 0.55, 0.4, 1.2);
+    carBeam.position.set(0, 0.7, noseZ);
+    carBeam.target.position.set(0, 0, noseZ + 12);
+    group.add(carBeam);
+    group.add(carBeam.target);
+    return {
+      group, wheels: carRefs.wheels, frontPivots: carRefs.frontPivots,
+      wheelRadius: carRefs.wheelRadius, beam: carBeam,
+      lightMats, leanGroup: null, rider: null,
+      glbMissing: (carRefs.glbMissing || []).concat(refs.glbMissing || []),
+      wheelAxis,
+    };
+  }
+  // bicycle — GLB frame + real skinned rider at the seat.
+  let rider = null;
+  try {
+    rider = buildBikeRider(group, characterGLBs);
+    if (rider && rider.userData.setPose) rider.userData.setPose('sit');
+  } catch (e) { rider = null; }
+  const beam = new THREE.SpotLight(0xfff2c0, 0, 32, 0.55, 0.4, 1.2);
+  beam.position.set(0, 0.82, 0.56);
+  beam.target.position.set(0, 0, 12.56);
+  group.add(beam);
+  group.add(beam.target);
+  return {
+    group, wheels: refs.wheels, frontPivots: refs.frontPivots,
+    wheelRadius: refs.wheelRadius, beam, crankGroup: refs.crankGroup,
+    lightMats, leanGroup: group, rider, glbMissing: refs.glbMissing,
+    wheelAxis,
+  };
+}
+
 /* ================= Vehicle factory ================= */
 
 /**
@@ -1707,8 +2116,39 @@ export function createVehicle(scene, options = {}) {
     color: 0x0c0c10, roughness: 0.8,
   });
 
-  const { group, wheels, frontPivots, wheelRadius, beam, leanGroup, rider } =
-    buildCarMeshes(model, bodyMat, glassMat, darkMat, options.characterGLBs);
+  // ROUND 13 (W1): a registered/preloaded GLB replaces the procedural
+  // placeholder for helicopter/bicycle (see registerVehicleGLB). Any
+  // other model, or a missing GLB, builds procedurally as before.
+  // ROUND 13 (W27 P-CAR + W16 P0): GLB swap covers helicopter/bicycle,
+  // the 11 PK models and every glb-ready fleet model (sedan/taxi/sports/
+  // coupe/truck/bike/bus). A model with no GLB still builds procedurally.
+  const fleetEntry = FLEET_GLB_MAP[model];
+  const glbEntry = (model === 'helicopter' || model === 'bicycle' || PK_VEHICLE_TYPES.includes(model) || (fleetEntry && fleetEntry.status === 'glb-ready'))
+    ? (options.vehicleGLB
+      ? { scene: options.vehicleGLB, scale: options.glbScale || 1, nodes: options.glbNodes || {}, forwardAxis: options.glbForwardAxis || '+z' }
+      : getRegisteredVehicleGLB(model))
+    : null;
+  const built = glbEntry
+    ? buildVehicleFromGLB(model, glbEntry, options.characterGLBs)
+    : PK_VEHICLE_TYPES.includes(model)
+      ? buildPKVehicle(model, { bodyMat, glassMat, darkMat }, (lean) => buildBikeRider(lean, options.characterGLBs))
+      : buildCarMeshes(model, bodyMat, glassMat, darkMat, options.characterGLBs);
+  // ROUND 13 (W48 P-DOORS-1): a GLB bus has no door nodes — attach framed
+  // sliding doors so the auto-door update() keeps working after the swap.
+  // The procedural bus already builds its own busDoor; this is GLB-only.
+  if (built && built.group && model === 'bus' && !built.group.userData.busDoor) {
+    try { attachBusDoors(built.group, { ...BUS_DOOR_PRESETS.drivable }); } catch (e) { /* doors are cosmetic — never break the vehicle */ }
+  }
+  const { group, wheels, frontPivots, wheelRadius, beam, leanGroup, rider } = built;
+  const mainRotor = built.mainRotor || null;   // ROUND 13 (W1): helicopter
+  const tailRotor = built.tailRotor || null;   // (null for every other model)
+  const beaconMat = built.beaconMat || null;
+  const crankGroup = built.crankGroup || null; // ROUND 13 (W1): bicycle
+  const glbMissing = built.glbMissing || [];   // GLB animations not wired
+  const crane = built.crane || null; // ROUND 13 (W20): crane truck only
+  // ROUND 13 (W1): GLB wheel spin axis ('x' procedural default, 'z' when
+  // the W0 manifest says the downloaded wheels' axle runs along local Z).
+  const wheelAxis = built.wheelAxis || 'x';
   scene.add(group);
 
   // ROUND 12 (W10) — SUSPENSION: the body rides in its own `bodyGroup`
@@ -1731,11 +2171,23 @@ export function createVehicle(scene, options = {}) {
   const lightMats = group.userData.lightMats || { head: [], tail: [] };
 
   // HD: blob contact shadow under the car/bike (grounds it off the map).
-  const blobSize = model === 'bike' ? [0.5, 1.1]
+  // ROUND 13 (W16 P3 / W27 d / W20 g): per-model blob sizes (PK table first).
+  const blobSize = PK_BLOB_SIZE[model] || (model === 'helicopter' ? [1.8, 4.2]
+    : model === 'bicycle' ? [0.5, 1.1]
+    : model === 'bike' ? [0.5, 1.1]
     : model === 'truck' ? [1.2, 2.8]
-    : model === 'bus' ? [1.5, 5.2]
-    : model === 'rickshaw' ? [0.8, 1.4] : [1.1, 2.3];
-  group.add(makeBlobShadow(blobSize[0], blobSize[1], 0.9));
+    : model === 'bus' ? [1.5, 6.2] // ROUND 13 (W44-2): 3DAssets bus is 12.14 m long (was 10 m procedural)
+    : model === 'rickshaw' ? [0.8, 1.4]
+    : model === 'tractor' ? [1.2, 2.3]
+    : model === 'craneTruck' ? [1.2, 3.8]
+    : model === 'ambulance' ? [1.2, 2.8]
+    : model === 'firetruck' ? [1.4, 3.9]
+    : model === 'garbagetruck' ? [1.4, 3.9] : [1.1, 2.3]);
+  // ROUND 13 (W1): keep the blob mesh — the helicopter's update() keeps
+  // it on the GROUND under the aircraft (counter-positioned + shrunk
+  // with altitude) instead of letting it rise with the fuselage.
+  const blobMesh = makeBlobShadow(blobSize[0], blobSize[1], 0.9);
+  group.add(blobMesh);
 
   // --- Driving state (speed in m/s; forward = +sin/+cos of rotY, as in Test 1) ---
   let speed = 0;          // m/s, negative = reversing
@@ -1743,6 +2195,16 @@ export function createVehicle(scene, options = {}) {
   let drifting = false;
   let lightsOn = false;   // ROUND 12 (W10): headlights state (see setHeadlights)
   let tAnim = 0;          // ROUND 12 (W10): suspension clock (seconds)
+  // ROUND 13 (W1) — helicopter flight state (ground vehicles never touch
+  // these): altitude above the terrain (0 = on the skids, max 60 m like
+  // the plane), rotor spool 0..1, vertical speed m/s, and the bicycle's
+  // crank angle (radians — the pedals + rider legs turn with road speed).
+  let altitude = 0;
+  let rotorSpeed = 0;
+  let vy = 0;
+  let crankAngle = 0;
+  const HELI_MAX_ALT = 60;
+  const HELI_MAX_CLIMB = 6; // m/s at full climb input
   // SMOOTHNESS (video feel: no jerky starts/stops, no snapping steering):
   // inputs are eased toward their targets every frame, so a key/button
   // press ramps the car up instead of kicking it.
@@ -1776,6 +2238,20 @@ export function createVehicle(scene, options = {}) {
     // ROUND 12 (W10): bus doors open 0 (shut) … 1 (open); -1 when the
     // model has no doors (only the bus).
     get doorsOpen() { return busDoor ? busDoor.open : -1; },
+    // ROUND 13 (W1): helicopter flight state (0 / null on ground vehicles)
+    // + bicycle crank angle. The coordinator gates heli exit on altitude.
+    get altitude() { return model === 'helicopter' ? altitude : 0; },
+    get rotorSpeed() { return model === 'helicopter' ? rotorSpeed : 0; },
+    get airborne() { return model === 'helicopter' ? altitude > 0.05 : false; },
+    get crankAngle() { return model === 'bicycle' ? crankAngle : 0; },
+    get mainRotor() { return mainRotor; },
+    get tailRotor() { return tailRotor; },
+    get glbMissing() { return glbMissing; },
+    get isGLB() { return !!glbEntry; },
+    // ROUND 13 (W20): crane truck API (null on every other model).
+    get crane() { return crane; },
+    getCraneState() { return crane ? crane.getState() : null; },
+    setCranePose(pose) { return crane ? crane.setPose(pose) : null; },
 
     setPosition(x, z, rotY = 0) {
       group.position.set(x, 0, z);
@@ -1792,6 +2268,10 @@ export function createVehicle(scene, options = {}) {
       bodyGroup.position.y = 0;
       bodyGroup.rotation.x = 0; bodyGroup.rotation.z = 0;
       if (steerWheelSpin) steerWheelSpin.rotation.z = 0;
+      // ROUND 13 (W1): a helicopter spawn is on the ground, rotor stopped.
+      altitude = 0; rotorSpeed = 0; vy = 0;
+      crankAngle = 0;
+      if (blobMesh) { blobMesh.position.y = 0; blobMesh.scale.set(1, 1, 1); }
     },
 
     // D2 (collision, §10.1): bring the vehicle to a dead stop IN PLACE —
@@ -1811,6 +2291,8 @@ export function createVehicle(scene, options = {}) {
       bodyGroup.position.y = 0;
       bodyGroup.rotation.x = 0; bodyGroup.rotation.z = 0;
       if (steerWheelSpin) steerWheelSpin.rotation.z = 0;
+      // ROUND 13 (W1): stop() is a ground collision stop — it never
+      // drops a flying helicopter out of the sky; altitude is untouched.
     },
 
     getPosition() {
@@ -1825,7 +2307,7 @@ export function createVehicle(scene, options = {}) {
     // toggleLights() below.
     setHeadlights(on) {
       lightsOn = !!on;
-      beam.intensity = lightsOn ? 60 : 0; // same brightness as Test 1
+      if (beam) beam.intensity = lightsOn ? 60 : 0; // same brightness as Test 1 (ROUND 13 W13: guard — a null beam used to abort the whole module at boot)
       for (const m of lightMats.head) m.color.setHex(lightsOn ? HEAD_ON : HEAD_OFF);
       for (const m of lightMats.tail) m.color.setHex(lightsOn ? TAIL_ON : TAIL_OFF);
     },
@@ -1898,6 +2380,85 @@ export function createVehicle(scene, options = {}) {
     update(dt, input = {}) {
       if (dt <= 0) return;
       tAnim += dt; // ROUND 12 (W10): suspension clock
+      // ================= ROUND 13 (W1) — HELICOPTER FLIGHT ============
+      // Own handling, distinct from the plane: a helicopter lifts
+      // VERTICALLY (climb input, no runway speed needed), hovers, and
+      // yaws on the spot. Input: { accel 0..1 (forward thrust, also
+      // spools the rotor), brake 0..1 (slow/stop), steer -1..1 (yaw),
+      // climb -1..1 (vertical: +1 up, -1 down), throttle (alias of accel) }.
+      // Keyboard (index.html patch P2): W/S = accel/brake, A/D = steer,
+      // Shift = climb up, Ctrl/C = climb down. Touch: joystick + UP/DOWN
+      // heli buttons (patch P3). Max alt 60 m (same ceiling as the plane).
+      if (model === 'helicopter') {
+        const accelIn = THREE.MathUtils.clamp(
+          typeof input.throttle === 'number' ? input.throttle
+          : (typeof input.accel === 'number' ? input.accel : (input.accel ? 1 : 0)), 0, 1);
+        const brakeIn = THREE.MathUtils.clamp(
+          typeof input.brake === 'number' ? input.brake : (input.brake ? 1 : 0), 0, 1);
+        const steerIn = THREE.MathUtils.clamp(input.steer || 0, -1, 1);
+        const climbIn = THREE.MathUtils.clamp(
+          typeof input.climb === 'number' ? input.climb : 0, -1, 1);
+        // Rotor spool-up: idle 0.25 on the ground, 1.0 under power.
+        const rotorTarget = (accelIn > 0.02 || climbIn !== 0 || altitude > 0.05) ? 1 : 0.25;
+        rotorSpeed += (rotorTarget - rotorSpeed) * (1 - Math.exp(-1.2 * dt));
+        // Vertical: climb only bites once the rotor is spooled (a real
+        // heli cannot lift on a stopped rotor); eased, never snapping.
+        const vyTarget = climbIn * HELI_MAX_CLIMB * Math.min(1, rotorSpeed + 0.2);
+        vy += (vyTarget - vy) * (1 - Math.exp(-2.5 * dt));
+        altitude += vy * dt;
+        if (altitude <= 0) { altitude = 0; if (vy < 0) vy = 0; }
+        if (altitude >= HELI_MAX_ALT) { altitude = HELI_MAX_ALT; if (vy > 0) vy = 0; }
+        // Forward: throttle maps to a target speed (same exact-mapping
+        // rule as the R12 throttle audit); brake bleeds speed; drag
+        // stops the heli when the throttle is released.
+        const fwdTarget = accelIn * topSpeedMs;
+        const fwdRate = speed < fwdTarget ? def.accel : 10;
+        speed += THREE.MathUtils.clamp(fwdTarget - speed, -fwdRate * dt, fwdRate * dt);
+        if (brakeIn > 0.01) speed = Math.max(0, speed - 12 * brakeIn * dt);
+        if (accelIn < 0.05 && brakeIn < 0.05) {
+          speed -= Math.sign(speed) * 6 * dt;
+          if (Math.abs(speed) < 0.15) speed = 0;
+        }
+        speed = THREE.MathUtils.clamp(speed, 0, topSpeedMs);
+        // Yaw: works AT HOVER (no speed needed — this is the core
+        // difference from cars and from the plane's ground steering).
+        // Same sign as the cars: steer +1 (right) turns the nose right.
+        const yawRate = 0.9 * (0.4 + 0.6 * rotorSpeed);
+        group.rotation.y -= steerIn * yawRate * dt;
+        // Move: forward along the heading; altitude rides the terrain.
+        group.position.x += Math.sin(group.rotation.y) * speed * dt;
+        group.position.z += Math.cos(group.rotation.y) * speed * dt;
+        const groundY = groundHeightFn
+          ? groundHeightFn(group.position.x, group.position.z) : 0;
+        group.position.y = groundY + altitude;
+        // Playable bounds (soft clamp, no damage — same as the plane).
+        group.position.x = THREE.MathUtils.clamp(group.position.x, bounds.minX, bounds.maxX);
+        group.position.z = THREE.MathUtils.clamp(group.position.z, bounds.minZ, bounds.maxZ);
+        // Rotors: main spins about Y, tail about X (~3x faster). The
+        // beacon blinks (red, ~3 Hz) — one of the 25 animation systems.
+        if (mainRotor) mainRotor.rotation.y += rotorSpeed * 38 * dt;
+        if (tailRotor) tailRotor.rotation.x += rotorSpeed * 110 * dt;
+        if (beaconMat) {
+          beaconMat.color.setHex(Math.sin(tAnim * 6) > 0 ? 0xff2020 : 0x4a0d0d);
+        }
+        // Body attitude: nose-down with forward speed, roll into yaw.
+        {
+          const k = 1 - Math.exp(-4 * dt);
+          const pitchT = (speed / topSpeedMs) * 0.12;
+          const rollT = -steerIn * 0.08 * Math.min(1, rotorSpeed + 0.2);
+          bodyGroup.rotation.x += (pitchT - bodyGroup.rotation.x) * k;
+          bodyGroup.rotation.z += (rollT - bodyGroup.rotation.z) * k;
+          bodyGroup.position.y = 0; // no road-bob in the air
+        }
+        // Blob shadow stays on the GROUND under the heli (counter-
+        // positioned against group.position.y) and shrinks with altitude.
+        if (blobMesh) {
+          blobMesh.position.y = -group.position.y;
+          const bs = 1 / (1 + altitude * 0.03);
+          blobMesh.scale.set(bs, 1, bs);
+        }
+        return;
+      }
       // ROUND 12 (W10): this model's own handling feel (bike nimble,
       // car stable, bus heavy/slow) — see VEHICLE_HANDLING.
       const prof = handlingProfile(model);
@@ -1944,7 +2505,8 @@ export function createVehicle(scene, options = {}) {
         : (typeof input.brake === 'number' ? input.brake : (input.brake ? 1 : 0));
       const gearTopMs = gear > 0 ? topSpeedMs * gearDef.tops[gear - 1] : topSpeedMs;
       const gearAccel = gear > 0 ? def.accel * gearDef.accels[gear - 1] : def.accel;
-      const top = gearTopMs * perf;
+      fuelTick(vehicle, dt); // ROUND 13 (W5): drain by speed (no-op without fuel state)
+      const top = Math.min(gearTopMs * perf, fuelTopSpeedMs(vehicle)); // ROUND 13 (W5): empty tank = 5 km/h crawl
 
       // --- Smoothed inputs: ease toward the raw inputs (no snap) ---
       const easeK = (rate) => 1 - Math.exp(-rate * dt);
@@ -2080,10 +2642,14 @@ export function createVehicle(scene, options = {}) {
       checkPedestrians(group);
 
       // --- Wheels: spin with road speed, front wheels visibly steer (eased) ---
+      // ROUND 13 (W1): GLB wheels may spin about local Z (wheelAxis from
+      // the W0 manifest); procedural wheels always spin about X.
       const spin = (speed * dt) / wheelRadius;
-      for (const w of wheels) w.rotation.x += spin;
+      for (const w of wheels) w.rotation[wheelAxis] += spin;
       const steerAngle = -steerS * 0.38;
       for (const p of frontPivots) p.rotation.y = steerAngle;
+      // ROUND 13 (W20): the crane arm animates from the drive input.
+      if (crane) crane.update(dt, input);
 
       // --- ROUND 12 (W10) animation: steering wheel, suspension, doors ---
       // Steering wheel turns with the steering (up to steerWheelMax at
@@ -2144,9 +2710,24 @@ export function createVehicle(scene, options = {}) {
         // (~20 deg), so a bike can never lean over onto its side.
         leanGroup.rotation.z = THREE.MathUtils.clamp(leanGroup.rotation.z, -0.35, 0.35);
       }
+
+      // --- ROUND 13 (W1): bicycle pedalling. The crank + pedals turn
+      // with road speed (1.5 rad per metre — a relaxed cadence), the
+      // chainring turns with them (same group), and the rider's legs
+      // pedal in counter-phase via the _applyPedal overlay (post-clip,
+      // like _applyRideFit). A parked bicycle costs nothing (speed 0).
+      if (model === 'bicycle') {
+        crankAngle += speed * dt * 1.5;
+        if (crankGroup) crankGroup.rotation.x = crankAngle;
+        if (rider && rider.visible && rider.userData._applyPedal) {
+          try { rider.userData._applyPedal(crankAngle); } catch (e) {}
+        }
+      }
     },
   };
 
+  // ROUND 13 (W16 P7): per-model fuel tank minutes (city-fuel.js reads this).
+  if (PK_FUEL_TANK_MINUTES[model]) vehicle.fuelTankMinutes = PK_FUEL_TANK_MINUTES[model];
   // ROUND 12 (W10): lights start OFF — lenses dim, beam 0. (The lens
   // materials are built bright; without this the car reads as
   // headlights-on while parked.)
@@ -2184,7 +2765,9 @@ export function enterVehicle(player, vehicle) {
   // HD: the bike rider appears, coloured as the current character
   // (read from storage — the player may have picked Sara after the bike
   // was built, so recolour on every entry, not at build time).
-  if (vehicle.model === 'bike' && vehicle.rider) {
+  // ROUND 13 (W1): the BICYCLE shows the same real skinned rider
+  // (pose 'sit', pedalling) — same code path as the motorbike.
+  if ((vehicle.model === 'bike' || vehicle.model === 'bicycle' || vehicle.model === 'bike70' || vehicle.model === 'bike125' || vehicle.model === 'superbike') && vehicle.rider) {
     let name = 'arslan';
     try { name = localStorage.getItem('gcc_character') || 'arslan'; } catch (e) {}
     // ROUND 10: showRider() (re)builds the REAL skinned rider clone
@@ -2207,6 +2790,10 @@ export function enterVehicle(player, vehicle) {
 export function exitVehicle() {
   if (!activeVehicle || !activePlayer) return null;
   const vehicle = activeVehicle;
+  // ROUND 13 (W1): no mid-air exits from the helicopter — the player
+  // would drop out of the sky. Land first (altitude ~0), like the
+  // plane's landing rule in index.html. Returns null = blocked.
+  if (vehicle.model === 'helicopter' && vehicle.altitude > 0.5) return null;
   const player = activePlayer;
   activeVehicle = null;
   activePlayer = null;

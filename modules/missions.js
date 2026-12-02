@@ -15,11 +15,14 @@
  * PUBLIC API
  * ----------
  * Constants:
- *   SAVE_KEY, MISSIONS (10 missions), SHOP_ITEMS, LOCATIONS (14 districts),
+ *   SAVE_KEY, MISSIONS (11 missions), SHOP_ITEMS, LOCATIONS (14 districts),
  *   SIDE_TASKS, VEHICLE_PRICES, STRINGS
  *   (STRINGS.en / STRINGS.ur — menu + mission strings, EN/UR)
  *   REST_BEDS — W2 bed spots per character (rest missions)
  *   resolveRestBed(character) -> { x, z } of that character's own bed
+ *   SHOP_ROW_ZONES — Round 13 (W9): the 4 Shop Row buy zones
+ *     (Grand Bakery / Water / Tea Shop / Grocery) + getShopRowZoneAt /
+ *     getShopRowPrompt / buyShopRowItem (buy with coins, restores health)
  * Mission data / helpers:
  *   getUnlockedLocations(missionsDone) -> string[]  (location ids)
  *   getUnlockedAbilities(missionsDone, character) -> string[]
@@ -54,9 +57,22 @@
  *   new MissionSystem(save?, world?)
  *     .setWorld(world)
  *     .isUnlocked(id), .getAvailableMissions()
+ *     .getNextMission() — first unlocked-not-done mission (or null)
+ *     .getMissionList() — ROUND 13 (W25): all 11 with locked/unlocked/
+ *       done/stars + isNext + objective (EN+UR), for the complete screen
  *     .start(id, gameState?) -> runtime | { ok:false, reason }
  *     .update(dt, gameState) -> { status, ... }
+ *       — dt is REAL seconds: the engine must pass wall-clock dt, NOT
+ *       the Driving-Focus-slowed gdt (ROUND 13 W25 timer fix, index.html)
  *     .complete(), .fail(reason)
+ *     Reward guarantees (ROUND 13 W25): the grant lives in _onComplete
+ *       and is idempotent per run (result._rewardPaid stamp — a second
+ *       _onComplete/update()/complete() on the same run pays nothing);
+ *       every coordinator emit is throw-proof, and update() rebuilds a
+ *       terminal result if a world adapter throws, so a throwing
+ *       handler can never lose the reward. The complete result carries
+ *       coinsBefore/coinsAfter (post-grant balance) — the complete
+ *       screen must show coinsAfter, never a pre-grant number.
  *     .getUnlockedLocations(), .rateStars(id, timeTaken)
  *     .getProgress(), .toSaveState(), .save()
  *
@@ -94,6 +110,8 @@
 // targets work identically with or without three loaded. No import
 // of 'three' is needed here.
 // ---------------------------------------------------------------------------
+import { normalizeAchievements, normalizeAchievementStats, defaultAchievementStats } from './city-achievements.js'; // ROUND 13 (W7)
+
 export class Vector3 {
   constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
   set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
@@ -263,6 +281,9 @@ export const STRINGS = {
     start: 'START MISSION',
     replay: 'REPLAY',
     locked: 'LOCKED',
+    nightOnly: 'Come back at night — Night Shift only starts after dark.',
+    nightOnlyShort: 'Night only',
+    nightOnlyHint: 'Night Shift starts only at night. Switch Time to Night in Settings, or wait for sunset.',
     complete: 'COMPLETE',
     reward: 'Reward',
     stars: 'Stars',
@@ -283,7 +304,7 @@ export const STRINGS = {
       'SHIFT — run. SPACE — jump. E — enter / exit a car or bike. Drive with W/S (accelerate / brake) and A/D (steer).',
       'Follow the YELLOW marker on the map and in the world — that is your mission target.',
       'Finish missions fast for more stars: 3 stars pay a 50% coin bonus, 2 stars pay 25%.',
-      'Every mission takes 10–15 minutes — finish before the timer runs out to WIN. Each stage pays coins at once.',
+      'Every mission takes 5–15 minutes — finish before the timer runs out to WIN. Each stage pays coins at once.',
       'Guards watch the shops. If they spot you, run away or hide — do not fight to hurt anyone.',
       'Weapons only scare or knock out (bayhosh). No killing, no blood — ever.',
       'Adults only (18+). Your progress auto-saves on this device. No sign-in, ever.',
@@ -299,6 +320,12 @@ export const STRINGS = {
     missionComplete: 'Mission complete!',
     missionWin: 'MISSION COMPLETE — YOU WIN!',
     nextLevel: 'Next level unlocked!',
+    nextMission: 'NEXT MISSION',
+    missionSelect: 'CHOOSE MISSION',
+    freeRoam: 'FREE ROAM',
+    yourReward: 'Your reward',
+    totalEarned: 'Total earned',
+    coinsAfter: 'Coins now',
     restHint: 'Go inside your house and tap Sleep — rest {s} s to recover health',
     aimAssistDesc: 'Helps your aim stay on target.',
     autoAccelDesc: 'The car speeds up without holding ACCEL.',
@@ -318,6 +345,8 @@ export const STRINGS = {
     notEnoughCoins: 'Not enough coins.',
     alreadyOwned: 'You already own this.',
     bought: 'Bought!',
+    buyPrompt: 'Press E — Buy {item} ({price} coins)',
+    buyPromptTouch: 'TAP — Buy {item} ({price} coins)',
     chooseCharacter: 'Choose your character',
     arslan: 'Arslan',
     sara: 'Sara',
@@ -368,6 +397,9 @@ export const STRINGS = {
     start: 'مشن شروع کریں',
     replay: 'دوبارہ کھیلیں',
     locked: 'بند ہے',
+    nightOnly: 'رات کو آئیں — رات کی شفٹ صرف اندھیرے کے بعد شروع ہوتی ہے۔',
+    nightOnlyShort: 'صرف رات',
+    nightOnlyHint: 'رات کی شفٹ صرف رات کو شروع ہوتی ہے۔ سیٹنگز میں وقت رات کریں، یا غروب کا انتظار کریں۔',
     complete: 'مکمل',
     reward: 'انعام',
     stars: 'ستارے',
@@ -388,7 +420,7 @@ export const STRINGS = {
       'SHIFT — دوڑیں۔ SPACE — چھلانگ۔ E — گاڑی میں بیٹھیں / باہر نکلیں۔ W/S سے گاڑی چلائیں، A/D سے موڑیں۔',
       'نقشے اور دنیا میں پیلے نشان کی طرف جائیں — وہی آپ کا مشن ہے۔',
       'مشن جلدی مکمل کریں تو زیادہ ستارے ملیں گے: 3 ستاروں پر 50٪ اضافی سکے، 2 ستاروں پر 25٪۔',
-      'ہر مشن 10–15 منٹ کا ہے — وقت ختم ہونے سے پہلے مکمل کریں تو جیت آپ کی۔ ہر مرحلے پر سکے فوراً ملتے ہیں۔',
+      'ہر مشن 5–15 منٹ کا ہے — وقت ختم ہونے سے پہلے مکمل کریں تو جیت آپ کی۔ ہر مرحلے پر سکے فوراً ملتے ہیں۔',
       'گارڈ دکانوں پر نظر رکھتے ہیں۔ اگر وہ آپ کو دیکھ لیں تو بھاگ جائیں یا چھپ جائیں — کسی کو نقصان نہ پہنچائیں۔',
       'ہتھیار صرف ڈرانے یا بے ہوش کرنے کے لیے ہیں۔ کوئی قتل نہیں، کوئی خون نہیں — کبھی نہیں۔',
       'صرف بڑوں کے لیے (18+)۔ آپ کی ترقی اسی ڈیوائس پر خود بخود محفوظ ہوتی ہے۔ کوئی سائن ان نہیں۔',
@@ -404,6 +436,12 @@ export const STRINGS = {
     missionComplete: 'مشن مکمل!',
     missionWin: 'مشن مکمل — آپ جیت گئے!',
     nextLevel: 'اگلا لیول کھل گیا!',
+    nextMission: 'اگلا مشن',
+    missionSelect: 'مشن چنیں',
+    freeRoam: 'فری روم',
+    yourReward: 'آپ کا انعام',
+    totalEarned: 'کل کمائی',
+    coinsAfter: 'اب سکے',
     restHint: 'اپنے گھر کے اندر جا کر Sleep دبائیں — {s} سیکنڈ آرام کریں، صحت بحال ہو گی',
     aimAssistDesc: 'آپ کے نشانے کو ہدف پر رکھنے میں مدد کرتا ہے۔',
     autoAccelDesc: 'ACCEL دبائے بغیر گاڑی خود تیز ہوتی ہے۔',
@@ -423,6 +461,8 @@ export const STRINGS = {
     notEnoughCoins: 'سکے کم ہیں۔',
     alreadyOwned: 'یہ آپ کے پاس پہلے سے ہے۔',
     bought: 'خرید لیا!',
+    buyPrompt: '{item} خریدنے کے لیے E دبائیں — {price} سکے',
+    buyPromptTouch: '{item} خریدنے کے لیے ٹیپ کریں — {price} سکے',
     chooseCharacter: 'اپنا کردار چنیں',
     arslan: 'ارسلان',
     sara: 'سارہ',
@@ -472,6 +512,15 @@ export const LOCATIONS = [
   { id: 'cinema', name: 'Grand Cinema', nameUr: 'گرینڈ سینما', unlockAfter: 'mission-9' },
   { id: 'park', name: 'City Park', nameUr: 'سٹی پارک', unlockAfter: 'mission-9' },
   { id: 'cricket', name: 'Cricket Ground', nameUr: 'کرکٹ گراؤنڈ', unlockAfter: 'mission-9' },
+  // ROUND 13 (W3): hospitals + police station — unlocked by default.
+  { id: 'hospital', name: 'Hospital', nameUr: 'ہسپتال', unlockAfter: null },
+  { id: 'hospital-beach', name: 'Beach Hospital', nameUr: 'ساحل ہسپتال', unlockAfter: null },
+  { id: 'police', name: 'Police Station', nameUr: 'پولیس سٹیشن', unlockAfter: null },
+  // ROUND 13 (W35): promenade + forest + rail + ferry.
+  { id: 'promenade', name: 'Sea-View Promenade', nameUr: 'سمندر کنارہ سیر گاہ', unlockAfter: 'mission-11' },
+  { id: 'forest', name: 'Forest Trail', nameUr: 'جنگل کی پگڈنڈی', unlockAfter: 'mission-12' },
+  { id: 'rail', name: 'Rail Stations', nameUr: 'ریل اسٹیشن', unlockAfter: 'mission-14' },
+  { id: 'ferry', name: 'Ferry Piers', nameUr: 'فیری گھاٹ', unlockAfter: 'mission-14' },
 ];
 
 export function getUnlockedLocations(missionsDone) {
@@ -488,14 +537,20 @@ export function getUnlockedAbilities(missionsDone, character) {
   const out = [];
   if (character === 'arslan' && done.has('mission-2')) out.push('driving-focus');
   if (character === 'sara' && done.has('mission-3')) out.push('stars-fade-fast');
+  if (character === 'bilal' && done.has('mission-6')) out.push('lucky');
+  if (character === 'kamran' && done.has('mission-7')) out.push('medic');
+  if (character === 'usman' && done.has('mission-8')) out.push('dealer');
+  if (character === 'hina' && done.has('mission-9')) out.push('ghost');
   return out;
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — 10 missions, unlock one by one (plan §6 + ROUND 8; +2 in
-// ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest).
-// ROUND 8 (owner order, Expansion 4): EVERY mission timer is 10–15 min
-// (timerSeconds 600–900). Finish before the timer runs out = WIN;
+// MISSIONS — 15 missions, unlock one by one (plan §6 + ROUND 8; +2 in
+// ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest;
+// +1 in ROUND 13 W9: mission-11 Grand Peak Summit, the real-trail climb).
+// ROUND 13 (W35): mission timers are sized per mission: small 5 min, big
+// 10–15 min (see MISSION_TIMER_TABLE in missions-r13b.js). Finish before
+// the timer runs out = WIN;
 // time-up = fail. Each mission is a LONG multi-stage chain (4–10
 // phases); every phase pays stageCoins at once via the 'stage-complete'
 // event (see missionAdvance). Targets use the bigger ±430 map.
@@ -524,7 +579,7 @@ function missionStart(mission, runtime) {
   // copies gameState.character / save character onto the runtime).
   // 'ayesha' / 'danish' are defined in characters.js (another worker);
   // anything unknown falls back to 'arslan'.
-  runtime.character = ['arslan', 'sara', 'ayesha', 'danish'].includes(runtime.character)
+  runtime.character = ['arslan', 'sara', 'ayesha', 'danish', 'bilal', 'kamran', 'usman', 'hina'].includes(runtime.character) // ROUND 13 (W40)
     ? runtime.character : 'arslan';
   // ROUND 8 — Ayesha in Store Run: guards must spot her 4 times, not 3.
   runtime.spottedLimit = (runtime.character === 'ayesha') ? 4 : 3;
@@ -572,14 +627,20 @@ function missionAdvance(mission, runtime, gameState) {
       ? gameState.onEvent
       : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
     if (emit) {
-      emit({
-        type: 'stage-complete',
-        missionId: mission.id,
-        phaseIndex: completedIndex,
-        phaseId: completedPhase.id,
-        phaseLabel: completedPhase.label,
-        coins: completedPhase.stageCoins,
-      });
+      // ROUND 13 (W25 — reward bug): the coordinator's handler runs
+      // INSIDE this call, before MissionSystem can grant anything. If
+      // it throws, the grant must NOT die with it — the emit is display
+      // + stage payment plumbing, never the grant itself.
+      try {
+        emit({
+          type: 'stage-complete',
+          missionId: mission.id,
+          phaseIndex: completedIndex,
+          phaseId: completedPhase.id,
+          phaseLabel: completedPhase.label,
+          coins: completedPhase.stageCoins,
+        });
+      } catch (e) { /* emit failed — the stage grant is still recorded below */ }
     }
   }
   if (runtime.phaseIndex >= mission.phases.length) return true; // all phases done
@@ -663,12 +724,13 @@ function missionUpdate(mission, dt, gameState, runtime) {
       runtime.restTimer = 0;
       runtime.hint = restHint;
     }
+    const curPhase = mission.phases[runtime.phaseIndex] || phase; // ROUND 13 (W46): label from the CURRENT phase, not the stale binding
     return {
       status: 'active',
       missionId: mission.id,
       phaseIndex: runtime.phaseIndex,
-      phaseLabel: phase.label,
-      phaseLabelUr: phase.labelUr,
+      phaseLabel: curPhase.label,
+      phaseLabelUr: curPhase.labelUr,
       timeLeft: runtime.timeLeft,
       timeTaken: runtime.timeTaken,
       target: runtime.target,
@@ -713,7 +775,7 @@ function missionUpdate(mission, dt, gameState, runtime) {
     }
   } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5' ||
     mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8' ||
-    mission.id === 'mission-9' || mission.id === 'mission-10') {
+    mission.id === 'mission-9' || mission.id === 'mission-10' || mission.id === 'mission-11' || mission.id === 'mission-12' || mission.id === 'mission-13' || mission.id === 'mission-14' || mission.id === 'mission-15') {
     // Driving legs: the target only counts while in a car (or, when a
     // phase names one, in that exact vehicle). Phases without
     // requiresCar (pickups, plan/meet) also count on foot.
@@ -739,12 +801,13 @@ function missionUpdate(mission, dt, gameState, runtime) {
     }
   }
 
+  const curPhase = mission.phases[runtime.phaseIndex] || phase; // ROUND 13 (W46): label from the CURRENT phase, not the stale binding
   return {
     status: 'active',
     missionId: mission.id,
     phaseIndex: runtime.phaseIndex,
-    phaseLabel: phase.label,
-    phaseLabelUr: phase.labelUr,
+    phaseLabel: curPhase.label,
+    phaseLabelUr: curPhase.labelUr,
     timeLeft: runtime.timeLeft,
     timeTaken: runtime.timeTaken,
     target: runtime.target,
@@ -758,6 +821,9 @@ function missionUpdate(mission, dt, gameState, runtime) {
 
 function missionComplete(mission, runtime, gameState) {
   runtime.status = 'complete';
+  // ROUND 13 (W25 — timer bug): the clock stops EXACTLY at the win —
+  // never a negative leftover. timeTaken keeps the true finish time.
+  runtime.timeLeft = Math.max(0, runtime.timeLeft || 0);
   const stars = rateStars(mission.id, runtime.timeTaken);
   const bonus = getStarBonus(mission.id, stars);
   // ROUND 8 — STAGE COINS ARE ALREADY PAID. Every phase's stageCoins were
@@ -766,7 +832,10 @@ function missionComplete(mission, runtime, gameState) {
   // star bonus. Do NOT add stageCoins here — that would pay twice.
   // (Unlock bonus coins, e.g. M2's +100, are applied separately by
   // MissionSystem._onComplete from mission.unlocks — also NOT in total.)
-  const total = mission.reward + bonus;
+  // ROUND 13 (W40): Bilal 'lucky' — +15% mission coins.
+  const total = (runtime.character === 'bilal')
+    ? mission.reward + bonus + Math.round(((mission.reward + bonus) * 15) / 100)
+    : mission.reward + bonus;
   clearMarker(runtime.world);
   // ROUND 12 (W9): rain missions clear their weather at the end.
   restoreMissionWeather(mission, runtime);
@@ -782,6 +851,14 @@ function missionComplete(mission, runtime, gameState) {
     bonus,
     totalCoins: total,
     timeTaken: runtime.timeTaken,
+    timeLeft: runtime.timeLeft,
+    // ROUND 13 (W25 — reward bug): filled in by MissionSystem._onComplete
+    // AFTER the grant lands, so the complete screen can show the true
+    // post-grant balance. Until then they are null — never display them
+    // as 0. _onComplete mutates this same object, so callers holding
+    // the update() return value see the filled values.
+    coinsBefore: null,
+    coinsAfter: null,
     unlocks: mission.unlocks || {},
     nextMissionId: nextMission ? nextMission.id : null,
     nextMissionName: nextMission ? nextMission.name : null,
@@ -790,7 +867,12 @@ function missionComplete(mission, runtime, gameState) {
     messageUr: STRINGS.ur.missionWin,
   };
   if (gameState && typeof gameState.onEvent === 'function') {
-    gameState.onEvent({ type: 'mission-complete', ...result });
+    // ROUND 13 (W25 — reward bug): a throwing coordinator handler must
+    // never swallow the grant. The emit is wrapped; MissionSystem.update
+    // still receives this result and _onComplete still pays it.
+    try {
+      gameState.onEvent({ type: 'mission-complete', ...result });
+    } catch (e) { /* display/handler failed — the grant below still lands */ }
   }
   return result;
 }
@@ -798,6 +880,9 @@ function missionComplete(mission, runtime, gameState) {
 function missionFail(mission, runtime, reason, gameState) {
   runtime.status = 'failed';
   runtime.failReason = reason || 'failed';
+  // ROUND 13 (W25 — timer bug): time-up leaves timeLeft at exactly 0,
+  // never negative, and it stays 0 (the runtime is terminal).
+  runtime.timeLeft = Math.max(0, runtime.timeLeft || 0);
   clearMarker(runtime.world);
   // ROUND 12 (W9): a failed rain mission still clears its weather.
   restoreMissionWeather(mission, runtime);
@@ -815,7 +900,11 @@ function missionFail(mission, runtime, reason, gameState) {
   const emit = (gameState && typeof gameState.onEvent === 'function')
     ? gameState.onEvent
     : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
-  if (emit) emit({ type: 'mission-failed', ...result });
+  // ROUND 13 (W25 — reward bug): same throw-proofing as missionComplete —
+  // a failing handler must never kill the fail result / the update return.
+  if (emit) {
+    try { emit({ type: 'mission-failed', ...result }); } catch (e) { /* ignore */ }
+  }
   return result;
 }
 
@@ -826,7 +915,7 @@ export const MISSIONS = [
     nameUr: 'پہلی ڈیلیوری',
     reward: 500,
     timer: 'short',
-    timerSeconds: 600, // 10 min (ROUND 8: every mission is 10–15 min)
+    timerSeconds: 300, // 10 min (ROUND 8: every mission is 10–15 min)
     location: 'downtown',
     unlockAfter: null,
     // ROUND 8 unlocks: { locations, vehicles, outfits, items, bonusCoins }.
@@ -854,7 +943,7 @@ export const MISSIONS = [
     nameUr: 'ٹیکسی رش',
     reward: 300,
     timer: 'short',
-    timerSeconds: 600, // 10 min (ROUND 8: every mission is 10–15 min)
+    timerSeconds: 300, // 10 min (ROUND 8: every mission is 10–15 min)
     location: 'bazaar',
     unlockAfter: 'mission-1',
     unlocks: { locations: ['beach'], bonusCoins: 100 },
@@ -880,7 +969,7 @@ export const MISSIONS = [
     nameUr: 'اسٹور رن',
     reward: 400,
     timer: 'medium',
-    timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
+    timerSeconds: 600, // 15 min (ROUND 8: every mission is 10–15 min)
     location: 'mall',
     unlockAfter: 'mission-2',
     unlocks: { locations: ['mall'], items: ['water-blaster'] },
@@ -906,7 +995,7 @@ export const MISSIONS = [
     name: 'Street Race',
     nameUr: 'اسٹریٹ ریس',
     reward: 800,
-    timer: 'short',
+    timer: 'big',
     timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
     location: 'downtown',
     unlockAfter: 'mission-3',
@@ -989,6 +1078,7 @@ export const MISSIONS = [
     reward: 2000,
     timer: 'big',
     timerSeconds: 900, // 15 min (ROUND 8: every mission is 10–15 min)
+    requiresNight: true, // ROUND 13 (W38 — M7 night gate): only starts at night (see isNightNow)
     location: 'stadium',
     unlockAfter: 'mission-6',
     unlocks: { locations: ['university', 'stadium', 'industrial'], outfits: ['outfit-sportswear'] },
@@ -1094,6 +1184,192 @@ export const MISSIONS = [
     complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
     fail(runtime, reason) { return missionFail(this, runtime, reason); },
   },
+  {
+    // ROUND 13 (W9) — MISSION 11: GRAND PEAK SUMMIT. The 2nd mountain
+    // mission, on the REAL Grand Peak trail (city-terrain.js, W8): the
+    // 54-point spiral trail from the trailhead board (312,-195) to the
+    // summit deck (370,-195), 28 m up. Trail survey (terrainHeight):
+    // ~0.65 km, mean grade 4.67%, only 1 of 53 steps over 8% (the final
+    // ~5 m step onto the summit deck, 11.8%). The spur to SUMMIT 2
+    // (340,-262) is 75–82% grade — NOT a mission target; its deck
+    // exists, but no phase sends the player up that cliff.
+    // Phase targets carry y = terrainHeight(x,z): the player rides the
+    // terrain (characters.js groundHeight), and missionUpdate measures
+    // 3D distance — a y=0 summit target would sit 28 m below the
+    // player and could never complete. Climb phases have NO requiresCar,
+    // so the M2–M11 driving-leg branch counts them on foot.
+    id: 'mission-11',
+    name: 'Grand Peak Summit',
+    nameUr: 'گرینڈ پیک چوٹی',
+    reward: 2500,
+    timer: 'big',
+    timerSeconds: 900, // 15 min (ROUND 8 rule: every mission is 10–15 min)
+    location: 'mountains',
+    unlockAfter: 'mission-10',
+    unlocks: { bonusCoins: 250 },
+    description: 'The real climb: meet your friend in Downtown, drive to the Grand Peak trailhead, then climb the mountain trail on foot — halfway up, high on the trail, below the summit — and plant the flag on the Grand Peak viewpoint deck, 28 metres up. The trail is long but gentle; take it step by step and the summit is yours.',
+    descriptionUr: 'اصل چڑھائی: ڈاؤن ٹاؤن میں دوست سے ملیں، گرینڈ پیک پگڈنڈی تک گاڑی چلائیں، پھر پہاڑی پگڈنڈی پیدل چڑھیں — آدھا راستہ، اونچا، چوٹی کے نیچے — اور 28 میٹر اونچے گرینڈ پیک نظارہ گاہ پر جھنڈا لگائیں۔ پگڈنڈی لمبی ہے مگر آسان؛ قدم بہ قدم چڑھیں اور چوٹی آپ کی۔',
+    objective: 'Drive to the trailhead → climb the trail on foot → plant the flag at the summit.',
+    objectiveUr: 'پگڈنڈی تک گاڑی چلائیں ← پگڈنڈی پیدل چڑھیں ← چوٹی پر جھنڈا لگائیں۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'drive-trailhead', label: 'Drive to the Grand Peak trailhead', labelUr: 'گرینڈ پیک پگڈنڈی تک گاڑی چلائیں', location: 'mountains', target: new Vector3(312, 0, -195), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'climb-mid', label: 'Climb the trail — halfway up', labelUr: 'پگڈنڈی چڑھیں — آدھا راستہ', location: 'mountains', target: new Vector3(362.4, 7.6, -160), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'climb-high', label: 'Keep climbing — high on the trail', labelUr: 'چڑھتے رہیں — پگڈنڈی پر اونچا', location: 'mountains', target: new Vector3(350.6, 19.4, -188.3), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'climb-near-summit', label: 'Almost there — below the summit', labelUr: 'بس پہنچ گئے — چوٹی کے نیچے', location: 'mountains', target: new Vector3(362.6, 25.1, -203.8), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'plant-flag', label: 'Plant the flag at the summit — Grand Peak (28 m)', labelUr: 'چوٹی پر جھنڈا لگائیں — گرینڈ پیک (28 میٹر)', location: 'mountains', target: new Vector3(370, 28, -195), radius: 5, stageCoins: 300 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+// ROUND 13 (W35 — missions 12-15, merged from missions-r13b.js).
+  {
+    // ROUND 13 (W35) — MISSION 12: BEACH RESCUE. The sea-view mission:
+    // meet your friend in Downtown, drive to the beach boardwalk, then
+    // run the sand on foot to two swimmers in trouble and bring them
+    // to the lifeguard point. Small mission (5 phases, 350 m route)
+    // so it gets the 5-minute timer — never a 10-minute one.
+    // No phase targets the water or a boat: rescue points are on the
+    // sand (terrainHeight 0), 15+ m clear of both beach umbrellas.
+    id: 'mission-12',
+    name: 'Beach Rescue',
+    nameUr: 'ساحل پر بچاؤ',
+    reward: 1800,
+    timer: 'short',
+    timerSeconds: 300, // 5 min — SMALL mission (5 phases, 350 m)
+    location: 'promenade',
+    unlockAfter: 'mission-11',
+    unlocks: { locations: ['promenade'], bonusCoins: 150 },
+    description: 'Trouble at the beach: meet your friend in Downtown, drive to the sea-view promenade, then run across the sand on foot — two swimmers need help. Reach them fast, then bring them to the lifeguard point and report back. The boats are moored nearby, but the rescue is on the sand.',
+    descriptionUr: 'ساحل پر مصیبت: ڈاؤن ٹاؤن میں دوست سے ملیں، سمندر کنارہ سیر گاہ تک گاڑی چلائیں، پھر ریت پر پیدل دوڑیں — دو تیراکوں کو مدد چاہیے۔ جلدی ان تک پہنچیں، پھر انہیں لائف گارڈ پوائنٹ تک لائیں اور رپورٹ کریں۔ کشتیاں قریب کھڑی ہیں، مگر بچاؤ ریت پر ہے۔',
+    objective: 'Drive to the beach → help both swimmers on the sand → lifeguard point.',
+    objectiveUr: 'ساحل تک گاڑی چلائیں ← ریت پر دونوں تیراکوں کی مدد کریں ← لائف گارڈ پوائنٹ۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'drive-beach', label: 'Drive to the beach promenade', labelUr: 'ساحل کی سیر گاہ تک گاڑی چلائیں', location: 'promenade', target: new Vector3(0, 0, 118), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'rescue-swimmer-1', label: 'Help the first swimmer — sand', labelUr: 'پہلے تیراک کی مدد کریں — ریت', location: 'promenade', target: new Vector3(-40, 0, 140), radius: 5, stageCoins: 250, anim: 'run' },
+      { id: 'rescue-swimmer-2', label: 'Help the second swimmer — sand', labelUr: 'دوسرے تیراک کی مدد کریں — ریت', location: 'promenade', target: new Vector3(35, 0, 148), radius: 5, stageCoins: 250, anim: 'run' },
+      { id: 'lifeguard-point', label: 'Bring them to the lifeguard point — Beach', labelUr: 'انہیں لائف گارڈ پوائنٹ تک لائیں — ساحل', location: 'promenade', target: new Vector3(-10, 0, 125), radius: 5, stageCoins: 250, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 13 (W35) — MISSION 13: FOREST TRAIL. The jungle mission on
+    // the ground that exists today: the village tree belt (x -56..56,
+    // z -170..-122), the densest tree stand in the game. Drive to the
+    // forest edge, then walk the trail on foot between the trees —
+    // deep in, further in, out to the clearing north of the belt —
+    // and report back on the village path. Trail targets sit on the
+    // clear z=-162 line between the tree rows (>= 7 m from any trunk,
+    // >= 8 m from any house centre). 6 phases on foot -> BIG, 600 s.
+    // W31's dedicated forest has NOT landed yet; when it does, the
+    // coordinator may re-point these targets to the real forest.
+    id: 'mission-13',
+    name: 'Forest Trail',
+    nameUr: 'جنگل کی پگڈنڈی',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600, // 10 min — BIG by phase count (6), short route
+    location: 'forest',
+    unlockAfter: 'mission-12',
+    unlocks: { locations: ['forest'], bonusCoins: 200 },
+    description: 'A walk in the trees: meet your friend in Downtown, drive to the forest edge behind the Village, then follow the trail on foot between the tall trees — deep in, further in, out to the clearing — and report back on the village path. Walk, do not drive: the trail is for feet only.',
+    descriptionUr: 'درختوں میں چہل قدمی: ڈاؤن ٹاؤن میں دوست سے ملیں، گاؤں کے پیچھے جنگل کے کنارے تک گاڑی چلائیں، پھر اونچے درختوں کے درمیان پگڈنڈی پیدل چلیں — اندر، اور اندر، کھلی جگہ تک — اور گاؤں کے راستے پر واپس رپورٹ کریں۔ پیدل چلیں، گاڑی نہیں: پگڈنڈی صرف پیروں کے لیے ہے۔',
+    objective: 'Drive to the forest edge → walk the trail on foot → clearing → report back.',
+    objectiveUr: 'جنگل کے کنارے تک گاڑی چلائیں ← پگڈنڈی پیدل چلیں ← کھلی جگہ ← واپس رپورٹ کریں۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'drive-forest-edge', label: 'Drive to the forest edge — Village', labelUr: 'جنگل کے کنارے تک گاڑی چلائیں — گاؤں', location: 'forest', target: new Vector3(0, 0, -160), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'trail-deep-1', label: 'Follow the trail — deep in the trees', labelUr: 'پگڈنڈی چلیں — درختوں کے اندر', location: 'forest', target: new Vector3(-40, 0, -162), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'trail-deep-2', label: 'Further in — between the tall trees', labelUr: 'اور اندر — اونچے درختوں کے درمیان', location: 'forest', target: new Vector3(32, 0, -162), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'trail-clearing', label: 'Reach the clearing — north of the trees', labelUr: 'کھلی جگہ تک پہنچیں — درختوں کے شمال', location: 'forest', target: new Vector3(0, 0, -180), radius: 5, stageCoins: 250, anim: 'walk' },
+      { id: 'report-village', label: 'Report back — Village path', labelUr: 'واپس رپورٹ کریں — گاؤں کا راستہ', location: 'village', target: new Vector3(0, 0, -145), radius: 5, stageCoins: 200, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 13 (W35) — MISSION 14: NIGHT DELIVERY. A SECOND night
+    // mission, separate from M7 Night Shift: different stops (Mall ->
+    // Cinema -> Port promenade -> Airport -> Downtown), different
+    // route (975 m). It does NOT touch M7's night gate in index.html
+    // and adds no gate of its own. timeOfDay: 'night' is ADVISORY
+    // data for W34 / the coordinator: when the day/night cycle lands,
+    // set night at M14 start and restore it after — the mission plays
+    // correctly without it, like any other delivery mission.
+    id: 'mission-14',
+    name: 'Night Delivery',
+    nameUr: 'رات کی ڈیلیوری',
+    reward: 2200,
+    timer: 'big',
+    timerSeconds: 900, // 15 min — BIG (5 phases, 975 m cross-map route)
+    location: 'downtown',
+    unlockAfter: 'mission-13',
+    timeOfDay: 'night',
+    unlocks: { bonusCoins: 200 },
+    description: 'A second night run — not the Night Shift, a new one: pick up a late parcel at the Mall after dark, deliver it to the Grand Cinema, then to the Port promenade, then to the Airport, and bring the last parcel home to Downtown. The city lights are on — drive safe.',
+    descriptionUr: 'رات کی دوسری ڈیلیوری — نائٹ شفٹ نہیں، نئی والی: اندھیرے کے بعد مال سے دیر کا پارسل اٹھائیں، گرینڈ سینما پہنچائیں، پھر بندرگاہ کی سیر گاہ، پھر ایئرپورٹ، اور آخری پارسل ڈاؤن ٹاؤن گھر لائیں۔ شہر کی روشنیاں جل رہی ہیں — احتیاط سے گاڑی چلائیں۔',
+    objective: 'Night deliveries: Mall → Cinema → Port → Airport, then home.',
+    objectiveUr: 'رات کی ڈیلیوری: مال ← سینما ← بندرگاہ ← ایئرپورٹ، پھر گھر۔',
+    phases: [
+      { id: 'pickup-mall', label: 'Pick up the late parcel — Mall (night)', labelUr: 'دیر کا پارسل اٹھائیں — مال (رات)', location: 'mall', target: new Vector3(120, 0, 8), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'deliver-cinema', label: 'Deliver — Grand Cinema (night)', labelUr: 'پہنچائیں — گرینڈ سینما (رات)', location: 'cinema', target: new Vector3(250, 0, -105), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-port', label: 'Deliver — Port promenade (night)', labelUr: 'پہنچائیں — بندرگاہ کی سیر گاہ (رات)', location: 'port', target: new Vector3(340, 0, 10), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-airport', label: 'Deliver — Airport (night)', labelUr: 'پہنچائیں — ایئرپورٹ (رات)', location: 'airport', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'return-downtown', label: 'Bring the last parcel home — Downtown', labelUr: 'آخری پارسل گھر لائیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 30), radius: 5, requiresCar: true, stageCoins: 150 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 13 (W35) — MISSION 15: GRAND CITY TOUR — TRAIN, METRO &
+    // FERRY. The finale: meet your friend, then cross the whole city
+    // by its new transport — the train station stair base at West
+    // Central, the metro stair bases at Downtown North and Airport
+    // North, the ferry piers at the Beach and the Port — and finish
+    // back in Downtown. Station targets are the EXACT stair bases
+    // from city-rail.js stationPositions() (ground level, where the
+    // player walks in); ferry targets are the pier ROOTS on sand
+    // (z=162 — the sea AABB blocks walking past z=165 until the W18
+    // walkway patch lands, so no target sits past it). 7 phases,
+    // 2,384 m route -> BIG, 900 s. The biggest single 3-star total
+    // of the new four (6,200) — a finale should pay like one.
+    id: 'mission-15',
+    name: 'Grand City Tour — Train, Metro & Ferry',
+    nameUr: 'گرینڈ سٹی ٹور — ٹرین، میٹرو اور فیری',
+    reward: 3000,
+    timer: 'big',
+    timerSeconds: 900, // 15 min — BIG (7 phases, 2,384 m)
+    location: 'downtown',
+    unlockAfter: 'mission-14',
+    unlocks: { locations: ['rail', 'ferry'], bonusCoins: 300 },
+    description: 'The grand finale — see the whole city by its new transport: meet your friend in Downtown, reach the train station at West Central, the metro stations at Downtown North and Airport North, then the ferry piers at the Beach and the Port, and finish back in Downtown. Train, metro, ferry — one tour, all of Grand City.',
+    descriptionUr: 'آخری بڑا ٹور — نئی سواریوں سے پورا شہر دیکھیں: ڈاؤن ٹاؤن میں دوست سے ملیں، مغربی وسطی ٹرین اسٹیشن، ڈاؤن ٹاؤن نارتھ اور ایئرپورٹ نارتھ میٹرو اسٹیشن، پھر ساحل اور بندرگاہ فیری گھاٹ، اور اختتام واپس ڈاؤن ٹاؤن۔ ٹرین، میٹرو، فیری — ایک ٹور، پورا گرینڈ سٹی۔',
+    objective: 'Train station → 2 metro stations → 2 ferry piers → finish Downtown.',
+    objectiveUr: 'ٹرین اسٹیشن ← 2 میٹرو اسٹیشن ← 2 فیری گھاٹ ← اختتام ڈاؤن ٹاؤن۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'train-west-central', label: 'Reach the train station — West Central', labelUr: 'ٹرین اسٹیشن پہنچیں — مغربی وسطی', location: 'rail', target: new Vector3(-406.6, 0, 38), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'metro-downtown-north', label: 'Reach the metro station — Downtown North', labelUr: 'میٹرو اسٹیشن پہنچیں — ڈاؤن ٹاؤن نارتھ', location: 'rail', target: new Vector3(38, 0, -406.6), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'metro-airport-north', label: 'Reach the metro station — Airport North', labelUr: 'میٹرو اسٹیشن پہنچیں — ایئرپورٹ نارتھ', location: 'rail', target: new Vector3(298, 0, -406.6), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'ferry-beach-pier', label: 'Reach the ferry pier — Beach', labelUr: 'فیری گھاٹ پہنچیں — ساحل', location: 'ferry', target: new Vector3(130, 0, 162), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'ferry-port-pier', label: 'Reach the ferry pier — Port', labelUr: 'فیری گھاٹ پہنچیں — بندرگاہ', location: 'ferry', target: new Vector3(270, 0, 162), radius: 6, requiresCar: true, stageCoins: 250 },
+      { id: 'finale-downtown', label: 'Finish the grand tour — Downtown', labelUr: 'گرینڈ ٹور ختم کریں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 0), radius: 6, requiresCar: true, stageCoins: 300 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
 ];
 
 export function getMission(id) {
@@ -1146,7 +1422,10 @@ export function isVehicleUnlocked(state, id) {
 
 export function getVehiclePrice(state, id) {
   if (!id || !(id in VEHICLE_PRICES)) return null;
-  return isVehicleUnlocked(state, id) ? 0 : VEHICLE_PRICES[id];
+  if (isVehicleUnlocked(state, id)) return 0;
+  const price = VEHICLE_PRICES[id];
+  // ROUND 13 (W40): Usman 'dealer' — vehicles 15% cheaper.
+  return (state && state.character === 'usman') ? Math.round(price * 0.85) : price;
 }
 
 // ROUND 8 — Ayesha's haggler discount: 20% off every purchase while
@@ -1287,11 +1566,15 @@ function taskComplete(task, runtime, gameState) {
     reward: task.reward,
     totalCoins: total,
     timeTaken: runtime.timeTaken,
+    timeLeft: Math.max(0, runtime.timeLeft || 0),
     message: t('taskComplete'),
     messageUr: STRINGS.ur.taskComplete,
   };
   if (gameState && typeof gameState.onEvent === 'function') {
-    gameState.onEvent({ type: 'task-complete', ...result });
+    // ROUND 13 (W25): throw-proof emit, same as missionComplete.
+    try {
+      gameState.onEvent({ type: 'task-complete', ...result });
+    } catch (e) { /* ignore */ }
   }
   return result;
 }
@@ -1299,6 +1582,7 @@ function taskComplete(task, runtime, gameState) {
 function taskFail(task, runtime, reason, gameState) {
   runtime.status = 'failed';
   runtime.failReason = reason || 'failed';
+  runtime.timeLeft = Math.max(0, runtime.timeLeft || 0);
   clearMarker(runtime.world);
   const isTimeUp = runtime.failReason === 'time-up';
   const result = {
@@ -1312,7 +1596,10 @@ function taskFail(task, runtime, reason, gameState) {
   const emit = (gameState && typeof gameState.onEvent === 'function')
     ? gameState.onEvent
     : ((runtime && typeof runtime.onEvent === 'function') ? runtime.onEvent : null);
-  if (emit) emit({ type: 'task-failed', ...result });
+  // ROUND 13 (W25): throw-proof emit, same as missionComplete.
+  if (emit) {
+    try { emit({ type: 'task-failed', ...result }); } catch (e) { /* ignore */ }
+  }
   return result;
 }
 
@@ -1336,12 +1623,13 @@ function taskUpdate(task, dt, gameState, runtime) {
       return taskComplete(task, runtime, gameState);
     }
   }
+  const curPhase = task.phases[runtime.phaseIndex] || phase; // ROUND 13 (W46): label from the CURRENT phase, not the stale binding
   return {
     status: 'active',
     taskId: task.id,
     phaseIndex: runtime.phaseIndex,
-    phaseLabel: phase.label,
-    phaseLabelUr: phase.labelUr,
+    phaseLabel: curPhase.label,
+    phaseLabelUr: curPhase.labelUr,
     timeLeft: runtime.timeLeft,
     timeTaken: runtime.timeTaken,
     target: runtime.target,
@@ -1408,7 +1696,27 @@ export class SideTaskSystem {
 
   update(dt, gameState) {
     if (!this.active || this.active.status !== 'active') return { status: 'idle' };
-    const result = taskUpdate(this.activeRun, dt, gameState || {}, this.active);
+    // ROUND 13 (W25): same throw-proof recovery as MissionSystem.update
+    // (see there) — a throwing world adapter must never lose a task
+    // completion or kill the game loop.
+    let result;
+    try {
+      result = taskUpdate(this.activeRun, dt, gameState || {}, this.active);
+    } catch (e) {
+      if (this.active && this.active.status === 'complete') {
+        result = taskComplete(this.activeRun, this.active, {});
+      } else if (this.active && this.active.status === 'failed') {
+        result = taskFail(this.activeRun, this.active, this.active.failReason || 'failed');
+      } else if (this.active) {
+        return {
+          status: 'active', taskId: this.active.taskId,
+          phaseIndex: this.active.phaseIndex,
+          timeLeft: this.active.timeLeft, timeTaken: this.active.timeTaken,
+        };
+      } else {
+        return { status: 'idle' };
+      }
+    }
     if (result.status === 'complete' || result.status === 'failed') {
       this.active = null;
       this.activeRun = null;
@@ -1516,6 +1824,13 @@ export const STREET_SHOP_ITEMS = [
   { id: 'medicine', shopId: 'pharmacy', name: 'Medicine', nameUr: 'دوا', price: 30, health: 25, description: 'Medicine. Restores 25 health.', descriptionUr: 'دوا۔ صحت 25 بحال کرتی ہے۔' },
   { id: 'phone-credit', shopId: 'mobile-shop', name: 'Phone Credit', nameUr: 'فون کریڈٹ', price: 50, credit: 50, description: 'Top up 50 phone credit. Just for fun — your phone shows +50 credit.', descriptionUr: 'فون کریڈٹ 50 بڑھائیں۔ صرف مزے کے لیے — فون پر +50 کریڈٹ نظر آئے گا۔' },
   { id: 'juice', shopId: 'juice-bar', name: 'Fresh Juice', nameUr: 'تازہ جوس', price: 15, health: 10, description: 'Fresh juice. Restores 10 health.', descriptionUr: 'تازہ جوس۔ صحت 10 بحال کرتی ہے۔' },
+  // ROUND 13 (W9) — the 4 new Shop Row shops (city-terrain.js) sell the
+  // same way, through buyStreetItem / buyShopRowItem. 'bread' is shared
+  // with the old street bakery (same bread, same price, same effect).
+  // shopId matches the Shop Row shop id in SHOP_ROW_ZONES below.
+  { id: 'water', shopId: 'water', name: 'Fresh Water', nameUr: 'تازہ پانی', price: 15, health: 10, description: 'Fresh water. Restores 10 health.', descriptionUr: 'تازہ پانی۔ صحت 10 بحال کرتا ہے۔' },
+  { id: 'tea', shopId: 'tea-shop', name: 'Hot Tea', nameUr: 'گرم چائے', price: 25, health: 15, description: 'Hot tea. Restores 15 health.', descriptionUr: 'گرم چائے۔ صحت 15 بحال کرتی ہے۔' },
+  { id: 'groceries', shopId: 'grocery', name: 'Groceries', nameUr: 'کریانہ سامان', price: 40, health: 25, description: 'Daily groceries. Restores 25 health.', descriptionUr: 'روزمرہ کا سامان۔ صحت 25 بحال کرتا ہے۔' },
 ];
 
 /**
@@ -1539,8 +1854,10 @@ export function buyStreetItem(itemId, state) {
     return { ok: false, reason: 'not-enough-coins', item, priceCharged: price, coins: coins0, health: health0, phoneCredit: credit0 };
   }
   const nextCoins = coins0 - price;
-  const healthRestored = item.health ? Math.min(item.health, 100 - health0) : 0;
-  const nextHealth = item.health ? Math.min(100, health0 + item.health) : health0;
+  // ROUND 13 (W40): Kamran 'medic' — food/medicine heal 50% more.
+  const heal = item.health ? ((state && state.character === 'kamran') ? Math.round(item.health * 1.5) : item.health) : 0;
+  const healthRestored = item.health ? Math.min(heal, 100 - health0) : 0;
+  const nextHealth = item.health ? Math.min(100, health0 + heal) : health0;
   const nextCredit = item.credit ? credit0 + item.credit : credit0;
   if (state) {
     state.coins = nextCoins;
@@ -1560,6 +1877,100 @@ export function buyStreetItem(itemId, state) {
 }
 
 // ---------------------------------------------------------------------------
+// SHOP ROW BUY ZONES (ROUND 13, W9) — the 4 new R12 shops on the EW
+// avenue south side (city-terrain.js buildTerrain: Shop Row x 176..252,
+// z 12..28). Each shop has ONE buy zone inside it, centred on the shop
+// interior by the counter (z=20; counters sit at z=21), radius 4 m:
+// the zone covers the counter front but never reaches the door (z=12,
+// 8 m away), so the prompt only shows while the player is INSIDE the
+// shop. Doors (from city-terrain.js `terrain.shops`): bakery (185,12),
+// water (206,12), tea (225,12), grocery (244,12).
+//   GRAND BAKERY — Fresh Bread 20 coins — health +15
+//   WATER        — Fresh Water 15 coins — health +10
+//   TEA SHOP     — Hot Tea 25 coins — health +15
+//   GROCERY      — Groceries 40 coins — health +25
+// Buying reuses buyStreetItem() exactly (same prices, same health
+// restore, same Ayesha 20% discount, same EN+UR toast) — the zone only
+// decides WHERE the prompt shows and WHICH item is on offer. The
+// engine polls getShopRowPrompt(playerPos, state) each frame (see the
+// index.html patch spec in r13-w9-notes.md) and buys with
+// buyShopRowItem() on E / ENTER. The old STREET_SHOPS (bakery /
+// pharmacy / mobile-shop / juice-bar) are NOT touched.
+// ---------------------------------------------------------------------------
+export const SHOP_ROW_ZONES = [
+  { id: 'grand-bakery', shopId: 'bakery', name: 'Grand Bakery', nameUr: 'گرینڈ بیکری', itemId: 'bread', doorX: 185, doorZ: 12, x: 185, z: 20, radius: 4 },
+  { id: 'water', shopId: 'water', name: 'Water', nameUr: 'پانی', itemId: 'water', doorX: 206, doorZ: 12, x: 206, z: 20, radius: 4 },
+  { id: 'tea-shop', shopId: 'tea-shop', name: 'Tea Shop', nameUr: 'چائے کی دکان', itemId: 'tea', doorX: 225, doorZ: 12, x: 225, z: 20, radius: 4 },
+  { id: 'grocery', shopId: 'grocery', name: 'Grocery', nameUr: 'کریانہ دکان', itemId: 'groceries', doorX: 244, doorZ: 12, x: 244, z: 20, radius: 4 },
+];
+
+export const SHOP_ROW_ITEM_IDS = SHOP_ROW_ZONES.map((z) => z.itemId);
+
+/**
+ * The Shop Row buy zone the player is standing in, or null.
+ * 2D distance (x/z only — the shops are on flat ground, y is always 0).
+ * @param {{x:number, z:number}} pos — player position (Vector3 works too)
+ */
+export function getShopRowZoneAt(pos) {
+  if (!pos || typeof pos.x !== 'number' || typeof pos.z !== 'number') return null;
+  for (const zone of SHOP_ROW_ZONES) {
+    if (Math.hypot(pos.x - zone.x, pos.z - zone.z) <= zone.radius) return zone;
+  }
+  return null;
+}
+
+/**
+ * The buy prompt for the zone the player stands in, or null outside
+ * every zone. Price is the Ayesha-discounted price when `state` carries
+ * character 'ayesha' (same discount as every other shop buy).
+ * @param {{x:number, z:number}} pos — player position
+ * @param {Object} [state] — { character } (optional; undiscounted without it)
+ * @returns {{zoneId, shopId, shopName, shopNameUr, item, price, priceCharged,
+ *   prompt, promptUr} | null}
+ */
+export function getShopRowPrompt(pos, state) {
+  const zone = getShopRowZoneAt(pos);
+  if (!zone) return null;
+  const item = STREET_SHOP_ITEMS.find((s) => s.id === zone.itemId);
+  if (!item) return null;
+  const price = getDiscountedPrice(item.price, state);
+  return {
+    zoneId: zone.id,
+    shopId: zone.shopId,
+    shopName: zone.name,
+    shopNameUr: zone.nameUr,
+    item,
+    price: item.price,
+    priceCharged: price,
+    prompt: t('buyPrompt').replace('{item}', item.name).replace('{price}', String(price)),
+    promptUr: STRINGS.ur.buyPrompt.replace('{item}', item.nameUr).replace('{price}', String(price)),
+    promptTouch: STRINGS.en.buyPromptTouch.replace('{item}', item.name).replace('{price}', String(price)),
+    promptTouchUr: STRINGS.ur.buyPromptTouch.replace('{item}', item.nameUr).replace('{price}', String(price)),
+  };
+}
+
+/**
+ * Buy a Shop Row item. Only the 4 Shop Row item ids are accepted here
+ * (bread / water / tea / groceries) — anything else is 'not-found', so
+ * a street-shop-only item can never be bought through a Shop Row zone.
+ * Delegates to buyStreetItem(); the result carries shopId + zoneId too.
+ * @param {string} itemId — 'bread' | 'water' | 'tea' | 'groceries'
+ * @param {Object} state — { coins, health, phoneCredit, character? } (mutated on success)
+ */
+export function buyShopRowItem(itemId, state) {
+  const zone = SHOP_ROW_ZONES.find((z) => z.itemId === itemId);
+  if (!zone) {
+    const coins0 = (state && typeof state.coins === 'number') ? state.coins : 0;
+    const health0 = (state && typeof state.health === 'number') ? state.health : 100;
+    return { ok: false, reason: 'not-found', itemId, coins: coins0, health: health0 };
+  }
+  const res = buyStreetItem(itemId, state);
+  res.shopId = zone.shopId;
+  res.zoneId = zone.id;
+  return res;
+}
+
+// ---------------------------------------------------------------------------
 // SAVE / LOAD — localStorage key 'gcc_save_v1' (plan §25: auto-save ON,
 // no sign-in ever). Safe when localStorage is unavailable (Node / tests):
 // falls back to an in-memory copy and returns null on load.
@@ -1570,7 +1981,7 @@ export function defaultSave(character) {
   return {
     version: 1,
     // ROUND 8: four playable characters (characters.js, another worker).
-    character: ['arslan', 'sara', 'ayesha', 'danish'].includes(character) ? character : 'arslan',
+    character: ['arslan', 'sara', 'ayesha', 'danish', 'bilal', 'kamran', 'usman', 'hina'].includes(character) ? character : 'arslan', // ROUND 13 (W40)
     coins: 0,
     missionsDone: [],
     stars: {},
@@ -1582,6 +1993,8 @@ export function defaultSave(character) {
     language: currentLanguage,
     settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
     health: 100,
+    achievements: [], // ROUND 13 (W7)
+    achievementStats: defaultAchievementStats(), // ROUND 13 (W7)
     phoneCredit: 0, // ROUND 5: mobile-shop top-ups (fun only, no gameplay power)
     savedAt: new Date().toISOString(),
   };
@@ -1608,10 +2021,12 @@ function normalizeSave(raw) {
   const merge = (recorded, derived) => [...new Set([...(recorded || []), ...derived])];
   return {
     version: 1,
-    character: ['arslan', 'sara', 'ayesha', 'danish'].includes(raw.character) ? raw.character : 'arslan',
+    character: ['arslan', 'sara', 'ayesha', 'danish', 'bilal', 'kamran', 'usman', 'hina'].includes(raw.character) ? raw.character : 'arslan', // ROUND 13 (W40)
     coins: typeof raw.coins === 'number' ? Math.max(0, Math.floor(raw.coins)) : 0,
     missionsDone: Array.isArray(raw.missionsDone)
       ? raw.missionsDone.filter((id) => !!getMission(id)) : [],
+    achievements: normalizeAchievements(raw.achievements), // ROUND 13 (W7)
+    achievementStats: normalizeAchievementStats(raw.achievementStats), // ROUND 13 (W7)
     stars: (raw.stars && typeof raw.stars === 'object') ? raw.stars : {},
     unlockedLocations: getUnlockedLocations(
       Array.isArray(raw.missionsDone) ? raw.missionsDone : []),
@@ -1839,8 +2254,9 @@ function ensureScreenStyle() {
     // ROUND 11 (W6 — logo video): fullscreen video layer over the static
     // splash + a TAP TO SKIP chip. Both stay display:none until the video
     // actually proves it can play (canplay); a missing file never shows them.
-    '.gcc-logo-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:2;display:none}',
-    '.gcc-video-skip{position:absolute;right:16px;bottom:14px;z-index:3;font-size:13px;letter-spacing:2px;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);border-radius:10px;padding:7px 12px;display:none}',
+    '.gcc-logo-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:2;display:none;opacity:0;transition:opacity .45s ease}',
+    '.gcc-video-skip{position:absolute;right:16px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:3;font-size:13px;letter-spacing:2px;color:#ffd27a;background:rgba(5,6,15,.55);border:1px solid rgba(255,79,216,.55);border-radius:10px;padding:7px 12px;display:none;box-shadow:0 0 14px rgba(255,79,216,.25);animation:gcc-skip-pulse 2s infinite}',
+    '@keyframes gcc-skip-pulse{0%,100%{opacity:1}50%{opacity:.65}}',
     // ROUND 11 (W6 — menu redesign, Truckers-of-Europe-3 layout, OUR art
     // only): top bar (profile/level, language, settings), centre neon
     // stage (OUR logo art: boy + girl + red sports car, rainy neon city),
@@ -1935,18 +2351,36 @@ export function createSplash(container, onDone) {
     done = true;
     clearInterval(tick);
     for (const st of stageTimers) clearTimeout(st);
+    // R13 W36-5: if the video is showing, fade it out (250 ms) before
+    // clearing — no flash-cut to the menu. (videoShown/logoVideoEl are
+    // declared below; finish is only ever called after the body runs.)
+    if (videoShown && logoVideoEl) {
+      logoVideoEl.style.opacity = '0';
+      setTimeout(() => { clearContainer(container); if (typeof onDone === 'function') onDone(); }, 250);
+      return;
+    }
     clearContainer(container);
     if (typeof onDone === 'function') onDone();
   };
   // ROUND 11 (FINISH — logo video must actually play on slow devices):
   // the static 2.5 s splash must NOT kill the video before it can load.
   // The splash now waits for the video DECISION (canplay -> video path;
-  // error -> static path; 3 s decision timeout -> static path) and only
+  // error -> static path; 15 s decision window -> static path) and only
   // then starts the 2.5 s static timer (or the 12 s video cap). On a fast
   // device canplay fires in ~250 ms, so the video shows immediately as
   // before; on a slow device the video still gets its chance instead of
   // being destroyed by the static timer while its load is queued behind
-  // long render frames.
+  // long render frames. R13 W36-3: 15 s decision window (was 8 s).
+  // R13 W36-1: every boot-video decision is logged + recorded (no more
+  // silent fallback — a CDP/phone-log read can see which path won).
+  const logBootVideo = (path, reason, extra) => {
+    try {
+      const rec = { path, reason, at: Date.now(), readyState: logoVideoEl ? logoVideoEl.readyState : -1, error: extra || null };
+      window.__gccBootVideo = rec;
+      console.warn('[GCC boot-video] ' + path + ' — ' + reason, rec);
+    } catch (e) {}
+  };
+  let logoVideoEl = null;
   let timer = null;
   const startStaticTimer = () => { if (!done && !timer) timer = setTimeout(finish, 2500); };
   // ROUND 11 (W6 — logo video): if assets/logo-intro.mp4 exists, play it
@@ -1959,7 +2393,7 @@ export function createSplash(container, onDone) {
   // so sound is never trapped behind the skip.
   const skipEl = document.createElement('div');
   skipEl.className = 'gcc-video-skip';
-  skipEl.textContent = 'TAP TO SKIP';
+  skipEl.textContent = 'TAP TO SKIP ✦';
   el.appendChild(skipEl);
   const logoVideo = document.createElement('video');
   logoVideo.className = 'gcc-logo-video';
@@ -1971,27 +2405,59 @@ export function createSplash(container, onDone) {
   logoVideo.disablePictureInPicture = true;
   logoVideo.controls = false;
   el.appendChild(logoVideo);
+  logoVideoEl = logoVideo;
   let videoAllowed = true; // cleared if the file is slow/missing/blocked — a late canplay must not pop the video over the static splash
   let videoShown = false;
-  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; startStaticTimer(); }, 8000);
+  // R13 W36-3: 15 s decision window (first-run SW install + world build get room).
+  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; logBootVideo('static', 'canplay-timeout-15s'); startStaticTimer(); }, 15000);
   const showLogoVideo = () => {
     if (videoShown || done || !videoAllowed) return;
     videoShown = true;
     clearTimeout(videoFallbackTimer);
+    clearTimeout(timer); // R13 W36-3: a stale static timer must never fire under a playing video
     logoVideo.style.display = 'block';
+    logoVideo.style.opacity = '1'; // R13 W36-5: fade-in, no hard pop
     skipEl.style.display = 'block';
+    logBootVideo('video-ok', 'canplay fired');
     // The video owns the splash now: the 12 s safety cap replaces the
     // 2.5 s static timer (which never started — see startStaticTimer).
     timer = setTimeout(finish, 12000);
   };
   logoVideo.addEventListener('canplay', showLogoVideo);
-  logoVideo.addEventListener('error', () => { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); });
-  logoVideo.addEventListener('ended', finish);
-  try {
-    const playP = logoVideo.play();
-    if (playP && typeof playP.catch === 'function') playP.catch(() => { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); });
-  } catch (e) { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); }
-  el.addEventListener('click', finish);
+  logoVideo.addEventListener('error', () => { videoAllowed = false; clearTimeout(videoFallbackTimer); logBootVideo('static', 'video-error:' + (logoVideo.error ? logoVideo.error.code : '?')); startStaticTimer(); });
+  logoVideo.addEventListener('ended', () => { logBootVideo('video-ok', 'ended'); finish(); });
+  // R13 W36-2: retry play() up to 3 times (immediate, +500 ms, +1500 ms);
+  // only the LAST failure falls back to static. Muted always (autoplay-safe).
+  let playAttempts = 0;
+  const attemptPlay = () => {
+    if (done || videoShown || !videoAllowed) return;
+    playAttempts++;
+    try {
+      const playP = logoVideo.play();
+      if (playP && typeof playP.catch === 'function') playP.catch((err) => {
+        logBootVideo('play-rejected', 'play-rejected:' + (err && err.name ? err.name : '?') + ':' + (err && err.message ? err.message : ''));
+        if (playAttempts < 3 && !done && !videoShown && videoAllowed) {
+          setTimeout(attemptPlay, playAttempts === 1 ? 500 : 1500);
+        } else { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); }
+      });
+    } catch (e) {
+      logBootVideo('play-rejected', 'play-threw:' + (e && e.message ? e.message : ''));
+      if (playAttempts < 3 && !done && !videoShown && videoAllowed) setTimeout(attemptPlay, 500);
+      else { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); }
+    }
+  };
+  attemptPlay();
+  // R13 W36-2 + W36-4: first-gesture backup — while the video is still
+  // deciding, a tap re-attempts play() instead of skipping. Skip stays on
+  // the dedicated chip / a tap AFTER the video is showing.
+  const gestureRetry = () => { if (!done && !videoShown && videoAllowed) attemptPlay(); };
+  el.addEventListener('pointerdown', gestureRetry, { once: true });
+  el.addEventListener('touchstart', gestureRetry, { once: true });
+  el.addEventListener('click', () => {
+    if (videoShown) { finish(); return; } // video playing -> tap skips (finish fades, W36-5)
+    if (timer) finish(); // static fallback already running -> tap skips it
+    else gestureRetry(); // still deciding -> tap retries play, does not skip
+  });
   return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearTimeout(videoFallbackTimer); clearContainer(container); };
 }
 
@@ -2102,6 +2568,7 @@ export function createMainMenu(container, callbacks) {
         const objective = currentLanguage === 'ur' ? m.objectiveUr : m.objective;
         return '<div class="gcc-mission"><span>' + (i + 1) + '. ' + label +
           ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + ' • ⏱ ' + mins + ' min</span>' +
+          (m.requiresNight ? ' <span class="gcc-sub">• 🌙 ' + t('nightOnlyShort') + '</span>' : '') +
           '<br><span class="gcc-sub">' + t('objective') + ': ' + objective + '</span></span>' +
           (unlocked
             ? '<span>' + (isDone ? '<span class="stars">' + starStr + '</span> ' : '') +
@@ -2376,8 +2843,33 @@ export function createHowToPlay(container, onClose) {
 }
 
 // ---------------------------------------------------------------------------
-// MissionSystem — orchestrates the 8 missions, coins, unlocks + auto-save.
+// MissionSystem — orchestrates the 11 missions, coins, unlocks + auto-save.
 // ---------------------------------------------------------------------------
+// ROUND 13 (W38 — M7 night gate): is it night right now?
+// Night = lamps mostly on (world.getDarkness() >= 0.5) — the SAME
+// threshold as the HUD DAY/NIGHT label (index.html: darkness < 0.5 is
+// DAY), so the gate never disagrees with the label. Measured flips on
+// the live world: dusk tod ~0.788, dawn tod ~0.263 (twilight counts as
+// night). Priority: gameState.isNight (the coordinator passes
+// world.getDarkness() >= 0.5 from startMission) wins; then the world's
+// own clock; no clock at all -> null (unknown: the caller ALLOWS, so
+// headless runs with world=null keep passing — W24 chain).
+export function isNightNow(gameState, world) {
+  if (gameState && typeof gameState.isNight === 'boolean') return gameState.isNight;
+  const w = world || null;
+  if (w && typeof w.getDarkness === 'function') {
+    const d = w.getDarkness();
+    if (typeof d === 'number' && Number.isFinite(d)) return d >= 0.5;
+  }
+  if (w && typeof w.getTimeOfDay === 'function') {
+    const t = w.getTimeOfDay();
+    if (typeof t === 'number' && Number.isFinite(t)) {
+      const tod = ((t % 1) + 1) % 1;
+      return tod < 0.22 || tod > 0.85; // world.js DAY_START / DAY_END
+    }
+  }
+  return null;
+}
 export class MissionSystem {
   constructor(save, world) {
     this.saveData = normalizeSave(save || loadGame() || {});
@@ -2402,7 +2894,7 @@ export class MissionSystem {
   getAvailableMissions() {
     return MISSIONS.map((m, i) => ({
       id: m.id,
-      level: i + 1, // ROUND 12 (W9): missions ARE the levels, 1..10 in order
+      level: i + 1, // ROUND 12 (W9): missions ARE the levels, 1..11 in order
       name: m.name,
       nameUr: m.nameUr,
       reward: m.reward,
@@ -2412,6 +2904,35 @@ export class MissionSystem {
       unlocked: this.isUnlocked(m.id),
       done: this.missionsDone.includes(m.id),
       stars: this.stars[m.id] || 0,
+      requiresNight: m.requiresNight === true, // ROUND 13 (W38)
+    }));
+  }
+
+  // ROUND 13 (W25 — Next Mission, owner finding #1): the mission-select
+  // list for the mission-complete screen. Every mission, in order, with
+  // its locked / unlocked / done / stars state plus isNext (the one the
+  // "NEXT MISSION" button starts) and the objective, EN + UR, so the
+  // player can pick any unlocked mission straight from the complete
+  // screen instead of going back to the menu / phone.
+  getMissionList() {
+    const next = this.getNextMission();
+    const nextId = next ? next.id : null;
+    return MISSIONS.map((m, i) => ({
+      id: m.id,
+      level: i + 1,
+      name: m.name,
+      nameUr: m.nameUr,
+      reward: m.reward,
+      timer: m.timer,
+      timerSeconds: m.timerSeconds,
+      location: m.location,
+      objective: m.objective,
+      objectiveUr: m.objectiveUr,
+      unlocked: this.isUnlocked(m.id),
+      done: this.missionsDone.includes(m.id),
+      stars: this.stars[m.id] || 0,
+      requiresNight: m.requiresNight === true, // ROUND 13 (W38)
+      isNext: m.id === nextId,
     }));
   }
 
@@ -2440,6 +2961,16 @@ export class MissionSystem {
     if (!this.isUnlocked(id)) return { ok: false, reason: 'locked', missionId: id };
     if (this.active && this.active.status === 'active') {
       return { ok: false, reason: 'mission-in-progress', missionId: id };
+    }
+    // ROUND 13 (W38 — M7 night gate): night-only missions refuse in
+    // daytime BEFORE any runtime exists, so no timer starts and no slot
+    // is taken. The clock comes from gameState.isNight (coordinator
+    // passes world.getDarkness() >= 0.5) or, failing that, from
+    // this.world's clock; with no clock at all (headless) the start is
+    // allowed so the W24 chain keeps passing.
+    if (mission.requiresNight === true) {
+      const night = isNightNow(gameState, this.world);
+      if (night === false) return { ok: false, reason: 'night-only', missionId: id };
     }
     const runtime = {
       missionId: id,
@@ -2477,7 +3008,34 @@ export class MissionSystem {
     if (!this.active || this.active.status !== 'active') return { status: 'idle' };
     const mission = getMission(this.active.missionId);
     if (!mission) { this.active = null; return { status: 'idle' }; }
-    const result = mission.update(dt, gameState || {}, this.active);
+    // ROUND 13 (W25 — reward bug): the coordinator's event handler runs
+    // inside mission.update() (stage-complete / mission-complete emits).
+    // The emits themselves are now throw-proof, but a world adapter
+    // (showMarker / setWeather) can still throw mid-update. The grant
+    // must survive that: if the runtime already reached a terminal
+    // state, rebuild the terminal result from the runtime (re-emit is
+    // throw-proof, and _onComplete's stamp below stops any double-pay);
+    // if it is still active, report the live state and let the next
+    // frame retry — never let one bad frame lose the reward or kill
+    // the game loop with an uncaught throw.
+    let result;
+    try {
+      result = mission.update(dt, gameState || {}, this.active);
+    } catch (e) {
+      if (this.active && this.active.status === 'complete') {
+        result = mission.complete(this.active, {});
+      } else if (this.active && this.active.status === 'failed') {
+        result = mission.fail(this.active, this.active.failReason || 'failed');
+      } else if (this.active) {
+        return {
+          status: 'active', missionId: this.active.missionId,
+          phaseIndex: this.active.phaseIndex,
+          timeLeft: this.active.timeLeft, timeTaken: this.active.timeTaken,
+        };
+      } else {
+        return { status: 'idle' };
+      }
+    }
     if (result.status === 'complete') this._onComplete(result);
     else if (result.status === 'failed') this._onFail(result);
     return result;
@@ -2500,12 +3058,31 @@ export class MissionSystem {
   }
 
   _onComplete(result) {
+    // ROUND 13 (W25 — reward bug, IDEMPOTENCY): completing the SAME run
+    // twice must never pay twice. update() + complete() already guard
+    // via this.active === null, but _onComplete itself is the grant —
+    // stamp the result (and the runtime) on the first grant and refuse
+    // a second grant for the same result object. A REPLAY is a fresh
+    // runtime + fresh result, so it still pays (the game's replay
+    // economy is unchanged); only the same run is protected.
+    if (!result || result._rewardPaid) return result;
+    result._rewardPaid = true;
+    if (this.active) this.active._rewardPaid = true;
+    // The grant: reward + star bonus, exactly once. The balance BEFORE
+    // the grant is recorded so the complete screen can show the true
+    // post-grant balance (coinsAfter) instead of the pre-grant number
+    // the 'mission-complete' event carried (the event fires BEFORE this
+    // runs — see missionComplete). Stage coins are NOT here: they were
+    // paid per-phase by the coordinator on 'stage-complete'.
+    const total = (typeof result.totalCoins === 'number' && isFinite(result.totalCoins))
+      ? result.totalCoins : 0;
+    result.coinsBefore = this.coins;
     if (!this.missionsDone.includes(result.missionId)) {
       this.missionsDone.push(result.missionId);
     }
     this.stars[result.missionId] = Math.max(
       this.stars[result.missionId] || 0, result.stars);
-    this.coins += result.totalCoins;
+    this.coins += total;
     // ROUND 8 — mission unlocks are recorded in the save HERE, once, on
     // completion (vehicles / outfits / shop items / bonus coins from
     // mission.unlocks). Stage coins are NOT touched here — they were
@@ -2539,8 +3116,14 @@ export class MissionSystem {
     }
     result.unlockedVehicles = this.unlockedVehicles.slice();
     result.unlockedOutfits = this.unlockedOutfits.slice();
+    // ROUND 13 (W25): the balance AFTER the whole grant (reward + bonus
+    // + unlock bonus). The complete screen MUST read this, never the
+    // pre-grant balance — that is what "reward showed 0" looked like
+    // when the display read the wrong moment.
+    result.coinsAfter = this.coins;
     this.active = null;
     this.save();
+    return result;
   }
 
   _onFail(/* result */) {

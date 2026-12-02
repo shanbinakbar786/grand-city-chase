@@ -137,19 +137,23 @@ export const RECOMMENDED_SHADOW = Object.freeze({
 // vehicle in ref 8 — the real shadow map alone is too soft at distance.
 
 // Fog — FogExp2, already in world.js applyTimeOfDay (L670) as
-// rain 0.011, else lerp(day, night, lamps). ROUND 9 RETUNE (was day
-// 0.0042 / golden 0.0050 / night 0.0060): day + golden a touch THINNER
-// still, so the sunlit skyline reads like a real city in clear air —
-// far towers stay crisp, depth comes from the sky + lights, not from
-// fog. Night is UNCHANGED (0.0060 — the skyline must stay readable
-// after dark). Golden hour keeps its own haze bump so the horizon
-// still reads like ref 7's bright haze, not a hard edge. Rain is
-// UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in shape
+// rain 0.011, else lerp(day, night, lamps). ROUND 13 (W23 — DISTANT
+// VISIBILITY, owner direction 2 Dec ~22:54 PKT "a building must be
+// CLEARLY visible even from far away… distant clarity wins"): day
+// thinned 0.0038 -> 0.0030 (the R12 proposal, now the DECISION), so the
+// sunlit skyline reads from across the city (400+ m). Golden hour
+// 0.0046 -> 0.0042: thinned too, but kept ABOVE the day->night lerp in
+// the golden band (darkness 0.25-0.4) so the sunset haze bump in
+// fogDensityFor() still fires and the horizon keeps its bright haze.
+// Transmittance at 400 m: day 0.0038 = 10% -> 0.0030 = 24%; at 300 m:
+// 27% -> 44%.
+// Night is UNCHANGED (0.0060 — M7 night gate still pending, untouched).
+// Rain is UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in shape
 // (weather + darkness -> density); only the table moved.
 export const RECOMMENDED_FOG = Object.freeze({
-  day: 0.0038, // ROUND 9 — was 0.0042
-  goldenHour: 0.0046, // ROUND 9 — was 0.0050 (still > day, still hazy at sunset)
-  night: 0.0060, // ROUND 8 — unchanged (skyline stays readable at night)
+  day: 0.0030, // ROUND 13 (W23) — was 0.0038 (R9), 0.0042 (R8)
+  goldenHour: 0.0042, // ROUND 13 (W23) — was 0.0046 (R9), 0.0050 (R8); still > the day->night lerp at darkness 0.25-0.4, so the golden-hour haze bump still fires
+  night: 0.0060, // ROUND 8 — unchanged (M7 night gate pending)
   rain: 0.011, // unchanged
 });
 

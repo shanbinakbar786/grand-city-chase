@@ -10,10 +10,15 @@
  *   import { createWorld } from './modules/world.js';
  *
  *   const world = createWorld(scene, opts);
+ *   // ROUND 13 (W12): createWorldAsync(scene, opts) builds the same world
+ *   // in chunks — opts.onProgress(frac, label) fires per chunk and the
+ *   // build yields between chunks so the loading screen can paint.
+ *   // opts.yieldFn overrides the default setTimeout(0) yield.
  *   // opts (all optional):
  *   //   startTimeOfDay       number 0..1, default 0.90 (night, matches Test 1)
- *   //   cycleDurationSeconds number, default 1620 (~27 min: day ~17 min, night ~10 min)
- *   //   weather              'clear' | 'rain', default 'clear'
+ *   //   cycleDurationSeconds number, default 1500 (25 min: day 15 min, night 10 min)
+ *   //   weather              'clear' | 'rain' | 'snow', default 'clear'
+//   dayNightMode          'auto' | 'day' | 'night' — setDayNightMode(); locked modes freeze the clock
  *   //   autoWeather          boolean, default true (random occasional night rain)
  *   //   shadowMapSize        number, default 2048
  *
@@ -28,8 +33,15 @@
  *   world.setTimeOfDay(t)        t in [0, 1): 0.00 midnight, 0.25 sunrise, 0.50 noon,
  *                                0.75 sunset, 1.00 midnight. Applies immediately.
  *   world.getTimeOfDay()         current t in [0, 1)
- *   world.setWeather(w)          'clear' | 'rain' (also pauses auto-weather for 2 min)
- *   world.getWeather()           'clear' | 'rain'
+ *   world.setWeather(w)          'clear' | 'rain' | 'snow' (also pauses auto-weather for 2 min)
+ *   world.getWeather()           'clear' | 'rain' | 'snow'
+ *   world.setDayNightMode(m) 'auto' | 'day' | 'night' — locks freeze the clock (ROUND 13 W34)
+ *   world.getDayNightMode()  current mode
+ *   world.startPhaseFlip()   drift to the other phase's anchor (~150 s) after a mission completes (ROUND 13 W34)
+ *   world.isPhaseFlip()      true while a flip is drifting
+ *   world.getSunInfo()       sun/disc elevation + azimuth in degrees (harness/debug, ROUND 13 W34)
+ *   world.setSnowEnabled / world.setSnowQualityLevel / world.getSnowAmount /
+ *   world.isSnowing          snow controls (ROUND 13 W41)
  *   world.getDarkness()          0 = full day, 1 = full night (for exposure)
  *   world.unlockDistrict(name)   mark a district unlocked (returns true/false)
  *   world.getSpawnPoint(name)    THREE.Vector3 spawn for a district ('downtown' default)
@@ -74,6 +86,28 @@ import {
 } from './hd-lighting.js';
 // ROUND 12 (W4 — facades): post-process dressing on existing buildings.
 import { buildFacades } from './city-facades.js';
+import { buildCivic } from './city-civic.js'; // ROUND 13 (W3): hospital + police station
+import { buildWeaponShop } from './city-weaponshop.js'; // ROUND 13 (W4)
+import { buildFuelPumps } from './city-fuel.js'; // ROUND 13 (W5)
+import { buildStyle } from './city-style.js'; // ROUND 13 (W6): gym + barber + tattoo
+import { createRescueSystem } from './city-rescue.js'; // ROUND 13 (W15)
+import { createRailSystem } from './city-rail.js'; // ROUND 13 (W17)
+import { buildShips } from './city-ships.js'; // ROUND 13 (W18)
+import { createUtilitySystem } from './city-utility.js'; // ROUND 13 (W19)
+import { buildFarm } from './city-special.js'; // ROUND 13 (W20)
+import { buildRiver } from './city-river.js'; // ROUND 13 (W21)
+import { buildBeachLife } from './city-beachlife.js'; // ROUND 13 (W30)
+import { buildForest } from './city-forest.js'; // ROUND 13 (W31)
+import { buildPedestrian } from './city-pedestrian.js'; // ROUND 13 (W33)
+import { buildAnimals } from './city-animals.js'; // ROUND 13 (W39)
+import { createSnow, createSnowCover, resolveWeatherSelection } from './city-snow.js'; // ROUND 13 (W41)
+import { buildETS2Look } from './city-ets2-look.js'; // ROUND 13 (W44)
+import { createTrafficLightDriver } from './city-trafficlights.js'; // ROUND 13 (W47)
+import { buildHelipad } from './city-helicopter.js'; // ROUND 13 (W1)
+import { buildBoat } from './city-boat.js'; // ROUND 13 (W2)
+import { buildParking } from './city-parking.js'; // ROUND 13 (W11)
+import { buildShopGoods } from './city-shopgoods.js'; // ROUND 13 (W28)
+import { buildRoadFixes } from './city-roadfixes.js'; // ROUND 13 (W22)
 
 // Re-exported so existing importers keep working: characters.js and
 // vehicles.js import makeBlobShadow from './world.js'; the smoke test
@@ -92,12 +126,12 @@ export { blobShadowTexture, makeBlobShadow, makeEnvironment };
 // the edge.
 const BOUNDS = { minX: -430, maxX: 430, minZ: -430, maxZ: 430, roadHalfWidth: 5 };
 
-// Daylight occupies t in [0.22, 0.85] of the cycle (~63% ≈ 17 min of 27 min);
-// the rest (~37% ≈ 10 min) is night. Sunset / sunrise transitions are the
+// Daylight occupies t in [0.25, 0.85] of the cycle (60% = 15 min of 25 min);
+// the rest (40% = 10 min) is night. Sunset / sunrise transitions are the
 // slow lerps between the keyframes below — never a hard cut.
-const DAY_START = 0.22;
+const DAY_START = 0.25;
 const DAY_END = 0.85;
-const DEFAULT_CYCLE_SECONDS = 1620; // 27 min total: day ~17 min, night ~10 min
+const DEFAULT_CYCLE_SECONDS = 1500; // 25 min total: day 15 min, night 10 min
 
 // Sky / light keyframes. `t` is time of day in [0, 1].
 // sky: scene background + fog colour. sun: colour of the single directional
@@ -152,9 +186,46 @@ function lerpKeyframes(t, keys) {
 /* createWorld                                                         */
 /* ------------------------------------------------------------------ */
 
-export function createWorld(scene, opts = {}) {
+/* ROUND 13 (W12 — boot speed): the world build is split into chunks so
+   the loading screen stays alive. The body below is a GENERATOR —
+   buildWorldChunks — with `yield { frac, label }` at each chunk
+   boundary. Build ORDER and every return field are identical to the old
+   synchronous build; only the scheduling changed (nothing removed,
+   nothing reordered, no quality change). Two thin wrappers drain it:
+   - createWorld (sync): drains immediately, same behaviour as before —
+     every existing caller/harness keeps working unchanged.
+   - createWorldAsync (async): awaits a yield between chunks (default
+     setTimeout(0), so the browser can paint the loading bar; pass
+     opts.yieldFn to override, e.g. requestAnimationFrame) and calls
+     opts.onProgress(frac, label) after each chunk, then onProgress(1,
+     'City built'). index.html maps that onto setBootProgress. */
+export const WORLD_BUILD_CHUNKS = [
+  { frac: 0.10, label: 'Sky, lights & materials' },
+  { frac: 0.20, label: 'Roads' },
+  { frac: 0.30, label: 'Buildings' },
+  { frac: 0.35, label: 'New districts' },
+  { frac: 0.38, label: 'Interiors' },
+  { frac: 0.42, label: 'Cricket & leisure' },
+  { frac: 0.58, label: 'Trees, water & skyline' },
+  { frac: 0.66, label: 'Street decoration' },
+  { frac: 0.70, label: 'Parked vehicles' },
+  { frac: 0.78, label: 'People' },
+  { frac: 0.795, label: 'Animals' }, // ROUND 13 (W39) — W13: was missing from the constant (generator yields it)
+  { frac: 0.81, label: 'Traffic' },
+  { frac: 0.84, label: 'Hills' },
+  { frac: 0.88, label: 'Beach, mountains & shops' },
+  { frac: 0.885, label: 'River & bridges' }, // ROUND 13 (W21)
+  { frac: 0.90, label: 'Sea View & beach life' }, // ROUND 13 (W30)
+  { frac: 0.92, label: 'Airstrip & gates' },
+  { frac: 0.925, label: 'Green Forest' }, // ROUND 13 (W31)
+  { frac: 0.93, label: 'Rain, snow & puddles' }, // ROUND 13 (W41): label matches the generator yield
+  { frac: 0.94, label: 'Merging geometry' },
+  { frac: 0.98, label: 'Facades' },
+];
+
+function* buildWorldChunks(scene, opts = {}) {
   const cycleSeconds = opts.cycleDurationSeconds || DEFAULT_CYCLE_SECONDS;
-  const autoWeather = opts.autoWeather !== false;
+  let autoWeather = opts.autoWeather !== false; // ROUND 13 (W41): setAutoWeather writes this let
   let timeOfDay = THREE.MathUtils.clamp(
     opts.startTimeOfDay !== undefined ? opts.startTimeOfDay : 0.90, 0, 1);
   let weather = opts.weather === 'rain' ? 'rain' : 'clear';
@@ -162,6 +233,10 @@ export function createWorld(scene, opts = {}) {
   let rainAmount = rainTarget;
   let manualWeatherHold = 0; // seconds during which auto-weather stays off
   let rainToNight = false; // ROUND 12 (W9): after a rain mission ends, drift to night gradually (GTA 5 style)
+  let dayNightMode = 'auto'; // ROUND 13 (W34): 'auto' | 'day' | 'night' — setDayNightMode(); locked modes freeze the clock
+  let phaseFlip = null; // ROUND 13 (W34): { target, rate } while a mission-complete flip is drifting; null otherwise
+  let snowTarget = 0; // ROUND 13 (W41): 0..1 snow strength (lerped) — mirrors rainTarget
+  let snowAmount = 0; // ROUND 13 (W41): lerped; drives Points opacity + cover.applySnow()
   let autoRainTimer = rand(45, 120); // seconds until the next auto-weather roll
   let autoRainLeft = 0; // seconds of auto rain remaining
 
@@ -277,7 +352,7 @@ export function createWorld(scene, opts = {}) {
   let focusX = 0, focusZ = 0;
   function setFocus(x, z) { focusX = x || 0; focusZ = z || 0; }
   function setShadowSize(n) {
-    const s = [512, 1024, 2048].includes(n) ? n : 2048;
+    const s = [512, 1024, 2048, 4096].includes(n) ? n : 2048; // ROUND 13 (W28 G1 — lands WITH W43 Q2 only)
     if (sunMoon.shadow.mapSize.x !== s) {
       sunMoon.shadow.mapSize.set(s, s);
       if (sunMoon.shadow.map) { sunMoon.shadow.map.dispose(); sunMoon.shadow.map = null; }
@@ -349,6 +424,39 @@ export function createWorld(scene, opts = {}) {
   }));
   moonSprite.scale.set(34, 34, 1);
   group.add(moonSprite);
+  // ROUND 13 (W34 — real-world rule): the moon was glow-only — a
+  // placeholder blob for a night sky. A real moon has a visible DISC
+  // with maria, so it gets one like the sun's: procedural canvas disc
+  // (same builder pattern as sunDisc, zero download, zero size cost).
+  // Scale 30 @ 380 m ≈ 4.5° across. Rides the compressed arc (P2); the
+  // old glow sprite stays as its halo.
+  const moonDiscTexture = (() => {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(238,241,255,1)');
+    grad.addColorStop(0.42, 'rgba(226,232,255,1)');
+    grad.addColorStop(0.48, 'rgba(210,220,245,0.95)');
+    grad.addColorStop(0.62, 'rgba(170,185,225,0.25)');
+    grad.addColorStop(1, 'rgba(160,180,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    g.fillStyle = 'rgba(150,165,200,0.35)';
+    for (const [mx, my, mr] of [[48, 52, 9], [76, 70, 11], [70, 44, 6], [52, 80, 7], [84, 56, 5]]) {
+      g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const moonDisc = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: moonDiscTexture,
+    transparent: true, opacity: 0, depthWrite: false, fog: false,
+    toneMapped: false, // stays bright under ACES — it IS the moon
+  }));
+  moonDisc.scale.set(30, 30, 1);
+  group.add(moonDisc);
 
   // Low-poly clouds: white flattened puffs drifting slowly across the sky.
   const cloudMat = new THREE.MeshBasicMaterial({
@@ -562,7 +670,7 @@ export function createWorld(scene, opts = {}) {
     airport: new THREE.Vector3(145, 0, -170),
     university: new THREE.Vector3(-280, 0, -260),
     port: new THREE.Vector3(340, 0, 0),
-    stadium: new THREE.Vector3(280, 0, 260),
+    stadium: new THREE.Vector3(266, 0, 246), // ROUND 13 (W11): new concourse centre
     industrial: new THREE.Vector3(-280, 0, 280),
   };
 
@@ -620,11 +728,13 @@ export function createWorld(scene, opts = {}) {
       downtown: [0, -8], bazaar: [-125, 0], beach: [0, 108],
       mall: [130, 8], village: [0, -145],
       airport: [145, -170], university: [-280, -260], port: [340, 0],
-      stadium: [280, 260], industrial: [-280, 280],
+      stadium: [266, 246], industrial: [-280, 280], // ROUND 13 (W11): stadium link/approach point moved with the bowl
     },
     ZONES: { safehouse: [-9, 72] }, // index.html zones — never move these
     BUDGETS: { sceneTris: 100000, drawCalls: 250, playerTris: 1800, texturesMB: 16 },
   };
+
+  yield { frac: 0.10, label: 'Sky, lights & materials' }; // ROUND 13 (W12): chunk 1
 
   /* ---------- CITY ROUND, Step B (ROADS) ---------- */
   // Replaces the inline ground / roads / sidewalks / curbs / crosswalks /
@@ -632,13 +742,16 @@ export function createWorld(scene, opts = {}) {
   // buildRoads registers its road materials in ctx.mats.roadMats, so the
   // rain wet-look lerp in applyWeather keeps working unchanged.
   // ROUND 2 (B): buildRoads also returns pole/sign/boundary colliders.
-  const { trafficLights: tlMats, colliders: roadColliders, counts: roadCounts } = buildRoads(ctx);
+  const roadBuild = buildRoads(ctx); // ROUND 13 (W41 §3): keep the whole return — snow cover needs its ground/sidewalk mats
+  const { trafficLights: tlMats, trafficLightsB: tlMatsB, colliders: roadColliders, counts: roadCounts } = roadBuild;
+  yield { frac: 0.20, label: 'Roads' }; // ROUND 13 (W12): chunk 2
   // Traffic-light cycling (old lights were static green — now all 8
   // junctions cycle together: green 6 s -> amber 1.5 s -> red 6 s).
   let tlTimer = 0;
-  function setTlDot(mat, hex, on) {
-    mat.color.setHex(hex).multiplyScalar(on ? 1 : 0.25);
-  }
+  // ROUND 13 (W47): one driver paints BOTH phase groups from the shared
+  // timer (A green 6 s -> amber 1.5 s -> red 6 s, B opposite) with off
+  // lamps at 0.06. Replaces setTlDot (retired) + the A-only cycle block.
+  const tlDriver = createTrafficLightDriver(tlMats, tlMatsB);
 
   /* ---------- CITY ROUND, Step A (BUILDINGS) ---------- */
   // Replaces the inline Downtown / Bazaar / Beach cafes / Mall / Village
@@ -651,6 +764,7 @@ export function createWorld(scene, opts = {}) {
   const allColliders = [...bResult.colliders];
   // ROUND 2 (B): merge the road pole/sign/boundary colliders.
   if (roadColliders) allColliders.push(...roadColliders);
+  yield { frac: 0.30, label: 'Buildings' }; // ROUND 13 (W12): chunk 3
   // ROUND 9 (W) — slide + unstuck, tracked per caller. The player,
   // the car/bike and the plane each pass their own persistent position
   // object, so a WeakMap keyed on that object keeps one record per
@@ -720,19 +834,36 @@ export function createWorld(scene, opts = {}) {
   // stadium, industrial. Content for the districts registered above.
   const newDistrictsResult = buildNewDistricts(ctx);
   allColliders.push(...newDistrictsResult.colliders);
+  // ROUND 13 (W11): parking pads (colliders empty today).
+  const parkingResult = buildParking(ctx);
+  if (parkingResult.colliders) allColliders.push(...parkingResult.colliders);
   dayNightFacadeMats = [...dayNightFacadeMats, ...newDistrictsResult.facadeMats];
+  yield { frac: 0.35, label: 'New districts' }; // ROUND 13 (W12): chunk 4
   // ROUND 8 (Worker B2): enterable interiors — restaurant, 4 own houses,
   // big market hall, library; cloth shop is a zone only (room already exists).
   const interiorsResult = buildInteriors(ctx);
   allColliders.push(...interiorsResult.colliders);
+  // ROUND 13 (W3): 2 hospitals + police station (before traffic — W15
+  // rescue reads civicResult.civic.hospital below).
+  const civicResult = buildCivic(ctx);
+  allColliders.push(...civicResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...civicResult.facadeMats];
+  // ROUND 13 (W4): weapon shop at Shop Row east end (268,20).
+  const weaponShopResult = buildWeaponShop(ctx);
+  allColliders.push(...weaponShopResult.colliders);
+  yield { frac: 0.38, label: 'Interiors' }; // ROUND 13 (W12): chunk 5
   // ROUND 12 (W7): cricket ground + cinema + park + bazaar extras.
   const cricketResult = buildCricketGround(ctx);
   allColliders.push(...cricketResult.colliders);
   const leisureResult = buildLeisure(ctx);
   allColliders.push(...leisureResult.colliders);
+  // ROUND 13 (W20): farm + tractor yard (north-west, by the village).
+  const specialResult = buildFarm(ctx);
+  allColliders.push(...specialResult.colliders);
   dayNightFacadeMats = [...dayNightFacadeMats, ...cricketResult.facadeMats, ...leisureResult.facadeMats];
   // NIGHT (Expansion 4): register B2's lit-window material for day/night.
   dayNightFacadeMats = [...dayNightFacadeMats, ...interiorsResult.facadeMats];
+  yield { frac: 0.42, label: 'Cricket & leisure' }; // ROUND 13 (W12): chunk 6
   // STEP C (city round): nature — trees, palms, skyline, lamps, benches, bus stop, carts, water.
   const natureResult = buildNature(ctx);
   let waterTex = natureResult.waterTex; // beach shimmer in update() uses this
@@ -741,17 +872,27 @@ export function createWorld(scene, opts = {}) {
   // bollards) into world.colliders, and sync the skyline windows with
   // the day/night loop (dim at noon, lit at night).
   allColliders.push(...natureResult.colliders);
+  yield { frac: 0.58, label: 'Trees, water & skyline' }; // ROUND 13 (W12): chunk 7 (biggest step)
   // ROUND 12 (W11): street decoration — ring-road lamps/trees, benches,
   // bins, planters, bus stops, billboards, cones, flags.
   const decorResult = buildDecor(ctx);
   allColliders.push(...decorResult.colliders);
+  // ROUND 13 (W44): roundabout greenery + construction scaffolding.
+  const ets2Result = buildETS2Look(ctx);
+  if (ets2Result.colliders) allColliders.push(...ets2Result.colliders);
+  // ROUND 13 (W22): additive road fixes (bridge centre line + mirrored stop lines).
+  const roadFixesResult = buildRoadFixes(ctx, roadCounts.crosswalksList);
+  allColliders.push(...roadFixesResult.colliders);
   if (natureResult.skyWinMat) dayNightFacadeMats = [...dayNightFacadeMats, natureResult.skyWinMat];
+  yield { frac: 0.66, label: 'Street decoration' }; // ROUND 13 (W12): chunk 8
   // STEP D (city round): parked vehicles — 47 cars + 4 bikes; colliders merged.
   const parkedResult = buildParkedVehicles(ctx);
   allColliders.push(...parkedResult.colliders);
+  yield { frac: 0.70, label: 'Parked vehicles' }; // ROUND 13 (W12): chunk 9
   // STEP E (city round): people — 45 NPCs (28 + 17 density) with separation.
   const peopleResult = buildPeople(ctx);
   const npcs = peopleResult.npcs;
+  yield { frac: 0.78, label: 'People' }; // ROUND 13 (W12): chunk 10
   // ROUND 11 (W1 — split preload): upgrade procedural NPCs to their
   // skinned rigs as the NPC GLBs arrive in the background. Safe to call
   // any time (before the world exists the caller guards it); returns
@@ -765,19 +906,64 @@ export function createWorld(scene, opts = {}) {
     }
     return upgraded;
   }
+  // ROUND 13 (W39): animals — dogs, cats, birds (lazy GLB load in background).
+  const animalsResult = buildAnimals(ctx);
+  yield { frac: 0.795, label: 'Animals' }; // ROUND 13 (W39): chunk 10.5
   // STEP F (city round): moving traffic — 6 cars on the avenues (ignore lights in v1, stated).
   const trafficResult = createTraffic(ctx);
   // ROUND 2 (tram, research §5.2 #4): merge the tram shelter-post colliders.
   if (trafficResult.colliders) allColliders.push(...trafficResult.colliders);
+  // ROUND 13 (W15): ambulance + accident rescue (hospitals from W3 civic above).
+  const rescueResult = createRescueSystem(ctx, { hospitals: civicResult ? civicResult.civic.hospital : undefined });
+  // ROUND 13 (W19): fire + garbage trucks. playerTruckProvided:true —
+  // index.html spawns the drivable trucks, so the system skips its duplicate.
+  const utilityResult = createUtilitySystem(ctx, { playerTruckProvided: true });
+  if (utilityResult.colliders) allColliders.push(...utilityResult.colliders);
+  // ROUND 13 (W17): train + elevated metro.
+  const railResult = createRailSystem(ctx);
+  if (railResult.colliders) allColliders.push(...railResult.colliders);
+  // ROUND 13 (W33): sidewalks, crossings, ped signals (dedupe vs road crosswalks).
+  const pedestrianResult = buildPedestrian(ctx, roadCounts ? roadCounts.crosswalksList : undefined);
+  if (pedestrianResult.colliders) allColliders.push(...pedestrianResult.colliders);
+  yield { frac: 0.81, label: 'Traffic' }; // ROUND 13 (W12): chunk 11
   // STEP G (city round, GTA 5 mountain-highway reference): horizon hills + roadside dry grass.
   const hillsResult = buildHills(ctx);
+  yield { frac: 0.84, label: 'Hills' }; // ROUND 13 (W12): chunk 12
   // ROUND 12 (W8): sea/beach extension + mountains + shop row.
   const terrainResult = buildTerrain(ctx);
   allColliders.push(...terrainResult.colliders);
+  yield { frac: 0.88, label: 'Beach, mountains & shops' }; // ROUND 13 (W12): chunk 13
+  // ROUND 13 (W21): Grand River + 3 bridges.
+  const riverResult = buildRiver(ctx);
+  allColliders.push(...riverResult.colliders);
+  yield { frac: 0.885, label: 'River & bridges' }; // ROUND 13 (W21)
+  // ROUND 13 (W30): Sea View promenade + beach life (benches, lamps,
+  // signs, snack cart, café set, umbrellas + 8 beachgoers).
+  const beachLifeResult = buildBeachLife(ctx);
+  allColliders.push(...beachLifeResult.colliders);
+  yield { frac: 0.90, label: 'Sea View & beach life' }; // ROUND 13 (W30): chunk 14
+  // ROUND 13 (W2): drivable boat + jet ski moored at Grand Beach.
+  const boatResult = buildBoat(ctx);
+  allColliders.push(...boatResult.colliders);
+  // ROUND 13 (W18): ferry + piers + drivable yacht at Grand Beach.
+  const shipsResult = buildShips(ctx);
+  allColliders.push(...shipsResult.colliders);
+  // ROUND 13 (W5): fuel pumps — Grand Fuel (58,56) + City Petrol (60,276).
+  const fuelResult = buildFuelPumps(ctx);
+  allColliders.push(...fuelResult.colliders);
+  // ROUND 13 (W6): gym + barber + tattoo shops (north side, EW avenue).
+  const styleResult = buildStyle(ctx);
+  allColliders.push(...styleResult.colliders);
+  // ROUND 13 (W28): visible goods inside the 4 Shop Row shops.
+  const shopGoodsResult = buildShopGoods(ctx);
+  allColliders.push(...shopGoodsResult.colliders);
 
   // ROUND 3 (owner item 6): airstrip + flyable plane (worker E's module).
   // The strip sits in the NE corner (runway x 100..190, z -156..-144);
   // its colliders (hangar, windsock, edge lights) join the world list.
+  // ROUND 13 (W1): helipad south of the runway (118,-136).
+  const helipadResult = buildHelipad(ctx);
+  allColliders.push(...helipadResult.colliders);
   const planeResult = buildAirstrip(ctx);
   const plane = createPlane(THREE, scene, {
     parkSpot: planeResult.parkSpot,
@@ -845,6 +1031,13 @@ export function createWorld(scene, opts = {}) {
       });
     }
   }
+  // ROUND 13 (W31): Green Forest / jungle — south strip east half
+  // (FOREST_RECT x 20..190, z 320..415). Tier from opts (index.html maps
+  // its quality setting — 'fhd'->'high', 'hd'->'medium', 'low'->'low').
+  const forestResult = buildForest(ctx, opts.forestTier || 'high');
+  allColliders.push(...forestResult.colliders);
+  yield { frac: 0.92, label: 'Airstrip & gates' }; // ROUND 13 (W12): chunk 15 (airstrip + plane + mall split + gate houses)
+  yield { frac: 0.925, label: 'Green Forest' }; // ROUND 13 (W31): chunk 14b — W13: yields swapped so the bar is monotonic (forest build runs first, its report follows the airstrip)
 
 
 
@@ -886,6 +1079,16 @@ export function createWorld(scene, opts = {}) {
   rain.visible = false;
   rain.frustumCulled = false;
   group.add(rain);
+  // ROUND 13 (W41): snow — 2 Points layers + cover registry, built once.
+  const snow = createSnow({ THREE, group });
+  const snowCover = createSnowCover(THREE);
+  // Registration (after buildRoads/buildBuildings — materials exist now):
+  // roofs from the shared mats; ground/sidewalks/pads from the road build.
+  for (const m of ctx.mats.roofMats) snowCover.register(m, 'roof');
+  if (roadBuild.groundMat) snowCover.register(roadBuild.groundMat, 'ground');
+  if (roadBuild.farGroundMat) snowCover.register(roadBuild.farGroundMat, 'ground');
+  if (roadBuild.sidewalkMats) for (const m of roadBuild.sidewalkMats) snowCover.register(m, 'sidewalk');
+  if (roadBuild.groundPadMats) for (const m of roadBuild.groundPadMats) snowCover.register(m, 'pad');
 
   // Puddles — only visible while it rains (wet-road look).
   const puddleMat = new THREE.MeshStandardMaterial({
@@ -906,11 +1109,13 @@ export function createWorld(scene, opts = {}) {
     group.add(p);
     puddles.push(p);
   }
+  yield { frac: 0.93, label: 'Rain, snow & puddles' }; // ROUND 13 (W12): chunk 16
 
 
   /* ---------- Day / night application ---------- */
   const skyColor = new THREE.Color();
   const sunDirVec = new THREE.Vector3(); // reused every frame (no allocation)
+const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display direction (reused, no allocation)
   let lastK = null; // last applied keyframe blend (drives getDarkness())
   function applyTimeOfDay() {
     const k = lerpKeyframes(timeOfDay, SKY_KEYS);
@@ -919,12 +1124,11 @@ export function createWorld(scene, opts = {}) {
     if (scene.background && scene.background.isColor) scene.background.copy(skyColor);
     if (scene.fog) {
       scene.fog.color.copy(skyColor);
-      // ROUND 8 (H, retuned table — applied exactly, no extra factor):
-      // fogDensityFor gives day 0.0042 / golden-hour 0.0050 / night
-      // 0.0060 / rain 0.011 (was 0.0045 / 0.0055 / 0.0070) — thinner,
-      // so the distant skyline reads at dusk/night instead of a flat
-      // grey wall. (An earlier draft multiplied night fog by 0.75;
-      // removed — the retuned table IS the night thinning.)
+      // ROUND 13 (W23 — distant visibility): fogDensityFor gives day
+      // 0.0030 / golden-hour 0.0042 / night 0.0060 / rain 0.011 (was
+      // day 0.0038 / golden 0.0046 in R9) — thinner, so the distant
+      // skyline reads in daylight instead of a flat grey wall. Night
+      // UNCHANGED (M7 night gate pending, untouched).
       scene.fog.density = fogDensityFor(weather, k.lamps) * fogScale; // ROUND 11 (W1): Low tier multiplies the fog (see setFogScale)
     }
     hemi.intensity = k.hemi;
@@ -939,8 +1143,12 @@ export function createWorld(scene, opts = {}) {
     // ROUND 4 (E): same threshold, via setEnvironmentForTimeOfDay.
     if (dayEnv && nightEnv) setEnvironmentForTimeOfDay(scene, dayEnv, nightEnv, k.lamps);
 
-    // Sun / moon arc. Daylight: t 0.22 (east horizon) → 0.50 (overhead) →
+    // Sun / moon arc. Daylight: t 0.25 (east horizon) → 0.55 (highest) →
     // 0.85 (west horizon). Night: the same arc, dim blue, as the moon.
+    // ROUND 13 (W34): the LIGHT arc is flattened — noon 64.5° -> 39.8°
+    // peak (Lahore winter noon; shadows 1.2x at midday), sunrise/sunset
+    // 10.6° pop-in -> 2.6° (the sun rises from the horizon now). The
+    // visible DISCS use the compressed arc below (P2), not this vector.
     const isDay = timeOfDay >= DAY_START && timeOfDay <= DAY_END;
     const dayF = isDay
       ? (timeOfDay - DAY_START) / (DAY_END - DAY_START)
@@ -949,8 +1157,9 @@ export function createWorld(scene, opts = {}) {
         : (timeOfDay - DAY_END) / (1 - (DAY_END - DAY_START)));
     const angle = dayF * Math.PI; // 0 = east horizon, PI = west horizon
     const elevation = Math.sin(angle);
-    // Direction from the sun/moon (same for sprites and the shadow light).
-    sunDirVec.set(Math.cos(angle) * 120, 25 + elevation * 110, 60).normalize();
+    // Direction from the sun/moon — the SHADOW LIGHT follows this vector
+    // (true sun). The sprites below follow discDirVec (P2) instead.
+    sunDirVec.set(Math.cos(angle) * 120, 6 + elevation * 44, 60).normalize();
     // HD: the shadow light follows the player (texel-snapped focus), so
     // shadows exist at the map edge too — not just at the centre.
     const texel = 120 / (sunMoon.shadow.mapSize.x || 2048);
@@ -968,6 +1177,7 @@ export function createWorld(scene, opts = {}) {
     lampHeadMat.color.copy(lampHeadDim).lerp(lampHeadLit, k.lamps);
     poolMat.opacity = 0.85 * k.lamps; // light pools fade out by day
     for (const pl of lampLights) pl.intensity = 34 * k.lamps;
+    if (fuelResult.setNightLevel) fuelResult.setNightLevel(k.lamps); // ROUND 13 (W5): pump floodlights at night
     for (const m of dayNightFacadeMats) m.emissiveIntensity = k.windows;
     // Warm windows: dark glass by day, lit gold by night (see above).
     warmWindowMat.color.copy(warmWindowDay).lerp(warmWindowNight, k.lamps);
@@ -978,20 +1188,39 @@ export function createWorld(scene, opts = {}) {
     for (const p of accentLights) p.intensity = (p.userData.base || 25) * (0.3 + 0.7 * k.lamps);
     // ROUND 11 (W5 — logo-video wet road): neon streaks glow only at
     // night (0 by day), a touch stronger in rain (wettest asphalt).
-    for (const m of streakMats) m.opacity = (streaksEnabled ? 0.38 : 0) * k.lamps * (1 + rainAmount * 0.5);
+    for (const m of streakMats) m.opacity = (streaksEnabled ? 0.45 : 0) * k.lamps * (1 + rainAmount * 0.5);
     for (const sm of streakMeshes) sm.visible = streaksEnabled && k.lamps > 0.03;
 
-    // Sun / moon discs ride the same arc as the light (the light IS the sun
-    // by day and the moon by night); clouds fade out at night.
-    sunSprite.position.copy(sunDirVec).multiplyScalar(380);
+    // ROUND 13 (W34 — sun visible): the LIGHT keeps the true arc above
+    // (noon 39.8° — a real midday sun), but the visible DISCS are drawn on
+    // a COMPRESSED arc: same azimuth (east→west), elevation
+    // 3.5° + 6°·sin(dayF·π) (noon 9.3°, morning 5.1°, golden hour 5.7°).
+    // A 39.8° noon sun can NEVER sit in a chase camera that looks 17° down
+    // with a 62° FOV (frame top +13.9°) — the disc would be 26° above the
+    // top of the frame — so the disc is a sky billboard on the visible band,
+    // exactly as GTA draws its sun low for framing. Azimuth stays true, so
+    // shadows always point away from the disc the player sees. The moon gets
+    // the same compression at night (midnight disc 9.0°). No camera change.
+    const discElev = (3.5 + 6 * Math.sin(dayF * Math.PI)) * Math.PI / 180;
+    const discAz = Math.atan2(sunDirVec.x, sunDirVec.z);
+    discDirVec.set(Math.sin(discAz) * Math.cos(discElev), Math.sin(discElev), Math.cos(discAz) * Math.cos(discElev));
+    // Sun / moon discs ride the COMPRESSED display arc (P2) — the light
+    // above keeps the true arc; the discs are what the eye sees.
+    // Clouds fade out at night. Discs anchor to the shadow FOCUS (the
+    // player, setFocus every frame in play) — not the world origin — so
+    // the disc holds the same angular position anywhere on the ±430 m
+    // map. A fixed-origin disc would read 25° high from the far corner.
+    sunSprite.position.set(focusX, 0, focusZ).addScaledVector(discDirVec, 380);
     sunSprite.material.opacity = isDay ? 1 : 0;
-    // ROUND 12 (W4): the crisp disc rides with the glow, same arc, and
-    // takes the keyframe sun colour — white at noon, orange at golden
-    // hour — so the disc always matches the light it casts.
-    sunDisc.position.copy(sunDirVec).multiplyScalar(380);
+    // ROUND 12 (W4): the crisp disc rides with the glow, same display
+    // arc, and takes the keyframe sun colour — white at noon, orange at
+    // golden hour — so the disc always matches the light it casts.
+    sunDisc.position.set(focusX, 0, focusZ).addScaledVector(discDirVec, 380);
     sunDisc.material.opacity = isDay ? 1 : 0;
     sunDisc.material.color.copy(k.sun);
-    moonSprite.position.copy(sunDirVec).multiplyScalar(380);
+    moonDisc.position.set(focusX, 0, focusZ).addScaledVector(discDirVec, 380);
+    moonDisc.material.opacity = isDay ? 0 : 0.9;
+    moonSprite.position.set(focusX, 0, focusZ).addScaledVector(discDirVec, 380);
     moonSprite.material.opacity = isDay ? 0 : 0.9;
     cloudMat.opacity = 0.85 * (1 - k.lamps);
   }
@@ -1006,13 +1235,19 @@ export function createWorld(scene, opts = {}) {
     rain.visible = rainAmount > 0.02;
     rainMat.opacity = rainAmount * 0.75;
     for (const p of puddles) p.visible = rainAmount > 0.4;
+    // ROUND 13 (W41): snow half — mirrors rain. snow.update owns its own
+    // internal lerp; the world-level snowAmount below drives the cover.
+    snowAmount += THREE.MathUtils.clamp(snowTarget - snowAmount, -dt * 0.7, dt * 0.7);
+    snow.update(dt, { x: focusX, z: focusZ }); // anchor = player (setFocus target)
+    snowCover.applySnow(snowAmount);
     // Wet-road look: dry day rough (0.9), shinier at night (0.18) so lamps
     // and neon streak on the asphalt, wettest in rain (0.12).
-    const wet = rainAmount;
+    // ROUND 13 (W28 G2): night 0.14, wet 0.08 / metalness night 0.45, wet 0.55.
+    const wet = rainAmount; // UNCHANGED — snow does not wet the roads
     const nightF = lastK ? lastK.lamps : 0;
     for (const m of roadMats) {
-      m.roughness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.9, 0.18, nightF), 0.12, wet);
-      m.metalness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.05, 0.35, nightF), 0.45, wet);
+      m.roughness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.9, 0.14, nightF), 0.08, wet);
+      m.metalness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.05, 0.45, nightF), 0.55, wet);
     }
   }
 
@@ -1025,14 +1260,25 @@ export function createWorld(scene, opts = {}) {
   function getTimeOfDay() { return timeOfDay; }
 
   function setWeather(w) {
-    if (w !== 'clear' && w !== 'rain') return;
-    weather = w;
+    // ROUND 13 (W41): weather is now 'clear' | 'rain' | 'snow'; rain and
+    // snow are mutually exclusive (resolveWeatherSelection, pure + harness-proven).
+    if (w !== 'clear' && w !== 'rain' && w !== 'snow') return;
+    const r = resolveWeatherSelection(weather, w); // { weather, rainTarget, snowTarget }
+    weather = r.weather; rainTarget = r.rainTarget; snowTarget = r.snowTarget;
     if (w === 'rain') rainToNight = false; // ROUND 12 (W9): fresh rain cancels a pending rain→night drift
-    rainTarget = w === 'rain' ? 1 : 0;
+    if (w === 'snow') rainToNight = false; // snow is not a rain mission either
+    // W13: the snow module owns its own internal target — sync it, or the
+    // flakes never fall (the patch spec's setWeather alone only sets the
+    // world-level snowTarget used by the cover).
+    if (snow) snow.setSnowing(r.snowTarget === 1);
     manualWeatherHold = 120; // auto-weather leaves a manual choice alone for 2 min
     autoRainLeft = 0;
-    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : THREE.MathUtils.lerp(0.0042, 0.0060, lastK ? lastK.lamps : 0); // ROUND 8 (H): retuned fog table (was 0.0045/0.0070); applyTimeOfDay re-sets it next frame anyway
+    // NOTE: fogDensityFor('snow', …) does not exist — pass 'clear' (same
+    // density as a clear day/night; W23's decided fog stands, no haze added).
+    if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : fogDensityFor('clear', lastK ? lastK.lamps : 0) * fogScale; // ROUND 13 (W23): was hardcoded lerp(0.0042, 0.0060) — now the single fogDensityFor table (day 0.0030), so a manual weather pick matches applyTimeOfDay; applyTimeOfDay re-sets it next frame anyway
   }
+  function setAutoWeather(on) { autoWeather = !!on; } // ROUND 13 (W41): settings option
+  function getAutoWeather() { return autoWeather; } // ROUND 13 (W41)
 
   function getWeather() { return weather; }
 
@@ -1041,15 +1287,65 @@ export function createWorld(scene, opts = {}) {
   // (rainAmount < 0.05) timeOfDay drifts to the night keyframe (0.88) at
   // dusk pace (~4 min for the dusk span). No-op when already night.
   function startRainToNight() {
+    if (dayNightMode !== 'auto') return; // ROUND 13 (W34): a locked clock never drifts
     if (timeOfDay >= 0.88 || timeOfDay < DAY_START) return; // already night
     rainToNight = true;
   }
 
   function isRainToNight() { return rainToNight; }
 
+  // ROUND 13 (W34) — DAY/NIGHT MODE (Settings Day / Night / Auto).
+  // 'day' / 'night' FREEZE the clock: update() skips the timeOfDay
+  // advance entirely (the sun/moon hold still; weather/lamps still apply
+  // every frame via applyTimeOfDay). 'auto' resumes the cycle from the
+  // current t. The mode is a world-level freeze, not a time jump —
+  // index.html does the jump (setTimeOfDay to the anchor) when the
+  // player picks Day/Night.
+  function setDayNightMode(mode) {
+    dayNightMode = (mode === 'day' || mode === 'night') ? mode : 'auto';
+    if (dayNightMode !== 'auto') phaseFlip = null; // a lock cancels any flip in progress
+  }
+  function getDayNightMode() { return dayNightMode; }
+
+  // ROUND 13 (W34) — FLIP AFTER A MISSION COMPLETES. Drifts timeOfDay
+  // forward to the OTHER phase's anchor (day→night 0.88, night→day 0.30)
+  // over a FIXED ~150 s, so the sky visibly changes but never snaps.
+  // No-op while a flip is already running, and no-op in a locked mode
+  // (LOCK > FLIP > TIMER). Cancels a rain→night drift. During the flip
+  // the normal cycle advance is suspended — no double-advance. After
+  // the flip the cycle resumes from the anchor.
+  function startPhaseFlip() {
+    if (phaseFlip) return false;
+    if (dayNightMode !== 'auto') return false;
+    const isDayNow = timeOfDay >= DAY_START && timeOfDay <= DAY_END;
+    const target = isDayNow ? 0.88 : 0.30;
+    const span = (target - timeOfDay + 1) % 1;
+    if (span < 0.001) return false;
+    rainToNight = false;
+    phaseFlip = { target, rate: span / 150 };
+    return true;
+  }
+  function isPhaseFlip() { return !!phaseFlip; }
+
   // 0 = full day, 1 = full night (follows the lamp level). Lets the caller
   // brighten the render (tone-mapping exposure) so night stays readable.
   function getDarkness() { return lastK ? lastK.lamps : 1; }
+
+  // ROUND 13 (W34 — harness/debug): sun + disc geometry. Elevations in
+  // degrees; discPosition is PLAYER-relative (the discs are focus-anchored,
+  // P2 — direction × 380 m from the player), which is what the frustum test
+  // projects.
+  function getSunInfo() {
+    const el = (v) => Math.asin(THREE.MathUtils.clamp(v.y, -1, 1)) * 180 / Math.PI;
+    const az = (v) => Math.atan2(v.x, v.z) * 180 / Math.PI;
+    return {
+      timeOfDay, isDay: timeOfDay >= DAY_START && timeOfDay <= DAY_END,
+      mode: dayNightMode, flipping: !!phaseFlip,
+      sunElevationDeg: +el(sunDirVec).toFixed(2), sunAzimuthDeg: +az(sunDirVec).toFixed(2),
+      discElevationDeg: +el(discDirVec).toFixed(2), discAzimuthDeg: +az(discDirVec).toFixed(2),
+      discPosition: [+((discDirVec.x * 380).toFixed(1)), +((discDirVec.y * 380).toFixed(1)), +((discDirVec.z * 380).toFixed(1))],
+    };
+  }
 
   function unlockDistrict(name) {
     const key = String(name || '').toLowerCase();
@@ -1078,7 +1374,19 @@ export function createWorld(scene, opts = {}) {
     // ROUND 12 (W9): while a rain→night drift is active and the rain has
     // faded, drift to the night keyframe (0.88) at dusk pace instead of the
     // normal cycle pace — never a snap, never a jump.
-    if (rainToNight && rainAmount < 0.05) {
+    if (phaseFlip) {
+      // ROUND 13 (W34): mission-complete flip — drift to the anchor over
+      // ~150 s (rate set at flip start). Overshoot wraps spanLeft past
+      // 0.9, which is how the arrival is detected.
+      const spanLeft = (phaseFlip.target - timeOfDay + 1) % 1;
+      if (spanLeft < 0.001 || spanLeft > 0.9) {
+        timeOfDay = phaseFlip.target;
+        phaseFlip = null;
+      } else {
+        timeOfDay = (timeOfDay + step * phaseFlip.rate) % 1;
+      }
+      applyTimeOfDay();
+    } else if (rainToNight && rainAmount < 0.05) {
       if (timeOfDay >= 0.88) {
         rainToNight = false; // reached night
       } else {
@@ -1087,7 +1395,9 @@ export function createWorld(scene, opts = {}) {
       }
       applyTimeOfDay();
     } else {
-      timeOfDay = (timeOfDay + step / cycleSeconds) % 1;
+      // ROUND 13 (W34): a locked Day/Night mode freezes the clock —
+      // the cycle advances only in 'auto'.
+      if (dayNightMode === 'auto') timeOfDay = (timeOfDay + step / cycleSeconds) % 1;
       applyTimeOfDay();
     }
 
@@ -1135,6 +1445,16 @@ export function createWorld(scene, opts = {}) {
     waterTex.offset.y = (elapsed * 0.005) % 1;
     // ROUND 12 (W8): waves / palms / flags / smoke / pump / boats.
     if (terrainResult.update) terrainResult.update(step, elapsed);
+    // ROUND 13 (W3): hospital fans/beacons + police flag.
+    if (civicResult.update) civicResult.update(step, elapsed);
+    // ROUND 13 (W21): river flow.
+    if (riverResult.update) riverResult.update(step, elapsed);
+    // ROUND 13 (W30): beachgoers + lamp glow + flag wave.
+    if (beachLifeResult.update) beachLifeResult.update(step, elapsed, { darkness: getDarkness() });
+    // ROUND 13 (W39): animals.
+    if (animalsResult.update) animalsResult.update(step, elapsed, getDarkness());
+    // ROUND 13 (W6): gym belt / bag / barber pole.
+    if (styleResult.update) styleResult.update(step, elapsed);
 
     // --- Clouds drift slowly across the sky ---
     for (const c of clouds) {
@@ -1203,7 +1523,7 @@ export function createWorld(scene, opts = {}) {
         if (n.head) n.head.rotation.y = Math.sin(elapsed * 0.7 + n.phase) * 0.2;
         continue;
       }
-      if ((n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep') && !n.speed) {
+      if ((n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep' || n.mode === 'injured') && !n.speed) { // ROUND 13 (W15): injured NPCs stay lying
         // ROUND 12 (W14 P1): placed NPC, not yet skinned — breathing sway
         // so it is never a statue in the seconds before upgradeNPCs() lands.
         const br = Math.sin(elapsed * 1.5 + n.phase) * 0.04;
@@ -1212,8 +1532,11 @@ export function createWorld(scene, opts = {}) {
         continue;
       }
       n.pos += n.dir * n.speed * step;
-      if (n.pos > n.to) { n.pos = n.to; n.dir = -1; }
-      if (n.pos < n.from) { n.pos = n.from; n.dir = 1; }
+      // ROUND 13 (W13): ped-routing legs can be INVERTED (from > to) —
+      // clamp to the leg's min/max ends (see city-people.js poseSkinnedNPC).
+      const _lo = Math.min(n.from, n.to), _hi = Math.max(n.from, n.to);
+      if (n.pos > _hi) { n.pos = _hi; if (!peopleResult.nextPedLeg(n)) n.dir = -1; }
+      if (n.pos < _lo) { n.pos = _lo; if (!peopleResult.nextPedLeg(n)) n.dir = 1; } // ROUND 13 (W33): crossing detour legs
       clampWalkerWater(n); // ROUND 9 (W): turn at the water's edge, never walk on the sea
       if (n.axis === 'z') {
         n.group.position.set(n.fixed, 0, n.pos);
@@ -1233,29 +1556,31 @@ export function createWorld(scene, opts = {}) {
 
     // STEP F: moving traffic advances with the world.
     trafficResult.update(step);
+    // ROUND 13 (W5): pump animation tick only (refuel session driven by index.html).
+    if (fuelResult.update) fuelResult.update(step, null);
 
     // ROUND 3 (owner item 6): windsock animation on the airstrip.
     if (planeResult && planeResult.update) planeResult.update(step, elapsed);
+    if (forestResult && forestResult.update) forestResult.update(step, elapsed); // ROUND 13 (W31)
     // ROUND 8 (Worker B1): new-district animation (tower radar, clock
     // hands, blinking beacons, floodlight pulse — material/rotation only).
-    if (newDistrictsResult && newDistrictsResult.update) newDistrictsResult.update(step, elapsed);
+    if (newDistrictsResult && newDistrictsResult.update) newDistrictsResult.update(step, elapsed, timeOfDay); // ROUND 13 (W47): game time drives the library clock
     // ROUND 12 (W11): billboard glow pulse + waving flags.
     if (decorResult && decorResult.update) decorResult.update(step, elapsed);
     // ROUND 12 (W14): ceiling fans + TV flicker (interiors), chimney
     // smoke (buildings), cinema screen flicker (leisure).
     if (interiorsResult && interiorsResult.update) interiorsResult.update(step, elapsed);
+    if (natureResult && natureResult.update) natureResult.update(step, elapsed); // ROUND 13 (W10): tree/palm wind sway clock
     if (bResult && bResult.update) bResult.update(step, elapsed);
     if (leisureResult && leisureResult.update) leisureResult.update(step, elapsed);
 
-    // --- Traffic lights cycle (Step B): green 6 s -> amber 1.5 s -> red 6 s ---
-    if (tlMats) {
-      tlTimer += step;
-      const phase = tlTimer % 13.5;
-      const lit = phase < 6 ? 'green' : phase < 7.5 ? 'amber' : 'red';
-      setTlDot(tlMats.redMat, 0xff2020, lit === 'red');
-      setTlDot(tlMats.amberMat, 0xffa500, lit === 'amber');
-      setTlDot(tlMats.greenMat, 0x21e04c, lit === 'green');
-    }
+    // --- Traffic lights cycle (ROUND 13 W47): both phase groups via
+    // the driver — A green 6 s -> amber 1.5 s -> red 6 s, B opposite
+    // (trafficLightPhase, 13.5 s). Off lamps sit at 0.06 (a real unlit
+    // lens), not 0.25 — 0.25 read as "lit" in daylight (R12 all-lit bug).
+    if (tlDriver) { tlTimer += step; tlDriver.update(tlTimer); }
+    // ROUND 13 (W33): ped signals follow the same tlTimer.
+    if (pedestrianResult && pedestrianResult.update) pedestrianResult.update(tlTimer);
 
     // --- Subtle neon flicker at night (one sign at a time, barely visible) ---
     if (neonSignMats.length) {
@@ -1274,6 +1599,19 @@ export function createWorld(scene, opts = {}) {
   // cars; a car hitting a pedestrian needs its own design decision).
   function checkNPCCollision(pos, r) {
     let hit = false;
+    // ROUND 13 (W30): beachgoers are solid too (push-out backup — they
+    // already pause at 1.2 m from the player in-module).
+    for (const n of beachLifeResult.beachgoers) {
+      if (!n.group || !n.group.visible) continue;
+      const dx = pos.x - n.group.position.x, dz = pos.z - n.group.position.z;
+      const minD = r + 0.45;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      hit = true;
+      const d = Math.sqrt(d2);
+      if (d < 0.001) { pos.x = n.group.position.x + minD; pos.z = n.group.position.z; }
+      else { pos.x = n.group.position.x + (dx / d) * minD; pos.z = n.group.position.z + (dz / d) * minD; }
+    }
     for (const n of npcs) {
       if (!n.group) continue;
       const dx = pos.x - n.group.position.x, dz = pos.z - n.group.position.z;
@@ -1300,6 +1638,7 @@ export function createWorld(scene, opts = {}) {
   // registered — the existing flicker block in update() already drives
   // them; one modulator per material, never both. updateNeon() is called
   // from index.html AFTER world.update() each frame.
+  yield { frac: 0.94, label: 'Merging geometry' }; // ROUND 13 (W12): chunk 17 (flushMerges next)
   try {
     neonPulse.register(poolMat, { kind: 'opacity', depth: 0.08, speed: 0.9 });
     for (const m of dayNightFacadeMats) neonPulse.register(m, { kind: 'emissive', depth: 0.06, speed: 1.6 });
@@ -1319,6 +1658,7 @@ export function createWorld(scene, opts = {}) {
       facadeMats: dayNightFacadeMats,
     });
   } catch (e) { facadesResult = { dressed: 0, error: String((e && e.message) || e) }; }
+  yield { frac: 0.98, label: 'Facades' }; // ROUND 13 (W12): chunk 18
 
   // ROUND 12 (W14): Low-tier switch for the W14 animations (fans, TV
   // flicker, chimney smoke, cinema screen). Default ON in each module.
@@ -1326,6 +1666,16 @@ export function createWorld(scene, opts = {}) {
     if (interiorsResult && interiorsResult.setAnimationEnabled) interiorsResult.setAnimationEnabled(on);
     if (bResult && bResult.setAnimationEnabled) bResult.setAnimationEnabled(on);
     if (leisureResult && leisureResult.setAnimationEnabled) leisureResult.setAnimationEnabled(on);
+    if (natureResult && natureResult.setAnimationEnabled) natureResult.setAnimationEnabled(on); // ROUND 13 (W10): wind sway (Low tier)
+    if (civicResult && civicResult.setAnimationEnabled) civicResult.setAnimationEnabled(on); // ROUND 13 (W3)
+    if (styleResult && styleResult.setAnimationEnabled) styleResult.setAnimationEnabled(on); // ROUND 13 (W6)
+    if (forestResult && forestResult.setAnimationEnabled) forestResult.setAnimationEnabled(on); // ROUND 13 (W31)
+  }
+
+  // ROUND 13 (W10): traffic split-wheel detail gate (Medium+ ON, Low OFF).
+  // Default ON in city-traffic.js; index.html calls this on quality apply.
+  function setTrafficWheelDetail(on) {
+    if (trafficResult && trafficResult.setWheelDetail) trafficResult.setWheelDetail(on);
   }
 
   // Initial state.
@@ -1351,12 +1701,13 @@ export function createWorld(scene, opts = {}) {
     // Round 2 (D): moving traffic cars are solid — circle push-out.
     // Returns { hit, car, x, z }; caller sets the position + stops.
     checkTrafficCollision: (pos, r) => trafficResult.checkPlayerCollision(pos.x, pos.z, r),
-    setPlayerPosition: (x, z) => { peopleResult.setPlayerPosition(x, z); trafficResult.setPlayerPosition(x, z); }, // Step E+F: NPC separation + traffic braking need the player pos
+    setPlayerPosition: (x, z) => { peopleResult.setPlayerPosition(x, z); trafficResult.setPlayerPosition(x, z); if (interiorsResult && interiorsResult.setPlayerPosition) interiorsResult.setPlayerPosition(x, z); beachLifeResult.setPlayerPosition(x, z); animalsResult.setPlayerPosition(x, z); }, // Step E+F (+ W10 swing doors, W30 beachgoers, W39 animals): NPC separation + traffic braking + door/beach/animal player-pos need the player pos
     setFocus,       // HD: move the shadow frustum to follow the player
     setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality
     setShadowsEnabled, // MOBILE FIRST (item 9): Low quality = no real shadows
     setNeonStreaksEnabled, // ROUND 11 (W5): neon road streaks — Medium+ only, Low stays lean
     setWorldAnimationEnabled, // ROUND 12 (W14): fans/TV/smoke/screen on/off (Low tier)
+    setTrafficWheelDetail, // ROUND 13 (W10): split wheels on/off (Low tier)
     setFogScale, // ROUND 11 (W1): Low tier multiplies fog density (far plane is 300 m there)
     getFogScale,
     setRainEnabled, // ROUND 11 (W1): Low tier disables rain particles (auto-rain never rolls)
@@ -1368,14 +1719,79 @@ export function createWorld(scene, opts = {}) {
     upgradeNPCs,    // ROUND 11 (W1): background NPC-GLB upgrade (see above)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
     facades: facadesResult, // ROUND 12 (W4): facade dressing counts/heights (harness/debug)
-    interiorZones: interiorsResult.zones, // ROUND 8 (B2): enterable interior zones for index.html prompts
+    interiorZones: [...interiorsResult.zones, ...civicResult.zones], // ROUND 8 (B2) + ROUND 13 (W3): enterable interior zones for index.html prompts
     cricket: cricketResult.cricket, // ROUND 12 (W7): cricket ground data — centre, gate, NPC spots
     leisure: leisureResult.leisure, // ROUND 12 (W7): cinema + park + bazaar data — centres, doors, NPC spots
     terrain: terrainResult.terrain, // ROUND 12 (W8): beach + mountains + shops data — centres, doors, trail, NPC spots
     terrainHeight: terrainResult.terrainHeight, // ROUND 12 (W8): analytic ground height (0 outside the mountain massif)
     roads: roadCounts, // ROUND 12 (W11): trafficLights / crosswalks / roundabouts / roadSigns / dashedCentreDashes
     decor: decorResult, // ROUND 12 (W11): decoration counts + update + billboards/flags (harness/debug)
-    enterableDoors: interiorsResult.doors, // ROUND 12 (W2): door registry for W1 walk-home NPCs — [{id, label, position:[x,y,z], insidePosition:[x,y,z], building}]
+    enterableDoors: [...interiorsResult.doors, ...civicResult.doors], // ROUND 12 (W2) + ROUND 13 (W3): door registry
+    civic: civicResult.civic, // ROUND 13 (W3): hospital + police station data
+    weaponShop: weaponShopResult, // ROUND 13 (W4)
+    fuel: fuelResult, // ROUND 13 (W5): pumps + refuel system
+    style: styleResult.style, // ROUND 13 (W6): gym/barber/tattoo shops, zones, POIs
+    styleZones: styleResult.style.zones, // ROUND 13 (W6): activity zones for index.html prompts
+    rescue: rescueResult, // ROUND 13 (W15): rescue system (update + state)
+    rail: railResult, // ROUND 13 (W17): train + elevated metro (harness/debug + index.html prompts)
+    utility: utilityResult, // ROUND 13 (W19): utility system (update + state)
+    special: specialResult, // ROUND 13 (W20): farm (.farm) + tractor/crane data
+    river: riverResult.river, // ROUND 13 (W21): river + bridges data — centreline, bridges, water AABBs, NPC spots
+    beachLife: beachLifeResult, // ROUND 13 (W30): promenade / POIs / beachgoers (harness/debug)
+    forest: forestResult, // ROUND 13 (W31): Green Forest — .forest (rect/trails/signs/NPC spots), .loadHeroes(), .addHeroes(), .tris, .counts
+    pedestrian: pedestrianResult, // ROUND 13 (W33): sidewalks/crossings/signals
+    animals: animalsResult, // ROUND 13 (W39): dogs/cats/birds (harness + CDP probe read this)
+    setAnimalDensity: (level) => animalsResult.setDensity(level), // ROUND 13 (W39): quality tiers 0/1/2 (clamped)
+    boat: boatResult, // ROUND 13 (W2): drivable boat + jet ski (craft, dock, pois, enter/exit API)
+    ships: shipsResult, // ROUND 13 (W18): ferry + piers + yacht (board/ride/drive API)
+    helipad: helipadResult, // ROUND 13 (W1)
+    parking: parkingResult, // ROUND 13 (W11)
+    shopGoods: shopGoodsResult, // ROUND 13 (W28): goods counts/colliders/items (harness/debug)
+    ets2: ets2Result, // ROUND 13 (W44): ETS2-look counts + update (null)
+    roadFixes: roadFixesResult, // ROUND 13 (W22): bridge centre line + mirrored stop lines (harness/debug)
+    interiors: interiorsResult, // ROUND 13 (W10): swing doors (harness/debug)
+    nature: natureResult, // ROUND 13 (W10): wind sway (harness/debug)
+    setDayNightMode, // ROUND 13 (W34): 'auto' | 'day' | 'night' (freeze)
+    getDayNightMode, // ROUND 13 (W34)
+    startPhaseFlip, // ROUND 13 (W34): mission-complete day/night flip
+    isPhaseFlip, // ROUND 13 (W34): harness/debug
+    getSunInfo, // ROUND 13 (W34): harness/debug — sun + disc geometry
+    setAutoWeather, getAutoWeather, // ROUND 13 (W41)
+    setSnowQualityLevel: (l) => snow.setQualityLevel(l), getSnowQualityLevel: () => snow.getQualityLevel(), // ROUND 13 (W41)
+    getSnowAmount: () => snowAmount, isSnowing: () => snow.isSnowing(), // ROUND 13 (W41)
+    snow, snowCover, // ROUND 13 (W41): harness/debug (same pattern as traffic/decor)
     traffic: trafficResult, // ROUND 8 FIX (debug): tram/cars for the harness — proves the tram no longer dwells on the spawn crossing
   };
+}
+
+/* ROUND 13 (W12 — boot speed): thin wrappers over the buildWorldChunks
+   generator above. createWorld stays SYNCHRONOUS (drains the generator
+   immediately) so every existing caller and harness keeps working
+   unchanged. createWorldAsync awaits a yield between chunks and reports
+   progress, so the loading screen can paint while the city builds. */
+export function createWorld(scene, opts = {}) {
+  const gen = buildWorldChunks(scene, opts);
+  let step = gen.next();
+  while (!step.done) step = gen.next();
+  return step.value;
+}
+
+export async function createWorldAsync(scene, opts = {}) {
+  const yieldFn = typeof opts.yieldFn === 'function'
+    ? opts.yieldFn
+    : () => new Promise((resolve) => setTimeout(resolve, 0));
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+  const report = (frac, label) => {
+    if (!onProgress) return;
+    try { onProgress(frac, label); } catch (e) { /* progress must never break the build */ }
+  };
+  const gen = buildWorldChunks(scene, opts);
+  let step = gen.next();
+  while (!step.done) {
+    report(step.value.frac, step.value.label);
+    await yieldFn();
+    step = gen.next();
+  }
+  report(1, 'City built');
+  return step.value;
 }

@@ -34,6 +34,8 @@
 
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, circle(n) n,
 // ring(n) 2n, icosahedron(0) 20.
+import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W29 Phase 1): real GLB trees
+
 export function buildCricketGround(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform, boxGeo } = ctx;
@@ -91,11 +93,7 @@ export function buildCricketGround(ctx) {
   ropeGeo.rotateX(-Math.PI / 2);
   const stumpGeo = new T.CylinderGeometry(0.035, 0.035, 0.71, 6);
 
-  function addTree(x, z, s = 1) {
-    add(M.trunkMat, trunkGeo, xform(x, 1.2 * s, z, 0, s, s, s), { castShadow: true });
-    add(M.treeLeafMat, leafGeo, xform(x, 3.4 * s, z, 0, s, s * 0.9, s), { castShadow: true });
-    addCol(x - 0.4, x + 0.4, z - 0.4, z + 0.4); // trunk
-  }
+  // ROUND 13 (W29 Phase 1): addTree retired — the park/cricket trees are real GLBs now (see below).
   function addLamp(x, z) {
     add(M.lampPoleMat, poleGeo, xform(x, 2.6, z), { castShadow: true });
     add(M.lampHeadMat, M.lampHeadGeo, xform(x, 5.15, z));
@@ -231,7 +229,13 @@ export function buildCricketGround(ctx) {
   }
 
   /* ================= TREES + LAMPS ================= */
-  addTree(210, -280); addTree(282, -280); addTree(210, -200); addTree(282, -200);
+  // ROUND 13 (W29 Phase 1): real decimated beech/lime trees replace the
+  // plain puffs, alternating @0.5 (4.7 m wide, 6.6-7.6 m tall; canopy edge
+  // <=284.4 < 292.3 sidewalk edge — clear of the east ring). Trunk collider 0.4.
+  for (const [tx, tz, tf] of [[210, -280, 'vinish-beech-dec2500'], [282, -280, 'vinish-lime-dec2500'], [210, -200, 'vinish-beech-dec2500'], [282, -200, 'vinish-lime-dec2500']]) {
+    placeFurniture(ctx.group, 'assets/trees/' + tf + '.glb', tx, 0, tz, 0, 0.5);
+    addCol(tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4); // trunk
+  }
   addLamp(287, -246); addLamp(287, -234);
 
   const meshCount = bucketMats.size;

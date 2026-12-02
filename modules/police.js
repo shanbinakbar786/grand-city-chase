@@ -207,7 +207,7 @@ export class PoliceSystem {
     // the old 'sara' ? 'sara' : 'arslan' collapsed Danish/Ayesha to
     // Arslan. Only Sara gets the faster escape (line ~251 checks
     // === 'sara'); Danish/Ayesha use the default escape time.
-    this.character = ['arslan', 'sara', 'danish', 'ayesha'].includes(character) ? character : 'arslan';
+    this.character = ['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina'].includes(character) ? character : 'arslan' // ROUND 13 (W40): 8 characters;
     this.onStarsChanged = onStarsChanged;
     this.onBusted = onBusted;
 
@@ -241,7 +241,7 @@ export class PoliceSystem {
 
   setCharacter(name) {
     // COORDINATOR (Round 8): keep the real id (see constructor note).
-    this.character = ['arslan', 'sara', 'danish', 'ayesha'].includes(name) ? name : 'arslan';
+    this.character = ['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina'].includes(name) ? name : 'arslan' // ROUND 13 (W40): 8 characters;
   }
 
   /** Round 8 alias: raise wanted stars (stealing seen, etc.). Same as addStars(n). */
@@ -296,6 +296,8 @@ export class PoliceSystem {
   }
 
   _escapeSecondsPerStar() {
+    // ROUND 13 (W40): Hina 'ghost' — stars fade in 3 s.
+    if (this.character === 'hina') return 3;
     return this.character === 'sara' ? SARA_ESCAPE_SECONDS : ESCAPE_SECONDS;
   }
 

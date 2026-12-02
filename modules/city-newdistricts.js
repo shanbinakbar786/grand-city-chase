@@ -21,9 +21,22 @@
  * emissive maps via ctx.tex.facadeTexture) — the coordinator MUST
  * register them in dayNightFacadeMats, exactly like buildBuildings'
  * facadeMats, or the new buildings stay dark at night.
- * update(dt, t): per-frame animation hook (material/rotation only —
+ * update(dt, t, tod?): per-frame animation hook (material/rotation only —
  * no new lights, no particles). The coordinator calls it from
- * world.update(). Also exposed as districts.update (same function).
+ * world.update() as update(step, elapsed, timeOfDay) — the 3rd arg is
+ * the game clock (0.00 midnight, 0.25 sunrise, 0.50 noon) and drives
+ * the library clock hands (ROUND 13 W47). With no tod the clock falls
+ * back to the old elapsed-seconds drive. Also exposed as
+ * districts.update (same function).
+ *
+ * ROUND 13 (W11, 2 Dec 2026 — geometry fixes): the university SCIENCE
+ *   building moved 8 m south (its north face was 3 m INTO the north ring
+ *   road) and the whole stadium bowl moved 14 m NW (centre 280,280 ->
+ *   266,266 — its south + east walls sat inside the ring roads). The
+ *   district centres/radii above are UNCHANGED; the link road + spawn /
+ *   facade / decor constants that tracked the old bowl must move too —
+ *   see r13-w11-notes.md "PATCH SPECS FOR COORDINATOR". District trees
+ *   are now 5-puff layered canopies (was one puff each).
  *
  * FIXED centres/radii (do NOT move):
  *   airport    (145,-195) r55 — around the EXISTING airstrip
@@ -171,6 +184,9 @@ export function buildNewDistricts(ctx) {
   const trunkGeo = new T.CylinderGeometry(0.18, 0.26, 2.4, 6);
   const leafGeo = new T.IcosahedronGeometry(1.7, 0); // non-indexed: ONLY
   // icosahedrons ever go in the treeLeafMat bucket.
+  // ROUND 13 (W11): root-flare cone for the layered trees below
+  // (indexed — safe in the trunk bucket with the cylinders).
+  const flareGeo = new T.ConeGeometry(0.38, 0.5, 8);
   const poleGeo = new T.CylinderGeometry(0.09, 0.12, 5.2, 6);
   const beaconGeo = new T.SphereGeometry(0.25, 6, 5);
   const winGeo = new T.PlaneGeometry(0.9, 1.2);
@@ -179,9 +195,31 @@ export function buildNewDistricts(ctx) {
   prismGeo.rotateX(-Math.PI / 2); // gable prism, ridge along local Z
 
   /* ---------- Shared helpers ---------- */
+  // ROUND 13 (W11): LAYERED canopy — the single puff is gone. 5
+  // flattened tiers (dark skirt / main / sunlit top + 2 dark side
+  // puffs), the same style as city-nature.js Round 10 / city-decor.js:
+  // a tree reads as layered foliage from the street AND top-down, not
+  // one big balloon. Same leafGeo + treeLeafMat bucket (icosahedrons
+  // only — the bucket rule is unchanged), same envelope (widest r 1.7,
+  // top ≈5.2 m) and the same trunk collider, so no clearance changes
+  // anywhere. Variation is deterministic (a hash of x/z) — this module
+  // uses no RNG. A root-flare cone seats the trunk on the ground.
+  function treeHash(x, z) {
+    let h = (Math.round(x * 10) * 374761393 + Math.round(z * 10) * 668265263) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
   function addTree(x, z, s = 1) {
+    const r1 = treeHash(x, z), r2 = treeHash(z, x + 7.3);
+    const lean = (r1 - 0.5) * 0.06; // tiny lean, canopy stays on the trunk
+    const cSx = 0.9 + r1 * 0.15, cSz = 0.9 + r2 * 0.15;
     add(M.trunkMat, trunkGeo, xform(x, 1.2 * s, z, 0, s, s, s), { castShadow: true });
-    add(M.treeLeafMat, leafGeo, xform(x, 3.4 * s, z, 0, s, s * 0.9, s), { castShadow: true });
+    add(M.trunkMat, flareGeo, xform(x, 0.25 * s, z, 0, s, s, s), { castShadow: true });
+    add(M.treeLeafMat, leafGeo, xform(x, 2.9 * s, z, 0, s * 0.85, s * 0.45, s * 0.85, lean, 0), { castShadow: true });
+    add(M.treeLeafMat, leafGeo, xform(x, 3.7 * s, z, 0, s * cSx, s * 0.55, s * cSz, lean, 0), { castShadow: true });
+    add(M.treeLeafMat, leafGeo, xform(x + 0.3 * s, 4.35 * s, z, 0, s * 0.6, s * 0.4, s * 0.6, lean, 0), { castShadow: true });
+    add(M.treeLeafMat, leafGeo, xform(x + 0.5 * s, 3.5 * s, z - 0.45 * s, 0, s * 0.5, s * 0.45, s * 0.5, lean, 0), { castShadow: true });
+    add(M.treeLeafMat, leafGeo, xform(x - 0.45 * s, 3.6 * s, z + 0.5 * s, 0, s * 0.48, s * 0.42, s * 0.48, lean, 0), { castShadow: true });
     addCol(x - 0.4, x + 0.4, z - 0.4, z + 0.4); // trunk
   }
   // Lamp post + head + warm light-pool disc (city-nature.js pattern).
@@ -233,15 +271,53 @@ export function buildNewDistricts(ctx) {
 
   /* ---------- Animated parts (separate meshes / shared materials) ---------- */
   const anim = { radar: null, clockMin: null, clockHour: null };
-  function update(dt, t) {
+  // ROUND 13 (W47): last game-time the library clock was driven from
+  // (null until a tod-driven update runs) — read by getLibraryClock().
+  let lastClockTod = null;
+  function update(dt, t, tod) {
     if (anim.radar) anim.radar.rotation.y = t * 0.9; // tower radar sweep
     // Beacons blink together (airport tower + 2 port cranes + 2 chimneys).
     beaconMat.opacity = (t % 1.0) < 0.55 ? 1 : 0.12;
     // Stadium floodlights breathe gently.
     floodMat.opacity = 0.65 + 0.35 * Math.sin(t * 1.6);
-    // Library clock, stylised: minute hand one turn per 2 min.
-    if (anim.clockMin) anim.clockMin.rotation.x = -((t / 120) % 1) * Math.PI * 2;
-    if (anim.clockHour) anim.clockHour.rotation.x = -((t / 1440) % 1) * Math.PI * 2;
+    // Library clock — ROUND 13 (W47): driven by GAME TIME (timeOfDay),
+    // not by elapsed seconds. The old drive (minute hand one turn per
+    // 2 min of play, hour hand one turn per 24 min) raced 30x fast,
+    // started at 12:00 on every boot whatever the sky showed, and reset
+    // on every reload — so across a session it read 08:30 and later
+    // 07:03 (R12: elapsed 1020 s reads 08:30, elapsed 846 s reads
+    // 07:03). tod 0.00 = midnight, 0.25 = sunrise, 0.50 = noon
+    // (world.js docs): displayed time = tod * 24 h, so the clock
+    // advances exactly with the day/night cycle, forward, in day and
+    // night. When no tod is passed (old callers / harness), keep the
+    // old stylised drive so nothing else breaks.
+    if (typeof tod === 'number' && Number.isFinite(tod)) {
+      lastClockTod = (((tod % 1) + 1) % 1);
+      const gameHours = lastClockTod * 24;
+      const minuteFrac = gameHours % 1; // 0..1 of the current hour
+      const hourFrac = (gameHours % 12) / 12; // 0..1 of the 12 h dial
+      if (anim.clockMin) anim.clockMin.rotation.x = -minuteFrac * Math.PI * 2;
+      if (anim.clockHour) anim.clockHour.rotation.x = -hourFrac * Math.PI * 2;
+    } else {
+      if (anim.clockMin) anim.clockMin.rotation.x = -((t / 120) % 1) * Math.PI * 2;
+      if (anim.clockHour) anim.clockHour.rotation.x = -((t / 1440) % 1) * Math.PI * 2;
+    }
+  }
+
+  // ROUND 13 (W47 — harness/debug): the time the library clock face is
+  // currently showing, from the last tod-driven update. null until a
+  // tod-driven update has run (old callers pass no tod). hours is the
+  // 12-hour dial value (0..12), minutes 0..60, tod the game clock.
+  function getLibraryClock() {
+    if (lastClockTod === null) return null;
+    const gameHours = lastClockTod * 24;
+    const h12 = gameHours % 12;
+    return {
+      tod: lastClockTod,
+      hours: h12 === 0 ? 12 : h12,
+      minutes: (gameHours % 1) * 60,
+      display: `${h12 === 0 ? 12 : Math.floor(h12)}:${String(Math.floor((gameHours % 1) * 60)).padStart(2, '0')}`,
+    };
   }
 
   /* ================= AIRPORT (145,-195) r55 ================= */
@@ -251,7 +327,8 @@ export function buildNewDistricts(ctx) {
   // between runway and terminal, clear of both.
   cur = 'airport';
   // Apron slab (under terminal forecourt + planes + lot; no collider).
-  add(concreteMat, boxGeo, xform(145, 0.05, -182, 0, 70, 0.1, 50), { receiveShadow: true });
+  add(concreteMat, boxGeo, xform(125.5, 0.05, -182, 0, 31, 0.1, 50), { receiveShadow: true }); // ROUND 13 (W22 F5a): apron split — west piece x 110..141
+  add(concreteMat, boxGeo, xform(164.5, 0.05, -182, 0, 31, 0.1, 50), { receiveShadow: true }); // east piece x 149..180; gap over the airport link 141..149
   // Terminal walkway (z -175, x 120..170) — slab only, kept CLEAR.
   add(M.sidewalkMat, boxGeo, xform(145, 0.07, -175, 0, 50, 0.1, 4), { receiveShadow: true });
   // Terminal building (145,-186): 44 x 9 x 8, glass front on +z.
@@ -355,47 +432,52 @@ export function buildNewDistricts(ctx) {
   // paths in the middle. Main walk x -280, z -300..-260 stays CLEAR.
   cur = 'university';
   // Quad paths (slabs only, no colliders): main walk + cross path.
-  add(M.sidewalkMat, boxGeo, xform(-280, 0.07, -280, 0, 4, 0.1, 44), { receiveShadow: true });
-  add(M.sidewalkMat, boxGeo, xform(-280, 0.07, -280, 0, 40, 0.1, 4), { receiveShadow: true });
-  // LIBRARY landmark (-302,-282): 20 x 12 x 14, columns + steps +
-  // gable roof + clock on the east (quad-facing) wall.
-  add(universityFacadeMat, boxGeo, xform(-302, 6, -282, 0, 20, 12, 14),
+  add(M.sidewalkMat, boxGeo, xform(-280, -0.02, -280, 0, 4, 0.1, 44), { receiveShadow: true }); // ROUND 13 (W22 F5b): lowered, top y 0.03 — was a 0.12 raised median burying the link
+  add(M.sidewalkMat, boxGeo, xform(-280, -0.02, -280, 0, 40, 0.1, 4), { receiveShadow: true }); // ROUND 13 (W22 F5b): lowered, top y 0.03
+  // LIBRARY landmark (-322,-282): 20 x 12 x 14, columns + steps +
+  // gable roof + clock on the east (road-facing) wall.
+  // ROUND 13 (W22 F15 / W13): re-sited 20 m WEST — the old hall at
+  // (-302,-282) straddled the west ring road (x -305..-295) for 140 m2.
+  // New east face -312 is 7 m clear of the road edge; entrance still
+  // faces east (toward the road/quad across it). Reading hall (F17)
+  // moved with it to (-322,-282) in city-interiors.js.
+  add(universityFacadeMat, boxGeo, xform(-322, 6, -282, 0, 20, 12, 14),
     { castShadow: true, receiveShadow: true });
-  addGable(-302, -282, 20, 14, 12, 1.8, M.roofMat);
+  addGable(-322, -282, 20, 14, 12, 1.8, M.roofMat);
   for (const cz of [-288, -284, -280, -276]) {
     add(concreteMat, new T.CylinderGeometry(0.4, 0.4, 10, 6),
-      xform(-291.4, 5, cz), { castShadow: true });
+      xform(-311.4, 5, cz), { castShadow: true });
   }
   // ROUND 9: portico slab across the column tops (bottom at y 10.0,
   // exactly on the 10 m columns — no floating slab).
-  add(concreteMat, boxGeo, xform(-291.4, 10.15, -282, 0, 1.6, 0.3, 13), { castShadow: true });
+  add(concreteMat, boxGeo, xform(-311.4, 10.15, -282, 0, 1.6, 0.3, 13), { castShadow: true });
   for (let s = 0; s < 3; s++) {
-    add(concreteMat, boxGeo, xform(-289.5 + s * 0.9, 0.15 + s * 0.15, -282, 0, 1.8, 0.3, 12),
+    add(concreteMat, boxGeo, xform(-309.5 + s * 0.9, 0.15 + s * 0.15, -282, 0, 1.8, 0.3, 12),
       { receiveShadow: true });
   }
-  add(M.darkWindowMat, doorGeo, xform(-291.9, 1.3, -282, Math.PI / 2));
+  add(M.darkWindowMat, doorGeo, xform(-311.9, 1.3, -282, Math.PI / 2));
   // Lit windows: east face (quad side) + west face.
   for (const wz of [-286, -278]) {
-    addWindow(-291.9, 6, wz, Math.PI / 2, 1.2, 1.8);
-    addWindow(-312.05, 6, wz, -Math.PI / 2, 1.2, 1.8);
+    addWindow(-311.9, 6, wz, Math.PI / 2, 1.2, 1.8);
+    addWindow(-332.05, 6, wz, -Math.PI / 2, 1.2, 1.8);
   }
-  addWindow(-302, 6, -274.9, 0, 1.2, 1.8);
-  addWindow(-302, 6, -289.1, Math.PI, 1.2, 1.8);
-  sign('LIBRARY', '#ffd27a', -291.8, 10.8, -282, Math.PI / 2, 8, 'EST 1962');
-  addCol(-312, -292, -289, -275); // library walls
+  addWindow(-322, 6, -274.9, 0, 1.2, 1.8);
+  addWindow(-322, 6, -289.1, Math.PI, 1.2, 1.8);
+  sign('LIBRARY', '#ffd27a', -311.8, 10.8, -282, Math.PI / 2, 8, 'EST 1962');
+  addCol(-332, -312, -289, -275); // library walls
   // Clock face on the east wall + 2 moving hands (separate meshes).
   {
     const faceGeo = new T.CylinderGeometry(1.6, 1.6, 0.2, 16);
     faceGeo.rotateZ(Math.PI / 2); // axis -> X, faces the quad
-    add(clockFaceMat, faceGeo, xform(-291.8, 8.5, -282));
+    add(clockFaceMat, faceGeo, xform(-311.8, 8.5, -282));
     const minGeo = new T.BoxGeometry(0.07, 1.2, 0.05);
     minGeo.translate(0, 0.55, 0);
     const hourGeo = new T.BoxGeometry(0.09, 0.8, 0.05);
     hourGeo.translate(0, 0.35, 0);
     const min = new T.Mesh(minGeo, clockHandMat);
-    min.position.set(-291.55, 8.5, -282);
+    min.position.set(-311.55, 8.5, -282);
     const hour = new T.Mesh(hourGeo, clockHandMat);
-    hour.position.set(-291.55, 8.5, -282);
+    hour.position.set(-311.55, 8.5, -282);
     ctx.group.add(min);
     ctx.group.add(hour);
     tris.university += triOf(minGeo) + triOf(hourGeo);
@@ -403,17 +485,22 @@ export function buildNewDistricts(ctx) {
     anim.clockMin = min;
     anim.clockHour = hour;
   }
-  // Campus building 2 — SCIENCE (-258,-292), front faces the quad (-x).
-  add(universityFacadeMat, boxGeo, xform(-258, 4.5, -292, 0, 16, 9, 12),
+  // Campus building 2 — SCIENCE (-258,-284), front faces the quad (-x).
+  // ROUND 13 (W11): moved 8 m SOUTH (was -292). Its north face sat at
+  // z=-298 — 3 m INTO the north ring road (surface 295..305). The new
+  // north face is z=-290: 5 m clear of the road surface, 2.3 m clear
+  // of the ring sidewalk (outer edge ≈-292.3). Door, windows, sign and
+  // collider all move with it; the quad gap to ARTS stays 6 m.
+  add(universityFacadeMat, boxGeo, xform(-258, 4.5, -284, 0, 16, 9, 12),
     { castShadow: true, receiveShadow: true });
-  addGable(-258, -292, 16, 12, 9, 1.5, M.roofMat);
-  add(M.darkWindowMat, doorGeo, xform(-266.05, 1.3, -292, -Math.PI / 2));
-  for (const wz of [-296, -288]) {
+  addGable(-258, -284, 16, 12, 9, 1.5, M.roofMat);
+  add(M.darkWindowMat, doorGeo, xform(-266.05, 1.3, -284, -Math.PI / 2));
+  for (const wz of [-288, -280]) {
     addWindow(-266.05, 5, wz, -Math.PI / 2, 1.2, 1.8);
     addWindow(-249.95, 5, wz, Math.PI / 2, 1.2, 1.8);
   }
-  sign('SCIENCE', '#00e5ff', -266.1, 7.2, -292, -Math.PI / 2, 5);
-  addCol(-266, -250, -298, -286);
+  sign('SCIENCE', '#00e5ff', -266.1, 7.2, -284, -Math.PI / 2, 5);
+  addCol(-266, -250, -290, -278);
   // Campus building 3 — ARTS (-258,-268), front faces the quad (-x).
   add(universityFacadeMat, boxGeo, xform(-258, 4, -268, 0, 16, 8, 12),
     { castShadow: true, receiveShadow: true });
@@ -426,20 +513,29 @@ export function buildNewDistricts(ctx) {
   sign('ARTS', '#ff2d95', -266.1, 6.4, -268, -Math.PI / 2, 4);
   addCol(-266, -250, -274, -262);
   // Trees (6, quad corners + edges) + lamps (4, off the walk) + benches (2).
-  addTree(-292, -262); addTree(-292, -298); addTree(-268, -262); addTree(-268, -298);
-  addTree(-310, -268); addTree(-246, -296);
-  addLamp(-276, -292); addLamp(-276, -268); addLamp(-284, -292); addLamp(-284, -268);
+  // ROUND 13 (W11): the two north-edge trees stood ON the ring road
+  // (z=-298) and (-246,-296) was 1 m into it — all three moved inside
+  // the quad (clear of the walk, the cross path and every wall).
+  addTree(-292, -262); addTree(-308, -260); addTree(-268, -262); addTree(-264, -258); // ROUND 13 (W22 F16): (-300,-260) was ON the west ring centreline — now west of the road
+  addTree(-310, -268); addTree(-246, -288);
+  // ROUND 13 (W11): the two north lamps sat on the ring-sidewalk outer
+  // edge (z=-292) — moved 2 m south, still flanking the link road.
+  addLamp(-275.4, -290); addLamp(-275.4, -268); addLamp(-284.6, -290); addLamp(-284.6, -268); // ROUND 13 (W22 F16b): 0.6 m outward, off the link edge lines
   addBench(-290, -272, Math.PI / 2); addBench(-270, -288, -Math.PI / 2);
 
   /* ================= PORT (360,0) r60 ================= */
   // Quay east of the promenade, water strip at the far east edge
   // (x 400..430). Promenade x 340, z -20..20 stays CLEAR.
   cur = 'port';
-  add(concreteMat, boxGeo, xform(375, 0.07, 0, 0, 60, 0.15, 120), { receiveShadow: true });
-  add(M.sidewalkMat, boxGeo, xform(340, 0.07, 0, 0, 8, 0.1, 44), { receiveShadow: true });
-  {
-    const waterGeo = new T.PlaneGeometry(30, 120);
-    add(waterMat, waterGeo, xform(415, 0.06, 0, 0, 1, 1, 1, -Math.PI / 2, 0));
+  add(concreteMat, boxGeo, xform(375, 0.07, -32.5, 0, 60, 0.15, 55), { receiveShadow: true }); // ROUND 13 (W22 F5d): quay split — north piece z -60..-5
+  add(concreteMat, boxGeo, xform(375, 0.07, 32.5, 0, 60, 0.15, 55), { receiveShadow: true }); // south piece z 5..60; avenue corridor |z| < 5 stays open
+  add(M.sidewalkMat, boxGeo, xform(340, 0.07, -13.5, 0, 8, 0.1, 17), { receiveShadow: true }); // ROUND 13 (W22 F5d): entrance sidewalk split z -22..-5
+  add(M.sidewalkMat, boxGeo, xform(340, 0.07, 13.5, 0, 8, 0.1, 17), { receiveShadow: true }); // z 5..22
+  // ROUND 13 (W22 F6): water split around the EW avenue corridor —
+  // the old single plane (z -60..60) flooded the avenue's last 30 m.
+  for (const wz of [-33, 33]) {
+    const waterGeo = new T.PlaneGeometry(30, 54);
+    add(waterMat, waterGeo, xform(415, 0.06, wz, 0, 1, 1, 1, -Math.PI / 2, 0));
   }
   // Dock office (348,-28), front faces +z (toward the promenade).
   add(M.houseWallMats[0], boxGeo, xform(348, 2.5, -28, 0, 10, 5, 8),
@@ -488,20 +584,30 @@ export function buildNewDistricts(ctx) {
     addCol(397.7, 398.3, bz - 0.3, bz + 0.3);
   }
   // Lamps (west of the promenade slab) + trees (west of the lamps).
-  addLamp(334, -15); addLamp(334, 0); addLamp(334, 15);
-  addTree(330, -30); addTree(330, 30); addTree(330, 0);
+  addLamp(334, -15); addLamp(334, 8); addLamp(334, 15); // ROUND 13 (W22 F18): middle lamp was ON the EW avenue centreline — now south of it
+  addTree(330, -30); addTree(330, 30); addTree(330, 8); // ROUND 13 (W22 F18): middle tree was ON the EW avenue centreline — now south of it
 
   /* ================= STADIUM (280,280) r55 ================= */
   // Square bowl ring (48x48, walls 10 m) with a 12 m entrance gap in
   // the south wall; the field in the middle is open and walkable.
-  // Concourse z 260, x 260..300: slab only — Round 9 stands sit on it
-  // except the goal gap (x 272..288), which stays CLEAR as the walkway.
+  // ROUND 13 (W11): the WHOLE bowl moved 14 m NW — centre (280,280)
+  // -> (266,266). The old south wall (z 302..304) and east wall
+  // (x 302..304) sat INSIDE the ring roads (surface 295..305); the new
+  // walls (z/x 288..290) stand 5 m clear of the road surface and 2.3 m
+  // clear of the ring sidewalks (outer edge ≈292.3). The district
+  // centre (280,280) is UNCHANGED — only the bowl content moved, and
+  // the mission targets (280,280)/(270,270) stay on the pitch.
+  // Concourse z 246, x 246..286: slab only — Round 9 stands sit on it
+  // except the goal gap (x 258..274), which stays CLEAR as the walkway.
+  // The stadium link road (city-roads.js, W10) must move with the bowl:
+  // x 280 -> 266, z 260..300 -> 246..300 — see r13-w11-notes.md SPEC.
   cur = 'stadium';
-  add(fieldMat, boxGeo, xform(280, 0.06, 280, 0, 44, 0.1, 44), { receiveShadow: true });
-  add(paintMat, boxGeo, xform(280, 0.12, 280, 0, 0.4, 0.02, 30));
-  add(paintMat, boxGeo, xform(280, 0.12, 280, 0, 30, 0.02, 0.4));
+  const CX = 266, CZ = 266; // ROUND 13 bowl centre (was 280,280)
+  add(fieldMat, boxGeo, xform(CX, 0.06, CZ, 0, 44, 0.1, 44), { receiveShadow: true });
+  add(paintMat, boxGeo, xform(CX, 0.12, CZ, 0, 0.4, 0.02, 30));
+  add(paintMat, boxGeo, xform(CX, 0.12, CZ, 0, 30, 0.02, 0.4));
   // ROUND 9 — the field read empty from ground level. Pitch markings
-  // (30x30 pitch, x/z 265..295), goals at both ends, stepped stands
+  // (30x30 pitch, x/z 251..281), goals at both ends, stepped stands
   // on all four sides so the bowl does not look empty. Markings sit at
   // y 0.145 — just above the 0.12 halfway lines (tops at 0.13), so
   // nothing z-fights. Goals and markings have NO colliders (the ball
@@ -510,36 +616,36 @@ export function buildNewDistricts(ctx) {
   // (rotateX baked in), so all 4 arcs share one merged mesh.
   const circleGeo = new T.RingGeometry(4.5, 4.9, 40);
   circleGeo.rotateX(-Math.PI / 2);
-  add(paintMat, circleGeo, xform(280, 0.145, 280, 0));
+  add(paintMat, circleGeo, xform(CX, 0.145, CZ, 0));
   const arcGeo = new T.RingGeometry(1, 1.4, 12, 1, 0, Math.PI / 2);
   arcGeo.rotateX(-Math.PI / 2); // baked arc spans world +X -> -Z
-  add(paintMat, arcGeo, xform(265, 0.145, 295, 0)); // SW corner
-  add(paintMat, arcGeo, xform(295, 0.145, 295, Math.PI / 2)); // SE
-  add(paintMat, arcGeo, xform(295, 0.145, 265, Math.PI)); // NE
-  add(paintMat, arcGeo, xform(265, 0.145, 265, -Math.PI / 2)); // NW
-  // Penalty + goal boxes, both ends (goal lines z 265 north / 295 south).
+  add(paintMat, arcGeo, xform(251, 0.145, 281, 0)); // SW corner
+  add(paintMat, arcGeo, xform(281, 0.145, 281, Math.PI / 2)); // SE
+  add(paintMat, arcGeo, xform(281, 0.145, 251, Math.PI)); // NE
+  add(paintMat, arcGeo, xform(251, 0.145, 251, -Math.PI / 2)); // NW
+  // Penalty + goal boxes, both ends (goal lines z 251 north / 281 south).
   for (const s of [1, -1]) { // s=+1 north end, s=-1 south end
-    const gl = 280 - s * 15; // goal line z (265 / 295)
+    const gl = CZ - s * 15; // goal line z (251 / 281)
     const dir = s; // penalty box extends into the pitch from the line
-    add(paintMat, boxGeo, xform(272, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
-    add(paintMat, boxGeo, xform(288, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
-    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 7, 0, 16.4, 0.02, 0.4));
-    add(paintMat, boxGeo, xform(275, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
-    add(paintMat, boxGeo, xform(285, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
-    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 3, 0, 10.4, 0.02, 0.4));
-    add(paintMat, boxGeo, xform(280, 0.145, gl + dir * 4.5, 0, 0.3, 0.02, 0.3)); // penalty spot
+    add(paintMat, boxGeo, xform(258, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
+    add(paintMat, boxGeo, xform(274, 0.145, gl + dir * 3.5, 0, 0.4, 0.02, 7));
+    add(paintMat, boxGeo, xform(CX, 0.145, gl + dir * 7, 0, 16.4, 0.02, 0.4));
+    add(paintMat, boxGeo, xform(261, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
+    add(paintMat, boxGeo, xform(271, 0.145, gl + dir * 1.5, 0, 0.4, 0.02, 3));
+    add(paintMat, boxGeo, xform(CX, 0.145, gl + dir * 3, 0, 10.4, 0.02, 0.4));
+    add(paintMat, boxGeo, xform(CX, 0.145, gl + dir * 4.5, 0, 0.3, 0.02, 0.3)); // penalty spot
   }
   // Goals (7.5 m wide, 2.44 m high) on the goal lines.
-  for (const gz of [265, 295]) {
-    add(paintMat, boxGeo, xform(276.25, 1.22, gz, 0, 0.12, 2.44, 0.12));
-    add(paintMat, boxGeo, xform(283.75, 1.22, gz, 0, 0.12, 2.44, 0.12));
-    add(paintMat, boxGeo, xform(280, 2.5, gz, 0, 7.62, 0.12, 0.12));
+  for (const gz of [251, 281]) {
+    add(paintMat, boxGeo, xform(262.25, 1.22, gz, 0, 0.12, 2.44, 0.12));
+    add(paintMat, boxGeo, xform(269.75, 1.22, gz, 0, 0.12, 2.44, 0.12));
+    add(paintMat, boxGeo, xform(CX, 2.5, gz, 0, 7.62, 0.12, 0.12));
   }
   // Stepped stands: 3 rows rising toward the walls, concrete steps +
   // alternating white / grey seat strips. East + west run the full
   // 36 m; north + south run in two 12 m segments, leaving the gap
-  // behind each goal (x 272..288) clear — and the south gap doubles
-  // as the walkway from the entrance (x 274..286) to the field.
+  // behind each goal (x 258..274) clear — and the south gap doubles
+  // as the walkway from the entrance (x 260..272) to the field.
   function addStandRow(cx, cz, w, d, h, stripMat, sw, sd) {
     add(concreteMat, boxGeo, xform(cx, h / 2, cz, 0, w, h, d), { castShadow: true });
     add(stripMat, boxGeo, xform(cx, h + 0.04, cz, 0, sw, 0.08, sd), { castShadow: true });
@@ -547,68 +653,80 @@ export function buildNewDistricts(ctx) {
   const seatMats = [paintMat, steelMat, paintMat];
   for (let k = 0; k < 3; k++) {
     const h = 0.9 * (k + 1);
-    addStandRow(296.6 + k * 1.8, 280, 1.6, 36, h, seatMats[k], 1.2, 35); // east
-    addStandRow(263.4 - k * 1.8, 280, 1.6, 36, h, seatMats[k], 1.2, 35); // west
-    for (const sx of [266, 294]) {
-      addStandRow(sx, 263.4 - k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // north
-      addStandRow(sx, 296.6 + k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // south
+    addStandRow(282.6 + k * 1.8, CZ, 1.6, 36, h, seatMats[k], 1.2, 35); // east
+    addStandRow(249.4 - k * 1.8, CZ, 1.6, 36, h, seatMats[k], 1.2, 35); // west
+    for (const sx of [252, 280]) {
+      addStandRow(sx, 249.4 - k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // north
+      addStandRow(sx, 282.6 + k * 1.8, 12, 1.6, h, seatMats[k], 11, 1.2); // south
     }
   }
-  addCol(295.8, 301.0, 262, 298); // east stands
-  addCol(259.0, 264.2, 262, 298); // west stands
-  addCol(260, 272, 259.0, 264.2); // north stands, west segment
-  addCol(288, 300, 259.0, 264.2); // north stands, east segment
-  addCol(260, 272, 295.8, 301.0); // south stands, west segment
-  addCol(288, 300, 295.8, 301.0); // south stands, east segment
+  addCol(281.8, 287.0, 248, 284); // east stands
+  addCol(245.0, 250.2, 248, 284); // west stands
+  addCol(246, 258, 245.0, 250.2); // north stands, west segment
+  addCol(274, 286, 245.0, 250.2); // north stands, east segment
+  addCol(246, 258, 281.8, 287.0); // south stands, west segment
+  addCol(274, 286, 281.8, 287.0); // south stands, east segment
   // Bowl walls.
-  add(concreteMat, boxGeo, xform(280, 5, 257, 0, 48, 10, 2), { castShadow: true });
-  addCol(256, 304, 256, 258); // north wall
-  add(concreteMat, boxGeo, xform(265, 5, 303, 0, 18, 10, 2), { castShadow: true });
-  addCol(256, 274, 302, 304); // south wall, west of the entrance
-  add(concreteMat, boxGeo, xform(295, 5, 303, 0, 18, 10, 2), { castShadow: true });
-  addCol(286, 304, 302, 304); // south wall, east of the entrance
-  add(concreteMat, boxGeo, xform(257, 5, 280, 0, 2, 10, 44), { castShadow: true });
-  addCol(256, 258, 258, 302); // west wall
-  add(concreteMat, boxGeo, xform(303, 5, 280, 0, 2, 10, 44), { castShadow: true });
-  addCol(302, 304, 258, 302); // east wall
+  add(concreteMat, boxGeo, xform(CX, 5, 243, 0, 48, 10, 2), { castShadow: true });
+  addCol(242, 290, 242, 244); // north wall
+  add(concreteMat, boxGeo, xform(251, 5, 289, 0, 18, 10, 2), { castShadow: true });
+  addCol(242, 260, 288, 290); // south wall, west of the entrance
+  add(concreteMat, boxGeo, xform(281, 5, 289, 0, 18, 10, 2), { castShadow: true });
+  addCol(272, 290, 288, 290); // south wall, east of the entrance
+  add(concreteMat, boxGeo, xform(243, 5, CZ, 0, 2, 10, 44), { castShadow: true });
+  addCol(242, 244, 242, 290); // west wall
+  add(concreteMat, boxGeo, xform(289, 5, CZ, 0, 2, 10, 44), { castShadow: true });
+  addCol(288, 290, 242, 290); // east wall
   // Wall caps + corner towers (silhouette, no extra colliders needed
   // beyond the walls — the towers sit on the wall corners).
-  add(steelMat, boxGeo, xform(280, 10.2, 257, 0, 48, 0.4, 2.4), { castShadow: true });
-  add(steelMat, boxGeo, xform(280, 10.2, 303, 0, 48, 0.4, 2.4), { castShadow: true });
-  for (const [tx, tz] of [[257, 257], [303, 257]]) {
+  add(steelMat, boxGeo, xform(CX, 10.2, 243, 0, 48, 0.4, 2.4), { castShadow: true });
+  add(steelMat, boxGeo, xform(CX, 10.2, 289, 0, 48, 0.4, 2.4), { castShadow: true });
+  for (const [tx, tz] of [[243, 243], [289, 243]]) {
     add(concreteMat, boxGeo, xform(tx, 7, tz, 0, 4, 14, 4), { castShadow: true });
   }
-  sign('STADIUM', '#ffd27a', 280, 12.5, 304.2, 0, 14, 'GRAND CITY ARENA');
-  sign('STADIUM', '#00e5ff', 280, 12.5, 255.8, Math.PI, 10);
+  sign('STADIUM', '#ffd27a', CX, 12.5, 290.2, 0, 14, 'GRAND CITY ARENA');
+  sign('STADIUM', '#00e5ff', CX, 12.5, 241.8, Math.PI, 10);
   // 4 floodlight poles (outside the bowl) + glowing heads (pulse).
+  // ROUND 13 (W11): re-sited with the bowl — the old SE/SW poles stood
+  // on the ring roads' far side and the NE pole on the east sidewalk.
+  // Each new pole is ≥0.6 m clear of the walls and ≥0.9 m clear of the
+  // ring sidewalks, and clear of the corner towers.
   const floodPoleGeo = new T.CylinderGeometry(0.3, 0.4, 18, 8);
   const floodHeadGeo = new T.PlaneGeometry(3, 2);
-  for (const [fx, fz] of [[252, 252], [308, 252], [252, 308], [308, 308]]) {
+  for (const [fx, fz] of [[238, 238], [289, 238], [238, 289], [291, 291]]) {
     add(steelMat, floodPoleGeo, xform(fx, 9, fz), { castShadow: true });
     add(steelMat, boxGeo, xform(fx, 18.2, fz, 0, 3.4, 1.2, 0.6), { castShadow: true });
-    const ry = Math.atan2(280 - fx, 280 - fz);
+    const ry = Math.atan2(CX - fx, CZ - fz);
     // Glow plane 0.5 m proud of the head box, facing the field.
     add(floodMat, floodHeadGeo,
       xform(fx + Math.sin(ry) * 0.5, 18.2, fz + Math.cos(ry) * 0.5, ry));
     addCol(fx - 0.4, fx + 0.4, fz - 0.4, fz + 0.4); // pole
   }
-  // Parking lot (south, x 260..300, z 310..326) — slab + bay lines.
-  add(concreteMat, boxGeo, xform(280, 0.05, 318, 0, 40, 0.1, 16), { receiveShadow: true });
+  // Parking lot (south, x 246..286, z 310..326) — slab + bay lines.
+  // ROUND 13 (W11): moved with the bowl (was x 260..300). It sits
+  // across the south ring road from the stadium, 5 m clear of it.
+  // The asphalt pad + curbs for this lot live in modules/city-parking.js.
+  add(concreteMat, boxGeo, xform(CX, 0.05, 318, 0, 40, 0.1, 16), { receiveShadow: true });
   for (let i = 0; i < 8; i++) {
-    add(paintMat, boxGeo, xform(262 + i * 5, 0.12, 318, 0, 0.15, 0.02, 12));
+    add(paintMat, boxGeo, xform(248 + i * 5, 0.12, 318, 0, 0.15, 0.02, 12));
   }
-  // Concourse slab (z 260, x 260..300) — Round 9 stands sit on it except
-  // the goal gap (x 272..288), which stays CLEAR as the walkway.
-  add(M.sidewalkMat, boxGeo, xform(280, 0.07, 260, 0, 40, 0.1, 4), { receiveShadow: true });
+  // Concourse slab (z 246, x 246..286) — Round 9 stands sit on it except
+  // the goal gap (x 258..274), which stays CLEAR as the walkway.
+  add(M.sidewalkMat, boxGeo, xform(CX, 0.07, 246, 0, 40, 0.1, 4), { receiveShadow: true });
   // Trees (4, outside the bowl) + lamps (3, off the concourse).
-  addTree(250, 270); addTree(310, 270); addTree(250, 290); addTree(310, 290);
-  addLamp(250, 260); addLamp(310, 260); addLamp(280, 310);
+  // ROUND 13 (W11): the old trees/lamp stood INSIDE the new field —
+  // re-sited west + north of the bowl, clear of the walls and the link.
+  addTree(236, 258); addTree(236, 278); addTree(252, 236); addTree(280, 236);
+  addLamp(266, 236); addLamp(310, 260); addLamp(280, 310);
 
   /* ================= INDUSTRIAL (-300,280) r60 ================= */
   // 3 factory halls west of the road, silos between halls and road,
   // containers east of the road. Main road x -280, z 260..300 clear.
   cur = 'industrial';
-  add(concreteMat, boxGeo, xform(-300, 0.05, 280, 0, 70, 0.1, 60), { receiveShadow: true });
+  add(concreteMat, boxGeo, xform(-320, 0.05, 280, 0, 30, 0.1, 60), { receiveShadow: true }); // ROUND 13 (W22 F5c): yard split — west of ring x -335..-305
+  add(concreteMat, boxGeo, xform(-280, 0.05, 263, 0, 30, 0.1, 26), { receiveShadow: true }); // east piece z 250..276
+  add(concreteMat, boxGeo, xform(-280, 0.05, 289.5, 0, 30, 0.1, 11), { receiveShadow: true }); // east piece z 284..295 — ROUND 13 (W13): the 284..310 piece still buried the SOUTH ring (295..305); split again
+  add(concreteMat, boxGeo, xform(-280, 0.05, 307.5, 0, 30, 0.1, 5), { receiveShadow: true }); // east piece z 305..310, south of the ring; stub corridor 276..284 + ring corridors stay open
   function addHall(hx, hz, w, d, h, label, color) {
     add(industrialFacadeMat, boxGeo, xform(hx, h / 2, hz, 0, w, h, d),
       { castShadow: true, receiveShadow: true });
@@ -629,9 +747,9 @@ export function buildNewDistricts(ctx) {
     sign(label, color, hx + w / 2 + 0.06, h - 1.5, hz, Math.PI / 2, 7);
     addCol(hx - w / 2, hx + w / 2, hz - d / 2, hz + d / 2);
   }
-  addHall(-315, 268, 22, 14, 9, 'FACTORY', '#ffd27a');
-  addHall(-315, 296, 22, 14, 9, 'WORKS', '#00e5ff');
-  addHall(-315, 282, 22, 10, 7, 'DEPOT', '#ff2d95');
+  addHall(-317, 268, 22, 14, 9, 'FACTORY', '#ffd27a'); // ROUND 13 (W22 F4): 2 m west — east face -306, 1 m clear of the west ring edge -305
+  addHall(-317, 296, 22, 14, 9, 'WORKS', '#00e5ff');
+  addHall(-317, 282, 22, 10, 7, 'DEPOT', '#ff2d95');
   // Chimneys (2) with blinking beacons.
   const chimGeo = new T.CylinderGeometry(1.2, 1.5, 18, 10);
   for (const [chx, chz] of [[-330, 268], [-330, 296]]) {
@@ -643,7 +761,7 @@ export function buildNewDistricts(ctx) {
   // Silos (3) between the halls and the road.
   const siloGeo = new T.CylinderGeometry(2, 2, 10, 10);
   const siloRoofGeo = new T.ConeGeometry(2.2, 1.5, 10);
-  for (const sz of [262, 280, 298]) {
+  for (const sz of [262, 270, 288]) { // ROUND 13 (W22 F3): 280 was ON the stub, 298 ON the south ring — gap 284..295 fits both
     add(steelMat, siloGeo, xform(-292, 5, sz), { castShadow: true });
     add(steelMat, siloRoofGeo, xform(-292, 10.75, sz), { castShadow: true });
     addCol(-294, -290, sz - 2, sz + 2);
@@ -659,10 +777,10 @@ export function buildNewDistricts(ctx) {
     rotAABB(cx, cz, 6, 2.6, rotY);
     ci++;
   }
-  addIndStack(-265, 268, 2, 0); addIndStack(-265, 282, 3, Math.PI / 2); addIndStack(-265, 296, 2, 0);
+  addIndStack(-265, 268, 2, 0); addIndStack(-265, 282, 3, Math.PI / 2); addIndStack(-265, 286, 2, 0); // ROUND 13 (W22 F3c): stack was ON the south ring — now z 286..291, 3.8 m clear
   addIndStack(-340, 268, 2, 0); addIndStack(-340, 296, 2, Math.PI / 2);
   // Lamps (west edge of the road) + trees (3, district corners).
-  addLamp(-288, 265); addLamp(-288, 280); addLamp(-288, 295);
+  addLamp(-288, 265); addLamp(-272, 280); addLamp(-288, 290); // ROUND 13 (W22 F3): lamps off the stub / ring edge
   addTree(-340, 310); addTree(-262, 310); addTree(-262, 252);
 
   const meshCount = new Set([...bucketMats.airport, ...bucketMats.university, ...bucketMats.port,
@@ -674,6 +792,7 @@ export function buildNewDistricts(ctx) {
     meshes: { bucketMaterials: meshCount, separate: separateMeshes },
     facadeMats,
     update,
+    getLibraryClock, // ROUND 13 (W47): library-clock reading (harness/debug)
   };
   // Same function, reachable as districts.update for the coordinator.
   districts.update = update;

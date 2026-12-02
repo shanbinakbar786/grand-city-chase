@@ -82,6 +82,9 @@
  *     swung inward (mall front-door pattern) on the restaurant, the 4
  *     houses, the market hall and the library. No fake doors on solid
  *     buildings — a door that does nothing is worse than no door.
+ *     ROUND 13 (W10): the restaurant + mall front leaves are REAL
+ *     hinged swing doors now (addSwingDoor — open on player approach);
+ *     the houses / market / library keep the static swung leaves.
  *   - MALL HALL fully furnished (shelves + goods, checkouts, promo
  *     table, food court, lamps, planters, carpet, signs) with a NEW
  *     doorway through the shop-room back wall (130,-25); the geometry
@@ -101,6 +104,7 @@
  */
 
 import { SHOP_ITEMS } from './missions.js';
+import { placeFurniture, findTVScreenMaterial } from './city-furniture.js'; // ROUND 13 (W32): real furniture GLBs
 
 // ---------------------------------------------------------------------------
 // Data: menus / items / houses
@@ -167,8 +171,10 @@ function buyConsumable(list, itemId, state) {
     return { ok: false, reason: 'not-enough-coins', item, price, coins: coins0, health: health0 };
   }
   const nextCoins = coins0 - price;
-  const healthRestored = item.health ? Math.min(item.health, 100 - health0) : 0;
-  const nextHealth = item.health ? Math.min(100, health0 + item.health) : health0;
+  // ROUND 13 (W40): Kamran 'medic' — food/medicine heal 50% more.
+  const heal = item.health ? ((state && state.character === 'kamran') ? Math.round(item.health * 1.5) : item.health) : 0;
+  const healthRestored = item.health ? Math.min(heal, 100 - health0) : 0;
+  const nextHealth = item.health ? Math.min(100, health0 + heal) : health0;
   if (state) { state.coins = nextCoins; state.health = nextHealth; }
   const discount = price < item.price;
   const toast = item.health
@@ -400,6 +406,7 @@ export function buildInteriors(ctx) {
   // stops them (Low tier). 7 fans + 4 screens = 11 new draw calls.
   const fans = []; // { mesh, speed, phase }
   const tvScreens = []; // separate screen meshes (share tvScreenMat)
+  const tvFlickerMats = []; // ROUND 13 (W32): GLB TV screen materials join the flicker (decision (d))
   let animEnabled = true;
   const tvScreenMat = new T.MeshStandardMaterial({
     color: 0x0a0f14, emissive: 0x9fc8ff, emissiveIntensity: 0.6,
@@ -447,16 +454,34 @@ export function buildInteriors(ctx) {
     // which excludes separate meshes); the W2 harness verifies that.
   }
   function update(dt, elapsed) {
+    // ROUND 13 (W10): swing doors run even on Low (animEnabled off) —
+    // they are player-triggered, not ambient, and a frozen-closed leaf
+    // would read as a boarded door the player walks straight through.
+    if (dt && dt > 0) {
+      const step = Math.min(dt, 0.1);
+      for (const d of swingDoors) {
+        let target = 0;
+        if (swingPlayer) {
+          const dx = swingPlayer.x - d.x, dz = swingPlayer.z - d.z;
+          if (dx * dx + dz * dz < SWING_OPEN_DIST * SWING_OPEN_DIST) target = 1;
+        }
+        d.open += Math.max(-SWING_RATE * step, Math.min(SWING_RATE * step, target - d.open));
+        for (const p of d.pivots) p.pivot.rotation.y = p.openAngle * d.open;
+      }
+    }
     if (!animEnabled) return;
     const t = elapsed || 0;
     for (const f of fans) f.mesh.rotation.y = t * f.speed + f.phase;
     // TV flicker: fast shimmer + a slower "scene change" swell.
-    tvScreenMat.emissiveIntensity =
-      0.55 + 0.22 * Math.sin(t * 9.7) + 0.12 * Math.sin(t * 13.1 + 1.7);
+    // ROUND 13 (W32): every registered screen material flickers (shared
+    // tvScreenMat + any GLB TV screen found by findTVScreenMaterial).
+    const flick = 0.55 + 0.22 * Math.sin(t * 9.7) + 0.12 * Math.sin(t * 13.1 + 1.7);
+    tvScreenMat.emissiveIntensity = flick;
+    for (const m of tvFlickerMats) m.emissiveIntensity = flick;
   }
   function setAnimationEnabled(on) {
     animEnabled = !!on;
-    if (!animEnabled) tvScreenMat.emissiveIntensity = 0.1; // TV goes dark-dim
+    if (!animEnabled) { tvScreenMat.emissiveIntensity = 0.1; for (const m of tvFlickerMats) m.emissiveIntensity = 0.1; } // TV goes dark-dim
   }
 
   // NIGHT (Expansion 4): ONE local material for every lit window on the
@@ -604,6 +629,64 @@ export function buildInteriors(ctx) {
     addBox(frameMat, cx, doorH + 0.075, cz + fz, doorW + 0.3, 0.15, 0.25);
   }
 
+  // ROUND 13 (W10) — SWINGING DOOR LEAVES (P3). Real hinged leaves:
+  // each leaf is a separate mesh on a pivot Group at its jamb; closed
+  // = leaf across the doorway (rotation 0), open = swung ~109 deg
+  // INWARD (into the room, never out into the street — a real door
+  // swings on its hinge, it never slides through the frame). The
+  // leaves have NO collider (same as the old static leaves), so entry
+  // never breaks — and they swing open on player approach (within
+  // 5 m), so the player never has to walk through a closed leaf.
+  // 2 doors (restaurant + mall front) x 2 leaves = 4 new draw calls.
+  // `doorSide` is the wall the door is on ('N' = -z wall, room on +z
+  // side; 'S' = +z wall, room on -z side) — same convention as
+  // addDoorLeaves. `swingPlayer` is set by setPlayerPosition()
+  // (world.js PATCH SPEC: wired into world's setPlayerPosition).
+  const swingDoors = []; // { x, z, open (0..1), pivots: [{ pivot, openAngle }] }
+  const SWING_OPEN_ANGLE = 1.9; // ~109 deg
+  const SWING_OPEN_DIST = 5; // m from the door centre
+  const SWING_RATE = 1.5; // open/close ease, fraction of full swing per second
+  let swingPlayer = null;
+  function setSwingPlayerPosition(x, z) { swingPlayer = { x, z }; }
+  // Mall front-door glass, same look as the static shopGlassMat in
+  // city-buildings.js (glass texture + low roughness + metalness).
+  const mallGlassLeafMat = (() => {
+    if (ctx.tex && typeof ctx.tex.glassTexture === 'function') {
+      return new T.MeshStandardMaterial({
+        map: ctx.tex.glassTexture(), roughness: 0.15, metalness: 0.55, envMapIntensity: 1.0,
+      });
+    }
+    return new T.MeshStandardMaterial({
+      color: 0x9fc8e8, roughness: 0.15, metalness: 0.55, transparent: true, opacity: 0.6,
+    });
+  })();
+  function addSwingDoor(cx, cz, doorSide, doorW, doorH, leafMat) {
+    const leafW = doorW / 2 - 0.05;
+    const leafH = doorH - 0.1;
+    const leafGeo = new T.BoxGeometry(leafW, leafH, 0.08);
+    const inSign = doorSide === 'N' ? 1 : -1;
+    const door = { x: cx, z: cz, open: 0, pivots: [] };
+    for (const side of [-1, 1]) {
+      const pivot = new T.Group();
+      pivot.position.set(cx + side * (doorW / 2), 0, cz);
+      const leaf = new T.Mesh(leafGeo, leafMat);
+      leaf.position.set(-side * (leafW / 2), leafH / 2, 0);
+      leaf.castShadow = true;
+      pivot.add(leaf);
+      group.add(pivot);
+      // Left leaf (side -1) opens at -angle on an 'N' door, +angle on
+      // an 'S' door (the room is on the opposite side); right leaf
+      // mirrors. Hinge math: a child point (lx,0,0) under rotation.y
+      // = t maps to (lx cos t, 0, -lx sin t), so the free end swings
+      // toward the room side only with this sign — never through the
+      // frame or out into the street.
+      const openAngle = side * inSign * SWING_OPEN_ANGLE;
+      door.pivots.push({ pivot, openAngle });
+    }
+    swingDoors.push(door);
+    return door;
+  }
+
   // -------------------------------------------------------------------------
   // 1. RESTAURANT — "Seaside Restaurant", Beach (30,160), door faces
   //    north (-z, toward the boardwalk / cafes). Room 12 x 10, h 3.5.
@@ -615,24 +698,34 @@ export function buildInteriors(ctx) {
     const door = buildRoom(cx, cz, w, d, h, wallMat, 'N');
     // ROUND 12 (W2): visible door — frame on the street face + two
     // leaves swung inward (door 3 m wide, wall plane z = cz - d/2).
+    // ROUND 13 (W10): the leaves are real hinged swing doors now
+    // (addSwingDoor) — they open on player approach, closed otherwise.
     addDoorFrame(cx, cz - d / 2, 'N', 3, 2.4, M.trunkMat);
-    addDoorLeaves(cx, cz - d / 2, 'N', 3, 2.4, M.darkWindowMat);
+    addSwingDoor(cx, cz - d / 2, 'N', 3, 2.4, M.darkWindowMat);
     addRoof(cx, cz, w, d, h, 1.8);
-    // Counter along the east wall (blocks walking — collider).
-    addBox(M.trunkMat, 34.9, 0.6, 157.5, 1.6, 1.2, 4);
-    addCollider(34.1, 35.7, 155.5, 159.5);
+    // ROUND 13 (W32 PS-2): real deli counter on the east wall.
+    placeFurniture(group, 'assets/furniture/counter-deli.glb', 34.9, 0, 157.5, Math.PI / 2);
+    addCollider(34.1, 35.7, 155.5, 159.5); // old counter AABB
+    // Cafe gear on the counter (y 1.26).
+    placeFurniture(group, 'assets/furniture/cafe-grinder.glb', 34.9, 1.26, 156.5, Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/cafe-pour-over.glb', 34.9, 1.26, 157.5, Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/cafe-barista-tools.glb', 34.9, 1.26, 158.5, Math.PI / 2);
+    // Fridge by the kitchen door + cake case by the counter's north end.
+    placeFurniture(group, 'assets/furniture/kitchen-fridge.glb', 25.5, 0, 163.5, Math.PI / 2);
+    addCollider(25.15, 25.85, 163.15, 163.85); // 0.7 x 0.71 AABB
+    placeFurniture(group, 'assets/furniture/display-cake-case.glb', 34.9, 0, 155.0, 0);
+    addCollider(34.4, 35.4, 154.65, 155.35); // 1.0 x 0.7 AABB
     // Kitchen door on the back (south) wall.
     addBox(M.darkWindowMat, 26, 1.1, 164.9, 1.2, 2.2, 0.1);
-    // Menu board on the west wall (thin in x, no rotation).
-    addBox(M.warmWindowMat, 24.1, 2.0, 160, 0.1, 1.2, 2.4);
-    // 4 tables (top + leg) + 8 stools.
-    for (const [tx, tz] of [[27.5, 158], [32.5, 158], [27.5, 162], [32.5, 162]]) {
-      addBox(M.trunkMat, tx, 0.75, tz, 1.6, 0.08, 1.6); // top
-      addBox(M.trunkMat, tx, 0.38, tz, 0.15, 0.75, 0.15); // leg
-      for (const [sx, sz] of [[-1.1, 0], [1.1, 0]]) {
-        addBox(M.trunkMat, tx + sx, 0.22, tz, 0.45, 0.45, 0.45); // stool
-      }
-    }
+    // ROUND 13 (W32 PS-2): real menu board on the west wall.
+    placeFurniture(group, 'assets/furniture/menu-board.glb', 24.1, 2.0, 160, Math.PI / 2);
+    // ROUND 13 (W32 PS-2): real dining tables + swivel stools + food dressing.
+    const restFoods = ['food-burger', 'food-pizza', 'food-fries', 'food-hot-dog'];
+    [[27.5, 158], [32.5, 158], [27.5, 162], [32.5, 162]].forEach(([tx, tz], ti) => {
+      placeFurniture(group, 'assets/furniture/table-dining.glb', tx, 0, tz, 0);
+      for (const sx of [-1.1, 1.1]) placeFurniture(group, 'assets/furniture/stool-bar-swivel.glb', tx + sx, 0, tz, 0);
+      placeFurniture(group, 'assets/props/' + restFoods[ti] + '.glb', tx, 0.75, tz, 0); // one food per table, rotating
+    });
     lightPanel(cx, cz, h - 0.1, 2.5, 1.2);
     // ROUND 12 (W14): ceiling fan between the west tables (clear of
     // the light panel at the room centre).
@@ -670,88 +763,76 @@ export function buildInteriors(ctx) {
     addBox(doorMat, cx, 2.25, dz, 2.45, 0.15, 0.2); // lintel trim
     // ROUND 12 (W2): two door leaves swung inward, in the house's door colour.
     addDoorLeaves(cx, dz, def.doorSide, 2.2, 2.2, doorMat);
-    // BED (back wall, west side) — frame + mattress + pillow. Collider.
+    // ROUND 13 (W32 PS-1): real furniture GLBs replace the boxy
+    // procedural furniture. Colliders stay (old AABBs, per spec) so the
+    // player can never walk through a piece before its GLB arrives.
+    // GLBs load in the background (cached, local files) and appear a
+    // moment after the world builds. SEAT_SPOTS / BED_SPOTS unchanged.
+    // KEEP procedural: ceiling fan, light panel, door leaves/frame, lit
+    // windows, signs. The room shell (walls/roof) is architecture.
     const bz = cz - f * 1.55;
-    addBox(M.trunkMat, cx - 1.6, 0.18, bz, 1.8, 0.35, 2.1);
-    addBox(M.houseWallMats[(def.wallIdx + 1) % 4], cx - 1.6, 0.45, bz, 1.7, 0.2, 2.0);
-    addBox(M.houseWallMats[(def.wallIdx + 2) % 4], cx - 1.6, 0.58, bz - f * 0.8, 1.5, 0.15, 0.4);
+    // BED — bed-double.glb, headboard against the back wall (-f side):
+    // rotY 0 for f=+1, PI for f=-1 (W32 decision (e)).
+    placeFurniture(group, 'assets/furniture/bed-double.glb', cx - 1.6, 0, bz, f > 0 ? 0 : Math.PI);
     addCollider(cx - 2.5, cx - 0.7, bz - 1.05, bz + 1.05);
-    // BATH / SHOWER corner (back wall, east side): tray + pole + head.
+    // BATH / SHOWER corner — shower-enclosure.glb (a real tub is 1.7 m;
+    // the corner is 1.1x1.1 m, so the shower is the fitting that fits).
     const bx = cx + 1.9, bzz = cz - f * 1.7;
-    addBox(M.curbMat, bx, 0.08, bzz, 1.1, 0.15, 1.1);
-    addBox(M.poleMat, bx + 0.45, 1.1, bzz - f * 0.45, 0.08, 2.2, 0.08);
-    addBox(M.darkWindowMat, bx + 0.45, 2.2, bzz - f * 0.25, 0.3, 0.08, 0.3);
+    placeFurniture(group, 'assets/furniture/shower-enclosure.glb', bx, 0, bzz, 0);
+    addCollider(bx - 0.5, bx + 0.5, bzz - 0.5, bzz + 0.5); // 1.0x1.0 tray AABB
     // WARDROBE (east wall, near the door).
     const wx = cx + 2.45, wz = cz + f * 1.1;
-    addBox(M.trunkMat, wx, 1.1, wz, 0.7, 2.2, 1.4);
+    placeFurniture(group, 'assets/furniture/wardrobe.glb', wx, 0, wz, Math.PI / 2);
     addCollider(wx - 0.35, wx + 0.35, wz - 0.7, wz + 0.7);
-    // Small table + stool near the centre.
-    addBox(M.trunkMat, cx + 0.4, 0.75, cz + f * 0.2, 1.2, 0.08, 1.2);
-    addBox(M.trunkMat, cx + 0.4, 0.38, cz + f * 0.2, 0.15, 0.75, 0.15);
-    addBox(M.trunkMat, cx + 0.4, 0.22, cz + f * 1.1, 0.45, 0.45, 0.45);
-    // ROUND 12 (W2) — FULL furnishing (owner order 2 Dec ~16:08 PKT):
-    // the one 6x5 room is zoned, not walled — bedroom (bed, already
-    // above), LIVING ROOM (sofa + TV + rug + armchair), KITCHEN
-    // (counter + stove + sink + shelf), BATHROOM (bath + sink +
-    // mirror), DINING (2 chairs at the centre table). Every new piece
-    // that should block walking gets a collider; the centre table /
-    // stool keep their Round 8 no-collider behaviour. All coordinates
-    // are the same numbers published as BED_SPOTS / SEAT_SPOTS above.
-    const sofaMat = M.houseWallMats[(def.wallIdx + 2) % 4];
-    const cushionMat = M.houseWallMats[(def.wallIdx + 3) % 4];
-    const chairMat = M.houseWallMats[(def.wallIdx + 1) % 4];
-    // LIVING ROOM — sofa on the back wall between bed and bath,
-    // facing the TV on the door wall east of the door.
-    addBox(sofaMat, cx + 0.35, 0.35, cz - f * 1.8, 1.9, 0.7, 0.9); // base
-    addBox(sofaMat, cx + 0.35, 0.85, cz - f * 2.15, 1.9, 0.7, 0.25); // backrest
-    addBox(cushionMat, cx - 0.1, 0.72, cz - f * 1.8, 0.85, 0.15, 0.7); // cushion L
-    addBox(cushionMat, cx + 0.8, 0.72, cz - f * 1.8, 0.85, 0.15, 0.7); // cushion R
+    // LIVING ROOM — sofa on the back wall, facing the TV on the door wall.
+    placeFurniture(group, 'assets/furniture/sofa.glb', cx + 0.35, 0, cz - f * 1.8, f > 0 ? 0 : Math.PI);
     addCollider(cx - 0.6, cx + 1.3, Math.min(cz - f * 2.25, cz - f * 1.35), Math.max(cz - f * 2.25, cz - f * 1.35));
-    // TV — stand + neck (bucketed) + screen as a SEPARATE mesh on the
-    // shared tvScreenMat (ROUND 12 W14: flickers in update() — a
-    // bucketed darkWindowMat screen could never change). Faces the sofa
-    // (door wall is +f, so the screen faces -f).
-    addBox(M.trunkMat, cx + 2.0, 0.3, cz + f * 2.2, 1.4, 0.6, 0.35); // stand
-    addBox(M.trunkMat, cx + 2.0, 0.68, cz + f * 2.2, 0.12, 0.18, 0.08); // neck
-    {
-      const screen = new T.Mesh(new T.PlaneGeometry(1.2, 0.8), tvScreenMat);
-      screen.position.set(cx + 2.0, 1.15, cz + f * 2.2);
-      screen.rotation.y = f > 0 ? Math.PI : 0;
-      screen.userData.isTVScreen = true;
-      group.add(screen);
-      tvScreens.push(screen);
-      // NOTE: the screen's 2 tris are NOT added to `tris` — stats.tris
-      // counts bucketed geometry only (same convention as stats.meshes).
-    }
+    // TV — console + flat TV on top (base y 0.61 = console height).
+    // Flicker (W32 decision (d)): the GLB screen material, if findable,
+    // joins tvFlickerMats; else the TV stays static (acceptable).
+    placeFurniture(group, 'assets/furniture/tv-console-modern.glb', cx + 2.0, 0, cz + f * 2.2, f > 0 ? Math.PI : 0);
+    placeFurniture(group, 'assets/furniture/tv-flat.glb', cx + 2.0, 0.61, cz + f * 2.2, f > 0 ? Math.PI : 0, 1, (clone) => {
+      const m = findTVScreenMaterial(clone);
+      if (m) {
+        if (m.emissive && m.emissive.getHex() === 0) m.emissive.setHex(0x9fc8ff);
+        if (!tvFlickerMats.includes(m)) tvFlickerMats.push(m);
+      }
+    });
     addCollider(cx + 1.3, cx + 2.7, Math.min(cz + f * 2.025, cz + f * 2.375), Math.max(cz + f * 2.025, cz + f * 2.375));
-    // Rug under the centre table (the table is the coffee table).
-    addBox(M.roofMat, cx + 0.4, 0.13, cz + f * 0.2, 2.4, 0.02, 1.8);
+    // Rug under the centre (coffee) table.
+    placeFurniture(group, 'assets/furniture/rug-area.glb', cx + 0.4, 0, cz + f * 0.2, 0);
     // Armchair on the west wall, door side, facing into the room.
-    addBox(chairMat, cx - 2.5, 0.3, cz + f * 1.0, 0.8, 0.6, 0.9); // seat
-    addBox(chairMat, cx - 2.78, 0.7, cz + f * 1.0, 0.22, 0.8, 0.9); // backrest
+    placeFurniture(group, 'assets/furniture/armchair.glb', cx - 2.5, 0, cz + f * 1.0, Math.PI / 2);
     addCollider(cx - 2.9, cx - 2.1, Math.min(cz + f * 0.55, cz + f * 1.45), Math.max(cz + f * 0.55, cz + f * 1.45));
-    // KITCHEN — counter on the east wall between wardrobe and bath,
-    // with stove top, sink inset and a wall shelf with goods above.
-    addBox(M.curbMat, cx + 2.55, 0.45, cz - f * 0.4, 0.6, 0.9, 1.5); // counter
-    addBox(M.darkWindowMat, cx + 2.55, 0.93, cz - f * 0.9, 0.5, 0.06, 0.4); // stove
-    addBox(M.darkWindowMat, cx + 2.55, 0.93, cz + f * 0.1, 0.5, 0.08, 0.45); // sink
-    addBox(M.trunkMat, cx + 2.55, 1.8, cz - f * 0.4, 0.4, 0.06, 1.2); // shelf
-    addBox(M.roofMat, cx + 2.55, 1.95, cz - f * 0.7, 0.3, 0.25, 0.3); // goods 1
-    addBox(M.warmWindowMat, cx + 2.55, 1.95, cz - f * 0.1, 0.3, 0.25, 0.3); // goods 2
+    // KITCHEN — counter on the east wall + countertop pieces + wall cabinet + hood.
+    placeFurniture(group, 'assets/furniture/kitchen-unit.glb', cx + 2.55, 0, cz - f * 0.4, -Math.PI / 2);
     addCollider(cx + 2.25, cx + 2.85, Math.min(cz - f * 1.15, cz + f * 0.35), Math.max(cz - f * 1.15, cz + f * 0.35));
-    // BATHROOM — sink pedestal + basin + mirror on the back wall,
-    // east of the bath tray (the shower itself is above).
-    addBox(M.sidewalkMat, cx + 2.68, 0.4, cz - f * 1.95, 0.45, 0.8, 0.4); // pedestal
-    addBox(M.darkWindowMat, cx + 2.68, 0.83, cz - f * 1.95, 0.5, 0.08, 0.45); // basin
-    addBox(M.darkWindowMat, cx + 2.68, 1.6, cz - f * 2.38, 0.5, 0.7, 0.06); // mirror
+    const kx = cx + 2.55, kz = cz - f * 0.4;
+    placeFurniture(group, 'assets/furniture/kitchen-espresso.glb', kx, 1.15, kz - f * 0.5, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-kettle.glb', kx, 1.15, kz - f * 0.25, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-toaster.glb', kx, 1.15, kz, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-blender.glb', kx, 1.15, kz + f * 0.25, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-cookware.glb', kx, 1.15, kz + f * 0.5, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-cutting-board.glb', kx, 1.15, kz + f * 0.6, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-wall-cabinet.glb', kx, 1.5, kz, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/kitchen-hood.glb', kx, 1.5, kz - f * 0.6, -Math.PI / 2);
+    // BATHROOM — basin + mirror + towel rail + soap set + scale + laundry basket.
+    placeFurniture(group, 'assets/furniture/basin-pedestal.glb', cx + 2.68, 0, cz - f * 1.95, -Math.PI / 2);
     addCollider(cx + 2.45, cx + 2.9, Math.min(cz - f * 2.15, cz - f * 1.75), Math.max(cz - f * 2.15, cz - f * 1.75));
-    // DINING — two chairs flanking the centre table (seat + back each).
-    addBox(M.trunkMat, cx - 0.9, 0.45, cz + f * 0.2, 0.45, 0.08, 0.45); // seat W
-    addBox(M.trunkMat, cx - 1.15, 0.75, cz + f * 0.2, 0.08, 0.6, 0.45); // back W
+    placeFurniture(group, 'assets/furniture/mirror-cabinet.glb', cx + 2.68, 1.6, cz - f * 2.38, f > 0 ? 0 : Math.PI);
+    placeFurniture(group, 'assets/furniture/towel-rail.glb', cx + 2.2, 1.0, cz - f * 2.4, f > 0 ? 0 : Math.PI);
+    placeFurniture(group, 'assets/furniture/bath-soap-set.glb', cx + 2.68, 0.95, cz - f * 1.95, -Math.PI / 2);
+    placeFurniture(group, 'assets/furniture/bath-scale.glb', cx + 1.2, 0, cz - f * 1.2, 0);
+    placeFurniture(group, 'assets/furniture/bath-laundry-basket.glb', cx + 2.0, 0, cz - f * 0.6, 0);
+    // DINING — coffee table + 2 dining chairs flanking it.
+    placeFurniture(group, 'assets/furniture/table-coffee.glb', cx + 0.4, 0, cz + f * 0.2, 0);
+    placeFurniture(group, 'assets/furniture/chair-dining.glb', cx - 0.9, 0, cz + f * 0.2, Math.PI / 2);
     addCollider(cx - 1.2, cx - 0.65, Math.min(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25), Math.max(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25));
-    addBox(M.trunkMat, cx + 1.7, 0.45, cz + f * 0.2, 0.45, 0.08, 0.45); // seat E
-    addBox(M.trunkMat, cx + 1.95, 0.75, cz + f * 0.2, 0.08, 0.6, 0.45); // back E
+    placeFurniture(group, 'assets/furniture/chair-dining.glb', cx + 1.7, 0, cz + f * 0.2, -Math.PI / 2);
     addCollider(cx + 1.45, cx + 2.0, Math.min(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25), Math.max(cz + f * 0.2 - 0.25, cz + f * 0.2 + 0.25));
+    // Side table + floor lamp (west wall, door side).
+    placeFurniture(group, 'assets/furniture/table-side.glb', cx - 2.55, 0, cz + f * 1.9, 0);
+    placeFurniture(group, 'assets/furniture/lamp-floor.glb', cx - 2.55, 0, cz + f * 2.0, 0);
     lightPanel(cx, cz, h - 0.1, 1.6, 1.0);
     // ROUND 12 (W14): ceiling fan over the dining side (clear of the
     // light panel at the room centre and of the bed/sofa).
@@ -788,11 +869,25 @@ export function buildInteriors(ctx) {
     // (door 4 m wide, wall plane z = cz - d/2 = 47).
     addDoorFrame(cx, cz - d / 2, 'N', 4, 3, M.trunkMat);
     addDoorLeaves(cx, cz - d / 2, 'N', 4, 3, M.darkWindowMat);
-    // 6 stalls in two rows of three; centre aisle (x -123..-127 at the
-    // door, then the gap between the middle stalls) stays walkable.
+    // ROUND 13 (W32 PS-3): 4 real market stalls replace the boxy ones.
+    // Row 1 (z=49.5, rotY 0) faces the centre aisle; row 2 (z=55.5, rotY PI)
+    // faces it from the other side. Cloth + shoes stalls stay procedural
+    // (Vinish has NO cloth/shoe stall — honest gap, flagged in the spec).
+    // Aisle stays 3.6 m — verified.
+    const marketStalls = [
+      { file: 'stall-fruit', x: -130.5, z: 49.5, rotY: 0, col: [-131.7, -129.3, 48.3, 50.7] },
+      { file: 'stall-spice', x: -125, z: 49.5, rotY: 0, col: [-126.08, -123.92, 48.87, 50.13] },
+      { file: 'stall-craft', x: -119.5, z: 49.5, rotY: 0, col: [-120.7, -118.3, 48.3, 50.7] }, // toys stall
+      { file: 'stall-bread', x: -119.5, z: 55.5, rotY: Math.PI, col: [-120.7, -118.3, 54.3, 56.7] }, // sweets stall
+    ];
+    for (const st of marketStalls) {
+      placeFurniture(group, 'assets/furniture/' + st.file + '.glb', st.x, 0, st.z, st.rotY);
+      addCollider(st.col[0], st.col[1], st.col[2], st.col[3]);
+    }
+    // Cloth + shoes stalls stay procedural (no real stall exists).
     const stallGoods = [M.roofMat, M.warmWindowMat, M.darkWindowMat, M.curbMat, M.trunkMat, M.warmWindowMat];
     let si = 0;
-    for (const [sx, sz] of [[-5.5, -3.5], [0, -3.5], [5.5, -3.5], [-5.5, 2.5], [0, 2.5], [5.5, 2.5]]) {
+    for (const [sx, sz] of [[-5.5, 2.5], [0, 2.5]]) {
       const x = cx + sx, z = cz + sz;
       addBox(M.trunkMat, x, 0.5, z, 2.4, 1.0, 1.2); // counter
       addBox(stallGoods[si % stallGoods.length], x - 0.6, 1.2, z, 0.6, 0.4, 0.6); // goods 1
@@ -811,7 +906,9 @@ export function buildInteriors(ctx) {
   }
 
   // -------------------------------------------------------------------------
-  // 4. LIBRARY reading hall (-280,-280). Room 12 x 10, h 3.5, door faces
+  // 4. LIBRARY reading hall (-322,-282). Room 12 x 10, h 3.5, door faces
+  //    ROUND 13 (W22 F17 / W13): moved with the library (F15) — the old
+  //    room at (-280,-280) stood ACROSS the university link road.
   //    south (+z, toward the city). ROUND 9: furnished like the other
   //    interiors — shelves with BOOK ROWS (not one flat box), reading
   //    tables with chairs + lamps, a librarian counter, a rug.
@@ -820,7 +917,7 @@ export function buildInteriors(ctx) {
   //    until Round 8 expands the map / the university worker adds access.
   // -------------------------------------------------------------------------
   {
-    const cx = -280, cz = -280, w = 12, d = 10, h = 3.5;
+    const cx = -322, cz = -282, w = 12, d = 10, h = 3.5; // ROUND 13 (W22 F17): inside the re-sited library hall
     const door = buildRoom(cx, cz, w, d, h, M.houseWallMats[0], 'S');
     // ROUND 12 (W2): visible door — frame + two leaves swung inward
     // (door 3 m wide, wall plane z = cz + d/2 = -275).
@@ -861,22 +958,22 @@ export function buildInteriors(ctx) {
     }
     // Librarian counter (south-east corner, clear of the door lane
     // x -281.5..-278.5 and of the east shelf) + lamp + book stack.
-    addBox(M.trunkMat, -276.5, 0.55, -276.3, 1.2, 1.1, 1.0);
-    addCollider(-277.1, -275.9, -276.8, -275.8);
-    addBox(M.poleMat, -276.5, 1.35, -276.3, 0.06, 0.5, 0.06);
-    addBox(M.warmWindowMat, -276.5, 1.65, -276.3, 0.35, 0.25, 0.35);
-    addBox(M.roofMat, -276.8, 1.25, -276.5, 0.5, 0.25, 0.4);
+    addBox(M.trunkMat, -318.5, 0.55, -278.3, 1.2, 1.1, 1.0); // ROUND 13 (W22 F17): counter moved with the room (was absolute -276.5,-276.3)
+    addCollider(-319.1, -317.9, -278.8, -277.8);
+    addBox(M.poleMat, -318.5, 1.35, -278.3, 0.06, 0.5, 0.06);
+    addBox(M.warmWindowMat, -318.5, 1.65, -278.3, 0.35, 0.25, 0.35);
+    addBox(M.roofMat, -318.8, 1.25, -278.5, 0.5, 0.25, 0.4);
     // Reading rug under the tables.
     addBox(M.roofMat, cx, 0.13, cz, 4.0, 0.02, 3.0);
     lightPanel(cx, cz, h - 0.1, 2.5, 1.2);
     // ROUND 12 (W14): ceiling fan over the reading rug's north edge
     // (clear of the light panel and of the reading tables).
-    addCeilingFan(-280, -277, 3.05, 3.5);
+    addCeilingFan(-322, -279, 3.05, 3.5); // ROUND 13 (W22 F17): moved with the room
     // Lit windows (night, same material as the houses) on the street face.
     litWindow(cx - 3, 1.8, cz + 5.05, 1.4, 1.2);
     litWindow(cx + 3, 1.8, cz + 5.05, 1.4, 1.2);
-    if (addSign) addSign('LIBRARY', '#00e5ff', -280, 4.4, -274.9, 0, 4, 'READING HALL');
-    zones.push({ id: 'library', x: -280, z: -280, r: 5, label: 'Library', labelUr: 'لائبریری', action: 'library', door });
+    if (addSign) addSign('LIBRARY', '#00e5ff', -322, 4.4, -276.9, 0, 4, 'READING HALL'); // ROUND 13 (W22 F17)
+    zones.push({ id: 'library', x: -322, z: -282, r: 5, label: 'Library', labelUr: 'لائبریری', action: 'library', door }); // ROUND 13 (W22 F17)
   }
 
   // -------------------------------------------------------------------------
@@ -911,46 +1008,60 @@ export function buildInteriors(ctx) {
       }
     }
     for (const sx of [108, 114, 120, 140, 146, 152]) shelfRow(sx, -42, -33);
-    // Checkout counters (z -28.5) flanking the entry lane + tills.
+    // ROUND 13 (W32 PS-6): real checkout counters + tills + self-checkouts.
     for (const ccx of [117, 122.5, 137.5, 143]) {
-      addBox(M.trunkMat, ccx, 0.55, -28.5, 3.5, 1.1, 0.8);
-      addBox(M.darkWindowMat, ccx, 1.25, -28.5, 0.5, 0.3, 0.4); // till
-      addCollider(ccx - 1.75, ccx + 1.75, -28.9, -28.1);
+      placeFurniture(group, 'assets/furniture/checkout-counter.glb', ccx, 0, -28.5, 0);
+      placeFurniture(group, 'assets/furniture/register-cash.glb', ccx, 1.1, -28.5, 0); // on the counter
+      addCollider(ccx - 1.75, ccx + 1.75, -28.9, -28.1); // old checkout AABB
     }
-    // Display tables flanking the central aisle (the aisle itself stays
-    // clear end to end — a table ON the axis would seal the main route).
-    for (const [tx, tz] of [[125, -36], [135, -36]]) {
-      addBox(M.trunkMat, tx, 0.8, tz, 1.6, 0.08, 1.0); // top
-      addBox(M.trunkMat, tx, 0.4, tz, 0.15, 0.8, 0.15); // leg
-      addBox(M.roofMat, tx - 0.4, 0.95, tz, 0.5, 0.25, 0.5); // goods
-      addBox(M.warmWindowMat, tx + 0.4, 0.95, tz, 0.5, 0.25, 0.5); // goods
-      addCollider(tx - 0.8, tx + 0.8, tz - 0.5, tz + 0.5);
-    }
-    // Food court: 4 tables + stools along the north wall.
+    placeFurniture(group, 'assets/furniture/bag-grocery.glb', 117, 1.1, -28.5, 0); // on one counter
+    for (const scx of [125, 135]) placeFurniture(group, 'assets/furniture/checkout-self.glb', scx, 0, -28.5, 0);
+    // ROUND 13 (W32 PS-6): display tables become a meat case + butcher
+    // block + display pallet (central aisle stays clear end to end).
+    placeFurniture(group, 'assets/furniture/case-meat-display.glb', 135, 0, -36, 0);
+    addCollider(134.2, 135.8, -36.5, -35.5);
+    placeFurniture(group, 'assets/furniture/table-butcher-block.glb', 125, 0, -36, 0);
+    addCollider(124.2, 125.8, -36.5, -35.5);
+    placeFurniture(group, 'assets/furniture/display-pallet.glb', 127.5, 0, -36, 0);
+    addCollider(126.7, 128.3, -36.5, -35.5);
+    // ROUND 13 (W32 PS-6): real food-court tables + swivel stools.
     for (const [tx, tz] of [[118, -43.2], [124, -43.2], [136, -43.2], [142, -43.2]]) {
-      addBox(M.trunkMat, tx, 0.75, tz, 1.6, 0.08, 1.2);
-      addBox(M.trunkMat, tx, 0.38, tz, 0.15, 0.75, 0.15);
-      for (const s of [-1, 1]) addBox(M.trunkMat, tx + s * 1.15, 0.22, tz, 0.45, 0.45, 0.45);
-      addCollider(tx - 0.8, tx + 0.8, tz - 0.6, tz + 0.6);
+      placeFurniture(group, 'assets/furniture/table-dining.glb', tx, 0, tz, 0);
+      for (const s of [-1, 1]) placeFurniture(group, 'assets/furniture/stool-bar-swivel.glb', tx + s * 1.15, 0, tz, 0);
+      addCollider(tx - 0.8, tx + 0.8, tz - 0.6, tz + 0.6); // old food-court AABB
     }
-    // Display shelf at the end of the central aisle (north wall).
-    addBox(M.trunkMat, 130, 1.0, -44.2, 4, 2.0, 0.7);
-    addBox(M.roofMat, 129, 2.15, -44.2, 0.8, 0.3, 0.5);
-    addBox(M.warmWindowMat, 130.5, 2.15, -44.2, 0.8, 0.3, 0.5);
-    addCollider(128, 132, -44.55, -43.85);
+    // ROUND 13 (W32 PS-6): hanging egg chair as a lounge chair.
+    placeFurniture(group, 'assets/props/chair-egg-hanging.glb', 148, 0, -41.5, 0);
+    // ROUND 13 (W32 PS-6): north-wall display becomes real grocery
+    // shelves + bread rack + freezer + drinks fridge.
+    placeFurniture(group, 'assets/furniture/shelf-grocery.glb', 129, 0, -44.2, 0);
+    placeFurniture(group, 'assets/furniture/shelf-grocery.glb', 131, 0, -44.2, 0);
+    placeFurniture(group, 'assets/furniture/rack-bread.glb', 130, 0, -44.2, 0);
+    addCollider(128, 132, -44.55, -43.85); // old display AABB
+    placeFurniture(group, 'assets/furniture/freezer-chest.glb', 124, 0, -44.2, 0);
+    addCollider(123.05, 124.95, -44.63, -43.77); // 1.9 x 0.86 AABB
+    placeFurniture(group, 'assets/furniture/fridge-drinks.glb', 136, 0, -44.2, 0);
+    addCollider(135.35, 136.65, -44.62, -43.77); // 1.3 x 0.85 AABB
     // Lamp posts along the central aisle (warm shades glow at night).
     for (const [lx, lz] of [[127, -31], [133, -31], [127, -39], [133, -39]]) {
       addBox(M.poleMat, lx, 1.3, lz, 0.08, 2.6, 0.08);
       addBox(M.warmWindowMat, lx, 2.7, lz, 0.4, 0.25, 0.4);
       addCollider(lx - 0.1, lx + 0.1, lz - 0.1, lz + 0.1);
     }
-    // Planters flanking the hall doorway (inside the hall).
+    // ROUND 13 (W32 PS-6): real planter boxes flanking the hall doorway.
     for (const px of [124, 136]) {
-      addBox(M.curbMat, px, 0.3, -26.5, 1.6, 0.6, 0.8);
-      addBox(M.roofMat, px - 0.4, 0.72, -26.5, 0.4, 0.25, 0.3);
-      addBox(M.warmWindowMat, px + 0.4, 0.72, -26.5, 0.4, 0.25, 0.3);
-      addCollider(px - 0.8, px + 0.8, -26.9, -26.1);
+      placeFurniture(group, 'assets/props/planter-box.glb', px, 0, -26.5, 0);
+      addCollider(px - 0.8, px + 0.8, -26.9, -26.1); // old planter AABB
     }
+    // ROUND 13 (W32 PS-6): aisle signs, entrance gate, phone kiosk,
+    // shopping carts + baskets by the door.
+    for (const ax of [108, 114, 120, 140, 146, 152]) placeFurniture(group, 'assets/furniture/sign-aisle.glb', ax, 2.5, -33, 0);
+    placeFurniture(group, 'assets/furniture/gate-entrance.glb', 130, 0, -25.5, 0);
+    placeFurniture(group, 'assets/props/kiosk-phone-accessory.glb', 127.5, 0, -40.5, 0);
+    addCollider(126.25, 128.75, -41.01, -39.99); // 2.49 x 1.02 AABB
+    for (const cx2 of [128, 130, 132]) placeFurniture(group, 'assets/furniture/cart-shopping.glb', cx2, 0, -27, 0);
+    placeFurniture(group, 'assets/furniture/basket-shopping.glb', 128, 0, -27, 0);
+    placeFurniture(group, 'assets/furniture/basket-stack.glb', 132, 0, -27, 0);
     // Red carpet runner down the central aisle.
     addBox(M.roofMat, 130, 0.13, -35, 3.0, 0.02, 17);
     // Signs: SUPERMARKET over the hall door (hall side), FOOD COURT
@@ -958,6 +1069,14 @@ export function buildInteriors(ctx) {
     if (addSign) addSign('SUPERMARKET', '#ffd27a', 130, 4.6, -25.15, Math.PI, 5, 'EVERYTHING INSIDE');
     if (addSign) addSign('FOOD COURT', '#ff2d95', 130, 4.6, -44.6, 0, 4, 'EAT • DRINK • RELAX');
     zones.push({ id: 'mall', x: 130, z: -33, r: 10, label: 'Shopping Mall', labelUr: 'شاپنگ مال', action: 'mall', door: { x: 130, z: -25 } });
+    // ROUND 13 (W10): MALL FRONT swing doors (130,-15), 3 m wide,
+    // glass leaves hinged at the jambs, swinging INWARD (into the
+    // clothes-shop room, -z side — doorSide 'S'). The old STATIC
+    // glass leaves at this spot live in city-buildings.js (L1312-1314)
+    // and are removed by PATCH SPEC R13-W10-B (coordinator) — until
+    // that patch lands, the front shows BOTH leaf sets; apply the two
+    // together. The frame/lintel stay in city-buildings.js (untouched).
+    addSwingDoor(130, -15, 'S', 3, 3.2, mallGlassLeafMat);
   }
 
   // -------------------------------------------------------------------------
@@ -977,6 +1096,11 @@ export function buildInteriors(ctx) {
     setAnimationEnabled,
     fans, // [{ mesh, speed, phase }] — harness/debug
     tvScreens, // separate screen meshes on the shared tvScreenMat
+    // ROUND 13 (W10): swinging door leaves (restaurant + mall front)
+    // + player-position setter (world.js PATCH SPEC wires it into
+    // world's setPlayerPosition; harness calls it directly).
+    swingDoors, // [{ x, z, open (0..1), pivots: [{ pivot, openAngle }] }]
+    setPlayerPosition: setSwingPlayerPosition,
     // ROUND 12 (W2): door registry — world.js exposes it as
     // world.enterableDoors (PATCH SPEC 2); the module export
     // getEnterableDoors() is the same data, no build needed.
@@ -1001,6 +1125,8 @@ export function buildInteriors(ctx) {
       litWindows: 4 + 4 * 3 + 2, // restaurant 4 + houses 3 each + library 2
       fans: fans.length, // ROUND 12 (W14): ceiling fans (separate meshes)
       tvScreens: tvScreens.length, // ROUND 12 (W14): TV screens (separate meshes)
+      swingDoors: swingDoors.length, // ROUND 13 (W10): restaurant + mall front
+      swingLeaves: swingDoors.length * 2, // ROUND 13 (W10): 2 hinged leaves per door
     },
   };
 }
