@@ -418,13 +418,23 @@ export function repaintVehicle(vehicle, color, coins) {
    box mannequin is gone for good and is never rebuilt as a fallback. */
 
 const RIDER_HIPS_TARGET_Y = 0.90; // butt just above the seat top (0.865 m)
+// ROUND 11 (W5 — bike hands): hips stay at the FRONT of the long seat
+// (-0.12). Moving them further forward (-0.04, tried first) put the
+// hands 0.08 m closer to the grips but pushed the FEET 0.08 m off the
+// pegs (check-r10-bike-rider drive feet L 0.47 > 0.45 bound) — the
+// hands are won back by the swept bars + shoulder swing instead, so
+// the seat stays where R10 proved the feet.
 const RIDER_SEAT_Z = -0.12;       // hips at the FRONT of the long seat, torso over the tank
 // (measured headless, real GLB + drive clip: seat -0.22 left the hands
 // 0.77-0.95 m short of the grips; -0.12 + the ride-fit lean below
-// brings them to 0.49-0.74 m over the clip loop — the arms point at
-// the bars. The bike's seat-to-bar distance is simply longer than a
-// real human's arms, so hands ON the grips is geometrically impossible
-// without redesigning the bike; this is the closest honest fit.)
+// brought them to 0.49-0.74 m over the clip loop in R10. ROUND 11
+// (W5) redesigned the bar itself — swept-back grips + the shoulder
+// swing in applyRideFit() — and the hands now measure 0.44-0.55 m
+// from the grips across all four characters (check-r10-bike-rider):
+// still not touching, but over the grips instead of at chest height.)
+// ROUND 11 (W5): the bar itself is redesigned too — swept-back grips
+// (below) + the shoulder swing in applyRideFit() close the remaining
+// gap; measured live, see the R11 sweep probe.
 
 function buildBikeRider(lean, characterGLBs) {
   const rider = new THREE.Group();
@@ -495,6 +505,16 @@ function buildBikeRider(lean, characterGLBs) {
   // right after the clip player tick. Drive-clip ONLY (guarded on
   // currentClipName): during the <1 s before the clips load, and on
   // the sit pose, the deltas would distort the fallback/sitting pose.
+  // ROUND 11 (W5 — bike hands): the shoulders swing forward too
+  // (RotX -RIDE_FIT_SHOULDER — NEGATIVE: the shoulder bones point
+  // down the arm, so +RotX swings the hands BACKWARD, away from the
+  // bars; -0.55 was measured live as the forward direction. The
+  // +0.55 first tried moved the hands from 0.57-0.62 m to 0.70-0.73 m
+  // from the grips — the wrong way.) The hands reach toward the
+  // swept-back grips instead of hovering at chest height. Tuned live
+  // by the R11 sweep probe via rider.userData.setRideFitShoulder();
+  // -0.55 is the measured value.
+  let RIDE_FIT_SHOULDER = -0.55;
   const _rideQ = new THREE.Quaternion();
   const _rideX = new THREE.Vector3(1, 0, 0);
   function applyRideFit() {
@@ -505,6 +525,9 @@ function buildBikeRider(lean, characterGLBs) {
       _rideQ.setFromAxisAngle(_rideX, 0.35);
       rig.Spine.quaternion.multiply(_rideQ);
     }
+    _rideQ.setFromAxisAngle(_rideX, RIDE_FIT_SHOULDER);
+    if (rig.LeftArm) rig.LeftArm.quaternion.multiply(_rideQ);
+    if (rig.RightArm) rig.RightArm.quaternion.multiply(_rideQ);
     _rideQ.setFromAxisAngle(_rideX, -0.4);
     if (rig.RightUpLeg) rig.RightUpLeg.quaternion.multiply(_rideQ);
     if (rig.RightLeg) rig.RightLeg.quaternion.multiply(_rideQ);
@@ -660,7 +683,12 @@ function buildBikeRider(lean, characterGLBs) {
     clip: clipPlayer ? clipPlayer.currentClipName : null,
     clips: clipPlayer ? [...clipPlayer.clips.keys()] : [],
     outfit: outfitHex,
+    shoulder: RIDE_FIT_SHOULDER,
   });
+  // ROUND 11 (W5): live tuning hook for the shoulder swing — the CDP
+  // probe sweeps this (0 / 0.3 / 0.55 / 0.8 / -0.55) and measures the
+  // hand-to-grip distance; the best value is then hard-coded above.
+  rider.userData.setRideFitShoulder = (v) => { RIDE_FIT_SHOULDER = v; };
   rider.userData.characterName = 'arslan';
   rider.userData.poseName = poseName;
   rider.userData._clipPlayer = null;
@@ -1243,16 +1271,23 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     }
     // HANDLEBAR — one merged dark assembly (bar + grips + stalks) so it
     // costs one draw call, plus one merged chrome mirror pair.
+    // ROUND 11 (W5 — bike hands): SWEPT-BACK bar, like a real 125's
+    // pullback bars — the grips sit 0.12 m closer to the rider
+    // (z 0.82 -> 0.70) so the rider's hands can reach them. Each half
+    // is one angled cylinder: rz = ±PI/2 lays it along X, then
+    // ry = ±0.37 sweeps the grip end back toward the seat. Bar centre
+    // stays at the fork clamp (z 0.82); only the grips move.
     lean.add(mergedMesh([
-      { geo: new THREE.CylinderGeometry(0.04, 0.04, 0.66, 6), x: 0, y: 0.98, z: 0.82, rz: Math.PI / 2 },
-      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: -0.31, y: 0.98, z: 0.82, rz: Math.PI / 2 },
-      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: 0.31, y: 0.98, z: 0.82, rz: Math.PI / 2 },
-      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: -0.30, y: 1.08, z: 0.82, rz: 0.3 },
-      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: 0.30, y: 1.08, z: 0.82, rz: -0.3 },
+      { geo: new THREE.CylinderGeometry(0.04, 0.04, 0.34, 6), x: -0.155, y: 0.98, z: 0.76, ry: -0.37, rz: -Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.04, 0.04, 0.34, 6), x: 0.155, y: 0.98, z: 0.76, ry: 0.37, rz: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: -0.261, y: 0.98, z: 0.719, ry: -0.37, rz: -Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.05, 0.05, 0.12, 6), x: 0.261, y: 0.98, z: 0.719, ry: 0.37, rz: Math.PI / 2 },
+      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: -0.30, y: 1.06, z: 0.72, rz: 0.3 },
+      { geo: new THREE.CylinderGeometry(0.015, 0.015, 0.18, 6), x: 0.30, y: 1.06, z: 0.72, rz: -0.3 },
     ], darkMat, 'handlebar'));
     lean.add(mergedMesh([
-      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: -0.35, y: 1.17, z: 0.82 },
-      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: 0.35, y: 1.17, z: 0.82 },
+      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: -0.35, y: 1.17, z: 0.72 },
+      { geo: new THREE.BoxGeometry(0.09, 0.12, 0.03), x: 0.35, y: 1.17, z: 0.72 },
     ], chromeMat, 'mirrors'));
     // EXHAUST — chrome pipe + muffler, merged (one draw call).
     lean.add(mergedMesh([

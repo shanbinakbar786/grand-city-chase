@@ -518,6 +518,90 @@ export function updateNPCClips(npcs, dt) {
   }
 }
 
+// Dispose a procedural NPC group that is being replaced by its skinned
+// rig (upgradeNPCToSkinned): the merged part geometries are per-NPC,
+// the face material + its painted texture are per-NPC, the blob-shadow
+// material is per-mesh — all three are disposed. The shared
+// vertex-colour material (npcVcMat, one for every NPC) and the shared
+// blob-shadow texture are NEVER disposed here. Never throws.
+function disposeProceduralNPCGroup(group) {
+  if (!group) return;
+  try {
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      try { if (o.geometry) o.geometry.dispose(); } catch (e) {}
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        try {
+          if (m.userData && m.userData.isNpcFace) {
+            if (m.map) m.map.dispose(); // per-NPC painted face texture
+            m.dispose();
+          } else if (m.isMeshBasicMaterial) {
+            m.dispose(); // blob contact shadow: per-mesh material, SHARED texture — map untouched
+          }
+        } catch (e) {}
+      }
+    });
+  } catch (e) { /* disposal is best-effort — never break the upgrade */ }
+}
+
+// ROUND 11 (W1 — split preload): upgrade ONE procedural NPC to its
+// skinned rig once that rig's NPC GLB arrives in the background.
+// The SAME record object is mutated — walk state (mode/pos/dir/speed/
+// phase/path) is untouched; only the group and its pivots are swapped,
+// so world.js (which holds the records) needs no update. The walker
+// keeps its exact spot + facing; its speed is re-derived from the new
+// rig's natural stride with the same relative factor, so cadence still
+// matches ground speed. Clips are attached immediately when `clips`
+// is provided (same call as the boot attach). Children are never
+// upgraded (no child GLB exists); already-skinned NPCs are a no-op.
+// Returns true when the NPC was upgraded.
+export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
+  if (!npc || npc.skinned || npc.child || !npc.pendingRig) return false;
+  const chars = characters || {};
+  const rigName = npc.pendingRig;
+  const gltf = chars[rigName + 'Npc'];
+  if (!gltf) return false; // this rig's GLB has not arrived (yet)
+  let inst = null;
+  try {
+    inst = cloneCharacter(gltf, rigName, { npc: true, scaleJitter: npc.heightScale || 1 });
+  } catch (e) { inst = null; }
+  if (!inst) return false;
+  try {
+    // Preserve the live transform: same spot, same facing.
+    const oldGroup = npc.group;
+    const parent = oldGroup ? oldGroup.parent : null;
+    inst.group.position.copy(oldGroup.position);
+    inst.group.rotation.copy(oldGroup.rotation);
+    if (typeof makeBlobShadow === 'function') inst.group.add(makeBlobShadow(0.45, 0.45, 0.9));
+    varyNPCAppearance(inst, Math.random);
+    if (parent) { parent.remove(oldGroup); parent.add(inst.group); }
+    disposeProceduralNPCGroup(oldGroup);
+    npc.group = inst.group;
+    npc.legL = inst.bones.LeftUpLeg; npc.legR = inst.bones.RightUpLeg;
+    npc.armL = inst.bones.LeftArm; npc.armR = inst.bones.RightArm;
+    npc.head = inst.bones.Head;
+    npc.rig = inst.rig; npc.skinned = true; npc._restPose = inst.restPose;
+    npc.modelHips = inst.modelHips; npc._clipPlayer = null;
+    npc.rigName = rigName;
+    // Re-derive speed from the new rig's natural stride (same relative
+    // factor as before — speedMult already carries swingAmp + the
+    // ±15% roll + the child factor, so it is NOT multiplied again).
+    if (npc.mode === 'walk' && npc.walkStyle) {
+      try {
+        const natural = npcNaturalSpeed(npc, npc.walkStyle);
+        if (natural > 0) {
+          npc.speed = natural * (npc.speedMult || 1);
+          npc._baseSpeed = npc.speed;
+        }
+      } catch (e) { /* speed stays as built — cadence absorbs the rest */ }
+    }
+    if (clips) { try { attachNPCClips([npc], clips); } catch (e) { /* clip attach is optional */ } }
+    return true;
+  } catch (e) { return false; }
+}
+
 // ROUND 7 — the per-frame update for a SKINNED NPC (real human GLB).
 // Called from world.js instead of the procedural pose writes: direct
 // `bone.rotation.x = v` would DESTROY the bind pose, so the fallback
@@ -860,16 +944,27 @@ export function buildPeople(ctx) {
     // ROUND 8 — children are ALWAYS procedural (small, scale ~0.65),
     // never a skinned GLB: a decimated adult model scaled to 0.65
     // would read as a shrunken adult, and there is no child GLB.
-    if (!opts.child && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
-      const female = variant === 'female';
-      // ROUND 9 — 4 NPC rigs: male variants alternate Arslan/Danish,
-      // female variants alternate Sara/Ayesha (danish-npc / ayesha-npc
-      // are decimated Adam/Jody, ~6.5k tris each). A missing file
-      // falls back to the Arslan/Sara rig of the same sex, as before.
-      const rigName = female
+    // ROUND 11 (W1 — split preload): the rig alternation is decided
+    // for EVERY non-child NPC up front (the same sequence as before
+    // when the GLBs are present), and the intended rig is remembered
+    // as pendingRig on the procedural record — when that rig's NPC
+    // GLB arrives in the background, upgradeNPCToSkinned swaps this
+    // walker to its rig. The counter increments per NPC either way,
+    // so the rig sequence is identical with or without GLBs.
+    // ROUND 9 — 4 NPC rigs: male variants alternate Arslan/Danish,
+    // female variants alternate Sara/Ayesha (danish-npc / ayesha-npc
+    // are decimated Adam/Jody, ~6.5k tris each). A missing file
+    // falls back to the Arslan/Sara rig of the same sex, as before.
+    let pendingRig = null;
+    const female = variant === 'female';
+    if (!opts.child) {
+      pendingRig = female
         ? ((npcRigCounter % 2 === 0) ? 'sara' : 'ayesha')
         : ((npcRigCounter % 2 === 0) ? 'arslan' : 'danish');
       npcRigCounter++;
+    }
+    if (pendingRig && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
+      const rigName = pendingRig;
       const npcKey = rigName + 'Npc';
       const gltf = (chars[npcKey])
         || (female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc));
@@ -940,6 +1035,7 @@ export function buildPeople(ctx) {
     const faceMat = new THREE.MeshStandardMaterial({
       map: paintNpcFace(THREE, variant, skinHex), roughness: 0.8,
     });
+    faceMat.userData.isNpcFace = true; // ROUND 11 (W1): the upgrade path disposes this per-NPC material + its texture (the shared vertex-colour material is never disposed)
     const headVcGeo = mergeGeometries(headVcParts, false);
     for (const g of headVcParts) g.dispose();
     // The face plate needs a 'color' attribute too, so the two groups
@@ -984,7 +1080,7 @@ export function buildPeople(ctx) {
       LeftUpLeg: legL, RightUpLeg: legR, LeftArm: armL, RightArm: armR,
     };
     return { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
-             variant, hairStyle, skinHex, heightScale, rig };
+             variant, hairStyle, skinHex, heightScale, rig, pendingRig };
   }
 
   // Lane counters, one per path line, so walkers sharing a path centre get

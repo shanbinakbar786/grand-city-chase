@@ -58,7 +58,7 @@ import { buildNewDistricts } from './city-newdistricts.js';
 import { buildInteriors } from './city-interiors.js';
 import { buildNature } from './city-nature.js';
 import { buildParkedVehicles } from './city-parked.js';
-import { buildPeople } from './city-people.js';
+import { buildPeople, upgradeNPCToSkinned } from './city-people.js';
 import { createTraffic } from './city-traffic.js';
 import { buildHills } from './city-hills.js';
 // ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
@@ -374,6 +374,9 @@ export function createWorld(scene, opts = {}) {
     try {
       hdEnv = buildEnvironment(opts.renderer, scene, {
         hdrUrl: './assets/textures/kloppenheim_06_puresky_1k.hdr',
+        // ROUND 11 (W1): Low tier skips the 1.17 MB HDRI download + PMREM
+        // bake entirely — the procedural envs are the day/night envs.
+        forceProcedural: !!opts.forceProcedural,
         onReady: ({ source }) => { if (source === 'hdri' && hdEnv) dayEnv = hdEnv.day; },
       });
       dayEnv = hdEnv.day; nightEnv = hdEnv.night;
@@ -405,6 +408,96 @@ export function createWorld(scene, opts = {}) {
     sign.rotation.y = rotY;
     group.add(sign);
     return sign;
+  }
+
+  /* ---------- Neon reflection streaks (ROUND 11 W5 — logo-video look) --
+     The logo video's signature is the wet asphalt: long pink / cyan /
+     amber smears under the neon, stretched along the street. Real
+     planar reflections are far too heavy for a phone browser, so these
+     are faked the cheap way: flat additive gradient planes lying on
+     the road (y 0.03 — above the asphalt, below the wheels), one
+     merged mesh per colour (3 draw calls, 12 planes, 24 tris total).
+     Opacity follows the night level (0 by day, full at night, a bit
+     stronger in rain); the quality gate (setNeonStreaksEnabled,
+     Medium+ only) keeps Low lean. */
+  const STREAK_SPOTS = [
+    // [x, z, length, width, colourIndex] — along the Downtown avenue,
+    // under the building neon on both sides.
+    [-7.5, -110, 12, 1.2, 0], [7.5, -95, 9, 1.0, 1], [-7.5, -70, 14, 1.4, 2],
+    [7.5, -45, 10, 1.1, 0], [-7.5, -20, 11, 1.2, 1], [7.5, 5, 13, 1.5, 2],
+    [-7.5, 30, 9, 1.0, 0], [7.5, 55, 12, 1.3, 1], [-7.5, 80, 10, 1.1, 2],
+    [7.5, 105, 14, 1.4, 0], [-7.5, 125, 9, 1.0, 1], [7.5, -125, 11, 1.2, 2],
+  ];
+  const streakTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 128;
+    const g = c.getContext('2d');
+    const vg = g.createLinearGradient(0, 0, 0, 128);
+    vg.addColorStop(0, 'rgba(255,255,255,0)');
+    vg.addColorStop(0.5, 'rgba(255,255,255,1)');
+    vg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = vg; g.fillRect(0, 0, 32, 128);
+    g.globalCompositeOperation = 'destination-in';
+    const hg = g.createLinearGradient(0, 0, 32, 0);
+    hg.addColorStop(0, 'rgba(255,255,255,0)');
+    hg.addColorStop(0.5, 'rgba(255,255,255,1)');
+    hg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = hg; g.fillRect(0, 0, 32, 128);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const streakMats = [];
+  const streakMeshes = [];
+  let streaksEnabled = true; // default ON; applyQualityLevel turns it off on Low
+  function setNeonStreaksEnabled(on) {
+    streaksEnabled = !!on;
+    for (const m of streakMeshes) m.visible = streaksEnabled;
+  }
+  // ROUND 11 (W1 — Low-tier quality scaling): denser fog + no rain
+  // particles on Low. Fog is re-set every frame by applyTimeOfDay, so
+  // a one-off scene.fog.density write would not stick — the multiplier
+  // lives here and applyTimeOfDay applies it. Rain is an ambient
+  // particle effect (1 draw call + a 1400-point CPU update while it
+  // rains); on Low the auto-rain roll never fires and rainTarget stays
+  // 0, so no streaks ever fall. The weather system itself stays (a
+  // manual rain pick still thickens the fog to the rain value).
+  let fogScale = 1;
+  function setFogScale(m) { fogScale = Math.max(0.5, Math.min(2.5, (typeof m === 'number' && isFinite(m)) ? m : 1)); }
+  function getFogScale() { return fogScale; }
+  let rainEnabled = true;
+  function setRainEnabled(on) {
+    rainEnabled = !!on;
+    if (!rainEnabled) { rainTarget = 0; rainAmount = 0; rain.visible = false; }
+  }
+  function getRainEnabled() { return rainEnabled; }
+  // ONE merged mesh for all 12 streaks (1 draw call, not 3): each
+  // plane's vertices carry its neon colour (vertexColors), so pink /
+  // cyan / amber share one white-gradient material. Mesh count matters
+  // — the R9 buildings check bounds it (<= 683).
+  {
+    const geos = [];
+    for (const [sx, sz, len, w, cIdx] of STREAK_SPOTS) {
+      const g = new THREE.PlaneGeometry(w, len);
+      g.rotateX(-Math.PI / 2);
+      g.translate(sx, 0.03, sz);
+      const col = new THREE.Color([0xff2d95, 0x00b8c9, 0xffb020][cIdx]);
+      const n = g.attributes.position.count;
+      const colors = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geos.push(g);
+    }
+    const mat = new THREE.MeshBasicMaterial({
+      map: streakTex, vertexColors: true,
+      transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false,
+    });
+    streakMats.push(mat);
+    const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
+    mesh.renderOrder = 1; // above the road, below cars
+    group.add(mesh);
+    streakMeshes.push(mesh);
   }
 
   /* ---------- Districts (moved up: ctx needs them) ---------- */
@@ -613,6 +706,19 @@ export function createWorld(scene, opts = {}) {
   // STEP E (city round): people — 45 NPCs (28 + 17 density) with separation.
   const peopleResult = buildPeople(ctx);
   const npcs = peopleResult.npcs;
+  // ROUND 11 (W1 — split preload): upgrade procedural NPCs to their
+  // skinned rigs as the NPC GLBs arrive in the background. Safe to call
+  // any time (before the world exists the caller guards it); returns
+  // how many NPCs were upgraded by THIS call. `clips` may be null when
+  // the Mixamo clips have not loaded yet — the NPC upgrades anyway and
+  // the boot clip attach (which runs after the clips load) covers it.
+  function upgradeNPCs(characters, clips) {
+    let upgraded = 0;
+    for (const n of npcs) {
+      try { if (upgradeNPCToSkinned(n, characters, clips, ctx.makeBlobShadow)) upgraded++; } catch (e) { /* one bad NPC never breaks the rest */ }
+    }
+    return upgraded;
+  }
   // STEP F (city round): moving traffic — 6 cars on the avenues (ignore lights in v1, stated).
   const trafficResult = createTraffic(ctx);
   // ROUND 2 (tram, research §5.2 #4): merge the tram shelter-post colliders.
@@ -769,7 +875,7 @@ export function createWorld(scene, opts = {}) {
       // so the distant skyline reads at dusk/night instead of a flat
       // grey wall. (An earlier draft multiplied night fog by 0.75;
       // removed — the retuned table IS the night thinning.)
-      scene.fog.density = fogDensityFor(weather, k.lamps);
+      scene.fog.density = fogDensityFor(weather, k.lamps) * fogScale; // ROUND 11 (W1): Low tier multiplies the fog (see setFogScale)
     }
     hemi.intensity = k.hemi;
     // ROUND 8 (night as good as day): the cool fill light also lifts
@@ -820,6 +926,10 @@ export function createWorld(scene, opts = {}) {
     // in update() modulates one sign on top of this base.)
     for (const m of neonSignMats) m.opacity = 0.25 + 0.75 * k.lamps;
     for (const p of accentLights) p.intensity = (p.userData.base || 25) * (0.3 + 0.7 * k.lamps);
+    // ROUND 11 (W5 — logo-video wet road): neon streaks glow only at
+    // night (0 by day), a touch stronger in rain (wettest asphalt).
+    for (const m of streakMats) m.opacity = (streaksEnabled ? 0.38 : 0) * k.lamps * (1 + rainAmount * 0.5);
+    for (const sm of streakMeshes) sm.visible = streaksEnabled && k.lamps > 0.03;
 
     // Sun / moon discs ride the same arc as the light (the light IS the sun
     // by day and the moon by night); clouds fade out at night.
@@ -831,17 +941,21 @@ export function createWorld(scene, opts = {}) {
   }
 
   function applyWeather(dt) {
+    // ROUND 11 (W1): Low tier disables rain particles — never let the
+    // target rise while the gate is off (a manual rain pick still
+    // thickens the fog via fogDensityFor, just with no falling streaks).
+    if (!rainEnabled) rainTarget = 0;
     // Lerp rain in / out smoothly instead of popping.
     rainAmount += THREE.MathUtils.clamp(rainTarget - rainAmount, -dt * 0.7, dt * 0.7);
     rain.visible = rainAmount > 0.02;
     rainMat.opacity = rainAmount * 0.75;
     for (const p of puddles) p.visible = rainAmount > 0.4;
-    // Wet-road look: dry day rough (0.9), shinier at night (0.22) so lamps
+    // Wet-road look: dry day rough (0.9), shinier at night (0.18) so lamps
     // and neon streak on the asphalt, wettest in rain (0.12).
     const wet = rainAmount;
     const nightF = lastK ? lastK.lamps : 0;
     for (const m of roadMats) {
-      m.roughness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.9, 0.22, nightF), 0.12, wet);
+      m.roughness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.9, 0.18, nightF), 0.12, wet);
       m.metalness = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.05, 0.35, nightF), 0.45, wet);
     }
   }
@@ -901,7 +1015,7 @@ export function createWorld(scene, opts = {}) {
       manualWeatherHold -= step;
     } else if (autoWeather) {
       const nightFactor = timeOfDay < DAY_START || timeOfDay > DAY_END ? 1 : 0;
-      if (weather === 'clear' && nightFactor) {
+      if (weather === 'clear' && nightFactor && rainEnabled) { // ROUND 11 (W1): no auto-rain on Low
         autoRainTimer -= step;
         if (autoRainTimer <= 0) {
           // ~1-in-3 nights gets rain, for 60–180 seconds.
@@ -1120,9 +1234,16 @@ export function createWorld(scene, opts = {}) {
     setFocus,       // HD: move the shadow frustum to follow the player
     setShadowSize,  // HD: 512 / 1024 / 2048 by graphics quality
     setShadowsEnabled, // MOBILE FIRST (item 9): Low quality = no real shadows
+    setNeonStreaksEnabled, // ROUND 11 (W5): neon road streaks — Medium+ only, Low stays lean
+    setFogScale, // ROUND 11 (W1): Low tier multiplies fog density (far plane is 300 m there)
+    getFogScale,
+    setRainEnabled, // ROUND 11 (W1): Low tier disables rain particles (auto-rain never rolls)
+    getRainEnabled,
+    getNeonStreaks: () => ({ enabled: streaksEnabled, meshes: streakMeshes.length, opacity: streakMats.length ? streakMats[0].opacity : 0 }),
     plane,          // ROUND 3 (owner item 6): flyable plane (city-plane.js)
     checkNPCCollision, // ROUND 3 (§1 #6): player-vs-NPC push-out on foot
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
+    upgradeNPCs,    // ROUND 11 (W1): background NPC-GLB upgrade (see above)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
     interiorZones: interiorsResult.zones, // ROUND 8 (B2): enterable interior zones for index.html prompts
     traffic: trafficResult, // ROUND 8 FIX (debug): tram/cars for the harness — proves the tram no longer dwells on the spawn crossing

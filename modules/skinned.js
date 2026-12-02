@@ -24,9 +24,10 @@
 //
 // SCALE (measured from the mesh POSITION bounds, not guessed):
 //   Remy is 3.78 m tall in the file (FBX unit difference between the
-//   two downloads), Claire 1.81 m. Rendered heights target the old
+//   two downloads), Claire 1.81 m, Megan 1.75 m. Rendered heights target the old
 //   procedural sizes (Arslan ~1.99 m, Sara ~1.90 m), so the group
-//   scales are arslan 0.53, sara 1.05. Feet sit at y=0 in both files,
+//   scales are arslan 0.53, sara 1.08 (ROUND 11 — Megan replaces
+//   Claire; 1.752 m local x 1.08 = 1.89 m). Feet sit at y=0 in both files,
 //   so nothing floats or sinks.
 //
 // HAIR (Arslan's locked look is BLACK hair; Remy's is blond): the
@@ -93,7 +94,7 @@ export const NPC_CHARACTER_GLBS = Object.freeze({
 // (Remy is 3.785 units, ~2.1x larger — the old 0.53 estimate would have
 // rendered Danish at HALF height). danish 1.12 -> ~1.99 m, ayesha 1.09
 // -> ~1.90 m, matching Arslan (~1.99 m) and Sara (~1.90 m).
-export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.05, danish: 1.12, ayesha: 1.09 });
+export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.08, danish: 1.12, ayesha: 1.09 });
 
 // Arslan's locked hair is BLACK; Remy's model hair is blond.
 export const ARSLAN_HAIR_COLOR = 0x17110c;
@@ -109,6 +110,49 @@ const _loader = new GLTFLoader();
 const _q = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 
+// Load ONE character GLB into `out[key]`; a missing file leaves its
+// slot null and the caller falls back to procedural; never throws.
+async function loadOneCharacter(out, key, file, base, onEach) {
+  try {
+    out[key] = await _loader.loadAsync(base + file);
+    console.log('[skinned] loaded', file);
+    if (typeof onEach === 'function') { try { onEach(key, out[key]); } catch (e) { /* never break the load */ } }
+  } catch (e) {
+    console.warn('[skinned] FAILED to load', file, e && e.message);
+    out[key] = null;
+  }
+}
+
+// ROUND 11 (W1 — split preload): the PLAYER GLBs are needed before the
+// world builds (the player + the select portraits); the NPC GLBs are
+// NOT — NPCs fall back to procedural and upgrade to skinned when their
+// GLB arrives (world.upgradeNPCs). The boot used to wait for ~25 MB
+// (8 GLBs); now it waits for ~15 MB (4 player GLBs) and the ~10 MB of
+// NPC GLBs stream in behind the splash. Same '[skinned] loaded' lines,
+// same null-on-missing contract.
+export async function preloadPlayerCharacters(base = '') {
+  const out = { arslan: null, sara: null, danish: null, ayesha: null };
+  const jobs = [
+    ['arslan', CHARACTER_GLBS.arslan], ['sara', CHARACTER_GLBS.sara],
+    ['danish', CHARACTER_GLBS.danish], ['ayesha', CHARACTER_GLBS.ayesha],
+  ];
+  await Promise.all(jobs.map(([key, file]) => loadOneCharacter(out, key, file, base)));
+  return out;
+}
+
+// NPC GLBs in the background. `onEach(key, gltf)` fires per GLB as it
+// lands (key is arslanNpc/saraNpc/danishNpc/ayeshaNpc) so the caller can
+// upgrade that rig's NPCs immediately instead of waiting for all four.
+export async function preloadNPCCharacters(base = '', onEach) {
+  const out = { arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null };
+  const jobs = [
+    ['arslanNpc', NPC_CHARACTER_GLBS.arslan], ['saraNpc', NPC_CHARACTER_GLBS.sara],
+    ['danishNpc', NPC_CHARACTER_GLBS.danish], ['ayeshaNpc', NPC_CHARACTER_GLBS.ayesha],
+  ];
+  await Promise.all(jobs.map(([key, file]) => loadOneCharacter(out, key, file, base, onEach)));
+  return out;
+}
+
 // Load all character GLBs once (player + NPC variants). Returns
 // { arslan, sara, danish, ayesha, arslanNpc, saraNpc, danishNpc,
 // ayeshaNpc } — a missing file leaves its slot null and the caller
@@ -116,24 +160,11 @@ const _v = new THREE.Vector3();
 // GLBs do not exist yet, so their slots are null until the parent
 // downloads them — the game plays on with procedural Danish/Ayesha.)
 export async function preloadCharacters(base = '') {
-  const out = { arslan: null, sara: null, danish: null, ayesha: null,
-    arslanNpc: null, saraNpc: null, danishNpc: null, ayeshaNpc: null };
-  const jobs = [
-    ['arslan', CHARACTER_GLBS.arslan], ['sara', CHARACTER_GLBS.sara],
-    ['danish', CHARACTER_GLBS.danish], ['ayesha', CHARACTER_GLBS.ayesha],
-    ['arslanNpc', NPC_CHARACTER_GLBS.arslan], ['saraNpc', NPC_CHARACTER_GLBS.sara],
-    ['danishNpc', NPC_CHARACTER_GLBS.danish], ['ayeshaNpc', NPC_CHARACTER_GLBS.ayesha],
-  ];
-  await Promise.all(jobs.map(async ([key, file]) => {
-    try {
-      out[key] = await _loader.loadAsync(base + file);
-      console.log('[skinned] loaded', file);
-    } catch (e) {
-      console.warn('[skinned] FAILED to load', file, e && e.message);
-      out[key] = null;
-    }
-  }));
-  return out;
+  const [players, npcs] = await Promise.all([
+    preloadPlayerCharacters(base),
+    preloadNPCCharacters(base),
+  ]);
+  return { ...players, ...npcs };
 }
 
 // Measure the Hips bone of a freshly cloned model, AFTER the group

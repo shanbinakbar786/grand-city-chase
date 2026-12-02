@@ -503,10 +503,16 @@ export function buildBuildings(ctx) {
   // behaviour (dayNightFacadeMats in world.js) is unchanged.
   const facadeMats = FACADE_BASES.map((base, i) => {
     let t;
-    if (base === '#c08a68' || base === '#b0704f') t = brickFacadeTexture(base, 0.80);
-    else if (base === '#8b95a4' || base === '#76828f') t = glassFacadeTexture(base, 0.80);
-    else if (base === '#5f6a76' || base === '#55555f') t = concreteFacadeTexture(base, 0.80);
-    else t = realFacadeTexture(base, 0.80, i % 3);
+    // ROUND 11 (W5 — tower variety): the lit-window ratio varies per
+    // facade style (0.55..0.91) instead of a flat 0.80 for every tower,
+    // so no two neighbouring towers light up the same way at night.
+    // Zero cost — the same 10 materials / 10 textures, just painted
+    // with different lit ratios.
+    const lit = 0.55 + (i % 4) * 0.12;
+    if (base === '#c08a68' || base === '#b0704f') t = brickFacadeTexture(base, lit);
+    else if (base === '#8b95a4' || base === '#76828f') t = glassFacadeTexture(base, lit);
+    else if (base === '#5f6a76' || base === '#55555f') t = concreteFacadeTexture(base, lit);
+    else t = realFacadeTexture(base, lit, i % 3);
     return new T.MeshStandardMaterial({
       map: t, emissiveMap: t.userData.emissiveMap || t, emissive: 0xffffff,
       emissiveIntensity: 0.85, roughness: 1.0,
@@ -615,6 +621,21 @@ export function buildBuildings(ctx) {
   const mallGlassMat = new T.MeshStandardMaterial({
     map: tex.glassTexture(), roughness: 0.15, metalness: 0.55, envMapIntensity: 1.0,
   });
+  // ROUND 11 (W5 — mall glass): the two big curtain-wall panes shared
+  // ONE texture with the SAME UVs, so they read as the same pane twice.
+  // The right pane reuses the same material/texture but with OFFSET +
+  // SCALED UVs (a different crop of the random panes, 1.35x repeat) —
+  // the two halves no longer mirror each other, with ZERO new meshes
+  // or materials (the R9 buildings check bounds the mesh count).
+  // The shared map needs RepeatWrapping for the offset UVs; the left
+  // pane's 0..1 UVs are unaffected by it.
+  mallGlassMat.map.wrapS = T.RepeatWrapping;
+  mallGlassMat.map.wrapT = T.RepeatWrapping;
+  const mallGlassRightGeo = new T.PlaneGeometry(23.5, 11);
+  {
+    const uv = mallGlassRightGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.35 + 0.31, uv.getY(i) * 1.1 + 0.17);
+  }
   const mallDoorMat = new T.MeshStandardMaterial({ color: 0x0e2233, roughness: 0.05, metalness: 0.9 });
   const mallCanopyMat = new T.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.7, roughnessMap: roughTex });
   const mallServiceMat = new T.MeshStandardMaterial({ color: 0x3a3a44, roughness: 0.8, roughnessMap: roughTex });
@@ -1227,8 +1248,17 @@ export function buildBuildings(ctx) {
   // ROUND 8 — BIGGER GLASS FRONT: taller curtain wall (9 -> 11 m) and
   // the gold strip moved up to clear it (11.5 -> 13.0).
   bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 11), xform(116.75, 6.5, -14.6));
-  bucketAdd(mallGlassMat, new T.PlaneGeometry(23.5, 11), xform(143.25, 6.5, -14.6));
+  // ROUND 11 (W5 — mall glass): right pane uses the UV-offset geometry
+  // (same material, different crop) so the two halves differ.
+  bucketAdd(mallGlassMat, mallGlassRightGeo, xform(143.25, 6.5, -14.6));
   bucketAdd(mallGlassMat, new T.PlaneGeometry(3, 7), xform(130, 7, -14.6));
+  // ROUND 11 (W5 — mall glass): vertical mullion strips break each
+  // 23.5 m pane into bays — a flat sheet reads as one mirror; bays
+  // read as a real curtain wall. 6 thin dark boxes, 72 tris total.
+  for (const mx of [110.5, 116.75, 123, 137, 143.25, 149.5]) {
+    bucketAdd(mallServiceMat, boxGeo, xform(mx, 6.5, -14.55, 0, 0.18, 11, 0.1),
+      { castShadow: true });
+  }
   bucketAdd(M.warmWindowMat, new T.PlaneGeometry(50, 2), xform(130, 13.0, -14.6));
   // Main entrance: door frame (jambs + lintel) + two open glass door
   // leaves swung inward, so the doorway reads open, not boarded.

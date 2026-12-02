@@ -85,8 +85,8 @@ export const CHARACTER_DEFS = {
     pants: 0x23202e,
     shoes: 0x1a1216,
     shirt: 0xd95f8e, // pink top under the jacket
-    hairStyle: 'long black hair in a ponytail',
-    jacketLabel: 'Red dress, black leggings', // ROUND 9 (nit): the Claire GLB wears a red dress + black leggings, not a leather jacket
+    hairStyle: 'dark brown hair in a bun',
+    jacketLabel: 'White T-shirt, blue jeans', // ROUND 11 (Megan): the Megan GLB wears a white T-shirt + blue jeans + sneakers, not a red dress
     scale: 0.96, // Sara ~1.91 m vs Arslan ~1.99 m
     swingAmp: 0.95,
     runSpeedMult: 1,
@@ -100,12 +100,15 @@ export const CHARACTER_DEFS = {
     },
   },
   // ROUND 8 — DANISH (new boy, SPRINTER). Athletic build: taller
-  // (scale 1.05, ~2.09 m), broader shoulders, green sportswear,
-  // white trainers, short spiky dark hair. Ability: run speed +25%
-  // and a higher jump (runSpeedMult 1.25, jumpVel 9.0 — applied in
-  // update()/playAction below). Until his Mixamo GLB is downloaded
-  // he plays as this procedural build (same face painter, distinct
-  // skin/hair/seed so he never reads as an Arslan clone).
+  // (scale 1.05, ~2.09 m), broader shoulders, short spiky dark hair.
+  // Ability: run speed +25% and a higher jump (runSpeedMult 1.25,
+  // jumpVel 9.0 — applied in update()/playAction below). NOTE (R11 W5
+  // sweep): the real Adam GLB wears a light-grey tracksuit with black
+  // stripes — the green below is ONLY this procedural pre-load
+  // fallback (shown until the GLB arrives), not his outfit.
+  // Until his Mixamo GLB is downloaded he plays as this procedural
+  // build (same face painter, distinct skin/hair/seed so he never
+  // reads as an Arslan clone).
   danish: {
     name: 'danish',
     displayName: 'Danish',
@@ -132,7 +135,7 @@ export const CHARACTER_DEFS = {
     },
   },
   // ROUND 8 — AYESHA (new girl, HAGGLER). Long dark hair (loose, no
-  // ponytail — Sara keeps the ponytail), purple jacket, light top.
+  // bun — Sara wears a bun), purple jacket, light top.
   // Ability: shop prices -20% and guards spot her slower (the price
   // / guard effects live in the shop + police systems — the
   // coordinator wires them from getCharacterAbility('ayesha'); this
@@ -629,7 +632,7 @@ function portraitDataURL(def) {
   g.beginPath(); g.ellipse(102, 100, 8, 4.5, 0, 0, Math.PI * 2); g.fill();
   // Hair — a curved hairline, not a straight cap edge. Arslan: short
   // cap, hair down furthest at the front centre; Sara: centre part,
-  // long tapered side hair + ponytail.
+  // long tapered side hair + bun.
   g.fillStyle = cssHex(def.hair);
   g.beginPath();
   g.moveTo(38, 80);
@@ -644,10 +647,10 @@ function portraitDataURL(def) {
     g.quadraticCurveTo(42, 156, 38, 148); g.closePath(); g.fill();
     g.beginPath(); g.moveTo(122, 58); g.lineTo(112, 58); g.lineTo(114, 148);
     g.quadraticCurveTo(118, 156, 122, 148); g.closePath(); g.fill();
-    // Sara only: the ponytail. Ayesha wears her long hair loose
-    // (same as her in-game build) — no ponytail in her portrait.
+    // Sara only: the bun (Megan wears her dark hair in a bun).
+    // Ayesha wears her long hair loose (same as her in-game build).
     if (def.name === 'sara') {
-      g.beginPath(); g.ellipse(125, 112, 9, 30, 0.15, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(122, 42, 13, 0, Math.PI * 2); g.fill();
     }
   }
   // Eyes — almond, lid-cut iris, warm off-white (never a white oval).
@@ -880,10 +883,10 @@ function buildCharacter(def) {
     headPivot.add(ear);
   }
 
-  // --- Hair: Arslan short black cap + side strands; Sara LONG black
+  // --- Hair: Arslan short black cap + side strands; Sara's bun
   // (down to shoulders) ---
   // A sphere-segment cap hugs the round head (ends above the brow line so
-  // the painted brows stay visible); Sara keeps her ponytail + strands.
+  // the painted brows stay visible); Sara keeps her bun + strands.
   const hairCap = new THREE.Mesh(
     new THREE.SphereGeometry(0.128, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.30), hairM);
   hairCap.scale.y = 1.12;
@@ -910,22 +913,16 @@ function buildCharacter(def) {
   }
   let ponytail = null;
   if (def.name === 'sara') {
-    // Ponytail: 4 stacked segments hanging down the back, swings with motion
+    // ROUND 11 (Megan): a bun, not a ponytail — Megan wears her dark
+    // hair tied back in a bun. Kept in the `ponytail` variable so the
+    // guarded sway code below still runs (a sphere's sway is invisible).
     ponytail = new THREE.Group();
     ponytail.position.set(0, 0.3, -0.19);
     headPivot.add(ponytail);
-    let parent = ponytail;
-    for (let i = 0; i < 4; i++) {
-      const segPivot = new THREE.Group();
-      segPivot.position.y = i === 0 ? 0 : -0.14;
-      parent.add(segPivot);
-      const segMesh = box(0.14 - i * 0.02, 0.16, 0.12 - i * 0.015, hairM, 1);
-      segMesh.position.y = -0.07;
-      segPivot.add(segMesh);
-      parent = segPivot;
-    }
-    const tie = at(box(0.16, 0.05, 0.05, shirtM, 1), 0, 0.01, 0);
-    ponytail.add(tie);
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), hairM);
+    bun.position.set(0, 0.02, -0.02);
+    bun.castShadow = true;
+    ponytail.add(bun);
   }
 
   // --- Arms: shoulder pivot -> upper arm -> elbow pivot -> forearm -> hand

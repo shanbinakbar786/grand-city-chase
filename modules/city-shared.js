@@ -60,11 +60,25 @@ export function canvasTexture(w, h, draw) {
 
 const PHOTO_DIR = 'assets/textures/';
 
+// ROUND 11 (W1 — Low-tier texture scaling): on Low the 1K PBR photos
+// (~6.2 MB, decode + GPU upload after boot) are skipped — the painted
+// canvas fallback stays, so the game looks the same at a glance but
+// loads lighter on a weak phone. QUALITY ONLY: no texture is removed,
+// the painted version is the same one the game shows before the photo
+// arrives. The flag must be set before createWorld runs (all photo
+// fetches start during the world build); a later tier change does not
+// re-fetch photos that were skipped.
+let _photosEnabled = true;
+export function setPhotoEnhancementEnabled(on) { _photosEnabled = on !== false; }
+export function photoEnhancementEnabled() { return _photosEnabled; }
+
 // One cached Image per photo file; onLoad fires once it is decoded.
 // Safe headless (the harness Image stub fires load async) and offline
 // (onerror simply never calls back — the painted fallback stays).
 const _photoCache = new Map();
 export function loadPhotoImage(file, onLoad) {
+  // ROUND 11 (W1): Low tier — never even fetch the photo.
+  if (!_photosEnabled) return { img: null, loaded: false, failed: true, waiters: [] };
   const url = PHOTO_DIR + file;
   let e = _photoCache.get(url);
   if (!e) {

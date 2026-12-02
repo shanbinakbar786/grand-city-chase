@@ -1208,7 +1208,7 @@ export const SHOP_ITEMS = [
   { id: 'water-blaster', name: 'Water Blaster', nameUr: 'واٹر بلاسٹر', price: 150, description: 'Scare + knock out (bayhosh) only. No killing, no blood.', descriptionUr: 'صرف ڈرانے یا بے ہوش کرنے کے لیے۔ کوئی قتل نہیں، کوئی خون نہیں۔' },
   { id: 'faster-car', name: 'Faster Car', nameUr: 'تیز گاڑی', price: 800, description: 'A faster car with better handling. Bought with coins.', descriptionUr: 'بہتر ہینڈلنگ والی تیز گاڑی۔ سکوں سے خریدیں۔' },
   { id: 'body-armour', name: 'Body Armour', nameUr: 'باڈی آرمر', price: 400, description: 'Takes hits for you — you lose less health.', descriptionUr: 'آپ کی جگہ ضرب سہتا ہے — صحت کم گھٹتی ہے۔' },
-  { id: 'new-outfit', name: 'New Outfit', nameUr: 'نیا لباس', price: 300, kind: 'outfit', outfitColor: 0xffd27a, description: 'A fresh outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیا لباس۔' },
+  { id: 'new-outfit', name: 'New Outfit', nameUr: 'نیا لباس', price: 300, kind: 'outfit', outfitColor: 0xffd27a, description: 'A fresh outfit for your character.', descriptionUr: 'آپ کے کردار کے لیے نیا لباس۔' },
   // ROUND 5 (Worker E) — 3 MORE OUTFITS in the clothes shop. Ownership
   // follows the round-3 fix EXACTLY: buyItem() adds the id to
   // state.ownedItems ONLY on purchase — cycling weapons/items never
@@ -1218,9 +1218,9 @@ export const SHOP_ITEMS = [
   // coordinator wiring is: in the renderShop buy handler, treat
   // `res.item.kind === 'outfit'` like the existing 'new-outfit' case
   // (outfitOwned = true; player.setOutfit(res.item.outfitColor)).
-  { id: 'outfit-blue-jacket', name: 'Blue Jacket', nameUr: 'نیلی جیکٹ', price: 250, kind: 'outfit', outfitColor: 0x2f6fd0, description: 'A smart blue jacket outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے نیلی جیکٹ والا لباس۔' },
-  { id: 'outfit-sportswear', name: 'Sportswear', nameUr: 'کھیلوں کا لباس', price: 350, kind: 'outfit', outfitColor: 0x21e04c, description: 'Sportswear outfit for Arslan / Sara — ready to run.', descriptionUr: 'ارسلان / سارہ کے لیے کھیلوں کا لباس — دوڑنے کے لیے تیار۔' },
-  { id: 'outfit-traditional', name: 'Traditional Outfit', nameUr: 'روایتی لباس', price: 400, kind: 'outfit', outfitColor: 0xefe3c8, description: 'A traditional outfit for Arslan / Sara.', descriptionUr: 'ارسلان / سارہ کے لیے روایتی لباس۔' },
+  { id: 'outfit-blue-jacket', name: 'Blue Jacket', nameUr: 'نیلی جیکٹ', price: 250, kind: 'outfit', outfitColor: 0x2f6fd0, description: 'A smart blue jacket outfit for your character.', descriptionUr: 'آپ کے کردار کے لیے نیلی جیکٹ والا لباس۔' },
+  { id: 'outfit-sportswear', name: 'Sportswear', nameUr: 'کھیلوں کا لباس', price: 350, kind: 'outfit', outfitColor: 0x21e04c, description: 'Sportswear outfit for your character — ready to run.', descriptionUr: 'آپ کے کردار کے لیے کھیلوں کا لباس — دوڑنے کے لیے تیار۔' },
+  { id: 'outfit-traditional', name: 'Traditional Outfit', nameUr: 'روایتی لباس', price: 400, kind: 'outfit', outfitColor: 0xefe3c8, description: 'A traditional outfit for your character.', descriptionUr: 'آپ کے کردار کے لیے روایتی لباس۔' },
   // ROUND 8 — mission-earned outfits: FREE (price 0) but LOCKED until
   // their mission is done (buyItem enforces unlockAfter). The Legend
   // gold outfit is also granted directly when Mission 8 completes.
@@ -1404,7 +1404,12 @@ function normalizeSave(raw) {
       : { x: 0, y: 0, z: -8 },
     language: raw.language === 'ur' ? 'ur' : 'en',
     settings: (raw.settings && typeof raw.settings === 'object') ? {
-      quality: ['auto', 'low', 'medium', 'high'].includes(raw.settings.quality) ? raw.settings.quality : 'auto',
+      // ROUND 11 (W2 — ONE graphics row): the quality vocabulary is now
+      // the tier names auto/low/hd/fhd. A legacy save with 'medium' or
+      // 'high' migrates to the matching tier (Medium -> HD, High ->
+      // Full HD) — same level, so the game looks the same.
+      quality: ['auto', 'low', 'hd', 'fhd'].includes(raw.settings.quality) ? raw.settings.quality
+        : raw.settings.quality === 'medium' ? 'hd' : raw.settings.quality === 'high' ? 'fhd' : 'auto',
       muted: !!raw.settings.muted,
       musicVol: typeof raw.settings.musicVol === 'number' ? Math.max(0, Math.min(100, raw.settings.musicVol)) : 50,
       sfxVol: typeof raw.settings.sfxVol === 'number' ? Math.max(0, Math.min(100, raw.settings.sfxVol)) : 50,
@@ -1568,7 +1573,7 @@ function ensureScreenStyle() {
   const style = document.createElement('style');
   style.id = GCC_STYLE_ID;
   style.textContent = [
-    '.gcc-screen{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);color:#fff;font-family:Arial,Helvetica,sans-serif;padding:16px;box-sizing:border-box;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}',
+    '.gcc-screen{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:safe center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);color:#fff;font-family:Arial,Helvetica,sans-serif;padding:16px;box-sizing:border-box;overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}',
     '.gcc-logo{font-size:clamp(30px,6vw,58px);font-weight:bold;letter-spacing:4px;color:#ffd27a;text-shadow:0 0 22px rgba(255,210,122,.55),0 2px 8px rgba(0,0,0,.9)}',
     '.gcc-tag{margin-top:10px;font-size:clamp(13px,2vw,17px);color:#cdd6e4}',
     '.gcc-tag-ur{margin-top:6px;font-size:clamp(14px,2vw,18px);color:#9fb3c8}',
@@ -1594,6 +1599,47 @@ function ensureScreenStyle() {
     '.gcc-h{font-size:15px;font-weight:bold;letter-spacing:2px;color:#ffd27a;margin:14px 0 6px}',
     '.gcc-close{position:absolute;top:14px;right:16px}',
     '.gcc-logo-img{width:min(320px,64vw);height:auto;border-radius:14px;box-shadow:0 0 30px rgba(255,210,122,.35);margin-bottom:14px}',
+    // ROUND 11 (W6 — logo video): fullscreen video layer over the static
+    // splash + a TAP TO SKIP chip. Both stay display:none until the video
+    // actually proves it can play (canplay); a missing file never shows them.
+    '.gcc-logo-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;z-index:2;display:none}',
+    '.gcc-video-skip{position:absolute;right:16px;bottom:14px;z-index:3;font-size:13px;letter-spacing:2px;color:#fff;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.4);border-radius:10px;padding:7px 12px;display:none}',
+    // ROUND 11 (W6 — menu redesign, Truckers-of-Europe-3 layout, OUR art
+    // only): top bar (profile/level, language, settings), centre neon
+    // stage (OUR logo art: boy + girl + red sports car, rainy neon city),
+    // left LOCAL leaderboard (real local records only), bottom-left stats,
+    // bottom-right big PLAY. No multiplayer, no real-money badge.
+    '.gcc-menu-screen{justify-content:flex-start;padding:0}',
+    '.gcc-menu{width:100%;max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:12px;padding:12px 12px calc(14px + env(safe-area-inset-bottom,0px));box-sizing:border-box;min-height:100%}',
+    '.gcc-topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(8,8,16,.78);border:1px solid rgba(255,210,122,.35);border-radius:14px;padding:8px 12px}',
+    '.gcc-profile{display:flex;align-items:center;gap:10px;text-align:left;min-width:0}',
+    '.gcc-avatar{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd27a,#b97f10);color:#201400;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;border:2px solid rgba(255,255,255,.55);flex:0 0 auto}',
+    '.gcc-pname{font-weight:bold;font-size:16px;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '.gcc-psub{font-size:12px;color:#9fb3c8;white-space:nowrap}',
+    '.gcc-topbtns{display:flex;gap:8px;align-items:center;flex:0 0 auto}',
+    '.gcc-topbar .gcc-btn{width:auto;margin:0;padding:9px 12px;font-size:14px}',
+    '.gcc-mid{display:flex;flex-direction:column;gap:12px}',
+    '.gcc-stage{position:relative;border-radius:18px;overflow:hidden;border:1px solid rgba(255,79,216,.55);box-shadow:0 0 34px rgba(255,80,180,.35),0 0 60px rgba(0,180,255,.22),0 8px 30px rgba(0,0,0,.6)}',
+    '.gcc-stage::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:linear-gradient(90deg,#ff4fd8,#00e5ff,#ffd27a);z-index:2}',
+    '.gcc-stage::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#ffd27a,#00e5ff,#ff4fd8);z-index:2}',
+    '.gcc-stage img{display:block;width:100%;height:min(52vh,420px);object-fit:cover;object-position:center 30%}',
+    '.gcc-stage-tag{position:absolute;left:0;right:0;bottom:0;padding:26px 14px 12px;background:linear-gradient(transparent,rgba(5,6,15,.92));font-size:clamp(13px,2vw,16px);color:#e8ecf4;text-align:center;z-index:1}',
+    '.gcc-lb{background:rgba(8,8,16,.78);border:1px solid rgba(0,229,255,.4);border-radius:14px;padding:14px 16px;text-align:left}',
+    '.gcc-lb-title{font-size:15px;font-weight:bold;letter-spacing:2px;color:#7df3ff;margin-bottom:6px}',
+    '.gcc-lb-row{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)}',
+    '.gcc-lb-row:last-child{border-bottom:0}',
+    '.gcc-lb-row .stars{color:#ffd27a;letter-spacing:1px}',
+    '.gcc-bottom{display:flex;gap:12px;align-items:stretch;justify-content:space-between;flex-wrap:wrap}',
+    '.gcc-stats{display:flex;gap:18px;align-items:center;background:rgba(8,8,16,.78);border:1px solid rgba(255,210,122,.35);border-radius:14px;padding:10px 18px;flex-wrap:wrap}',
+    '.gcc-stat{text-align:left}',
+    '.gcc-stat b{display:block;font-size:18px;color:#ffd27a}',
+    '.gcc-stat span{font-size:11px;letter-spacing:1px;color:#9fb3c8}',
+    '.gcc-playrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}',
+    '.gcc-playrow .gcc-btn{width:auto;margin:0}',
+    '.gcc-playrow .gcc-btn.big{padding:16px 34px;font-size:24px}',
+    '.gcc-menubtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}',
+    '.gcc-menubtns .gcc-btn{width:auto;margin:0;padding:11px 16px;font-size:15px}',
+    '@media (min-width:900px){.gcc-mid{display:grid;grid-template-columns:280px 1fr;align-items:stretch}.gcc-stage img{height:100%;min-height:340px}}',
     '.gcc-story{font-size:clamp(15px,2.4vw,19px);line-height:1.9;color:#e8ecf4;text-align:left;margin:16px 0 6px}',
     '.gcc-story p{margin-bottom:10px}',
     '.gcc-story-ur{direction:rtl;font-size:clamp(15px,2.4vw,19px);line-height:2;color:#cdd6e4;text-align:right}',
@@ -1651,9 +1697,61 @@ export function createSplash(container, onDone) {
     clearContainer(container);
     if (typeof onDone === 'function') onDone();
   };
-  const timer = setTimeout(finish, 2500); // 2–3 sec splash (plan §16)
+  // ROUND 11 (FINISH — logo video must actually play on slow devices):
+  // the static 2.5 s splash must NOT kill the video before it can load.
+  // The splash now waits for the video DECISION (canplay -> video path;
+  // error -> static path; 3 s decision timeout -> static path) and only
+  // then starts the 2.5 s static timer (or the 12 s video cap). On a fast
+  // device canplay fires in ~250 ms, so the video shows immediately as
+  // before; on a slow device the video still gets its chance instead of
+  // being destroyed by the static timer while its load is queued behind
+  // long render frames.
+  let timer = null;
+  const startStaticTimer = () => { if (!done && !timer) timer = setTimeout(finish, 2500); };
+  // ROUND 11 (W6 — logo video): if assets/logo-intro.mp4 exists, play it
+  // fullscreen FIRST (tap skips, ends → finish). If it is missing, fails
+  // to load, or autoplay is blocked, fall back to the static logo splash
+  // above — never a black screen. The video file itself is supplied
+  // separately (NOT generated here); with no file in the game folder the
+  // static splash runs exactly as before. Muted autoplay: browsers block
+  // unmuted autoplay before any user gesture, and a tap here means skip,
+  // so sound is never trapped behind the skip.
+  const skipEl = document.createElement('div');
+  skipEl.className = 'gcc-video-skip';
+  skipEl.textContent = 'TAP TO SKIP';
+  el.appendChild(skipEl);
+  const logoVideo = document.createElement('video');
+  logoVideo.className = 'gcc-logo-video';
+  logoVideo.src = 'assets/logo-intro.mp4';
+  logoVideo.playsInline = true;
+  logoVideo.setAttribute('playsinline', '');
+  logoVideo.preload = 'auto';
+  logoVideo.muted = true;
+  logoVideo.disablePictureInPicture = true;
+  logoVideo.controls = false;
+  el.appendChild(logoVideo);
+  let videoAllowed = true; // cleared if the file is slow/missing/blocked — a late canplay must not pop the video over the static splash
+  let videoShown = false;
+  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; startStaticTimer(); }, 3000);
+  const showLogoVideo = () => {
+    if (videoShown || done || !videoAllowed) return;
+    videoShown = true;
+    clearTimeout(videoFallbackTimer);
+    logoVideo.style.display = 'block';
+    skipEl.style.display = 'block';
+    // The video owns the splash now: the 12 s safety cap replaces the
+    // 2.5 s static timer (which never started — see startStaticTimer).
+    timer = setTimeout(finish, 12000);
+  };
+  logoVideo.addEventListener('canplay', showLogoVideo);
+  logoVideo.addEventListener('error', () => { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); });
+  logoVideo.addEventListener('ended', finish);
+  try {
+    const playP = logoVideo.play();
+    if (playP && typeof playP.catch === 'function') playP.catch(() => { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); });
+  } catch (e) { videoAllowed = false; clearTimeout(videoFallbackTimer); startStaticTimer(); }
   el.addEventListener('click', finish);
-  return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearContainer(container); };
+  return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearTimeout(videoFallbackTimer); clearContainer(container); };
 }
 
 // ---------------------------------------------------------------------------
@@ -1711,7 +1809,11 @@ export function createMainMenu(container, callbacks) {
   function readSettings() {
     const st = ((loadGame() || {}).settings) || {};
     return {
-      quality: ['auto', 'low', 'medium', 'high'].includes(st.quality) ? st.quality : 'auto',
+      // ROUND 11 (W2 — ONE graphics row): tier names auto/low/hd/fhd;
+      // legacy 'medium'/'high' migrate to the matching tier (see
+      // normalizeSave above).
+      quality: ['auto', 'low', 'hd', 'fhd'].includes(st.quality) ? st.quality
+        : st.quality === 'medium' ? 'hd' : st.quality === 'high' ? 'fhd' : 'auto',
       language: currentLanguage,
       muted: !!st.muted,
       musicVol: typeof st.musicVol === 'number' ? st.musicVol : 50,
@@ -1750,8 +1852,11 @@ export function createMainMenu(container, callbacks) {
         const stars = (save && save.stars && save.stars[m.id]) || 0;
         const starStr = isDone ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
         const label = currentLanguage === 'ur' ? m.nameUr : m.name;
+        // ROUND 11 (W5 — timer rule): each mission shows its own time
+        // limit (10 or 15 min from its timerSeconds).
+        const mins = Math.round((m.timerSeconds || 600) / 60);
         return '<div class="gcc-mission"><span>' + (i + 1) + '. ' + label +
-          ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + '</span></span>' +
+          ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + ' • ⏱ ' + mins + ' min</span></span>' +
           (unlocked
             ? '<span>' + (isDone ? '<span class="stars">' + starStr + '</span> ' : '') +
               '<button class="gcc-btn small gold" data-mission="' + m.id + '">' +
@@ -1779,8 +1884,14 @@ export function createMainMenu(container, callbacks) {
         '<div class="gcc-row">' +
         '<button class="gcc-btn small' + qOn('auto') + '" data-quality="auto">Auto</button>' +
         '<button class="gcc-btn small' + qOn('low') + '" data-quality="low">Low</button>' +
-        '<button class="gcc-btn small' + qOn('medium') + '" data-quality="medium">Medium</button>' +
-        '<button class="gcc-btn small' + qOn('high') + '" data-quality="high">High</button>' +
+        // ROUND 11 (W2 — ONE graphics row): AUTO + Low + HD + Full HD.
+        // One row, top of Settings under Graphics — it replaces the old
+        // Medium/High buttons AND the three buried R8 rows (HD on/off,
+        // Quality Auto/Low/Medium/High/Ultra, Resolution HD/Full HD).
+        // Tiers scale QUALITY ONLY (pixel ratio, shadows, textures,
+        // draw distance) — all content stays on every tier, Low included.
+        '<button class="gcc-btn small' + qOn('hd') + '" data-quality="hd">HD</button>' +
+        '<button class="gcc-btn small' + qOn('fhd') + '" data-quality="fhd">Full HD</button>' +
         '</div>' +
         '<div class="gcc-h">' + t('sound') + '</div>' +
         '<div class="gcc-row">' +
@@ -1822,30 +1933,74 @@ export function createMainMenu(container, callbacks) {
         '<button class="gcc-btn" data-act="reset" style="margin-top:16px;border-color:rgba(255,90,90,.6);color:#ff9a9a">' + t('resetProgress') + '</button>' +
         '<button class="gcc-btn" data-act="back" style="margin-top:18px">' + t('back') + '</button></div>';
     } else {
+      // ROUND 11 (W6 — menu redesign, Truckers-of-Europe-3 LAYOUT, OUR
+      // art only): top bar (profile/level, language, settings), centre
+      // neon stage (OUR logo art: boy + girl + red sports car, rainy
+      // neon city), left LOCAL leaderboard (real local save data only —
+      // mission stars, never fake players), bottom-left stats (coins /
+      // cars unlocked / missions), bottom-right big PLAY. NO Multiplayer
+      // button (v1 is offline), NO real-money shop badge. Every real
+      // function is kept: Continue, Play, Missions, Settings, How To
+      // Play, Coin Rush, Parking Master, Garage/Shop (in-game, via the
+      // SHOP button + garage zone — unchanged), Character (the injected
+      // CHANGE CHARACTER button after HOW TO PLAY — unchanged), quality
+      // (the ONE Graphics row in Settings — unchanged).
+      el.classList.add('gcc-menu-screen');
       const hasSave = !!save;
+      const charName = (save && save.character ? String(save.character) : 'arslan');
+      const charLabel = charName.charAt(0).toUpperCase() + charName.slice(1);
+      const totalStars = Object.values((save && save.stars) || {}).reduce((a, s) => a + (Number(s) || 0), 0);
+      const level = 1 + missionsDone.length; // honest level: 1 + missions finished
+      const carsUnlocked = ((save && save.unlockedVehicles) || []).length;
+      // LOCAL leaderboard: the player's own finished missions, best
+      // stars first. Nothing here is invented — with no finished
+      // mission the panel says so instead of showing fake players.
+      const lbRows = missionsDone.map((id) => {
+        const m = getMission(id);
+        const st = ((save && save.stars) || {})[id] || 0;
+        return { name: m ? (currentLanguage === 'ur' ? m.nameUr : m.name) : id, stars: st, reward: m ? m.reward : 0 };
+      }).sort((a, b) => b.stars - a.stars || b.reward - a.reward).slice(0, 5);
+      const lbHtml = lbRows.length
+        ? lbRows.map((r) => '<div class="gcc-lb-row"><span>' + r.name + '</span><span class="stars">' + '★'.repeat(r.stars) + '☆'.repeat(Math.max(0, 3 - r.stars)) + '</span></div>').join('')
+        : '<div class="gcc-lb-row"><span>' + (currentLanguage === 'ur' ? 'ابھی کوئی مشن مکمل نہیں — پہلا ریکارڈ بنانے کے لیے مشن 1 کھیلیں۔' : 'No missions finished yet — play Mission 1 to set your first record.') + '</span></div>';
       // ROUND 4 (owner: RESUME must be prominent): when a save exists,
       // RESUME/CONTINUE is FIRST and GOLD and BIG, showing progress +
       // coins on the button itself; PLAY comes second. Without a save,
       // PLAY is first + gold as before and CONTINUE is disabled below.
       const continueBtn = '<button class="gcc-btn' + (hasSave ? ' gold big' : '') + '" data-act="continue"' + (hasSave ? '' : ' disabled') + '>' + t('continue') + (hasSave ? ' \u2014 ' + missionsDone.length + '/' + MISSIONS.length + ' \u2022 ◉ $' + coins.toLocaleString('en-US') : '') + '</button>';
       el.innerHTML =
-        '<div class="gcc-logo">GRAND CITY CHASE</div>' +
-        '<div class="gcc-tag">' + t('tagline') + '</div>' +
-        '<div class="gcc-panel" style="margin-top:22px">' +
+        '<div class="gcc-menu">' +
+        '<div class="gcc-topbar">' +
+        '<div class="gcc-profile"><div class="gcc-avatar">' + charLabel.charAt(0) + '</div>' +
+        '<div><div class="gcc-pname">' + charLabel + '</div>' +
+        '<div class="gcc-psub">Lvl. ' + level + ' &nbsp;•&nbsp; ' + missionsDone.length + '/' + MISSIONS.length + ' ' + t('missions') + ' &nbsp;•&nbsp; ' + totalStars + '★</div></div></div>' +
+        '<div class="gcc-topbtns">' +
+        '<button class="gcc-btn small' + (currentLanguage === 'en' ? ' on' : '') + '" data-lang-menu="en">EN</button>' +
+        '<button class="gcc-btn small' + (currentLanguage === 'ur' ? ' on' : '') + '" data-lang-menu="ur">اردو</button>' +
+        '<button class="gcc-btn small" data-act="settings">⚙️ ' + t('settings') + '</button>' +
+        '</div></div>' +
+        '<div class="gcc-mid">' +
+        '<div class="gcc-lb"><div class="gcc-lb-title">' + (currentLanguage === 'ur' ? 'میرے ریکارڈ' : 'MY RECORDS') + '</div>' + lbHtml + '</div>' +
+        '<div class="gcc-stage"><img src="assets/logo.webp" alt="Grand City Chase — boy and girl with a red sports car in a neon rainy night city" />' +
+        '<div class="gcc-stage-tag">GRAND CITY CHASE &nbsp;•&nbsp; ' + t('tagline') + '</div></div>' +
+        '</div>' +
+        '<div class="gcc-bottom">' +
+        '<div class="gcc-stats">' +
+        '<div class="gcc-stat"><b>◉ $' + coins.toLocaleString('en-US') + '</b><span>' + t('yourCoins') + '</span></div>' +
+        '<div class="gcc-stat"><b>' + carsUnlocked + '</b><span>' + (currentLanguage === 'ur' ? 'گاڑیاں' : 'CARS UNLOCKED') + '</span></div>' +
+        '<div class="gcc-stat"><b>' + missionsDone.length + '/' + MISSIONS.length + '</b><span>' + t('missions') + '</span></div>' +
+        '</div>' +
+        '<div class="gcc-playrow">' +
         (hasSave ? continueBtn : '') +
-        '<button class="gcc-btn' + (hasSave ? '' : ' gold') + '" data-act="play">' + t('play') + '</button>' +
-        // ROUND 8 (coordinator): the old disabled "ONLINE — Coming soon"
-        // button is REMOVED — Worker E's injected 🌐 ONLINE button (after
-        // PLAY, opens the real lobby) replaces it. Two ONLINE entries
-        // confused players; the STRINGS entry stays as unused data.
+        '<button class="gcc-btn big' + (hasSave ? '' : ' gold') + '" data-act="play">' + t('play') + '</button>' +
         (hasSave ? '' : continueBtn) +
+        '</div></div>' +
+        '<div class="gcc-menubtns">' +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
-        '<button class="gcc-btn" data-act="settings">' + t('settings') + '</button>' +
         '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +
         '<button class="gcc-btn" data-act="coinrush">🪙 ' + (currentLanguage === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
         '<button class="gcc-btn" data-act="parking">🅿️ ' + (currentLanguage === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button>' +
-        (hasSave ? '<div class="gcc-sub">' + t('yourCoins') + ': ◉ $' + coins.toLocaleString('en-US') +
-          ' &nbsp;•&nbsp; ' + missionsDone.length + '/' + MISSIONS.length + ' ' + t('missions') + '</div>' : '') +
+        '</div>' +
         '</div>';
     }
     container.appendChild(el);
@@ -1887,6 +2042,17 @@ export function createMainMenu(container, callbacks) {
         if (typeof cb.onLanguage === 'function') cb.onLanguage(currentLanguage);
         pushSettings({ language: currentLanguage });
         render('settings');
+      });
+    });
+    // ROUND 11 (W6 — menu redesign): the top-bar language toggle stays
+    // on the menu (it re-renders the menu, NOT the settings view — the
+    // settings-view [data-lang] handler above always renders settings).
+    el.querySelectorAll('[data-lang-menu]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setLanguage(btn.getAttribute('data-lang-menu'));
+        if (typeof cb.onLanguage === 'function') cb.onLanguage(currentLanguage);
+        pushSettings({ language: currentLanguage });
+        render('menu');
       });
     });
     el.querySelectorAll('[data-quality]').forEach((btn) => {
