@@ -6,6 +6,12 @@
 <title>Grand City Chase</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="theme-color" content="#05060f">
+<!-- ROUND 12 (W5 — logo video): preload the boot logo video while the
+  world builds, so by the time createSplash runs the file is already
+  cached and canplay fires inside its decision window instead of after
+  it. Without this the 8 MB fetch only STARTS at splash creation, on a
+  main thread already saturated by the render loop. -->
+<link rel="preload" as="video" href="assets/logo-intro.mp4" type="video/mp4">
 <!-- MOBILE FIRST (item 11): Urdu font that shapes Nastaliq correctly. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -79,15 +85,55 @@
   #rightCol .miniBtn:active { background:rgba(255,210,122,.35); }
 
   /* Options toggle + collapsible panel (FIX 2: clean sides during play).
-     ☰ opens the panel; tapping ☰ again or anywhere outside closes it. */
-  #optToggle { pointer-events:auto; padding:11px 15px; border-radius:12px; /* MOBILE FIRST: big tap target — was 8px 12px */
+     ROUND 12 (W5b): the ☰ OPTIONS toggle is now the ⚙ SETTINGS button —
+     it opens the in-game settings panel (graphics / view / level / map /
+     actions). The old #optBar is empty (its buttons moved into the panel)
+     but stays in the DOM so closeOptions() keeps working. */
+  #settingsBtn { pointer-events:auto; padding:11px 15px; border-radius:12px; /* MOBILE FIRST: big tap target — was 8px 12px */
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:15px; font-weight:bold; letter-spacing:1px; cursor:pointer; text-align:center;
     box-shadow:0 4px 14px rgba(0,0,0,.55); -webkit-tap-highlight-color:transparent; }
-  #optToggle:active { background:rgba(255,210,122,.35); }
+  #settingsBtn:active { background:rgba(255,210,122,.35); }
   #optBar { display:none; flex-direction:column; gap:8px; }
   #optBar.open { display:flex; }
   #optBar .actBtn { min-width:0; }
+
+  /* ---------- In-game settings panel (ROUND 12, W5b — task F) ----------
+     Fullscreen overlay like the shop/phone panels; the box scrolls on
+     short landscape phones (max-height 88vh). Sections: graphics,
+     view, level select, map, actions (moved out of the old OPTIONS bar). */
+  #settingsPanel { position:fixed; inset:0; z-index:50; display:none;
+    align-items:center; justify-content:center; background:rgba(4,5,12,.78); }
+  #settingsPanel .setBox { background:rgba(8,8,16,.96);
+    border:1px solid rgba(255,210,122,.5); border-radius:18px;
+    padding:16px 18px; width:min(560px,94vw); max-height:88vh; overflow-y:auto;
+    color:#fff; box-shadow:0 8px 32px rgba(0,0,0,.7); }
+  #settingsPanel .setHead { display:flex; align-items:center; gap:10px; margin-bottom:6px; }
+  #settingsPanel .setTitle { font-family:'Arial Black', Arial, Helvetica, sans-serif;
+    font-size:22px; font-weight:900; letter-spacing:3px; color:#ffd27a; flex:1; }
+  #settingsClose { pointer-events:auto; padding:8px 14px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.8); color:#fff;
+    font-size:15px; font-weight:bold; cursor:pointer; }
+  #settingsPanel .setSec { margin-top:12px; }
+  #settingsPanel .setH { font-size:13px; font-weight:bold; letter-spacing:2px;
+    color:#9fb3c8; margin-bottom:6px; text-transform:uppercase; }
+  #settingsPanel .setRow { display:flex; flex-wrap:wrap; gap:8px; }
+  #settingsPanel .setBtn { pointer-events:auto; padding:10px 14px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:14px; font-weight:bold; letter-spacing:1px; cursor:pointer;
+    -webkit-tap-highlight-color:transparent; }
+  #settingsPanel .setBtn:active { background:rgba(255,210,122,.35); }
+  #settingsPanel .setBtn.on { background:rgba(255,210,122,.9); color:#201400;
+    border-color:#ffd27a; }
+  #settingsPanel .setLevels { display:flex; flex-direction:column; gap:6px; }
+  #settingsPanel .setLvl { pointer-events:auto; padding:9px 12px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:14px; font-weight:bold; letter-spacing:.5px; cursor:pointer;
+    text-align:left; -webkit-tap-highlight-color:transparent; }
+  #settingsPanel .setLvl:active { background:rgba(255,210,122,.35); }
+  #settingsPanel .setLvl.done { border-color:rgba(70,224,90,.7); color:#b9f5c4; }
+  #settingsPanel .setLvl.locked { opacity:.55; }
+  #settingsPanel .setRow .miniBtn, #settingsPanel .setRow .actBtn { min-width:0; }
 
   /* Bottom-left: mini-map (tap it to open the full Grand City map) */
   #mapWrap { left:12px; bottom:12px; text-align:center; cursor:pointer;
@@ -131,6 +177,15 @@
   #stick { position:absolute; left:36px; top:36px; width:52px; height:52px; border-radius:50%;
     background:rgba(40,40,55,.85); border:2px solid rgba(255,255,255,.7);
     box-shadow:0 2px 8px rgba(0,0,0,.6); }
+  /* ROUND 12 (W13 — S3): MOVE caption under the joystick (touch only,
+     like the joystick itself) + STEER caption under the drive wheel. */
+  #joyCaption { position:fixed; left:180px; bottom:4px; width:124px; z-index:11;
+    text-align:center; font-size:11px; letter-spacing:2px; font-weight:bold;
+    color:#ffd27a; text-shadow:0 1px 3px rgba(0,0,0,.8); display:none; pointer-events:none; }
+  body.touch #joyCaption { display:block; }
+  .wheelCaption { font-size:11px; letter-spacing:2px; font-weight:bold;
+    color:#ffd27a; text-align:center; margin-top:4px;
+    text-shadow:0 1px 3px rgba(0,0,0,.8); }
 
   /* Bottom-right: action buttons (on foot) */
   .btnCol { position:fixed; right:14px; bottom:14px; z-index:11; display:none;
@@ -183,6 +238,9 @@
     border:3px solid rgba(255,210,122,.7); background:rgba(8,8,16,.66); color:#ffd27a;
     font-weight:bold; box-shadow:0 4px 14px rgba(0,0,0,.55); cursor:pointer;
     -webkit-tap-highlight-color:transparent; }
+  /* ROUND 12 (W13 — S3): steer buttons now carry text (◀ LEFT / RIGHT ▶),
+     so the font must fit the 84px circle. */
+  #steerLeftBtn, #steerRightBtn { font-size:17px; }
   #bikePanel .steerBtn:active { background:rgba(255,210,122,.35); }
   #gearPanel { position:fixed; left:180px; bottom:24px; z-index:11; display:none;
     gap:8px; flex-wrap:wrap; max-width:420px; align-items:center; touch-action:none;
@@ -192,6 +250,17 @@
     border:2px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
     font-size:16px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.55); }
   #gearPanel .gearBtn.on { background:#ffd27a; color:#201400; border-color:#ffd27a; }
+  /* ROUND 12 (W10): HORN + LIGHTS — one shared pair for every vehicle
+     (bike AND car/bus HUD). Mirrors .gearBtn (48 px, rounded 12 px).
+     Sits above the speedo on the right; on short landscape phones it
+     moves below the top-right column instead (see max-height query). */
+  #hornLightPanel { position:fixed; right:14px; bottom:270px; z-index:11; display:none;
+    gap:8px; align-items:center; -webkit-tap-highlight-color:transparent; }
+  #hornLightPanel button { min-width:48px; height:48px; padding:0 12px; border-radius:12px;
+    border:2px solid rgba(255,210,122,.5); background:rgba(8,8,16,.66); color:#fff;
+    font-size:15px; font-weight:bold; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.55); }
+  #hornLightPanel button:active { background:rgba(255,210,122,.35); }
+  #hornLightPanel #lightBtn.on { background:#ffd27a; color:#201400; border-color:#ffd27a; }
   @media (max-width:700px) {
     #driveWheelPanel, #steerWheel { width:132px; height:132px; }
     #gearPanel { left:158px; bottom:20px; max-width:300px; }
@@ -252,10 +321,17 @@
   #bootLoader .bootLoading { margin-top:12px; font-size:14px; letter-spacing:3px; color:#ffd27a; }
 
   /* Toast + big centre message */
+  /* ROUND 12 (W5 — sedan toast was NEVER seen): #toast is a .hud
+     (z-index:10) but #shopPanel / #phonePanel are fullscreen at
+     z-index:45, so every toast fired from the shop — including the
+     "Parked right here — press E to drive!" sedan toast — rendered
+     invisibly BEHIND the shop panel and expired before the player
+     closed it. z-index:46 puts the toast above the shop/phone panels
+     (still below the map/wheel modals at 50 and the boot loader). */
   #toast { top:64px; left:50%; transform:translateX(-50%); text-align:center;
     font-size:16px; font-weight:bold; color:#ffd27a; background:rgba(8,8,16,.78);
     padding:9px 20px; border-radius:16px; border:1px solid rgba(255,210,122,.5);
-    display:none; max-width:86vw; line-height:1.35; }
+    display:none; max-width:86vw; line-height:1.35; z-index:46; }
   /* ROUND 5 (Worker C — mini-games): live timer/score line under the toast */
   #miniHud { top:118px; left:50%; transform:translateX(-50%); text-align:center;
     font-size:14px; font-weight:bold; color:#ffd27a; background:rgba(8,8,16,.78);
@@ -266,7 +342,16 @@
   #bigMsg .bigInner { background:rgba(8,8,16,.82); border:2px solid rgba(255,210,122,.6);
     border-radius:20px; padding:26px 34px; box-shadow:0 8px 32px rgba(0,0,0,.7); }
   #bigMsg .bigTitle { font-size:34px; font-weight:bold; letter-spacing:3px; color:#ffd27a; }
-  #bigMsg .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; }
+  #bigMsg .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; white-space:pre-line; }
+  /* ROUND 12 (W13 — S1): first-spawn How to Play card — same bigMsg look,
+     but it STAYS until dismissed (its own overlay + gold button). */
+  #firstPlayCard { position:fixed; inset:0; z-index:41; display:none; align-items:center;
+    justify-content:center; text-align:center; background:rgba(0,0,0,.45); }
+  #firstPlayCard .bigInner { background:rgba(8,8,16,.92); border:2px solid rgba(255,210,122,.6);
+    border-radius:20px; padding:26px 34px; box-shadow:0 8px 32px rgba(0,0,0,.7); max-width:min(640px,92vw); }
+  #firstPlayCard .bigTitle { font-size:28px; font-weight:bold; letter-spacing:3px; color:#ffd27a; }
+  #firstPlayCard .bigSub { font-size:16px; color:#fff; margin-top:12px; line-height:1.6; text-align:left; }
+  #firstPlayCard .gcc-btn { margin-top:18px; }
   /* ROUND 11 (W5 — timer rule): the mission-fail panel reuses the bigMsg
      look, but it STAYS until the player picks RETRY or FREE ROAM — a
      3-second banner is not a retry option. No pointer-events:none here:
@@ -276,7 +361,7 @@
   #missionFailPanel .bigInner { background:rgba(8,8,16,.88); border:2px solid rgba(255,90,90,.65);
     border-radius:20px; padding:26px 34px; box-shadow:0 8px 32px rgba(0,0,0,.7); max-width:88vw; }
   #missionFailPanel .bigTitle { font-size:30px; font-weight:bold; letter-spacing:3px; color:#ff8a8a; }
-  #missionFailPanel .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; }
+  #missionFailPanel .bigSub { font-size:17px; color:#fff; margin-top:10px; line-height:1.5; white-space:pre-line; }
   #missionFailPanel .failBtns { display:flex; gap:12px; justify-content:center; margin-top:20px; flex-wrap:wrap; }
 
   /* Shop overlay */
@@ -352,7 +437,7 @@
   /* ---------- GTA-style full-screen map ---------- */
   #mapPanel { position:fixed; inset:0; z-index:50; display:none;
     flex-direction:column; align-items:center; background:rgba(4,5,12,.88); }
-  .mapTop { width:min(940px,94vw); display:flex; align-items:center; gap:14px;
+  .mapTop { width:min(1100px,96vw); display:flex; align-items:center; gap:14px;
     padding:12px 4px 8px; color:#fff; }
   .mapTitle { font-family:'Arial Black', Arial, Helvetica, sans-serif;
     font-size:24px; font-weight:900; letter-spacing:4px; color:#fff;
@@ -363,9 +448,12 @@
   #mapClose { pointer-events:auto; padding:8px 14px; border-radius:12px;
     border:1px solid rgba(255,210,122,.5); background:rgba(8,8,16,.8); color:#fff;
     font-size:16px; font-weight:bold; cursor:pointer; }
-  #bigMap { width:min(940px,94vw); height:min(66vh,620px); border-radius:12px;
+  /* ROUND 12 (W5b): bigger canvas (1100x760) + taller box; object-fit
+     keeps the map undistorted on landscape phones (the old box squashed
+     it vertically, shrinking every label). */
+  #bigMap { width:min(1100px,96vw); height:min(78vh,760px); object-fit:contain; border-radius:12px;
     border:2px solid rgba(255,210,122,.5); box-shadow:0 8px 32px rgba(0,0,0,.7);
-    background:#1b6ca8; }
+    background:#ece9dc; }
   .mapLegend { margin-top:10px; font-size:13px; color:#ddd; letter-spacing:1px;
     text-align:center; padding:0 12px; line-height:1.6; }
 
@@ -380,6 +468,14 @@
   .phoneCoins { text-align:center; color:#ffd27a; font-size:17px; font-weight:bold; margin:8px 0; }
   .phoneRow { display:flex; justify-content:space-between; align-items:center; gap:10px;
     padding:9px 4px; border-bottom:1px solid rgba(255,255,255,.12); font-size:15px; }
+  /* ROUND 12 (W13 — S12): phone rows are buttons now (tap to start) — reset
+     the button chrome, wrap the objective onto its own line. */
+  button.phoneRow { width:100%; background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.12);
+    color:#fff; font:inherit; text-align:left; cursor:pointer; border-radius:10px;
+    margin:4px 0; padding:9px 10px; flex-wrap:wrap; border-bottom:1px solid rgba(255,255,255,.12); }
+  button.phoneRow:active { background:rgba(255,210,122,.2); }
+  .phoneRow .pObjective { flex-basis:100%; font-size:12px; color:#9fb3c8; text-align:left; }
+  .phoneSideHead { margin:14px 0 4px; font-size:13px; font-weight:bold; letter-spacing:2px; color:#ffd27a; }
   .phoneRow .pStatus { color:#9fb3c8; font-size:13px; white-space:nowrap; }
   .phoneRow .pReward { color:#ffd27a; font-weight:bold; white-space:nowrap; }
   .phoneBtns { display:flex; gap:10px; margin-top:16px; }
@@ -425,9 +521,16 @@
     #mapWrap #hpBarThin { width:84px; }
     #mapWrap .mapRow .miniBtn { padding:4px 6px; font-size:11px; }
     #joy { left:170px; bottom:18px; width:100px; height:100px; }
+    #joyCaption { left:170px; bottom:0; width:100px; }
     #stick { left:29px; top:29px; width:42px; height:42px; }
     .actBtn { min-width:96px; padding:9px 12px; font-size:14px; }
     #speedo { width:92px; height:92px; bottom: calc(130px + env(safe-area-inset-bottom, 0px)); }
+    /* ROUND 12 (W10): on a 360px-tall phone bottom:270px would land on
+       the top-right column, and top:150px at right:14px would land on
+       the (short-screen) speedo — shift it left of the speedo instead
+       (clear of the speedo, the drive cluster and the top-right column;
+       it only touches the mission banner's far max-width edge). */
+    #hornLightPanel { bottom:auto; top:150px; right:120px; }
     #speedNum { font-size:28px; }
     #enterBtn { width:70px; height:70px; left:12px; font-size:13px; }
     #toast { font-size:13px; top:56px; }
@@ -457,6 +560,8 @@
     max-width:92vw; }
   #lifePanel .lifeTitle { font-size:14px; font-weight:bold; color:#ffd27a;
     letter-spacing:1px; margin-bottom:6px; }
+  /* ROUND 12 (W13 — S15): subtitle under the life-panel title. */
+  #lifePanel .lifeSub { font-size:12px; color:#9fb3c8; margin:2px 0 6px; }
   #lifePanel .lifeBtns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
   #lifePanel .lifeBtn { pointer-events:auto; padding:9px 13px; border-radius:12px;
     border:1px solid rgba(255,210,122,.5); background:rgba(255,210,122,.9);
@@ -492,6 +597,9 @@
   <div class="bootTip">Tip: Press E near a car or bike to drive it.</div>
   <div class="bootLoading">LOADING...</div>
 </div>
+<!-- ROUND 12 (W13 — S1c): the boot tip is touch-aware from the first paint
+     (the module script only runs after the imports resolve — too late). -->
+<script>try { if (('ontouchstart' in window) || navigator.maxTouchPoints > 0) { var __bt = document.querySelector('#bootLoader .bootTip'); if (__bt) __bt.textContent = 'Tip: Tap ENTER near a car or bike to drive it.'; } } catch (e) {}</script>
 <div id="screens"></div>
 
 <div class="hud" id="topLeft">
@@ -511,25 +619,23 @@
 <div class="hud" id="rightCol">
   <div id="moneyPanel">$0</div>
   <button class="miniBtn" id="mapBtn">🗺 MAP</button>
-  <button id="optToggle">☰ OPTIONS</button>
-  <div id="optBar">
-    <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
-    <button class="miniBtn" id="menuBtn">☰ MENU</button>
-    <button class="actBtn" id="pushBtn">🤜 PUSH</button>
-    <button class="actBtn" id="phoneBtn">📱 PHONE</button>
-    <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
-  </div>
+  <!-- ROUND 12 (W5b): ⚙ SETTINGS opens the in-game settings panel
+       (graphics / view / level / map / actions). The old ☰ OPTIONS bar
+       is gone — its buttons moved into that panel. The empty #optBar
+       stays so closeOptions() (called from many places) keeps working. -->
+  <button id="settingsBtn">⚙ SETTINGS</button>
+  <div id="optBar"></div>
 </div>
 
 <!-- ROUND 4 (reference-game HUD): big round PUNCH button, bottom-right,
      shown only on foot — like the reference game's fist button. Same id +
      handler as before; moved out of the OPTIONS bar so it is always
      reachable while walking. -->
-<button id="punchBtn" class="punchRound" title="Punch (C)">✊</button>
+<button id="punchBtn" class="punchRound" title="Punch (C)">✊<br><span style="font-size:11px">PUNCH</span></button>
 
 <!-- ROUND 8 (Worker E — boxing combo): combo counter + timing window,
      shown only while a combo is live. -->
-<div id="comboHud"><div class="comboNum">COMBO ×1</div><div class="comboBar"><div id="comboFill"></div></div></div>
+<div id="comboHud" title="Punches in a row — keep hitting to build it"><div class="comboNum">COMBO ×1</div><div class="comboBar"><div id="comboFill"></div></div></div>
 
 <!-- ROUND 8 (Worker E — life actions): interior-zone action bar
      (restaurant / house / market / library / cloth shop). -->
@@ -557,18 +663,21 @@
 <div class="hud" id="prompt">TAP to enter vehicle</div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="miniHud"></div>
-<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
+<div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run &nbsp;|&nbsp; Space — handbrake<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
 <div class="hud" id="fps">FPS --</div>
 
 <div id="bigMsg"><div class="bigInner"><div class="bigTitle" id="bigTitle"></div><div class="bigSub" id="bigSub"></div></div></div>
+<!-- ROUND 12 (W13 — S1): first-spawn How to Play card — shown once on the
+     first enterPlay, stays until dismissed, re-openable from Settings. -->
+<div id="firstPlayCard"><div class="bigInner"><div class="bigTitle" id="firstPlayTitle"></div><div class="bigSub" id="firstPlayBody"></div><button class="gcc-btn gold big" id="firstPlayDismiss">GOT IT — LET'S PLAY</button></div></div>
 <!-- ROUND 11 (W5 — timer rule): mission/task fail panel. Shown on any
      mission or side-task failure (including time-up); stays until the
      player retries the same challenge or goes back to free roam. -->
-<div id="missionFailPanel"><div class="bigInner"><div class="bigTitle" id="failTitle">MISSION FAILED</div><div class="bigSub" id="failSub"></div><div class="failBtns"><button class="gcc-btn gold" id="failRetryBtn">🔁 RETRY MISSION</button><button class="gcc-btn" id="failCloseBtn">FREE ROAM</button></div></div></div>
+<div id="missionFailPanel"><div class="bigInner"><div class="bigTitle" id="failTitle">MISSION FAILED</div><div class="bigSub" id="failSub"></div><div class="failBtns"><button class="gcc-btn gold" id="failRetryBtn">🔁 RETRY MISSION</button><button class="gcc-btn" id="failCloseBtn">KEEP PLAYING (FREE ROAM)</button></div></div></div>
 
 <div id="shopPanel"><div class="shopBox">
   <h2>SHOP</h2>
-  <div class="shopCoins" id="shopCoins">◉ $0</div>
+  <div class="shopCoins" id="shopCoins">◉ 0 coins</div>
   <div id="shopItems"></div>
   <button id="shopClose">CLOSE</button>
 </div></div>
@@ -597,13 +706,64 @@
     <span class="mapMoney" id="mapMoney">$0</span>
     <button id="mapClose">✕ CLOSE</button>
   </div>
-  <canvas id="bigMap" width="900" height="620"></canvas>
-  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; ● Police &nbsp;&nbsp; ● Cars &nbsp;&nbsp; 🔒 Locked district</div>
+  <canvas id="bigMap" width="1100" height="760"></canvas>
+  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; <span style="color:#2060ff">●</span> Police &nbsp;&nbsp; <span style="color:#ff4040">●</span> Foot police &nbsp;&nbsp; <span style="color:#ff2020">●</span> Cars &nbsp;&nbsp; 🔒 Locked district &nbsp;&nbsp; 🏏 Cricket &nbsp;&nbsp; 🎬 Cinema &nbsp;&nbsp; 🌳 Park &nbsp;&nbsp; ✈ Airport &nbsp;&nbsp; ⚓ Port &nbsp;&nbsp; ▲ Mountains<br>Tap any place to set a waypoint there • Tap your waypoint again to clear it</div>
 </div>
+
+<!-- ROUND 12 (W5b — task F): in-game settings panel, opened by the
+     ⚙ SETTINGS button at the top of the screen during play. Graphics
+     quality (AUTO / Low / Medium / High / Ultra), 2D/3D view, level
+     select (story missions 1–8), map view (full map + minimap size),
+     and the old right-side actions (SHOP / MENU / PUSH / PHONE /
+     weapon) which moved here out of the buried OPTIONS bar. -->
+<div id="settingsPanel"><div class="setBox">
+  <div class="setHead"><span class="setTitle">⚙ SETTINGS</span><button id="settingsClose">✕ CLOSE</button></div>
+  <div class="setSec">
+    <div class="setH">Graphics quality</div>
+    <div class="setRow">
+      <button class="setBtn" data-q="auto">AUTO</button>
+      <button class="setBtn" data-q="low">Low</button>
+      <button class="setBtn" data-q="medium">Medium</button>
+      <button class="setBtn" data-q="high">High</button>
+      <button class="setBtn" data-q="ultra">Ultra</button>
+    </div>
+  </div>
+  <div class="setSec">
+    <div class="setH">View</div>
+    <div class="setRow">
+      <button class="setBtn" data-view="3d">3D</button>
+      <button class="setBtn" data-view="2d">2D Top-down</button>
+    </div>
+  </div>
+  <div class="setSec">
+    <div class="setH">Level select — story missions</div>
+    <div class="setLevels" id="setLevels"></div>
+  </div>
+  <div class="setSec">
+    <div class="setH">Map</div>
+    <div class="setRow">
+      <button class="setBtn" id="setOpenMap">🗺 Open Full Map</button>
+      <button class="setBtn" data-mm="small">Map Small</button>
+      <button class="setBtn" data-mm="medium">Map Medium</button>
+      <button class="setBtn" data-mm="large">Map Large</button>
+    </div>
+  </div>
+  <div class="setSec">
+    <div class="setH">Actions</div>
+    <div class="setRow">
+      <button class="miniBtn" id="shopBtn">🛒 SHOP</button>
+      <button class="miniBtn" id="menuBtn">☰ MENU</button>
+      <button class="actBtn" id="pushBtn">🤜 PUSH</button>
+      <button class="actBtn" id="phoneBtn">📱 PHONE</button>
+      <button class="actBtn" id="weaponBtn">🔫 Water Blaster</button>
+      <button class="miniBtn" id="howtoBtn">❓ HOW TO PLAY</button>
+    </div>
+  </div>
+</div></div>
 
 <div id="phonePanel"><div class="phoneBox">
   <h2>📱 PHONE</h2>
-  <div class="phoneCoins" id="phoneCoins">◉ $0</div>
+  <div class="phoneCoins" id="phoneCoins">◉ 0 coins</div>
   <div id="phoneMissions"></div>
   <div class="phoneBtns">
     <button id="phoneMapBtn">🗺 MAP</button>
@@ -612,6 +772,7 @@
 </div></div>
 
 <div id="joy"><div id="stick"></div></div>
+<div id="joyCaption">MOVE</div>
 
 <div class="btnCol" id="footCol">
   <button class="actBtn" id="runBtn">» RUN</button>
@@ -645,20 +806,26 @@
   <line x1="50" y1="50" x2="84" y2="72" stroke="#ffd27a" stroke-width="5" stroke-linecap="round"/>
   <circle cx="50" cy="50" r="11" fill="#ffd27a" stroke="rgba(0,0,0,.3)" stroke-width="1.5"/>
   <circle cx="50" cy="8" r="3.5" fill="#ff2d95"/>
-</svg></div></div>
+</svg></div><div class="wheelCaption">STEER</div></div>
 <div id="bikePanel">
-  <button class="steerBtn" id="steerLeftBtn" aria-label="Steer left">◀</button>
-  <button class="steerBtn" id="steerRightBtn" aria-label="Steer right">▶</button>
+  <button class="steerBtn" id="steerLeftBtn" aria-label="Steer left">◀ LEFT</button>
+  <button class="steerBtn" id="steerRightBtn" aria-label="Steer right">RIGHT ▶</button>
 </div>
 <div id="gearPanel">
   <span class="gearLabel">GEAR</span>
   <button class="gearBtn" data-gear="auto">AUTO</button>
-  <button class="gearBtn" data-gear="-1">R</button>
-  <button class="gearBtn" data-gear="1">1</button>
-  <button class="gearBtn" data-gear="2">2</button>
-  <button class="gearBtn" data-gear="3">3</button>
-  <button class="gearBtn" data-gear="4">4</button>
-  <button class="gearBtn" data-gear="5">5</button>
+  <button class="gearBtn" data-gear="-1" title="Reverse" aria-label="Reverse gear">R</button>
+  <button class="gearBtn" data-gear="1" title="Gear 1" aria-label="Gear 1">1</button>
+  <button class="gearBtn" data-gear="2" title="Gear 2" aria-label="Gear 2">2</button>
+  <button class="gearBtn" data-gear="3" title="Gear 3" aria-label="Gear 3">3</button>
+  <button class="gearBtn" data-gear="4" title="Gear 4" aria-label="Gear 4">4</button>
+  <button class="gearBtn" data-gear="5" title="Gear 5" aria-label="Gear 5">5</button>
+</div>
+<!-- ROUND 12 (W10): HORN + LIGHTS — one shared pair, shown while driving
+     any vehicle (bike AND car/bus HUD), no duplicate IDs. -->
+<div id="hornLightPanel">
+  <button id="hornBtn" aria-label="Horn">HORN</button>
+  <button id="lightBtn" aria-label="Headlights">LIGHTS</button>
 </div>
 
 <div id="rotateOverlay">
@@ -688,7 +855,7 @@
 import * as THREE from 'three';
 import { createWorld } from './modules/world.js';
 import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY, setCharacterPortraits } from './modules/characters.js';
-import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT } from './modules/vehicles.js';
+import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, setHornSound } from './modules/vehicles.js';
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
 import { enterPlane, exitPlane } from './modules/city-plane.js';
 // ROUND 5 (Worker B — random events; Worker C — mini-games). Both are
@@ -717,7 +884,7 @@ import { attachWeapon, detachWeapon, useWeapon as handheldUseWeapon, handheldUpd
 // The ZONE coordinates below (INTERIOR_ZONES) mirror B2's buildInteriors
 // zones in modules/city-interiors.js exactly; the geometry itself is
 // wired by the coordinator in world.js (not this file).
-import { buyMeal, buyMarketItem, bathe, sleep, readBook, changeOutfit, HOUSES, RESTAURANT_MENU, MARKET_ITEMS } from './modules/city-interiors.js';
+import { buyMeal, buyMarketItem, bathe, sleep, readBook, changeOutfit, browseMall, HOUSES, RESTAURANT_MENU, MARKET_ITEMS } from './modules/city-interiors.js';
 // ROUND 8 (Worker E — online foundation): lobby + leaderboards. No
 // network call happens at import time (all fetches are on demand).
 import { createOnlineLobby, getPlayerName, recordLocalResult } from './modules/online.js';
@@ -944,6 +1111,12 @@ try { setPhotoEnhancementEnabled(earlyBootLevel > 0); } catch (e) {}
 const world = createWorld(scene, { startTimeOfDay: 0.4375, renderer, characters: characterGLBs, forceProcedural: earlyBootLevel === 0 }); // DAY FIRST: start at 10:30 so the first thing he sees is the bright day view; the cycle keeps running after that (day ~17 min, night ~10 min)
 worldBuilt = true; // ROUND 11 (W1): background NPC upgrades may run from here
 tryUpgradeNPCs(); // any NPC GLB that already landed upgrades its walkers now
+// ROUND 12 (W1): retry 5 s after boot — a GLB that landed before
+// worldBuilt was skipped, and a failed clip load never re-ran the
+// upgrade; without this, NPCs whose rig arrived early stay robot
+// forever if the clip load fails. tryUpgradeNPCs is a no-op for
+// already-skinned NPCs, so a late retry is harmless.
+setTimeout(tryUpgradeNPCs, 5000);
 setBootProgress(80, 'City built — almost there…');
 kickHeadshots(); // ROUND 11 (W1): portraits render behind the splash now, not on the critical path
 const WORLD_BOUNDS = world.getStreetBounds(); // { minX, maxX, minZ, maxZ } = ±430
@@ -1086,6 +1259,10 @@ const missionWorld = {
     missionTargetPos = null;
     markerGroup.visible = false;
   },
+  // ROUND 12 (W9): weather passthrough — M10's missionStart() calls
+  // world.setWeather('rain') through this adapter, and complete/fail
+  // call setWeather('clear'). Guarded: missions.js calls it "when present".
+  setWeather(w) { try { if (world && world.setWeather) world.setWeather(w); } catch (e) {} },
 };
 
 const missionSystem = new MissionSystem(save, missionWorld);
@@ -1115,7 +1292,7 @@ function buildPlayer(name) {
   console.log(skinned
     ? '[skinned] player is a real human (' + name + ')'
     : '[skinned] player fell back to procedural (' + name + ') — GLB missing');
-  player = createPlayer(scene, { name, skinned });
+  player = createPlayer(scene, { name, skinned, groundHeight: world ? world.terrainHeight : null });
   const spawn = world.getSpawnPoint('downtown');
   player.setPosition(spawn.x, spawn.z);
   try {
@@ -1328,6 +1505,7 @@ function spawnCar(model, spotIdx) {
     model,
     color: model === 'sports' ? 0xc40000 : undefined,
     bounds: WORLD_BOUNDS,
+    groundHeight: world ? world.terrainHeight : null, // ROUND 12 (W8): climb the trail
     characterGLBs, // ROUND 10: the bike rider clones the real character from these
   });
   v.setPosition(spot.x, spot.z, spot.rotY);
@@ -1438,6 +1616,7 @@ function spawnCarNearPlayer(model) {
     model,
     color: model === 'sports' ? 0xc40000 : undefined,
     bounds: WORLD_BOUNDS,
+    groundHeight: world ? world.terrainHeight : null, // ROUND 12 (W8): climb the trail
     characterGLBs, // ROUND 10 (W7 merge fix): W3's new spawn path omitted this — a bike granted near the player would have no real rider clone (W2)
   });
   v.setPosition(spot.x, spot.z, spot.rotY);
@@ -1447,7 +1626,7 @@ function spawnCarNearPlayer(model) {
 ownedCars.forEach((m, i) => {
   if (m === 'bike') {
     // the free City Bike — parked near the safehouse / start, not in the garage
-    const v = createVehicle(scene, { model: 'bike', bounds: WORLD_BOUNDS, characterGLBs });
+    const v = createVehicle(scene, { model: 'bike', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs });
     v.setPosition(-3, -10, 0.5);
     cars[m] = v;
   } else spawnCar(m, i);
@@ -1462,7 +1641,7 @@ ownedCars.forEach((m, i) => {
 // includes them; tryToggleVehicle is unchanged).
 const PUBLIC_VEHICLES = ['bus', 'rickshaw'];
 function spawnPublicVehicle(model, spot) {
-  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS });
+  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null });
   v.setPosition(spot.x, spot.z, spot.rotY || 0);
   cars[model] = v;
   return v;
@@ -1481,6 +1660,10 @@ let audioReady = false;
 function ensureAudio() {
   if (audioReady) return;
   try { audio.init(); audio.setMusic(true); audioReady = true; } catch (e) { /* audio unavailable */ }
+  // ROUND 12 (W10): wire the horn sound once — vehicle.horn() plays
+  // through the existing AudioSystem (two-tone 370+466 Hz); no second
+  // AudioContext. vehicle.horn() returns false if this is missing.
+  try { setHornSound(() => audio.horn()); } catch (e) {}
 }
 window.addEventListener('pointerdown', ensureAudio, { once: true });
 window.addEventListener('keydown', ensureAudio, { once: true });
@@ -1797,6 +1980,12 @@ function applyDisplaySettings() {
   // everything, just flatter). Neon streaks are already Medium+ only.
   if (world && world.setFogScale) world.setFogScale(level === 0 ? 1.5 : 1);
   if (world && world.setRainEnabled) world.setRainEnabled(level > 0);
+  // ROUND 12 (W14 — P7): W14 world animations (ceiling fans, TV flicker,
+  // chimney smoke, cinema screen) OFF on Low tier only. Default is ON in
+  // each module, so this is just the Low off-switch (level 0 = Low; no
+  // `quality` string variable exists in this scope — the spec's literal
+  // `quality !== 'low'` is this numeric check).
+  if (world && world.setWorldAnimationEnabled) world.setWorldAnimationEnabled(level > 0);
   applyEnvScale();
 }
 // ROUND 11 (W1 — env reflections scale with the tier): Low kills the
@@ -1965,6 +2154,9 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') togglePhone(); // P: phone (missions / map / money)
   if (e.code === 'KeyQ') openWheel(true); // hold Q: radial weapon wheel
   if (e.code === 'KeyH') { try { audio.horn(); } catch (err) {} }
+  // ROUND 12 (W10): L toggles headlights while driving (toggleLights
+  // keeps the lightsOn state + lens colours in sync). KeyH stays as-is.
+  if (e.code === 'KeyL' && mode === 'drive' && activeCar) { syncLightBtn(activeCar.toggleLights()); }
   if (e.code === 'KeyM') toggleMap(); // M: full-screen Grand City map
   if (e.code === 'Escape') openMenu();
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
@@ -2008,7 +2200,7 @@ window.addEventListener('touchstart', (e) => {
         t.clientY >= r.top - 20 && t.clientY <= r.bottom + 20) {
       joyId = t.identifier;
     } else if (joyId === null && t.clientX < window.innerWidth * 0.45 && t.clientY > window.innerHeight * 0.4 &&
-               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, #miniBtn, #minimap, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, #miniBtn, #minimap, #shopPanel, #settingsBtn, #settingsPanel, #hornLightPanel, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
       // MOBILE FIRST (item 2): floating joystick — the stick appears where
       // the thumb lands (left half, lower part), instead of only working
       // on its fixed home spot.
@@ -2018,7 +2210,7 @@ window.addEventListener('touchstart', (e) => {
       joyId = t.identifier;
       buzz();
     } else if (t.clientX > window.innerWidth * 0.45 && lookId === null &&
-               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #optToggle, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
+               !(t.target.closest && t.target.closest('#screens, #enterBtn, #prompt, .actBtn, #joy, .miniBtn, #shopPanel, #settingsBtn, #settingsPanel, #hornLightPanel, #optBar, #wheelPanel, #mapPanel, #driveWheelPanel, #bikePanel, #gearPanel'))) {
       lookId = t.identifier; lookX = t.clientX; lookY = t.clientY;
     }
   }
@@ -2083,9 +2275,43 @@ function showBig(title, sub, ms) {
   bigTimer = setTimeout(() => { bigMsgEl.style.display = 'none'; }, ms || 3200);
 }
 
+// ROUND 12 (W13 — S1): first-spawn How to Play card. Pauses nothing, stays
+// until dismissed. Shown once (gcc_howto_seen_v1) on the first enterPlay;
+// re-openable from Settings (force=true skips the seen-flag check).
+function showFirstPlayCard(force) {
+  const card = document.getElementById('firstPlayCard');
+  if (!card) return;
+  if (!force) { try { if (localStorage.getItem('gcc_howto_seen_v1')) return; } catch (e) {} }
+  const isUr = getLanguage() === 'ur';
+  const titleEl = document.getElementById('firstPlayTitle');
+  const bodyEl = document.getElementById('firstPlayBody');
+  const dismissEl = document.getElementById('firstPlayDismiss');
+  if (isUr) {
+    if (titleEl) titleEl.textContent = 'آپ کا پہلا کام';
+    if (bodyEl) bodyEl.innerHTML = '📱 فون → مشن کھولیں اور لیول 1 — پہلی ڈیلیوری شروع کریں۔ ★ پیلے نشان کی پیروی کریں۔<br><br>چلنا: لیفٹ اسٹک — دیکھنا: دائیں طرف کھینچیں۔ گاڑی میں بیٹھنے کے لیے ENTER دبائیں۔ آپ کی سرخ گاڑی آپ کے دائیں طرف ہے۔';
+    if (dismissEl) dismissEl.textContent = 'سمجھ گیا — کھیلو';
+  } else if (isTouch) {
+    if (titleEl) titleEl.textContent = 'YOUR FIRST JOB';
+    if (bodyEl) bodyEl.innerHTML = 'Tap 📱 PHONE → Missions, and start Level 1 — First Delivery. Follow the ★ yellow marker.<br><br>MOVE: left stick — look: drag on the right side. ENTER button: get in a car. Your red sports car is on your right.';
+    if (dismissEl) dismissEl.textContent = "GOT IT — LET'S PLAY";
+  } else {
+    if (titleEl) titleEl.textContent = 'YOUR FIRST JOB';
+    if (bodyEl) bodyEl.innerHTML = 'Open Missions (M) or tap 📱 PHONE → Missions, and start Level 1 — First Delivery. Follow the ★ yellow marker.<br><br>MOVE: WASD / left stick — look: drag mouse / right side. E / ENTER: get in a car. Your red sports car is on your right.';
+    if (dismissEl) dismissEl.textContent = "GOT IT — LET'S PLAY";
+  }
+  card.style.display = 'flex';
+}
+function hideFirstPlayCard() {
+  const card = document.getElementById('firstPlayCard');
+  if (card) card.style.display = 'none';
+  try { localStorage.setItem('gcc_howto_seen_v1', '1'); } catch (e) {}
+}
+document.getElementById('firstPlayDismiss').addEventListener('click', hideFirstPlayCard);
+
 /* ================= Health / gear / weapons ================= */
 let health = 100;
 let maxHealth = 100;
+let restingUntil = 0; // ROUND 12 (W9): performance.now() ms until which gameState.resting stays true — set on a life-panel Sleep tap during a rest-phase mission (M9/M10 need a HELD flag for restSeconds; a one-frame pulse can never complete a 3–5 s dwell).
 let outfitOwned = false; // ROUND 3 fix: persistGear() used to write
 let currentOutfitId = null; // ROUND 5 (E): which outfit id is owned/applied (persisted in persistGear)
 // outfit:true unconditionally, so anyone cycling weapons "owned" the
@@ -2279,6 +2505,10 @@ function updateComboHud() {
   if (!combo) { hud.style.display = 'none'; return; }
   hud.style.display = 'block';
   hud.querySelector('.comboNum').textContent = 'COMBO ×' + combo + (combo >= 3 ? ' — KNOCK-OUT!' : '');
+  // ROUND 12 (W13 — S14, P3): first ×3 combo explains itself once.
+  if (combo >= 3) {
+    try { if (!localStorage.getItem('gcc_combo3_v1')) { localStorage.setItem('gcc_combo3_v1', '1'); showToast('Combo ×3! Keep punching without stopping.', 2600); } } catch (e) {}
+  }
   const left = Math.max(0, 1.2 - (performance.now() - lastPunchAt) / 1000);
   document.getElementById('comboFill').style.width = Math.round((left / 1.2) * 100) + '%';
 }
@@ -2350,16 +2580,32 @@ const crouchTouch = { v: false }; // CROUCH touch button held (mobile stealth)
 function nearestCar() {
   const pp = player.getPosition();
   let best = null, bestD = ENTER_DISTANCE;
+  let faced = null, facedD = ENTER_DISTANCE;
+  // ROUND 12 (W5 — sedan E-priority): pure nearest-distance picked the
+  // free bike whenever it was a few cm closer, even when the player was
+  // walking at / facing the sedan — so E always mounted the bike and
+  // the prompt always said "bike". Now the vehicle the player is FACING
+  // (within ~60 deg of the player's facing yaw) wins over a merely
+  // nearer one behind/sideways; with nothing faced, nearest wins as
+  // before. Both the prompt and E (tryToggleVehicle) call this one
+  // function, so the prompt always names what E will enter.
+  const yaw = (player.group && player.group.rotation) ? player.group.rotation.y : 0;
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
   // ROUND 8 (Worker F): the free public bus + rickshaw are enterable
   // exactly like owned cars, even though they are not in ownedCars.
   for (const model of [...ownedCars, ...PUBLIC_VEHICLES]) {
     const v = cars[model];
     if (!v) continue;
     const gp = v.group.position;
-    const d = Math.hypot(gp.x - pp.x, gp.z - pp.z);
+    const dx = gp.x - pp.x, dz = gp.z - pp.z;
+    const d = Math.hypot(dx, dz);
+    if (d >= ENTER_DISTANCE) continue;
     if (d < bestD) { bestD = d; best = v; }
+    if (d <= 0.01) { if (d < facedD) { facedD = d; faced = v; } continue; }
+    const cosA = (dx * fx + dz * fz) / d;
+    if (cosA > 0.5 && d < facedD) { facedD = d; faced = v; }
   }
-  return best;
+  return faced || best;
 }
 function inZone(zone, pos) {
   return Math.hypot(pos.x - zone.x, pos.z - zone.z) < zone.r;
@@ -2412,7 +2658,14 @@ function tryToggleVehicle() {
       if (outfitOwned && car.model === 'bike' && car.rider &&
           car.rider.userData.applyOutfit) { const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); car.rider.userData.applyOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
       if (police.wanted > 0) police.driveAway();
-      showToast('Driving! WASD / joystick to drive, Space = handbrake', 2600);
+      // ROUND 12 (W13 — S13): touch toasts speak touch (wheel + ACCEL /
+      // BRAKE), never keyboard keys.
+      showToast(isTouch ? 'Driving! Steer with the wheel, hold ACCEL to go, BRAKE to stop' : 'Driving! WASD / joystick to drive, Space = handbrake', 2600);
+      // ROUND 12 (W13 — S3): first bus entry explains the gears once
+      // (delayed past the driving toast's 2600 ms so it is not overwritten).
+      if (car.model === 'bus') {
+        try { if (!localStorage.getItem('gcc_gear_hint_v1')) { localStorage.setItem('gcc_gear_hint_v1', '1'); setTimeout(() => showToast('Gears: R = reverse, 1–5 = forward gears', 3600), 2800); } } catch (e) {}
+      }
       enterBtn.textContent = 'EXIT';
       enterCooldown = 0.4;
       return;
@@ -2428,7 +2681,7 @@ function tryToggleVehicle() {
       try { if (police.boxing) police.boxing.resetCombo(); } catch (e) {}
       planeThrottle = 0;
       enterBtn.textContent = 'EXIT';
-      showToast('Flying! GAS / W = throttle, joystick / arrows = steer + climb, land to exit', 3400);
+      showToast(isTouch ? 'Flying! Joystick steers + climbs, hold ACCEL for throttle, land to exit' : 'Flying! GAS / W = throttle, joystick / arrows = steer + climb, land to exit', 3400);
       enterCooldown = 0.4;
       return;
     }
@@ -2546,9 +2799,9 @@ document.getElementById('punchBtn').addEventListener('pointerdown', (e) => { e.p
 // click handler (which would open the big map on top of the shop/phone).
 document.getElementById('mapShopBtn').addEventListener('click', (e) => { e.stopPropagation(); openShop(); });
 document.getElementById('mapPhoneBtn').addEventListener('click', (e) => { e.stopPropagation(); togglePhone(); });
-document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doPush(); });
-document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); togglePhone(); });
-document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleWheel(); });
+document.getElementById('pushBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); closeSettings(); doPush(); });
+document.getElementById('phoneBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); closeSettings(); togglePhone(); });
+document.getElementById('weaponBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); closeSettings(); toggleWheel(); });
 
 /* ================= ROUND 9 (Worker Q — vehicle touch controls) ==========
    The walking joystick is UNTOUCHED: these panels only ever show while
@@ -2616,6 +2869,7 @@ const driveWheelPanel = document.getElementById('driveWheelPanel');
 const steerWheelEl = document.getElementById('steerWheel');
 const bikePanel = document.getElementById('bikePanel');
 const gearPanel = document.getElementById('gearPanel');
+const hornLightPanel = document.getElementById('hornLightPanel'); // ROUND 12 (W10): HORN + LIGHTS
 let wheelSteer = 0; // -1..1, from the wheel angle (springs back to 0)
 let wheelAngle = 0; // visual wheel rotation, degrees, clamped +/-150
 let wheelDragging = false, wheelStartPointerAngle = 0, wheelStartAngle = 0;
@@ -2635,6 +2889,11 @@ function syncVehicleControls() {
   driveWheelPanel.style.display = (driving && scheme === 'wheel') ? 'block' : 'none';
   bikePanel.style.display = (driving && scheme === 'buttons') ? 'flex' : 'none';
   gearPanel.style.display = (driving && activeCar.model === 'bus') ? 'flex' : 'none';
+  // ROUND 12 (W10): one HORN + LIGHTS pair for every vehicle (bike AND
+  // car/bus HUD). enterVehicle() turns lights ON, so sync the button at
+  // entry/exit too — otherwise it would show OFF while the beams are on.
+  hornLightPanel.style.display = driving ? 'flex' : 'none';
+  syncLightBtn(driving && activeCar ? activeCar.lightsOn : false);
   joy.style.display = (driving && scheme !== 'stick') ? 'none' : '';
   if (driving) {
     busGear = null; markGearButtons(); // every entry starts in AUTO gear
@@ -2651,6 +2910,22 @@ function markGearButtons() {
     b.classList.toggle('on', g === 'auto' ? busGear === null : gearFromButton(g) === busGear);
   });
 }
+// ROUND 12 (W10): HORN + LIGHTS buttons. Horn sounds through the wired
+// AudioSystem (setHornSound in ensureAudio); lights use toggleLights()
+// so the lightsOn state + lens colours stay in sync — never call
+// setHeadlights() directly from here.
+function syncLightBtn(on) {
+  document.querySelectorAll('#lightBtn').forEach((b) => b.classList.toggle('on', !!on));
+}
+document.getElementById('hornBtn').addEventListener('click', () => {
+  // NOTE (W5b): no module-level `driving` exists (only locals in
+  // syncVehicleControls / the animate loop) — derive it from mode here.
+  if (mode === 'drive' && activeCar) { activeCar.horn(); }
+  else { try { audio.horn(); } catch (err) {} }
+});
+document.getElementById('lightBtn').addEventListener('click', () => {
+  if (mode === 'drive' && activeCar) syncLightBtn(activeCar.toggleLights());
+});
 // --- Steering wheel: drag to turn, rotation maps to steer; springs back
 // to centre on release like a real wheel. Pointer events (mouse + touch).
 function wheelPointerAngle(e) {
@@ -2743,6 +3018,7 @@ const INTERIOR_ZONES_FALLBACK = [
   { id: 'market', x: -125, z: 53, r: 7, label: 'Market', labelUr: 'بازار', action: 'market' },
   { id: 'library', x: -280, z: -280, r: 5, label: 'Library', labelUr: 'لائبریری', action: 'library' },
   { id: 'clothshop', x: 130, z: -20, r: 6, label: 'Clothes Shop', labelUr: 'کپڑوں کی دکان', action: 'clothshop' },
+  { id: 'mall', x: 130, z: -33, r: 10, label: 'Shopping Mall', labelUr: 'شاپنگ مال', action: 'mall' },
   ...HOUSES.map((h) => ({ id: 'house-' + h.id, x: h.x, z: h.z, r: 3.5, label: h.name, labelUr: h.nameUr, action: 'house', character: h.id })),
 ];
 function getInteriorZones() {
@@ -2790,6 +3066,7 @@ function renderLifePanel(zone) {
   // Ayesha's 20% haggler discount (B2) — show the price she actually pays.
   const lp = (m) => (characterName === 'ayesha' ? Math.round(m.price * 0.8) : m.price);
   let btns = '';
+  let lifeSub = ''; // ROUND 12 (W13 — S15): subtitle line (other houses)
   if (kind === 'restaurant') {
     btns = RESTAURANT_MENU.map((m) => '<button class="lifeBtn" data-life="meal:' + m.id + '">' + (isUr ? m.nameUr : m.name) + ' $' + lp(m) + '</button>').join('');
   } else if (kind === 'market') {
@@ -2798,16 +3075,23 @@ function renderLifePanel(zone) {
     btns = '<button class="lifeBtn" data-life="read">📖 ' + (isUr ? 'پڑھو' : 'Read') + '</button>';
   } else if (kind === 'clothshop') {
     btns = '<button class="lifeBtn" data-life="outfit">👕 ' + (isUr ? 'لباس بدلو' : 'Change outfit') + '</button>';
+  } else if (kind === 'mall') {
+    btns = '<button class="lifeBtn" data-life="browse">🛒 ' + (isUr ? 'دیکھو' : 'Browse') + '</button>';
   } else if (kind === 'house') {
-    // Sleep + Bathe only in YOUR OWN house; any house lets you change.
+    // ROUND 12 (W9): Bathe in ANY house bathroom (all 4 houses have one);
+    // Sleep stays own-house-only (matches the rest-mission own-bed rule).
+    // ROUND 12 (W13 — S15): buttons state their REAL effect — bathe()
+    // restores +10 health (city-interiors.js, verified), sleep() restores
+    // health to 100. Other houses get a subtitle saying Sleep is not here.
     const mine = zoneCharacter(zone) === characterName;
-    btns = (mine
-      ? '<button class="lifeBtn" data-life="sleep">🛏️ ' + (isUr ? 'سو جاؤ' : 'Sleep') + '</button>'
-        + '<button class="lifeBtn" data-life="bathe">🚿 ' + (isUr ? 'نہاؤ' : 'Bathe') + '</button>'
-      : '')
+    btns = '<button class="lifeBtn" data-life="bathe">🚿 ' + (isUr ? 'نہاؤ — صحت +10' : 'Bathe — +10 health') + '</button>'
+      + (mine
+        ? '<button class="lifeBtn" data-life="sleep">🛏️ ' + (isUr ? 'سو جاؤ — صحت 100' : 'Sleep — health back to 100') + '</button>'
+        : '')
       + '<button class="lifeBtn" data-life="outfit">👕 ' + (isUr ? 'لباس بدلو' : 'Change outfit') + '</button>';
+    if (!mine) lifeSub = '<div class="lifeSub">' + (isUr ? 'یہ ' + (zone.labelUr || zone.label) + ' ہے — Sleep صرف آپ کے اپنے گھر میں ہے۔' : 'This is ' + (zone.label || zone.id) + ' — Sleep is only in your own house.') + '</div>';
   }
-  lifePanelEl.innerHTML = '<div class="lifeTitle">' + title + '</div><div class="lifeBtns">' + btns + '</div>';
+  lifePanelEl.innerHTML = '<div class="lifeTitle">' + title + '</div>' + lifeSub + '<div class="lifeBtns">' + btns + '</div>';
 }
 function updateLifePanel() {
   if (!lifePanelEl) return;
@@ -2836,11 +3120,25 @@ lifePanelEl.addEventListener('click', (e) => {
   if (kind === 'meal') res = buyMeal(st, arg);
   else if (kind === 'market') res = buyMarketItem(st, arg);
   else if (kind === 'read') res = readBook(st);
+  else if (kind === 'browse') res = browseMall(st);
   else if (kind === 'bathe') res = bathe(st);
   else if (kind === 'sleep') {
     res = sleep(st);
     // Sleep also triggers a save (B2 contract) — with the player position.
-    if (res && res.ok) missionSystem.save({ playerPos: player.getPosition() });
+    if (res && res.ok) {
+      missionSystem.save({ playerPos: player.getPosition() });
+      // ROUND 12 (W9): rest missions need a HELD resting flag — the
+      // mission only advances while atBed AND resting continuously for
+      // restSeconds (M9 3 s, M10 5 s). 8 s covers walking to the bed
+      // (~3 s from elsewhere in the house) + the full 5 s rest. Crouch
+      // is the closest lying-low pose (no 'sleep' action exists).
+      const curMission = activeMissionId ? MISSIONS.find((x) => x.id === activeMissionId) : null;
+      const curPhase = curMission && missionSystem.active ? curMission.phases[missionSystem.active.phaseIndex] : null;
+      if (curPhase && curPhase.rest) {
+        restingUntil = performance.now() + 8000;
+        try { player.playAction('crouch'); } catch (e) {}
+      }
+    }
   } else if (kind === 'outfit') {
     res = changeOutfit(st);
     if (res && res.ok) { player.setOutfit(res.outfitColor); outfitOwned = true; persistGear(); }
@@ -2888,6 +3186,12 @@ let missionTimeLeft = 0;
 let missionPhaseLabel = '';
 let missionHint = '';
 let itemsCollected = 0;
+// ROUND 12 (W13 — S2): phase counter + rest progress for the persistent
+// objective line (stored from missionSystem.update / sideTaskSystem.update).
+let missionPhaseIndex = 0;
+let missionPhaseCount = 0;
+let missionRestTimer = 0;
+let missionRestSeconds = 0;
 let spottedPulse = false;
 let bustedHandling = false;
 
@@ -2900,7 +3204,7 @@ function hideFailPanel() {
   const p = document.getElementById('missionFailPanel');
   if (p) p.style.display = 'none';
 }
-function showFailPanel(kind, id, message) {
+function showFailPanel(kind, id, message, reason) {
   lastFailedMissionId = kind === 'mission' ? id : null;
   lastFailedTaskId = kind === 'task' ? id : null;
   const titleEl = document.getElementById('failTitle');
@@ -2909,7 +3213,13 @@ function showFailPanel(kind, id, message) {
   const panel = document.getElementById('missionFailPanel');
   if (!panel) return;
   if (titleEl) titleEl.textContent = kind === 'task' ? 'TASK FAILED' : 'MISSION FAILED';
-  if (subEl) subEl.textContent = message || '';
+  // ROUND 12 (W13 — S10): a tip by fail reason, so the retry has a plan.
+  let tip = '';
+  const isUr = getLanguage() === 'ur';
+  if (reason === 'time-up') tip = isUr ? 'ٹپ: گاڑی چلائیں اور ★ پیلے نشان کی پیروی کریں — یہ تیز ہے۔' : 'Tip: drive a car and follow the ★ yellow marker — it is faster.';
+  else if (reason === 'spotted') tip = isUr ? 'ٹپ: گارڈز کی نظر سے دور رہیں — انتظار کریں جب تک وہ دوسری طرف نہ دیکھیں۔' : "Tip: stay out of the guards' sight — wait until they look away.";
+  else if (reason === 'busted') tip = isUr ? 'ٹپ: جب ستارے اوپر ہوں تو تیز اور دور بھاگیں۔' : 'Tip: when the stars are up, drive fast and far away.';
+  if (subEl) subEl.textContent = (message || '') + (tip ? '\n' + tip : '');
   if (retryEl) retryEl.textContent = kind === 'task' ? '🔁 RETRY TASK' : '🔁 RETRY MISSION';
   panel.style.display = 'flex';
 }
@@ -2936,13 +3246,31 @@ function handleMissionEvent(ev) {
   } else if (ev.type === 'mission-complete') {
     try { audio.jingle(); audio.coin(); } catch (err) {}
     const stars = '★'.repeat(ev.stars || 1) + '☆'.repeat(3 - (ev.stars || 1));
-    showBig(ev.message || 'MISSION COMPLETE — YOU WIN!', stars + '  +$' + ev.totalCoins + ' coins', 3600);
-    showToast((ev.message || 'Mission complete!') + ' +' + ev.totalCoins + ' coins', 3600);
+    // ROUND 12 (W13 — S9): ONE big message + ONE toast. The old code fired
+    // 5 sequential toast calls at the single #toast element, so each
+    // unlock overwrote the last before the player could read it. The
+    // unlock lists + next level now ride on the bigSub's extra lines
+    // (bigSub is white-space:pre-line). ev.nextMissionId / ev.nextMissionName
+    // are already in the event (missions.js missionComplete).
+    const isUr = getLanguage() === 'ur';
     const u = ev.unlocks || {};
-    if (u.vehicles && u.vehicles.length) showToast('Unlocked vehicle: ' + u.vehicles.join(', ') + ' — FREE in the garage!', 3600);
-    if (u.outfits && u.outfits.length) showToast('Unlocked outfit: ' + u.outfits.join(', ') + '!', 3600);
-    if (u.locations && u.locations.length) showToast('New district open: ' + u.locations.join(', ') + '!', 3600);
-    if (ev.unlockBonusCoins) showToast('Bonus coins: +' + ev.unlockBonusCoins, 3000);
+    const unlockLines = [];
+    if (u.vehicles && u.vehicles.length) unlockLines.push(isUr ? 'نئی گاڑی: ' + u.vehicles.join(', ') + ' — گیراج میں FREE!' : 'Unlocked vehicle: ' + u.vehicles.join(', ') + ' — FREE in the garage!');
+    if (u.outfits && u.outfits.length) unlockLines.push(isUr ? 'نیا لباس: ' + u.outfits.join(', ') + '!' : 'Unlocked outfit: ' + u.outfits.join(', ') + '!');
+    if (u.locations && u.locations.length) unlockLines.push(isUr ? 'نیا علاقہ کھلا: ' + u.locations.join(', ') + '!' : 'New district open: ' + u.locations.join(', ') + '!');
+    if (ev.unlockBonusCoins) unlockLines.push(isUr ? 'بونس سکے: +' + ev.unlockBonusCoins : 'Bonus coins: +' + ev.unlockBonusCoins);
+    let nextLine = '';
+    if (ev.nextMissionId && ev.nextMissionName) {
+      const ni = MISSIONS.findIndex((m) => m.id === ev.nextMissionId);
+      const nm = ni >= 0 ? MISSIONS[ni] : null;
+      const nName = isUr && nm && nm.nameUr ? nm.nameUr : ev.nextMissionName;
+      nextLine = isUr ? t('nextLevel') + ' — لیول ' + (ni + 1) + ' — ' + nName : 'Next level unlocked: Level ' + (ni + 1) + ' — ' + ev.nextMissionName;
+    } else {
+      nextLine = isUr ? 'تمام مشن مکمل!' : 'All missions complete!';
+    }
+    showBig(ev.message || 'MISSION COMPLETE — YOU WIN!',
+      stars + '  +$' + ev.totalCoins + ' coins\n' + nextLine + (unlockLines.length ? '\n' + unlockLines.join(' • ') : ''), 5000);
+    showToast((ev.message || 'Mission complete!') + ' +' + ev.totalCoins + ' coins', 3600);
     // ROUND 8 (Worker E — online): record the finish on the LOCAL
     // leaderboard (best time per mission, this device only).
     try {
@@ -2959,12 +3287,26 @@ function handleMissionEvent(ev) {
     showBig('MISSION FAILED', ev.message || 'Mission failed — try again!', 3400);
     // ROUND 11 (W5 — timer rule): the banner alone is not a retry
     // option — the fail panel stays up with RETRY for this mission.
-    showFailPanel('mission', ev.missionId || null, ev.message || 'Mission failed — try again!');
+    showFailPanel('mission', ev.missionId || null, ev.message || 'Mission failed — try again!', ev.reason);
     activeMissionId = null;
     missionPhaseLabel = '';
     hideCollectibles();
   } else if (ev.type === 'mission-anim') {
     playMissionAnim(ev.anim, ev.target, ev.missionId, ev.phaseIndex); // anim is only 'talk'|'run'|'idle'|'walk'|'sit'|'drive' — real clips only
+  } else if (ev.type === 'mission-weather-end') {
+    // ROUND 12 (W9): rain mission ended — the weather clear itself went
+    // through the missionWorld.setWeather passthrough; the rain→night
+    // drift is ONLY signalled by this event, so start it here.
+    if (ev.rainToNight) { try { if (world && world.startRainToNight) world.startRainToNight(); } catch (e) {} }
+  } else if (ev.type === 'rested') {
+    // ROUND 12 (W9): a rest phase completed — the mission wrote
+    // gameState.health = 100 on its throwaway per-frame copy, so apply
+    // the restore to the real health here (HUD + save follow via updateHUD).
+    if (typeof ev.health === 'number') {
+      health = ev.health;
+      try { missionSystem.saveData.health = ev.health; } catch (e) {}
+    }
+    showToast(ev.message || 'Rested — health fully restored!', 3000);
   } else if (ev.type === 'task-complete') {
     missionSystem.addCoins(ev.totalCoins);
     showToast('Task complete! +' + ev.totalCoins + ' coins', 3000);
@@ -2974,7 +3316,7 @@ function handleMissionEvent(ev) {
   } else if (ev.type === 'task-failed') {
     showToast(ev.message || 'Task failed — try again!', 3000);
     // ROUND 11 (W5 — timer rule): same staying retry panel as missions.
-    showFailPanel('task', ev.taskId || null, ev.message || 'Task failed — try again!');
+    showFailPanel('task', ev.taskId || null, ev.message || 'Task failed — try again!', ev.reason);
     activeTaskId = null;
   } else if (ev.type === 'steal') {
     // ROUND 8 (Worker G — police): a steal raises wanted (default 2).
@@ -3011,7 +3353,7 @@ function startMission(id) {
   if (activeTaskId) { showToast('Finish the side task first — then start a mission', 2600); return false; }
   const res = missionSystem.start(id, {
     character: missionSystem.saveData.character,
-    onObjective: (label) => { missionPhaseLabel = label; },
+    onObjective: (label, labelUr) => { missionPhaseLabel = getLanguage() === 'ur' && labelUr ? labelUr : label; },
     onEvent: handleMissionEvent,
   });
   if (!res.ok) {
@@ -3024,8 +3366,18 @@ function startMission(id) {
   if (id === 'mission-3') resetCollectibles();
   else hideCollectibles();
   const m = MISSIONS.find((x) => x.id === id);
-  missionPhaseLabel = m ? m.phases[0].label : '';
+  missionPhaseLabel = m ? (getLanguage() === 'ur' && m.phases[0].labelUr ? m.phases[0].labelUr : m.phases[0].label) : '';
   showToast('Mission started: ' + (m ? m.name : id), 3000);
+  // ROUND 12 (W13 — S8): mission-start brief — the same facts as the menu
+  // row (objective, time, reward, steps) as a big panel, so the player
+  // knows the job before the timer starts running.
+  if (m) {
+    const n = MISSIONS.findIndex((x) => x.id === id) + 1;
+    const mins = Math.round(((m.timerSeconds || 600)) / 60);
+    const isUr = getLanguage() === 'ur';
+    showBig('Level ' + n + ' — ' + (isUr && m.nameUr ? m.nameUr : m.name),
+      (isUr && m.objectiveUr ? m.objectiveUr : m.objective) + ' • ⏱ ' + mins + ' min • Reward $' + m.reward + ' • Step 1 of ' + m.phases.length + ' — follow the ★ yellow marker', 4500);
+  }
   try { audio.jingle(); } catch (err) {}
   return true;
 }
@@ -3039,7 +3391,7 @@ function startSideTask(id, options) {
   if (activeTaskId) { showToast('A side task is already running — finish it first', 2600); return false; }
   const res = sideTaskSystem.start(id, {
     character: missionSystem.saveData.character,
-    onObjective: (label) => { missionPhaseLabel = label; },
+    onObjective: (label, labelUr) => { missionPhaseLabel = getLanguage() === 'ur' && labelUr ? labelUr : label; },
     onEvent: handleMissionEvent,
   }, options || {});
   if (!res.ok) {
@@ -3096,7 +3448,8 @@ function handleBusted() {
 /* ================= Shop ================= */
 const shopPanel = document.getElementById('shopPanel');
 function renderShop() {
-  document.getElementById('shopCoins').textContent = '◉ $' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+  // ROUND 12 (W13 — S17): coin counters read "◉ N coins" everywhere.
+  document.getElementById('shopCoins').textContent = '◉ ' + Math.floor(missionSystem.coins).toLocaleString('en-US') + ' coins';
   const box = document.getElementById('shopItems');
   let html = '<h3>GEAR</h3>';
   for (const item of SHOP_ITEMS) {
@@ -3302,9 +3655,9 @@ function closeShop() {
   shopOpen = false;
   shopPanel.style.display = 'none';
 }
-document.getElementById('shopBtn').addEventListener('click', openShop);
+document.getElementById('shopBtn').addEventListener('click', () => { closeSettings(); openShop(); });
 document.getElementById('shopClose').addEventListener('click', closeShop);
-document.getElementById('menuBtn').addEventListener('click', openMenu);
+document.getElementById('menuBtn').addEventListener('click', () => { closeSettings(); openMenu(); });
 
 /* ================= ROUND 5 (Worker E): street-shop buy panel =================
    Reuses the main shop panel (#shopPanel / #shopItems) — one item per
@@ -3318,7 +3671,7 @@ function openStreetShop(shop) {
   const item = STREET_SHOP_ITEMS.find((s) => s.id === shop.itemId);
   if (!item) { shopOpen = false; return; }
   const lang = getLanguage();
-  document.getElementById('shopCoins').textContent = '◉ $' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+  document.getElementById('shopCoins').textContent = '◉ ' + Math.floor(missionSystem.coins).toLocaleString('en-US') + ' coins';
   const box = document.getElementById('shopItems');
   box.innerHTML = '<h3>' + (lang === 'ur' ? shop.nameUr : shop.name) + '</h3>' +
     '<div class="shopRow"><span class="sName">' + (lang === 'ur' ? item.nameUr : item.name) +
@@ -3345,20 +3698,70 @@ function openStreetShop(shop) {
   shopPanel.style.display = 'flex';
 }
 
-/* ================= Options panel (FIX 2: collapsible, clean sides) =================
-   ☰ opens the panel (SHOP / MENU / PUNCH / weapon); tapping ☰ again or
-   anywhere outside the top-right column closes it. During gameplay the
-   sides stay clean — only joystick, RUN/JUMP, minimap, health/money show. */
+/* ================= In-game settings panel (ROUND 12, W5b — task F) ===
+   ⚙ SETTINGS at the top of the screen (top-right column) opens this
+   panel during play: graphics quality (AUTO/Low/Medium/High/Ultra),
+   2D/3D view, level select (story missions 1-8), map view (open full
+   map + minimap size), and the old right-side actions (SHOP / MENU /
+   PUSH / PHONE / weapon) which moved here out of the buried OPTIONS
+   bar. Click handlers work for touch + mouse; the box scrolls on
+   short landscape phones. Opening it never pauses the game (same as
+   the map); starting a level or opening another overlay closes it
+   first so nothing stacks under it. The old #optBar is empty now —
+   closeOptions() stays as a no-op for its many callers. */
 const optBar = document.getElementById('optBar');
-const optToggle = document.getElementById('optToggle');
 function closeOptions() { optBar.classList.remove('open'); }
-optToggle.addEventListener('click', (e) => {
-  e.stopPropagation();
-  optBar.classList.toggle('open');
-});
 document.addEventListener('click', (e) => {
   if (!e.target.closest || !e.target.closest('#rightCol')) closeOptions();
 });
+const settingsPanel = document.getElementById('settingsPanel');
+let settingsOpen = false;
+function syncSettingsPanel() {
+  const q = effectiveQualityMode() === 'auto' ? 'auto'
+    : ['low', 'medium', 'high', 'ultra'][Math.max(0, Math.min(3, currentSettings.qualityLevel | 0))];
+  settingsPanel.querySelectorAll('[data-q]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-q') === q));
+  settingsPanel.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-view') === currentSettings.viewMode));
+  settingsPanel.querySelectorAll('[data-mm]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-mm') === (currentSettings.minimapSize || 'medium')));
+  // Level list, rebuilt on every open so locks / done / stars are fresh.
+  const list = document.getElementById('setLevels');
+  list.innerHTML = '';
+  let levels = [];
+  try { levels = missionSystem.getAvailableMissions() || []; } catch (e) {}
+  if (!levels.length && typeof MISSIONS !== 'undefined') levels = MISSIONS.map((m, i) => ({ id: m.id, name: m.name, unlocked: i === 0, done: false, stars: 0 }));
+  levels.forEach((m, i) => {
+    const b = document.createElement('button');
+    b.className = 'setLvl' + (m.done ? ' done' : '') + (m.unlocked ? '' : ' locked');
+    b.textContent = (m.done ? '✓ ' : m.unlocked ? '' : '🔒 ') + 'Level ' + (i + 1) + ' — ' + m.name + (m.stars ? ' ' + '★'.repeat(m.stars) : '');
+    b.addEventListener('click', () => {
+      if (!m.unlocked) { showToast('Level locked — finish the previous mission first', 2600); return; }
+      closeSettings();
+      startMission(m.id);
+    });
+    list.appendChild(b);
+  });
+}
+function openSettings() {
+  if (screenPhase !== 'play' || settingsOpen) return;
+  closeOptions();
+  syncSettingsPanel();
+  settingsOpen = true;
+  settingsPanel.style.display = 'flex';
+}
+function closeSettings() {
+  if (!settingsOpen) return;
+  settingsOpen = false;
+  settingsPanel.style.display = 'none';
+}
+function toggleSettings() { settingsOpen ? closeSettings() : openSettings(); }
+document.getElementById('settingsBtn').addEventListener('click', (e) => { e.stopPropagation(); toggleSettings(); });
+document.getElementById('settingsClose').addEventListener('click', closeSettings);
+settingsPanel.addEventListener('click', (e) => { if (e.target === settingsPanel) closeSettings(); });
+settingsPanel.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { applyGraphics(b.getAttribute('data-q')); syncSettingsPanel(); }));
+settingsPanel.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ viewMode: b.getAttribute('data-view') }); syncSettingsPanel(); }));
+settingsPanel.querySelectorAll('[data-mm]').forEach((b) => b.addEventListener('click', () => { const s = b.getAttribute('data-mm'); applyMinimapSize(s); applyR8SettingPatch({ minimapSize: s }); syncSettingsPanel(); }));
+document.getElementById('setOpenMap').addEventListener('click', () => { closeSettings(); openMap(); });
+// ROUND 12 (W13 — S1b): re-open the first-play How to Play card from Settings.
+document.getElementById('howtoBtn').addEventListener('click', () => { closeSettings(); showFirstPlayCard(true); });
 
 /* ================= Phone (P / 📱 button) =================
    In-game phone overlay: missions list + money + MAP button. Gameplay
@@ -3367,8 +3770,9 @@ document.addEventListener('click', (e) => {
 let phoneOpen = false;
 function renderPhone() {
   document.getElementById('phoneCoins').textContent =
-    '◉ $' + Math.floor(missionSystem.coins).toLocaleString('en-US');
+    '◉ ' + Math.floor(missionSystem.coins).toLocaleString('en-US') + ' coins';
   const doneSet = new Set(missionSystem.missionsDone || []);
+  const isUr = getLanguage() === 'ur';
   let html = '';
   MISSIONS.forEach((m, i) => {
     const done = doneSet.has(m.id);
@@ -3378,15 +3782,45 @@ function renderPhone() {
     // ROUND 11 (W5 — timer rule): each mission shows its own time limit
     // (10 or 15 min from its timerSeconds) so the countdown is expected.
     const mins = Math.round((m.timerSeconds || 600) / 60);
-    html += '<div class="phoneRow"><span class="pName">' + m.name + '</span>' +
+    const obj = isUr && m.objectiveUr ? m.objectiveUr : m.objective;
+    const nm = isUr && m.nameUr ? m.nameUr : m.name;
+    // ROUND 12 (W13 — S12): each row is a button — tap to start the
+    // mission (locked rows toast the same lock message as startMission).
+    html += '<button class="phoneRow" data-mission="' + m.id + '" data-locked="' + (locked ? 1 : 0) + '"><span class="pName">' + nm + '</span>' +
       '<span class="pStatus">' + status + ' • ⏱ ' + mins + ' min</span>' +
-      '<span class="pReward">$' + m.reward + '</span></div>';
+      '<span class="pReward">$' + m.reward + '</span>' +
+      '<span class="pObjective">' + (isUr ? 'مقصد: ' : 'Objective: ') + obj + '</span></button>';
+  });
+  // ROUND 12 (W13 — S12): side tasks on the phone too (same three as the
+  // menu's #gccR8Tasks box — taxi / parcel / bus with their time limits).
+  html += '<div class="phoneSideHead">' + (isUr ? 'سائیڈ ٹاسک' : 'SIDE TASKS') + '</div>';
+  SIDE_TASKS.forEach((tk) => {
+    const tmins = Math.round((tk.timerSeconds || 300) / 60);
+    const tname = isUr && tk.nameUr ? tk.nameUr : tk.name;
+    const tobj = isUr && tk.objectiveUr ? tk.objectiveUr : tk.objective;
+    html += '<button class="phoneRow" data-task="' + tk.id + '"><span class="pName">' + tname + '</span>' +
+      '<span class="pStatus">⏱ ' + tmins + ' min</span>' +
+      '<span class="pReward">$' + tk.reward + '</span>' +
+      '<span class="pObjective">' + (isUr ? 'مقصد: ' : 'Objective: ') + tobj + '</span></button>';
   });
   // ROUND 5 (Worker C): mini-games on the phone too.
   html += '<div style="margin-top:12px;text-align:center">' +
     '<button class="gcc-btn small" data-game="coinrush" style="display:inline-block;width:auto;margin:2px">🪙 ' + (getLanguage() === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
     '<button class="gcc-btn small" data-game="parking" style="display:inline-block;width:auto;margin:2px">🅿️ ' + (getLanguage() === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button></div>';
   document.getElementById('phoneMissions').innerHTML = html;
+  document.getElementById('phoneMissions').querySelectorAll('[data-mission]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('data-locked') === '1') { showToast('Mission locked — finish the previous one first', 2600); return; }
+      closePhone();
+      startMission(btn.getAttribute('data-mission'));
+    });
+  });
+  document.getElementById('phoneMissions').querySelectorAll('[data-task]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      closePhone();
+      startSideTask(btn.getAttribute('data-task'));
+    });
+  });
   document.getElementById('phoneMissions').querySelectorAll('[data-game]').forEach((btn) => {
     btn.addEventListener('click', () => {
       closePhone();
@@ -3568,6 +4002,7 @@ function openMap() {
   if (screenPhase !== 'play' || shopOpen || mapOpen) return;
   closeWheel(false);
   closeOptions();
+  closeSettings(); // ROUND 12 (W5b): never stack the map under the settings panel
   mapOpen = true;
   document.getElementById('mapMoney').textContent =
     '$' + Math.floor(missionSystem.coins).toLocaleString('en-US');
@@ -3589,10 +4024,15 @@ document.getElementById('mapWrap').addEventListener('click', toggleMap);
 bigMap.addEventListener('click', (e) => {
   if (!mapOpen) return;
   const rect = bigMap.getBoundingClientRect();
-  const cx = (e.clientX - rect.left) * (900 / rect.width);
-  const cy = (e.clientY - rect.top) * (620 / rect.height);
-  const R = 440, k = Math.min(900, 620) / (R * 2);
-  const ox = (900 - R * 2 * k) / 2, oy = (620 - R * 2 * k) / 2;
+  // ROUND 12 (W5b): object-fit:contain letterboxes the canvas content —
+  // map the tap into the CONTENT rect, not the element rect.
+  const cScale = Math.min(rect.width / bigMap.width, rect.height / bigMap.height);
+  const cw = bigMap.width * cScale, ch = bigMap.height * cScale;
+  const offX = rect.left + (rect.width - cw) / 2, offY = rect.top + (rect.height - ch) / 2;
+  const cx = (e.clientX - offX) * (bigMap.width / cw);
+  const cy = (e.clientY - offY) * (bigMap.height / ch);
+  const R = 440, k = Math.min(bigMap.width, bigMap.height) / (R * 2);
+  const ox = (bigMap.width - R * 2 * k) / 2, oy = (bigMap.height - R * 2 * k) / 2;
   const wx = (cx - ox) / k - R, wz = (cy - oy) / k - R;
   // ROUND 8 FIX (audit): a waypoint could never be cleared —
   // clearWaypoint() had no callers. Tapping on/near the existing
@@ -3605,9 +4045,26 @@ bigMap.addEventListener('click', (e) => {
   const targets = [
     ...MAP_FULL_DISTRICTS.map((d) => ({ x: d.x, z: d.z, name: d.name })),
     { x: ZONES.storeMall.x, z: ZONES.storeMall.z, name: 'Mall Shop' },
+    { x: 246, z: -240, name: 'Cricket Ground' },
+    { x: 250, z: -125, name: 'Cinema' },
+    { x: 175, z: -265, name: 'Park' },
+    // ROUND 12 (W8): beach / peak / shop-row waypoints.
+    { x: 0, z: 140, name: 'Grand Beach' },
+    { x: 312, z: -195, name: 'Grand Peak Trail' },
+    { x: 370, z: -195, name: 'Grand Peak' },
+    { x: 185, z: 20, name: 'Grand Bakery' },
+    { x: 206, z: 20, name: 'Water Shop' },
     { x: ZONES.storeBazaar.x, z: ZONES.storeBazaar.z, name: 'Bazaar Shop' },
     { x: ZONES.safehouse.x, z: ZONES.safehouse.z, name: 'Safehouse' },
     { x: 145, z: -150, name: 'Airstrip' },
+    { x: 10.5, z: 72, name: 'Bakery' },
+    { x: -10.5, z: -88, name: 'Pharmacy' },
+    { x: 10.5, z: -72, name: 'Mobile Shop' },
+    { x: 10.5, z: 87, name: 'Juice Bar' },
+    { x: -60, z: -130, name: "Arslan's House" },
+    { x: -40, z: -165, name: "Sara's House" },
+    { x: 40, z: -165, name: "Danish's House" },
+    { x: 60, z: -130, name: "Ayesha's House" },
   ];
   let best = null, bestD = 30;
   for (const t of targets) {
@@ -3619,54 +4076,222 @@ bigMap.addEventListener('click', (e) => {
   drawBigMap();
 });
 function drawBigMap() {
-  const W = 900, H = 620, R = 440; // world ±440 (ROUND 8: bounds ±430 + margin)
+  const W = bigMap.width, H = bigMap.height, R = 440; // world ±440 (ROUND 8: bounds ±430 + margin)
   const k = Math.min(W, H) / (R * 2);
   const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
   const mx = (x) => ox + (x + R) * k;
   const mz = (z) => oy + (z + R) * k;
   const g = bigCtx;
-  // Ocean (blue) — the whole canvas, then land on top.
-  g.fillStyle = '#1b6ca8'; g.fillRect(0, 0, W, H);
-  // Land (green) down to the beach.
-  g.fillStyle = '#6fbf4a'; g.fillRect(0, 0, W, mz(150));
-  // Beach sand (tan) + water below it.
-  g.fillStyle = '#c2a878'; g.fillRect(0, mz(150), W, mz(185) - mz(150));
-  // Roads: NS + EW avenues, then connectors to each district.
-  g.strokeStyle = '#e8e8e8'; g.lineWidth = 7; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(mx(0), 0); g.lineTo(mx(0), mz(150)); g.stroke();
-  g.beginPath(); g.moveTo(0, mz(0)); g.lineTo(W, mz(0)); g.stroke();
-  g.strokeStyle = '#d0d0d0'; g.lineWidth = 4;
-  for (const d of MAP_FULL_DISTRICTS) {
-    if (d.key === 'downtown') continue;
-    g.beginPath(); g.moveTo(mx(0), mz(0)); g.lineTo(mx(d.x), mz(d.z)); g.stroke();
-  }
-  // District circles + names (locked districts dimmed with a lock).
-  const unlocked = missionSystem.getUnlockedLocations();
-  for (const d of MAP_FULL_DISTRICTS) {
-    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
-    g.fillStyle = isOpen ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.28)';
-    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = isOpen ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.25)';
-    g.lineWidth = 1.5;
-    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#fff';
-    g.font = 'bold 16px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 4;
-    g.fillText(d.name + (isOpen ? '' : ' 🔒'), mx(d.x), mz(d.z));
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // Label with a white halo so dark text reads on any ground (real-map style).
+  const label = (text, px, py, font, color) => {
+    g.font = font; g.fillStyle = color;
+    g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = 4;
+    g.fillText(text, px, py);
     g.shadowBlur = 0;
-  }
-  // Zones: safehouse (gold house), shops (cyan).
+  };
+  const labelWater = (text, px, py, font) => {
+    g.font = font; g.fillStyle = '#fff';
+    g.shadowColor = 'rgba(20,60,110,.9)'; g.shadowBlur = 4;
+    g.fillText(text, px, py);
+    g.shadowBlur = 0;
+  };
+  // World-coord dot (live markers) + px-coord dot with white ring (POIs).
   const dot = (x, z, r, color) => {
     g.fillStyle = color;
     g.beginPath(); g.arc(mx(x), mz(z), r, 0, Math.PI * 2); g.fill();
   };
-  g.font = 'bold 18px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = '#ffd27a';
-  g.fillText('⌂', mx(ZONES.safehouse.x), mz(ZONES.safehouse.z));
-  dot(ZONES.storeMall.x, ZONES.storeMall.z, 5, '#00e5ff');
-  dot(ZONES.storeBazaar.x, ZONES.storeBazaar.z, 5, '#00e5ff');
-  dot(ZONES.spray.x, ZONES.spray.z, 5, '#ff2d95');
-  dot(ZONES.garage.x, ZONES.garage.z, 5, '#7dff5e');
+  const dotPx = (px, py, r, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.stroke();
+  };
+  // One place: coloured dot + label at an offset (dx,dy px) with a leader
+  // line when the label sits away from the dot — the downtown shops are
+  // metres apart, so their labels fan out instead of stacking.
+  const poi = (x, z, color, text, dx, dy, align, font) => {
+    const px = mx(x), py = mz(z);
+    dotPx(px, py, 5, color);
+    const lx = px + (dx || 0), ly = py + (dy || 0);
+    if (Math.hypot(dx || 0, dy || 0) > 8) {
+      g.strokeStyle = 'rgba(30,40,50,.5)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(lx, ly); g.stroke();
+    }
+    g.textAlign = align || 'center';
+    label(text, lx, ly, font || 'bold 13px Arial', '#1c2733');
+    g.textAlign = 'center';
+  };
+  // Road with a grey casing + fill + (avenues) dashed centre line.
+  const roadSeg = (x1, z1, x2, z2, w, color, dashed) => {
+    g.lineCap = 'round';
+    g.strokeStyle = '#8f959b'; g.lineWidth = w * k + 3;
+    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+    g.strokeStyle = color; g.lineWidth = Math.max(2, w * k);
+    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+    if (dashed) {
+      g.strokeStyle = '#b58900'; g.lineWidth = 1.5; g.setLineDash([8, 8]);
+      g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+      g.setLineDash([]);
+    }
+  };
+  const roadName = (text, x, z, vertical, dy) => {
+    g.save();
+    g.translate(mx(x), mz(z) + (dy || 0));
+    if (vertical) g.rotate(-Math.PI / 2);
+    g.font = 'bold 11px Arial'; g.fillStyle = '#7a6a45';
+    g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 3;
+    g.fillText(text, 0, 0);
+    g.restore();
+  };
+
+  // ---- Base: pale land, blue sea to the south, sand beach. ----
+  g.fillStyle = '#ece9dc'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#7fb6dd'; g.fillRect(0, mz(185), W, H - mz(185));
+  g.fillStyle = '#f0dc9f'; g.fillRect(0, mz(150), W, mz(185) - mz(150));
+  // City boundary (dashed square, ±430).
+  g.strokeStyle = 'rgba(60,60,60,.55)'; g.lineWidth = 2; g.setLineDash([10, 6]);
+  g.strokeRect(mx(-430), mz(-430), 860 * k, 860 * k);
+  g.setLineDash([]);
+  // ---- Mountains (real hills ring the city outside the boundary —
+  // city-hills.js: 14 hills at radius 500–670, tallest to the north). ----
+  const hill = (px, py, r) => {
+    g.fillStyle = '#8a9a7b';
+    g.beginPath(); g.moveTo(px - r, py); g.lineTo(px, py - r * 0.85); g.lineTo(px + r, py); g.closePath(); g.fill();
+    g.fillStyle = '#e8e8e8';
+    g.beginPath(); g.moveTo(px - r * 0.32, py - r * 0.58); g.lineTo(px, py - r * 0.85); g.lineTo(px + r * 0.32, py - r * 0.58); g.closePath(); g.fill();
+  };
+  for (const hx of [-360, -260, -160, -60, 60, 160, 260, 360]) hill(mx(hx), 22, 22);
+  for (const hz of [-260, -140, -20, 100, 220]) { hill(16, mz(hz), 24); hill(W - 16, mz(hz - 60), 24); }
+  label('▲ MOUNTAINS', mx(-330), 48, 'bold 13px Arial', '#4d5c40');
+  label('▲ MOUNTAINS', mx(330), 48, 'bold 13px Arial', '#4d5c40');
+  // ---- Districts: pastel fills + borders (locked districts grey + 🔒). ----
+  const DISTRICT_TINT = {
+    downtown: 'rgba(249,199,79,.45)', bazaar: 'rgba(255,45,149,.13)',
+    beach: 'rgba(240,220,159,.55)', mall: 'rgba(125,255,94,.20)',
+    village: 'rgba(255,255,255,.30)', airport: 'rgba(0,229,255,.14)',
+    university: 'rgba(249,199,79,.30)', port: 'rgba(255,45,149,.12)',
+    stadium: 'rgba(125,255,94,.22)', industrial: 'rgba(128,128,128,.18)',
+  };
+  const unlocked = missionSystem.getUnlockedLocations();
+  for (const d of MAP_FULL_DISTRICTS) {
+    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
+    g.fillStyle = isOpen ? (DISTRICT_TINT[d.key] || 'rgba(255,255,255,.15)') : 'rgba(0,0,0,.20)';
+    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = isOpen ? 'rgba(40,50,60,.35)' : 'rgba(40,50,60,.25)';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.stroke();
+  }
+  // ---- District features (real geometry, from the world modules). ----
+  // Sea label (the Beach district name labels the sand itself).
+  labelWater('🌊 SEA', mx(0), mz(330), 'bold 20px Arial');
+  // Cricket ground: green oval + pitch strip (city-cricket.js centre 246,-240).
+  g.fillStyle = '#69b455';
+  g.beginPath(); g.ellipse(mx(246), mz(-240), 46 * k, 38 * k, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5;
+  g.beginPath(); g.ellipse(mx(246), mz(-240), 46 * k, 38 * k, 0, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#d8c49a'; g.fillRect(mx(246) - 2, mz(-249), 4, 18 * k);
+  // Park: green blob + tree dots (city-leisure.js centre 175,-265).
+  g.fillStyle = '#5da244';
+  g.beginPath(); g.ellipse(mx(175), mz(-265), 34 * k, 26 * k, 0, 0, Math.PI * 2); g.fill();
+  for (const [tx, tz] of [[160, -272], [188, -258], [172, -276], [182, -272]]) dot(tx, tz, 3, '#2f6b2f');
+  // Stadium: oval ring + field (centre 280,280).
+  g.fillStyle = '#7fb069';
+  g.beginPath(); g.ellipse(mx(280), mz(280), 52 * k, 40 * k, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#5d6e52'; g.lineWidth = 5;
+  g.beginPath(); g.ellipse(mx(280), mz(280), 52 * k, 40 * k, 0, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5;
+  g.beginPath(); g.ellipse(mx(280), mz(280), 34 * k, 24 * k, 0, 0, Math.PI * 2); g.stroke();
+  // Port: piers + containers (centre 360,0, on the EW avenue).
+  g.fillStyle = '#9aa0a6';
+  for (const pz of [-22, 0, 22]) g.fillRect(mx(360), mz(pz) - 3, 62 * k, 6);
+  g.fillStyle = '#c65b3c'; g.fillRect(mx(372), mz(-14), 8, 8);
+  g.fillStyle = '#3c78c6'; g.fillRect(mx(384), mz(8), 8, 8);
+  g.fillStyle = '#e0a53c'; g.fillRect(mx(396), mz(-6), 8, 8);
+  // University: halls (centre -280,-280). Industrial: sheds (centre -300,280).
+  g.fillStyle = '#b8a88a';
+  for (const [ux, uz, uw, uh] of [[-292, -290, 16, 10], [-272, -286, 12, 12], [-284, -268, 20, 8]]) g.fillRect(mx(ux), mz(uz), uw * k, uh * k);
+  g.fillStyle = '#8b8f94';
+  for (const [ix, iz, iw, ih] of [[-316, 268, 18, 12], [-292, 276, 14, 10], [-308, 290, 22, 8]]) g.fillRect(mx(ix), mz(iz), iw * k, ih * k);
+  // Airport terminal block (centre 145,-195) + airstrip runway (city-plane.js:
+  // runway E-W, centre 145,-150, x 100..190, 12 m wide).
+  g.fillStyle = '#b9c4cc'; g.fillRect(mx(128), mz(-202), 34 * k, 14 * k);
+  g.fillStyle = '#5a5f66'; g.fillRect(mx(100), mz(-156), 90 * k, 12 * k);
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([6, 6]);
+  g.beginPath(); g.moveTo(mx(104), mz(-150)); g.lineTo(mx(186), mz(-150)); g.stroke();
+  g.setLineDash([]);
+  // Shopping Mall building (city-buildings.js: hall x 102..158, z -45..-15).
+  g.fillStyle = '#d9c8a8'; g.fillRect(mx(102), mz(-45), 56 * k, 30 * k);
+  g.strokeStyle = 'rgba(40,50,60,.5)'; g.lineWidth = 1.5;
+  g.strokeRect(mx(102), mz(-45), 56 * k, 30 * k);
+  // Bazaar market area (city-leisure.js: stalls around -125,0; hall at -125,53).
+  g.fillStyle = 'rgba(255,45,149,.10)'; g.fillRect(mx(-150), mz(-25), 50 * k, 50 * k);
+  g.fillStyle = '#d9c8a8'; g.fillRect(mx(-140), mz(45), 30 * k, 16 * k);
+  // ---- Real road network (city-roads.js — every road below exists in 3D). ----
+  roadSeg(0, -430, 0, 430, 10, '#f9c74f', true);      // NS avenue
+  roadSeg(-430, 0, 430, 0, 10, '#f9c74f', true);      // EW avenue
+  roadSeg(-430, -100, 430, -100, 8, '#ffffff', false); // northern ring road
+  roadSeg(-300, -300, 300, -300, 10, '#ffffff', false); // ring loop N
+  roadSeg(-300, 300, 300, 300, 10, '#ffffff', false);   // ring loop S
+  roadSeg(-300, -300, -300, 300, 10, '#ffffff', false); // ring loop W
+  roadSeg(300, -300, 300, 300, 10, '#ffffff', false);   // ring loop E
+  roadSeg(130, -30, 130, 30, 10, '#ffffff', false);     // mall link
+  roadSeg(-125, -30, -125, 30, 8, '#ffffff', false);    // bazaar side street
+  roadSeg(145, -300, 145, -170, 8, '#ffffff', false);   // airport link
+  roadSeg(-280, -300, -280, -260, 8, '#ffffff', false); // university link
+  roadSeg(280, 260, 280, 300, 8, '#ffffff', false);     // stadium link
+  roadSeg(-300, 280, -280, 280, 8, '#ffffff', false);   // industrial stub
+  // Road names.
+  roadName('MAIN BOULEVARD', 0, -200, true, 0);
+  roadName('CITY AVENUE', -200, 0, false, -11);
+  roadName('NORTH RING RD', -200, -100, false, -11);
+  roadName('RING ROAD', 0, 300, false, -11);
+  roadName('RING ROAD', -300, 120, true, 0);
+  roadName('RING ROAD', 300, -160, true, 0);
+  // ---- District names (mall + bazaar offset so they clear their shop dots). ----
+  for (const d of MAP_FULL_DISTRICTS) {
+    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
+    const dy = d.key === 'mall' ? -34 * k - 8 : d.key === 'bazaar' ? -34 * k - 8 : 0;
+    label(d.name + (isOpen ? '' : ' 🔒'), mx(d.x), mz(d.z) + dy, 'bold 17px Arial', isOpen ? '#1c2733' : '#5a636b');
+  }
+  // ---- Places: every label below is a real in-world location. ----
+  poi(246, -240, '#7dff5e', '🏏 Cricket Ground', 0, -32, 'center');
+  poi(250, -125, '#ff2d95', '🎬 Cinema', 0, -26, 'center');
+  poi(175, -265, '#7dff5e', '🌳 Park', 0, -26, 'center');
+  // ROUND 12 (W8): Grand Beach + Grand Peak + Shop Row (spec positions +
+  // colours; poi() helper puts the label above the dot like every other POI).
+  poi(0, 178, '#00e5ff', '🏖️ Grand Beach', 0, -26, 'center');
+  poi(370, -195, '#ffd27a', '⛰️ Grand Peak', 0, -26, 'center');
+  poi(213, 20, '#ff2d95', '🛍️ Shop Row', 0, -26, 'center');
+  poi(145, -150, '#bfe8ff', '✈ Airstrip', 52, 0, 'left');
+  poi(145, -195, '#00e5ff', '✈ Airport', 0, -22, 'center');
+  poi(280, 280, '#7dff5e', '🏟 Stadium', 0, 46, 'center');
+  poi(-280, -280, '#ffd27a', '🎓 University', 0, -26, 'center');
+  poi(360, 0, '#ff2d95', '⚓ Port', 0, -30, 'center');
+  poi(-300, 280, '#8b8f94', '🏭 Industrial Area', 0, -26, 'center');
+  // Mall frontage: Fashion / Sports / Toys / Books bays + Food Court.
+  label('FASHION', mx(110), mz(-14.5) - 11, 'bold 11px Arial', '#1c2733');
+  label('SPORTS', mx(121), mz(-14.5) + 13, 'bold 11px Arial', '#1c2733');
+  label('TOYS', mx(139), mz(-14.5) - 11, 'bold 11px Arial', '#1c2733');
+  label('BOOKS', mx(150), mz(-14.5) + 13, 'bold 11px Arial', '#1c2733');
+  label('🍔 Food Court', mx(130), mz(-30), 'bold 12px Arial', '#1c2733');
+  poi(124, 6, '#00e5ff', 'Mall Shop', 12, 14, 'left');
+  poi(-119, 6, '#00e5ff', 'Bazaar Shop', -12, 14, 'right');
+  label('Bazaar Hall', mx(-125), mz(53) + 16, 'bold 12px Arial', '#1c2733');
+  // Downtown street shops + services (city-buildings.js shopDefs + ZONES).
+  poi(10.5, 72, '#ffd27a', '🍞 Bakery', 12, -10, 'left');
+  poi(-9, 72, '#ffd27a', '⌂ Safehouse', -12, -10, 'right');
+  poi(10.5, 87, '#21e04c', '🧃 Juice Bar', 12, 12, 'left');
+  poi(12, 34, '#ff2d95', 'Spray Shop', 12, -8, 'left');
+  poi(10, 26, '#7dff5e', 'Garage', 12, 16, 'left');
+  poi(-10.5, -88, '#00e5ff', '💊 Pharmacy', -12, -6, 'right');
+  poi(10.5, -72, '#ff2d95', '📱 Mobile Shop', 12, -6, 'left');
+  poi(0, -52, '#ffd27a', 'Grand City Gate', 14, 0, 'left');
+  // Village houses (W2 interiors: Arslan / Sara / Danish / Ayesha).
+  poi(-60, -130, '#ffd27a', '⌂ Arslan\'s House', -10, -8, 'right', 'bold 11px Arial');
+  poi(-40, -165, '#ffd27a', '⌂ Sara\'s House', -10, 12, 'right', 'bold 11px Arial');
+  poi(40, -165, '#ffd27a', '⌂ Danish\'s House', 10, 12, 'left', 'bold 11px Arial');
+  poi(60, -130, '#ffd27a', '⌂ Ayesha\'s House', 10, -8, 'left', 'bold 11px Arial');
   // Guards (navy), police cars (blue), foot police (red), owned cars (red).
   for (const { guard } of guards) dot(guard.position.x, guard.position.z, 4, '#5a7bff');
   for (const p of police.policeCars) if (p.active) dot(p.position.x, p.position.z, 5, '#2060ff');
@@ -3691,18 +4316,11 @@ function drawBigMap() {
     g.beginPath(); g.arc(wx, wz, 8, 0, Math.PI * 2); g.fill();
     g.strokeStyle = '#ffd700'; g.lineWidth = 2;
     g.beginPath(); g.arc(wx, wz, 13 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#fff';
-    g.font = 'bold 15px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 4;
-    g.fillText('★ ' + waypoint.name, wx, wz - 22);
-    g.shadowBlur = 0;
+    label('★ ' + waypoint.name, wx, wz - 22, 'bold 15px Arial', '#1c2733');
   }
   if (plane && plane.group) {
-    g.fillStyle = '#bfe8ff';
-    g.beginPath(); g.arc(mx(plane.group.position.x), mz(plane.group.position.z), 5, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff';
-    g.font = 'bold 13px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14);
+    dot(plane.group.position.x, plane.group.position.z, 5, '#bfe8ff');
+    label('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14, 'bold 13px Arial', '#1c2733');
   }
   // Player (white arrow, rotated by facing).
   const track = mode === 'drive' && activeCar ? activeCar.group.position
@@ -3714,9 +4332,26 @@ function drawBigMap() {
   g.translate(px, pz);
   g.rotate(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
   g.fillStyle = '#fff';
-  g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(-7, 8); g.closePath(); g.fill();
-  g.strokeStyle = '#000'; g.lineWidth = 1.5; g.stroke();
+  g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.closePath(); g.fill();
+  g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke();
   g.restore();
+  label('YOU', px, pz + 20, 'bold 12px Arial', '#1c2733');
+  // Compass (north) + scale bar, in the side margins.
+  g.fillStyle = 'rgba(255,255,255,.92)';
+  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(40,50,60,.6)'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#c0392b';
+  g.beginPath(); g.moveTo(W - 46, 28); g.lineTo(W - 40, 42); g.lineTo(W - 52, 42); g.closePath(); g.fill();
+  label('N', W - 46, 52, 'bold 12px Arial', '#1c2733');
+  const sbX = 30, sbY = H - 26, sb100 = 100 * k;
+  g.fillStyle = '#1c2733'; g.fillRect(sbX, sbY - 4, sb100, 5);
+  g.fillStyle = '#fff'; g.fillRect(sbX + sb100, sbY - 4, sb100, 5);
+  g.strokeStyle = '#1c2733'; g.lineWidth = 1;
+  g.strokeRect(sbX, sbY - 4, sb100 * 2, 5);
+  label('0', sbX, sbY - 12, 'bold 11px Arial', '#1c2733');
+  label('100 m', sbX + sb100, sbY - 12, 'bold 11px Arial', '#1c2733');
+  label('200 m', sbX + sb100 * 2, sbY - 12, 'bold 11px Arial', '#1c2733');
 }
 
 /* ================= Mini-map (full city) ================= */
@@ -3732,8 +4367,26 @@ const MAP_DISTRICTS = [
   { x: -280, z: -280, r: 60, c: 'rgba(255,210,122,.16)', l: 'U' },
   { x: 360, z: 0, r: 60, c: 'rgba(255,45,149,.14)', l: 'P' },
   { x: 280, z: 280, r: 55, c: 'rgba(125,255,94,.14)', l: 'S' },
+  { x: 246, z: -240, r: 18, c: 'rgba(125,255,94,.14)', l: 'C' },
+  { x: 250, z: -125, r: 14, c: 'rgba(255,45,149,.14)', l: 'F' },
+  { x: 175, z: -265, r: 14, c: 'rgba(125,255,94,.14)', l: 'K' },
+  // ROUND 12 (W8): Grand Peak ('G') + Shop Row ('R'); beach already has 'S' at (0,145).
+  { x: 370, z: -195, r: 20, c: 'rgba(255,210,122,.14)', l: 'G' },
+  { x: 213, z: 20, r: 12, c: 'rgba(255,45,149,.14)', l: 'R' },
   { x: -300, z: 280, r: 60, c: 'rgba(255,255,255,.10)', l: 'I' },
 ];
+// ROUND 12 (W13 — S18): 5-point star path on a canvas context (used by the
+// minimap: FILLED star = mission target, HOLLOW star = waypoint).
+function drawStarPath(ctx, cx, cy, rOuter, rInner) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? rOuter : rInner;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
 function drawMinimap() {
   const S = 140, k = S / 860; // world ±430 -> map (ROUND 8)
   const mx = (x) => S / 2 + x * k;
@@ -3786,11 +4439,12 @@ function drawMinimap() {
     if (!fp.active) continue;
     mapCtx.beginPath(); mapCtx.arc(mx(fp.position.x), mz(fp.position.z), 2.5, 0, Math.PI * 2); mapCtx.fill();
   }
-  // Mission target (yellow star)
+  // Mission target (FILLED gold star — S18: filled = mission target)
   if (missionTargetPos) {
-    mapCtx.fillStyle = '#ffd700';
     const tx = mx(missionTargetPos.x), tz = mz(missionTargetPos.z);
-    mapCtx.beginPath(); mapCtx.arc(tx, tz, 5, 0, Math.PI * 2); mapCtx.fill();
+    mapCtx.fillStyle = '#ffd700';
+    drawStarPath(mapCtx, tx, tz, 6, 2.6);
+    mapCtx.fill();
     mapCtx.strokeStyle = '#ffd700'; mapCtx.lineWidth = 1.5;
     mapCtx.beginPath(); mapCtx.arc(tx, tz, 8 + Math.sin(performance.now() / 300) * 2, 0, Math.PI * 2); mapCtx.stroke();
   }
@@ -3807,10 +4461,12 @@ function drawMinimap() {
     mapCtx.beginPath(); mapCtx.arc(mx(plane.group.position.x), mz(plane.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
   }
   if (waypoint) {
-    mapCtx.fillStyle = '#ffd700';
     const wx = mx(waypoint.x), wz = mz(waypoint.z);
-    mapCtx.beginPath(); mapCtx.arc(wx, wz, 4, 0, Math.PI * 2); mapCtx.fill();
+    // ROUND 12 (W13 — S18): waypoint is a HOLLOW gold star (stroke only) —
+    // the mission target stays FILLED, so the two never read the same.
     mapCtx.strokeStyle = '#ffd700'; mapCtx.lineWidth = 1.5;
+    drawStarPath(mapCtx, wx, wz, 5.5, 2.4);
+    mapCtx.stroke();
     mapCtx.beginPath(); mapCtx.arc(wx, wz, 7 + Math.sin(performance.now() / 300) * 2, 0, Math.PI * 2); mapCtx.stroke();
   }
   // Player (white dot + direction tick)
@@ -3835,6 +4491,10 @@ function clearScreens() {
 }
 function enterPlay(fromSave) {
   screenPhase = 'play';
+  // ROUND 12 (W1): retry the NPC upgrade on entering play — covers a
+  // GLB that landed before worldBuilt and a clip load that failed
+  // after boot; also catches any upgrade that failed transiently.
+  tryUpgradeNPCs();
   // ROUND 11 (W6): gameplay starts here — reveal the HUD (gated off by
   // body:not(.in-play) during boot / splash / select / story / menu).
   document.body.classList.add('in-play');
@@ -3861,21 +4521,73 @@ function enterPlay(fromSave) {
       setTimeout(() => showToast('Your red sports car is parked on your right — walk up and press E to drive it!', 5200), 1200);
     }
   } catch (e) {}
+  // ROUND 12 (W13 — S1): first-spawn How to Play card (one-time; stays
+  // until dismissed; re-openable from Settings). The car toast above stays
+  // too — the card is the guidance, the toast is the pointer.
+  try { if (!localStorage.getItem('gcc_howto_seen_v1')) showFirstPlayCard(); } catch (e) {}
 }
-// ROUND 4 (owner: daily-login reward, like the reference menu): first
-// open of a new day grants +100 coins (a free reward, NOT a purchase —
-// our game stays free with no gem offers or purchase screens).
-// Own key gcc_daily_v1 — no missions.js change; the coins go through
-// the normal save so they survive reloads.
+// ROUND 4 (owner: daily-login reward, like the reference menu): a
+// TAP-TO-CLAIM button on the main menu grants +100 coins once per day
+// (a free reward, NOT a purchase — our game stays free with no gem
+// offers or purchase screens). Own key gcc_daily_v1.
+// ROUND 12 (W12 — ROOT-CAUSE FIX): the old code added +100 to
+// missionSystem.saveData.coins and then called missionSystem.save() —
+// but save() runs toSaveState(), which overwrites saveData.coins with
+// the UNCHANGED live balance missionSystem.coins, so the +100 was
+// discarded in the same call while the date key was already stamped
+// (coins stayed 0 and no retry was possible that day). The grant MUST
+// go through the live ledger — missionSystem.addCoins(n), which does
+// this.coins += n and then saves — exactly like every other reward
+// (missions, stages, mini-games, events). The date key is stamped
+// ONLY after the live balance actually increased, so a failed grant
+// never consumes the day.
+const DAILY_REWARD_COINS = 100;
+function isDailyRewardClaimedToday() {
+  try { return localStorage.getItem('gcc_daily_v1') === new Date().toDateString(); }
+  catch (e) { return false; }
+}
 function grantDailyReward() {
   try {
+    if (typeof missionSystem === 'undefined' || !missionSystem
+      || typeof missionSystem.addCoins !== 'function') return false;
     const today = new Date().toDateString();
     if (localStorage.getItem('gcc_daily_v1') === today) return false;
+    const before = missionSystem.coins || 0;
+    missionSystem.addCoins(DAILY_REWARD_COINS);
+    if ((missionSystem.coins || 0) < before + DAILY_REWARD_COINS) return false;
     localStorage.setItem('gcc_daily_v1', today);
-    missionSystem.saveData.coins = (missionSystem.saveData.coins || 0) + 100;
-    missionSystem.save();
     return true;
   } catch (e) { return false; }
+}
+// ROUND 12 (W12): the claim BUTTON — a real <button> in the same
+// gold bottom-fixed spot the old untappable card used, so the owner
+// can actually press it. Shown only on the main menu while today is
+// unclaimed; re-injected after menu re-renders via injectR8MenuUI().
+// On tap: grant, toast the confirmation, and re-render the menu so
+// the coin counter shows the new total (the button is gone then —
+// already claimed today; it returns tomorrow).
+function ensureDailyRewardButton() {
+  try {
+    if (isDailyRewardClaimedToday()) return;
+    if (!screensEl || screensEl.querySelector('#gccDailyBtn')) return;
+    if (!screensEl.querySelector('[data-act="play"]')) return; // main menu only
+    const btn = document.createElement('button');
+    btn.id = 'gccDailyBtn';
+    btn.className = 'gcc-daily';
+    btn.textContent = '🎁 DAILY REWARD  +100 COINS — TAP TO CLAIM';
+    btn.style.cssText = 'position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;padding:12px 22px;border-radius:14px;border:2px solid rgba(255,210,122,.9);background:rgba(8,8,16,.88);color:#ffd27a;font:700 18px Arial,sans-serif;letter-spacing:2px;box-shadow:0 0 24px rgba(255,210,122,.45);text-align:center;white-space:nowrap;cursor:pointer';
+    btn.addEventListener('click', () => {
+      if (grantDailyReward()) {
+        showToast('🎁 Daily Reward +100 coins!', 3600);
+        showMenu(); // re-render: coin counter updated, button gone (claimed)
+      } else if (isDailyRewardClaimedToday()) {
+        showToast('Already claimed — come back tomorrow!', 2600);
+      } else {
+        showToast('Daily reward is not available right now — try again.', 2600);
+      }
+    });
+    screensEl.appendChild(btn);
+  } catch (e) { /* daily button is optional — never break the menu */ }
 }
 function showMenu() {
   screenPhase = 'menu';
@@ -3883,8 +4595,9 @@ function showMenu() {
   // next enterPlay(). Every return to play goes through enterPlay().
   document.body.classList.remove('in-play');
   clearScreens();
-  // Grant BEFORE the menu renders, so the coin counter shows the +100.
-  const dailyGranted = grantDailyReward();
+  // ROUND 12 (W12): NO auto-grant here any more — the daily reward is
+  // claimed by tapping the button ensureDailyRewardButton() shows below
+  // (the old auto-grant wrote to saveData.coins and lost the +100).
   destroyScreen = createMainMenu(screensEl, {
     save: missionSystem.toSaveState({ playerPos: player.getPosition() }),
     onPlay: () => { clearScreens(); enterPlay(false); },
@@ -3931,15 +4644,9 @@ function showMenu() {
       } catch (e) {}
     },
   });
-  // ROUND 4: daily-reward card over the menu (pointer-events:none so it
-  // never blocks a tap; clearScreens() removes it on the next screen).
-  if (dailyGranted) {
-    const card = document.createElement('div');
-    card.className = 'gcc-daily';
-    card.textContent = '🎁 DAILY REWARD  +100 COINS';
-    card.style.cssText = 'position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;padding:12px 22px;border-radius:14px;border:2px solid rgba(255,210,122,.9);background:rgba(8,8,16,.88);color:#ffd27a;font:700 18px Arial,sans-serif;letter-spacing:2px;box-shadow:0 0 24px rgba(255,210,122,.45);text-align:center;pointer-events:none;white-space:nowrap';
-    screensEl.appendChild(card);
-  }
+  // ROUND 12 (W12): tap-to-claim daily-reward button (only while
+  // today is unclaimed; clearScreens() removes it on the next screen).
+  ensureDailyRewardButton();
 }
 /* ================= ROUND 8 (Worker E — menu injection + interception) =====
    missions.js owns the menu DOM (createMainMenu renders menu / settings /
@@ -3965,6 +4672,9 @@ function showMenu() {
    lobby can be re-attached in v2 without re-wiring.) CONTINUE /
    RESUME is untouched (already first + gold when a save exists). */
 function injectR8MenuUI() {
+  // ROUND 12 (W12): menu re-rendered (settings/back) — re-show the
+  // daily-reward claim button while today is still unclaimed.
+  try { ensureDailyRewardButton(); } catch (e) {}
   // Main menu view: has a PLAY button.
   const playBtn = screensEl.querySelector('[data-act="play"]');
   if (playBtn) {
@@ -4387,6 +5097,9 @@ function applyQualityLevel(level) {
   // Medium+ only — 3 draw calls, but Low stays lean (same rule as
   // shadows above).
   if (world && world.setNeonStreaksEnabled) world.setNeonStreaksEnabled(qualityLevel >= 1);
+  // ROUND 12 (W14 — P7): same Low off-switch as applyDisplaySettings
+  // (applyQualityLevel is the HD-ON quality path; qualityLevel 0 = Low).
+  if (world && world.setWorldAnimationEnabled) world.setWorldAnimationEnabled(qualityLevel > 0);
 }
 function setManualLevel(level) {
   qualityMode = 'manual';
@@ -4483,7 +5196,9 @@ function showCharacterSelect(onDone) {
     missionSystem.save();
     if (typeof onDone === 'function') onDone();
     else showStoryThenMenu();
-  });
+    // ROUND 12 (W13 — S6a): BACK returns to the menu (the characters.js
+    // side renders the button and calls this onBack).
+  }, () => showMenu());
   sel.show();
 }
 // Story intro (first run only): after character select, before the menu.
@@ -4769,9 +5484,21 @@ function animate() {
       promptEl.textContent = isTouch ? 'TAP — Clothes Shop (buy clothes)' : 'Press E — Clothes Shop (buy clothes)';
     } else if (streetShop) {
       const sName = getLanguage() === 'ur' ? streetShop.nameUr : streetShop.name;
-      promptEl.textContent = isTouch ? 'TAP — ' + sName + ' (buy)' : 'Press E — ' + sName + ' (buy)';
+      // ROUND 12 (W13 — S15): the prompt states the item's real effect,
+      // taken from STREET_SHOP_ITEMS (never invented).
+      let sEffect = '';
+      try {
+        const sItem = STREET_SHOP_ITEMS.find((s) => s.id === streetShop.itemId) || STREET_SHOP_ITEMS.find((s) => s.shopId === streetShop.id);
+        if (sItem) {
+          const sItemName = (getLanguage() === 'ur' ? (sItem.nameUr || sItem.name) : sItem.name).toLowerCase();
+          if (typeof sItem.health === 'number') sEffect = ' (buy ' + sItemName + ': +' + sItem.health + ' ' + (getLanguage() === 'ur' ? 'صحت' : 'health') + ')';
+          else if (typeof sItem.credit === 'number') sEffect = ' (buy ' + sItemName + ': +' + sItem.credit + ' ' + (getLanguage() === 'ur' ? 'فون کریڈٹ' : 'phone credit') + ')';
+        }
+      } catch (e) {}
+      promptEl.textContent = (isTouch ? 'TAP — ' : 'Press E — ') + sName + (sEffect || ' (buy)');
     } else if (nearPlane) {
       promptEl.textContent = isTouch ? 'TAP to enter plane' : 'Press E to enter plane';
+      enterBtn.textContent = 'ENTER PLANE';
     } else {
       // ROUND 8 (Worker F): the prompt names the vehicle — bike / bus /
       // rickshaw / car — so the player knows what they are entering.
@@ -4779,7 +5506,23 @@ function animate() {
         : (car && car.model === 'bus') ? 'bus'
         : (car && car.model === 'rickshaw') ? 'rickshaw' : 'car';
       promptEl.textContent = isTouch ? 'TAP to enter ' + enterLabel : 'Press E to enter ' + enterLabel;
+      // ROUND 12 (W13 — S3): the touch ENTER button names the vehicle too.
+      enterBtn.textContent = 'ENTER ' + enterLabel.toUpperCase();
     }
+    // ROUND 12 (W13 — S11): during a rest phase, when the player is within
+    // ~6 m of their OWN house door, point them at the bed (the life panel
+    // Sleep button only appears inside the house zone).
+    try {
+      const rm = activeMissionId ? MISSIONS.find((x) => x.id === activeMissionId) : null;
+      const rp = rm && missionSystem.active ? rm.phases[missionSystem.active.phaseIndex] : null;
+      if (rp && rp.rest) {
+        const own = getInteriorZones().find((z) => zoneKind(z) === 'house' && zoneCharacter(z) === characterName);
+        if (own && Math.hypot(player.group.position.x - own.x, player.group.position.z - own.z) < 6) {
+          promptEl.textContent = isTouch ? 'TAP — Enter your house, then tap Sleep' : 'Press E — Enter your house, then tap Sleep';
+          promptEl.style.display = 'block';
+        }
+      }
+    } catch (e) {}
     enterBtn.style.display = ((car || inMallShop || streetShop || nearPlane) && isTouch) ? 'block' : 'none';
   } else if (mode === 'fly' && plane) {
     // ---- Flying (ROUND 3, owner item 6: simple arcade flight) ----
@@ -4991,7 +5734,7 @@ function animate() {
     inCar: driving,
     itemsCollected,
     spotted: spottedPulse,
-    onObjective: (label) => { missionPhaseLabel = label; },
+    onObjective: (label, labelUr) => { missionPhaseLabel = getLanguage() === 'ur' && labelUr ? labelUr : label; },
     onEvent: handleMissionEvent,
     bigJobEscape: activeMissionId === 'mission-5' &&
       missionSystem.active && missionSystem.active.phaseIndex === 3,
@@ -4999,13 +5742,25 @@ function animate() {
     // route — stops only count while driving the bus) + the character.
     vehicleId: driving && activeCar ? activeCar.model : null,
     character: missionSystem.saveData.character,
+    // ROUND 12 (W9): rest phases read the live health number and set it
+    // to 100 on completion (landed via the 'rested' event — see
+    // handleMissionEvent); resting is held true for ~8 s after a Sleep
+    // tap in a rest mission (see the life-panel sleep branch above).
+    health,
+    resting: performance.now() < restingUntil,
   };
   if (activeMissionId) {
     const res = missionSystem.update(gdt, gameState);
     if (res.status === 'active') {
       missionTimeLeft = res.timeLeft || 0;
-      missionPhaseLabel = res.phaseLabel || missionPhaseLabel;
+      // ROUND 12 (W13 — S2): Urdu phase label when applicable + phase
+      // counter / rest progress for the persistent objective line.
+      missionPhaseLabel = (getLanguage() === 'ur' && res.phaseLabelUr) ? res.phaseLabelUr : (res.phaseLabel || missionPhaseLabel);
       missionHint = res.hint || '';
+      missionPhaseIndex = res.phaseIndex || 0;
+      missionPhaseCount = (MISSIONS.find((m) => m.id === activeMissionId) || { phases: [] }).phases.length;
+      missionRestTimer = res.restTimer || 0;
+      missionRestSeconds = res.restSeconds || 0;
     } else if (res.status === 'failed') {
       // ROUND 8 (Worker C): NO banner here — the 'mission-failed' event
       // already showed the exact message via handleMissionEvent. Showing
@@ -5013,12 +5768,20 @@ function animate() {
       activeMissionId = null;
       missionPhaseLabel = '';
       missionHint = '';
+      missionPhaseIndex = 0;
+      missionPhaseCount = 0;
+      missionRestTimer = 0;
+      missionRestSeconds = 0;
       hideCollectibles();
     } else if (res.status === 'complete') {
       // Coins + toast already handled by handleMissionEvent via onEvent.
       activeMissionId = null;
       missionPhaseLabel = '';
       missionHint = '';
+      missionPhaseIndex = 0;
+      missionPhaseCount = 0;
+      missionRestTimer = 0;
+      missionRestSeconds = 0;
     }
   }
 
@@ -5028,13 +5791,21 @@ function animate() {
     const res = sideTaskSystem.update(gdt, gameState);
     if (res.status === 'active') {
       missionTimeLeft = res.timeLeft || 0;
-      missionPhaseLabel = res.phaseLabel || missionPhaseLabel;
+      missionPhaseLabel = (getLanguage() === 'ur' && res.phaseLabelUr) ? res.phaseLabelUr : (res.phaseLabel || missionPhaseLabel);
       missionHint = res.hint || '';
+      missionPhaseIndex = res.phaseIndex || 0;
+      missionPhaseCount = (SIDE_TASKS.find((t) => t.id === activeTaskId) || { phases: [] }).phases.length;
+      missionRestTimer = res.restTimer || 0;
+      missionRestSeconds = res.restSeconds || 0;
     } else if (res.status === 'failed' || res.status === 'complete') {
       // Coins + toast already handled by handleMissionEvent via onEvent.
       activeTaskId = null;
       missionPhaseLabel = '';
       missionHint = '';
+      missionPhaseIndex = 0;
+      missionPhaseCount = 0;
+      missionRestTimer = 0;
+      missionRestSeconds = 0;
     }
   }
 
@@ -5058,6 +5829,15 @@ function animate() {
   }
 
   // ---- Police ----
+  // ROUND 12 (W9): break-line-of-sight escape — no ACTIVE pursuer within
+  // 25 m means no one can see the player through the streets (W9's
+  // suggested distance proxy; there is no raycast or alley system in the
+  // world, so inAlley stays false). Pursuers keep searching while the
+  // stars fade (they do NOT despawn on outOfSight), and closing within
+  // 25 m resets the progress — so the easing is self-correcting.
+  let nearestPursuer = null;
+  for (const c of (police.policeCars || [])) if (c.active) { const d = Math.hypot(c.position.x - playerPosVec.x, c.position.z - playerPosVec.z); if (nearestPursuer === null || d < nearestPursuer) nearestPursuer = d; }
+  for (const f of (police.footPolice || [])) if (f.active) { const d = Math.hypot(f.position.x - playerPosVec.x, f.position.z - playerPosVec.z); if (nearestPursuer === null || d < nearestPursuer) nearestPursuer = d; }
   police.update(gdt, playerPosVec, {
     hidden: inStore || inSafehouse,
     inVehicle: driving || flying,
@@ -5067,6 +5847,8 @@ function animate() {
     bigJobEscape: gameState.bigJobEscape,
     character: characterName,
     crouched: crouchHeld, // sneaking: stars fade faster (see police.js)
+    outOfSight: nearestPursuer === null || nearestPursuer > 25,
+    inAlley: false, // no alley system exists in the world (see above)
   });
   const flashOn = Math.floor(performance.now() / 350) % 2 === 0;
   for (let i = 0; i < policeCarMeshes.length; i++) {
@@ -5200,14 +5982,56 @@ function animate() {
     dayIconEl.textContent = isDay ? '☀️' : '🌙';
     dayLabelEl.textContent = isDay ? 'DAY' : 'NIGHT';
   }
+  // ROUND 12 (W13 — S2/S4): persistent objective line — Level + Step i of n
+  // + distance (or rest progress) + hint; free roam names the next mission
+  // from missionSystem.getNextMission() (never reimplemented here).
+  const curPhaseObj = (() => {
+    try {
+      if (activeMissionId) { const mm = MISSIONS.find((x) => x.id === activeMissionId); return mm && missionSystem.active ? mm.phases[missionSystem.active.phaseIndex] : null; }
+      if (activeTaskId) { const tk = SIDE_TASKS.find((x) => x.id === activeTaskId); return tk && sideTaskSystem.active ? tk.phases[sideTaskSystem.active.phaseIndex] : null; }
+    } catch (e) {}
+    return null;
+  })();
+  const isRestPhase = !!(curPhaseObj && curPhaseObj.rest);
+  const distM = (!isRestPhase && missionTargetPos) ? Math.round(player.getPosition().distanceTo(missionTargetPos)) : null;
+  let missionText;
+  if (activeMissionId || activeTaskId) {
+    const lvl = activeMissionId ? MISSIONS.findIndex((m) => m.id === activeMissionId) + 1 : 0;
+    missionText = (activeMissionId ? 'Level ' + lvl + ' — ' : '') + 'Step ' + (missionPhaseIndex + 1) + ' of ' + missionPhaseCount + ' — ' + missionPhaseLabel;
+    if (activeMissionId === 'mission-3') missionText += ' • Items ' + itemsCollected + '/3';
+    if (isRestPhase) missionText += ' • Resting… ' + Math.ceil(missionRestTimer) + '/' + missionRestSeconds + ' s';
+    if (missionHint) missionText += ' — ' + missionHint;
+  } else if (missionSystem.active) {
+    missionText = missionSystem.active.title;
+  } else {
+    const isUr = getLanguage() === 'ur';
+    const next = missionSystem.getNextMission();
+    if (next) {
+      const n = MISSIONS.findIndex((m) => m.id === next.id) + 1;
+      const nm = isUr ? (next.nameUr || next.name) : next.name;
+      if (isUr) missionText = 'Free roam — اگلا: لیول ' + n + ' — ' + nm + (isTouch ? ' • 📱 فون → مشن ٹیپ کریں' : ' • مشن کے لیے M دبائیں');
+      else missionText = 'Free roam — Next: Level ' + n + ' — ' + nm + (isTouch ? ' • Tap 📱 PHONE → Missions' : ' • Press M for Missions');
+    } else {
+      missionText = isUr ? 'تمام 10 مشن مکمل! Free roam — شہر گھومیں۔' : 'All 10 missions complete! Free roam — explore the city.';
+    }
+  }
+  // ROUND 12 (W13 — S14): first time the stars go up, explain how to
+  // lose them (one-time flag; the HUD loop runs every frame, so the flag
+  // is set before the toast shows).
+  if (police.wanted >= 1) {
+    try {
+      if (!localStorage.getItem('gcc_wanted_hint_v1')) {
+        localStorage.setItem('gcc_wanted_hint_v1', '1');
+        showToast(getLanguage() === 'ur' ? 'پولیس آپ کے پیچھے ہے! تیز بھاگیں یا چھپ جائیں جب تک ستارے ختم نہ ہوں۔ گاڑی کا رنگ بدلنے سے بھی پولیس پیچھا چھوڑ دیتی ہے۔' : 'Police are after you! Drive fast or hide until the stars fade. Repainting your car also loses them.', 4200);
+      }
+    } catch (e) {}
+  }
   updateHUD({
     health, maxHealth,
     coins: missionSystem.coins,
     wanted: police.wanted,
-    missionText: (activeMissionId || activeTaskId)
-      ? missionPhaseLabel + (missionHint ? ' — ' + missionHint : '')
-      : missionSystem.active ? missionSystem.active.title
-      : 'Free roam — M: missions • SHOP: gear & cars',
+    missionText,
+    distanceM: distM,
     // ROUND 8 FIX (missions audit, child final report): #missionTimer
     // was hidden during side tasks — the gate passed 0 unless a LONG
     // mission was active, even though missionTimeLeft already holds the

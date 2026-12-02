@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v13'; // ROUND 11 (W6): logo-intro.mp4 added to CORE (boot logo video, like logo.webp) — new install replaces the gcc-v12 cache
+const CACHE = 'gcc-v14'; // ROUND 12: R12 modules added to CORE (city-cricket/leisure/terrain/decor/facades) — new install replaces the gcc-v13 cache
 const CORE = [
   './',
   './index.html',
@@ -32,6 +32,11 @@ const CORE = [
   './modules/city-minigames.js', // ROUND 5 (C): Coin Rush + Parking Master
   './modules/city-newdistricts.js', // ROUND 8 (B1): airport / university / port / stadium / industrial
   './modules/city-interiors.js', // ROUND 8 (B2): restaurant / 4 houses / market / library
+  './modules/city-cricket.js', // ROUND 12 (W7): cricket ground
+  './modules/city-leisure.js', // ROUND 12 (W7): cinema + park + bazaar
+  './modules/city-terrain.js', // ROUND 12 (W8): sea/beach extension + mountains + shop row
+  './modules/city-decor.js', // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
+  './modules/city-facades.js', // ROUND 12 (W4): facade dressing (windows/awnings/signage)
   './modules/handheld.js', // ROUND 8 (G): weapons/tools held + used in hand
   './modules/online.js', // ROUND 8 (E): online lobby + leaderboards (local + shared)
   './assets/logo.webp',
