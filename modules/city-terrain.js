@@ -87,6 +87,8 @@ export function computeTrailPoints() {
 }
 export const TRAIL_POINTS = computeTrailPoints();
 
+import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W29 Phase 1): real Mint palms
+
 export function buildTerrain(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform, boxGeo, group } = ctx;
@@ -332,32 +334,19 @@ export function buildTerrain(ctx) {
   const castleGeo = new T.ConeGeometry(0.9, 1.0, 8);
   add(sandMat, castleGeo, xform(140, SAND_Y + 0.5, 160, 0));
   add(sandMat, castleGeo, xform(-140, SAND_Y + 0.5, 158, 0));
-  // Animated palms on the new sand: trunk mesh + ONE merged-fronds
-  // mesh per palm (2 draw calls each, not 9). Both meshes pivot at
-  // the ground point, so the sway rotation leans the whole palm.
+  // ROUND 13 (W29 Phase 1): addSwayPalm retired — the beach palms are
+  // real Mint GLBs now (see below). swayPalms stays as an empty list so
+  // the update loop below is a no-op.
   const swayPalms = [];
-  function addSwayPalm(x, z, phase) {
-    const trunkGeo = new T.CylinderGeometry(0.16, 0.28, 4.5, 8);
-    trunkGeo.translate(0, 2.25, 0);
-    const trunk = separate(trunkGeo, M.trunkMat, x, SAND_Y, z);
-    trunk.castShadow = true;
-    const frondGeos = [];
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const fg = new T.ConeGeometry(0.4, 2.6, 4);
-      const m = new T.Matrix4().makeRotationFromEuler(
-        new T.Euler(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2));
-      m.setPosition(Math.cos(a) * 0.9, 4.6, Math.sin(a) * 0.9);
-      fg.applyMatrix4(m);
-      frondGeos.push(fg);
-    }
-    const fronds = separate(mergeGeos(frondGeos), M.palmLeafMat, x, SAND_Y, z);
-    fronds.castShadow = true;
-    swayPalms.push({ trunk, fronds, phase });
-    addCol(x - 0.4, x + 0.4, z - 0.4, z + 0.4);
+  // ROUND 13 (W29 Phase 1): real Mint palms replace the procedural
+  // 8-cone-frond palms, alternating @1.0 (7.0-7.5 m tall, 3.9-4.7 m wide
+  // — sand has room). NOTE: the GLB palms are static (no sway yet — the
+  // sway wiring is W29 §5.2 / W10's city-nature.js work). Only 4 palms
+  // exist in the terrain (the spec's "16" counts palms elsewhere).
+  for (const [px, pz, pf] of [[120, 158, 'mint-palm'], [210, 140, 'mint-coconut-palm'], [-120, 155, 'mint-palm'], [-210, 145, 'mint-coconut-palm']]) {
+    placeFurniture(group, 'assets/trees/' + pf + '.glb', px, SAND_Y, pz, 0, 1.0);
+    addCol(px - 0.4, px + 0.4, pz - 0.4, pz + 0.4); // trunk
   }
-  addSwayPalm(120, 158, 0); addSwayPalm(210, 140, 1.3);
-  addSwayPalm(-120, 155, 2.4); addSwayPalm(-210, 145, 3.7);
   animFns.push((dt, t) => {
     for (const p of swayPalms) {
       const rz = Math.sin(t * 0.9 + p.phase) * 0.035;

@@ -104,9 +104,11 @@
 //               put it back after a rough landing far from the strip).
 //   sw.js:      add './modules/city-plane.js' to CORE (18 entries).
 //
-// This file imports NOTHING (THREE comes from ctx / the caller), so it
-// runs in the node harness with real three@0.160.0 and in the game.
+// This file imports NOTHING except the fuel helpers (THREE comes from
+// ctx / the caller), so it runs in the node harness with real
+// three@0.160.0 and in the game.
 // ============================================================================
+import { fuelTick, fuelTopSpeedMs } from './city-fuel.js'; // ROUND 13 (W5): fuel drain
 
 /* ================= Constants ================= */
 
@@ -1055,6 +1057,8 @@ export function createPlane(THREE, scene, opts = {}) {
       const rate = speed < targetSpeed ? T.accel : (brake && !airborne ? T.brakeDecel : T.decel);
       speed += THREE.MathUtils.clamp(targetSpeed - speed, -rate * dt, rate * dt);
       if (speed < 0.01 && targetSpeed === 0) speed = 0;
+      fuelTick(plane, dt); // ROUND 13 (W5): drain by airspeed (20-min tank)
+      speed = Math.min(speed, fuelTopSpeedMs(plane)); // ROUND 13 (W5): empty tank = glide down at 5 km/h, taxi to a pump
 
       const ease = (cur, tgt, k) => cur + (tgt - cur) * (1 - Math.exp(-k * dt));
 

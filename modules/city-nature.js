@@ -189,6 +189,65 @@ export function buildNature(ctx) {
   // balloon in a single colour.
   const leafMatsLight = [leafMat3, leafMat4];
   const leafMatsDark = [M.treeLeafMat, leafMat2, leafMat5];
+
+  /* ---------- ROUND 13 (W10) — WIND SWAY (P4) ----------
+     City trees + palms sway gently in a shared VERTEX-SHADER wind:
+     onBeforeCompile injects a height-weighted sine displacement into
+     the leaf / trunk materials (0 new draw calls, 0 new geometry —
+     the merged buckets keep their single meshes). The displacement
+     uses the baked world position (bucket geometry is world-space),
+     so each tree sways with its own phase and the trunk base (y~0)
+     stays planted while the canopy (y 3-5 m) moves most — a tree
+     bending, not sliding. Amplitude: canopy +/-8 cm, trunk +/-2.5 cm,
+     palm fronds +/-10 cm; period ~5.7 s. M.treeLeafMat /
+     M.palmLeafMat are SHARED (city-shared.js), so the decor /
+     cricket / leisure trees and the W8 beach-palm fronds inherit the
+     sway for free on the same materials. update(dt, elapsed) advances
+     the shared clock; setAnimationEnabled(false) stills the wind
+     (Low tier, W14 pattern). Headless verification: the harness calls
+     onBeforeCompile with a fake shader and checks the injection, and
+     replays the formula in JS to prove the motion is bounded. */
+  const windTime = { value: 0 };
+  const windAmp = { value: 1 };
+  let swayEnabled = true;
+  function addWindSway(mat, amp) {
+    mat.userData.windSway = amp; // tag: the default onBeforeCompile is
+    // a no-op on EVERY material, so userData is how the harness tells
+    // a patched material from an unpatched one.
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = windTime;
+      shader.uniforms.uWindAmp = windAmp;
+      shader.uniforms.uWindLeafAmp = { value: amp };
+      shader.vertexShader =
+        'uniform float uWindTime;\nuniform float uWindAmp;\nuniform float uWindLeafAmp;\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          {
+            float swayH = smoothstep(0.0, 5.0, position.y);
+            float swayPh = position.x * 0.05 + position.z * 0.07;
+            float swayAmt = sin(uWindTime * 1.1 + swayPh) * uWindLeafAmp * swayH * uWindAmp;
+            transformed.x += swayAmt;
+            transformed.z += swayAmt * 0.6;
+          }`
+        );
+    };
+    mat.customProgramCacheKey = () => 'gcc-wind-sway';
+  }
+  addWindSway(M.treeLeafMat, 0.08);
+  addWindSway(M.palmLeafMat, 0.10);
+  addWindSway(leafMat2, 0.08);
+  addWindSway(leafMat3, 0.08);
+  addWindSway(leafMat4, 0.08);
+  addWindSway(leafMat5, 0.08);
+  addWindSway(treeTrunkMat, 0.025);
+  function updateNatureWind(dt, elapsed) {
+    windTime.value = elapsed || 0;
+  }
+  function setNatureSwayEnabled(on) {
+    swayEnabled = !!on;
+    windAmp.value = swayEnabled ? 1 : 0;
+  }
   // Skyline — BOXES ONLY (flat dark silhouette, fog does the work).
   const skyMat = new THREE.MeshStandardMaterial({ color: 0x11131f, roughness: 1 });
   const skyMat2 = new THREE.MeshStandardMaterial({ color: 0x181a28, roughness: 1 });
@@ -492,7 +551,7 @@ export function buildNature(ctx) {
   }
   // Mall front planters, whole front (z -11.5, clear of the entrance
   // columns at (126/134, -12.6) and the service bay at z -34..-26).
-  for (const px of [112, 124, 136, 148, 160]) addPlanter(px, -11.5); // no 100: A already plants one at (100,-11.5)
+  for (const px of [112, 123.4, 136.6, 148, 160]) addPlanter(px, -11.5); // no 100: A already plants one at (100,-11.5) — ROUND 13 (W22 F19): 124/136 were 0.1 m into the mall link edges
   // Round 2 — more planters where gaps remained (EW avenue frontages,
   // clear of the avenue trees at (±8.2) and of every building face)
   // + beach boardwalk ends (sand, clear of palms/shrubs).
@@ -723,7 +782,7 @@ export function buildNature(ctx) {
   addBench(-26, -138, Math.PI / 2); // village path (clear of the house
   //   row at gz -146: bench z -138.9..-137.1, house z ends -140)
   addBench(6.5, -160, Math.PI / 2); // village, by the NS path
-  addBench(-125, -8.2, 0);          // bazaar, on the EW avenue sidewalk
+  addBench(-133, -8.2, 0);          // bazaar, on the west verge — ROUND 13 (W22 F19): was IN the bazaar street
   addBench(110, -8, Math.PI / 2);   // mall forecourt
 
   /* ---------- Bus stop (EW avenue near Downtown) ---------- */
@@ -848,5 +907,9 @@ export function buildNature(ctx) {
   // ROUND 2 (coordinator integration fix): expose skyWinMat so world.js
   // can sync the skyline windows with the day/night loop (dim at noon,
   // lit at night), like the other facade materials.
-  return { waterTex, colliders, skyWinMat };
+  // ROUND 13 (W10): wind sway — world.js PATCH SPEC calls update() every
+  // frame and setAnimationEnabled() from setWorldAnimationEnabled (Low).
+  return { waterTex, colliders, skyWinMat, update: updateNatureWind,
+    setAnimationEnabled: setNatureSwayEnabled,
+    wind: { time: windTime, amp: windAmp, enabled: () => swayEnabled } };
 }

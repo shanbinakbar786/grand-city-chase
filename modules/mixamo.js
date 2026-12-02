@@ -2056,6 +2056,34 @@ export const MIXAMO_CLIP_LIST = Object.freeze([
     usedBy: 'Player phone pose (P key / PHONE button opens the panel) — the character talks on the phone while the panel is open',
     inPlace: false, notes: '38.83 s, 1166 frames — the arm stays raised (phone to ear) for most of the clip, so it loops cleanly as a held phone call. Loop: yes.',
   },
+  // ROUND 13 (W37): 21 Quaternius UAL human clips (assets/animated/
+  // quaternius-ual/). All Mixamo-clip GLB format (66 nodes, 53 channels,
+  // 30 fps) so loadMixamoClip() + retargetClip() need no changes.
+  // `file` carries the full path (loadMixamoClip uses it as-is when it
+  // contains '/'); `relative` from the W37 §3.3 table — loops are
+  // relative:true (blend from any pose), one-shots + held poses are
+  // relative:false (absolute rotations are the correct motion).
+  { id: 'swim', file: 'assets/animated/quaternius-ual/swim.glb', pick: 'Swim_Fwd_Loop', url: 'https://quaternius.com/', usedBy: 'Beach/sea swimming (front crawl) — THE key R13 clip, no Mixamo swim existed', inPlace: true, relative: true, notes: 'UAL Swim_Fwd_Loop, 1.33 s, 53 channels. Loop: yes.' },
+  { id: 'tread-water', file: 'assets/animated/quaternius-ual/tread-water.glb', pick: 'Swim_Idle_Loop', url: 'https://quaternius.com/', usedBy: 'Treading water (idle in the sea)', inPlace: true, relative: true, notes: 'UAL Swim_Idle_Loop, 3.33 s, 53 channels. Loop: yes.' },
+  { id: 'climb', file: 'assets/animated/quaternius-ual/climb.glb', pick: 'ClimbUp_1m', url: 'https://quaternius.com/', usedBy: 'Grand Peak climb (28 m) — one 1 m pull-up step; chain/loop it per metre', inPlace: false, relative: false, notes: 'UAL ClimbUp_1m, 0.67 s, 53 channels. One-shot.' },
+  { id: 'carry-walk', file: 'assets/animated/quaternius-ual/carry-walk.glb', pick: 'Walk_Carry_Loop', url: 'https://quaternius.com/', usedBy: 'Rescue: carrying a person/stretcher while walking', inPlace: true, relative: true, notes: 'UAL Walk_Carry_Loop, 2.00 s, 53 channels. Loop: yes.' },
+  { id: 'sit-down', file: 'assets/animated/quaternius-ual/sit-down.glb', pick: 'Sitting_Enter', url: 'https://quaternius.com/', usedBy: 'Sit onto bench/chair/beach (pairs with sitting)', inPlace: false, relative: false, notes: 'UAL Sitting_Enter, 1.30 s, 53 channels. One-shot.' },
+  { id: 'sitting', file: 'assets/animated/quaternius-ual/sitting.glb', pick: 'Sitting_Idle_Loop', url: 'https://quaternius.com/', usedBy: 'Seated idle — 2nd seated idle alongside existing sit.glb (different pose)', inPlace: false, relative: false, notes: 'UAL Sitting_Idle_Loop, 1.67 s, 53 channels. Loop (held pose).' },
+  { id: 'stand-up', file: 'assets/animated/quaternius-ual/stand-up.glb', pick: 'Sitting_Exit', url: 'https://quaternius.com/', usedBy: 'Stand up from bench/chair (pairs with sit-down)', inPlace: false, relative: false, notes: 'UAL Sitting_Exit, 1.03 s, 53 channels. One-shot.' },
+  { id: 'get-up', file: 'assets/animated/quaternius-ual/get-up.glb', pick: 'LayToIdle', url: 'https://quaternius.com/', usedBy: 'Lying flat → standing. Rescue recovery; frame 0 IS the lying pose', inPlace: false, relative: false, notes: 'UAL LayToIdle, 1.53 s, 53 channels. One-shot.' },
+  { id: 'pick-up', file: 'assets/animated/quaternius-ual/pick-up.glb', pick: 'PickUp_Table', url: 'https://quaternius.com/', usedBy: 'Pick up an item (missions, shops)', inPlace: false, relative: false, notes: 'UAL PickUp_Table, 0.83 s, 53 channels. One-shot.' },
+  { id: 'interact', file: 'assets/animated/quaternius-ual/interact.glb', pick: 'Interact', url: 'https://quaternius.com/', usedBy: 'Reach/press/use (shop counter, door, machine)', inPlace: false, relative: false, notes: 'UAL Interact, 2.00 s, 53 channels. One-shot.' },
+  { id: 'eat', file: 'assets/animated/quaternius-ual/eat.glb', pick: 'Consume', url: 'https://quaternius.com/', usedBy: 'Eating/drinking at food stalls, bakery, dhaba', inPlace: false, relative: false, notes: 'UAL Consume, 1.33 s, 53 channels. One-shot.' },
+  { id: 'dance', file: 'assets/animated/quaternius-ual/dance.glb', pick: 'Dance_Loop', url: 'https://quaternius.com/', usedBy: 'Beach/park NPC dancing, celebrations', inPlace: true, relative: true, notes: 'UAL Dance_Loop, 1.00 s, 53 channels. Loop: yes.' },
+  { id: 'jog', file: 'assets/animated/quaternius-ual/jog.glb', pick: 'Jog_Fwd_Loop', url: 'https://quaternius.com/', usedBy: 'NPC jog (slower than run.glb) — walker variety', inPlace: true, relative: true, notes: 'UAL Jog_Fwd_Loop, 0.93 s, 53 channels. Loop: yes.' },
+  { id: 'arms-folded', file: 'assets/animated/quaternius-ual/arms-folded.glb', pick: 'Idle_FoldArms_Loop', url: 'https://quaternius.com/', usedBy: 'Guard/shopkeeper standing idle, arms folded', inPlace: false, relative: true, notes: 'UAL Idle_FoldArms_Loop, 2.50 s, 53 channels. Loop (held pose).' },
+  { id: 'yes', file: 'assets/animated/quaternius-ual/yes.glb', pick: 'Yes', url: 'https://quaternius.com/', usedBy: 'THUMBS UP gesture (not a head nod). NPC agreement', inPlace: false, relative: false, notes: 'UAL Yes, 2.50 s, 53 channels. One-shot.' },
+  { id: 'no', file: 'assets/animated/quaternius-ual/no.glb', pick: 'No', url: 'https://quaternius.com/', usedBy: 'Head-shake "no" gesture. NPC refusal', inPlace: false, relative: false, notes: 'UAL No, 2.50 s, 53 channels. One-shot.' },
+  { id: 'knockback', file: 'assets/animated/quaternius-ual/knockback.glb', pick: 'Hit_Knockback', url: 'https://quaternius.com/', usedBy: 'Scare/knockout reaction (thrown back). Game has scare + knockout, no killing', inPlace: false, relative: false, notes: 'UAL Hit_Knockback, 0.83 s, 53 channels. One-shot.' },
+  { id: 'walk-formal', file: 'assets/animated/quaternius-ual/walk-formal.glb', pick: 'Walk (formal)', url: 'https://quaternius.com/', usedBy: '3rd walk variant (formal/upright) — NPC walker variety', inPlace: true, relative: true, notes: 'UAL Walk (formal), 1.33 s, 53 channels. Loop: yes.' },
+  { id: 'sitting-talk', file: 'assets/animated/quaternius-ual/sitting-talk.glb', pick: 'Sitting_Talk', url: 'https://quaternius.com/', usedBy: 'Seated talking with hand gestures — bench chats', inPlace: false, relative: false, notes: 'UAL Sitting_Talk, 2.93 s, 53 channels. Loop (held pose).' },
+  { id: 'rail', file: 'assets/animated/quaternius-ual/rail.glb', pick: 'Rail (lean)', url: 'https://quaternius.com/', usedBy: 'Leaning on a rail — beach promenade / bridge NPCs', inPlace: false, relative: false, notes: 'UAL Rail (lean), 2.50 s, 53 channels. Loop (held pose).' },
+  { id: 'rail-call', file: 'assets/animated/quaternius-ual/rail-call.glb', pick: 'Rail_Call', url: 'https://quaternius.com/', usedBy: 'Leaning on a rail while on the phone — promenade life', inPlace: false, relative: false, notes: 'UAL Rail_Call, 2.50 s, 53 channels. Loop (held pose).' },
 ]);
 
 // Default manifest for loadAllClips(): name + file per clip above.

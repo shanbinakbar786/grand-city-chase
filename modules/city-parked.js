@@ -257,7 +257,7 @@ export function buildParkedVehicles(ctx) {
   addedTris += 5 * 296; // 5 row-3 cars (see arithmetic above)
   // --- Mall link road shoulders (x = 130 road, cars just off it). ---
   addParkedCar(124, -10, 0x8a5a44, 0);
-  addParkedCar(136, 10, 0x2f6fd0, 0.1);
+  addParkedCar(136.6, 10, 0x2f6fd0, 0.1); // ROUND 13 (W22 F19): was 0.1 m into the mall link east edge
 
   // --- Downtown, NS avenue shoulders (x = +/-10) — §9 DENSITY. ---
   // Parallel-parked between the sidewalk edge (x = +/-8) and the tower
@@ -321,8 +321,8 @@ export function buildParkedVehicles(ctx) {
   // house columns at x = +/-16. (+/-30, -136): just north of the EW dirt
   // path (z -148..-142), clear of the houses at gz = -146 and of the
   // village bench at (-26, -140).
-  addParkedCar(6, -160, 0x8a5a44, 0.10);
-  addParkedCar(-6, -160, 0x7a1fa2, -0.08);
+  addParkedCar(6.6, -160, 0x8a5a44, 0.10); // ROUND 13 (W22 F19): was 0.1 m into the NS avenue edge
+  addParkedCar(-6.6, -160, 0x7a1fa2, -0.08); // ROUND 13 (W22 F19): was 0.1 m into the NS avenue edge
   addParkedCar(30, -136, 0x2f6fd0, Math.PI / 2 + 0.06);
   addParkedCar(-30, -136, 0xff2d95, Math.PI / 2 - 0.10);
 

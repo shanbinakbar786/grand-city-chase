@@ -186,7 +186,7 @@ export function buildDecor(ctx) {
   // z=-298, 3 m INTO the north ring road — the lamp at (-250,-294.6)
   // is skipped so it does not stand against that wall (pre-existing
   // newDistricts placement; flagged to the coordinator, not fixed here).
-  lampRun(-300, false, -290, 290, 5.4, [[0, 12], [145, 12], [-280, 12], [-250, 12]]); // north ring
+  lampRun(-300, false, -290, 290, 5.4, [[0, 12], [145, 12], [-280, 12]]); // north ring — ROUND 13 (W11): [-250,12] skip dropped, Science north face moved to -290 so the (-250,-294.6) lamp stands clear
   lampRun(300, false, -290, 290, 5.4, [[0, 12], [280, 12]]);              // south ring
   lampRun(-300, true, -290, 290, 5.4, [[0, 12], [-100, 12]]);             // west ring
   lampRun(300, true, -290, 290, 5.4, [[0, 12]]);                          // east ring
@@ -195,7 +195,7 @@ export function buildDecor(ctx) {
   // Link roads (8 m wide, lamps at +/-4.6).
   lampRun(145, true, -280, -180, 4.6, []); // airport link
   addLamp(-284.6, -280, 'ns', -280);            // university link (short — one lamp)
-  addLamp(284.6, 280, 'ns', 280);                // stadium link (short — one lamp)
+  addLamp(270.6, 266, 'ns', 266);                // stadium link (short — one lamp) — ROUND 13 (W11): link moved to x=266
   // Mall link lamps: both NORTH of the EW avenue (z=-8, on the north
   // sidewalk flanking the link). The lot side (z>=5) is parked cars —
   // a lamp or flag there lands on a car (found by the harness). The
@@ -231,7 +231,7 @@ export function buildDecor(ctx) {
     }
   }
   treeRun(-300, false, -280, 280, [[0, 15], [145, 15], [-280, 15]]);
-  treeRun(300, false, -280, 280, [[0, 15], [280, 15], [260, 15]]); // 260: stadium wall
+  treeRun(300, false, -280, 280, [[0, 15], [266, 15]]); // ROUND 13 (W11): link moved to 266; [260,15] skip was the old bowl wall
   treeRun(-300, true, -280, 280, [[0, 15], [-100, 15], [260, 15]]); // 260: industrial wall
   treeRun(300, true, -280, 280, [[0, 15], [-100, 15], [260, 15], [-220, 15]]); // 260: stadium wall; -220: cricket east wall
   addTree(137.5, -220); addTree(152.5, -260); // airport link verge (park side)
@@ -365,10 +365,10 @@ export function buildDecor(ctx) {
     counts.cones++;
   }
   // Roundabout approaches + bridge approach + hall approach.
-  for (const [cx, cz] of [[-303.5, -112], [-296.5, -114], [-303.5, -116]]) addCone(cx, cz);
+  for (const [cx, cz] of [[-304.6, -112], [-295.4, -114], [-304.6, -116]]) addCone(cx, cz);
   for (const [cx, cz] of [[141.5, -288], [148.5, -286], [141.5, -284]]) addCone(cx, cz);
   for (const [cx, cz] of [[4.2, 148], [-4.2, 152], [4.2, 156]]) addCone(cx, cz);
-  for (const [cx, cz] of [[-128, 40], [-122, 42], [-128, 43]]) addCone(cx, cz);
+  for (const [cx, cz] of [[-128.7, 40], [-121.3, 42], [-128.7, 43]]) addCone(cx, cz);
 
   /* ---------------- FLAGS (waving) ---------------- */
   function addFlag(x, z, baseRot, colorIdx) {

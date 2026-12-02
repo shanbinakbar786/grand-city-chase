@@ -81,12 +81,20 @@ export const CHARACTER_GLBS = Object.freeze({
   sara: 'assets/characters/sara-opt.glb',
   danish: 'assets/characters/danish-opt.glb',
   ayesha: 'assets/characters/ayesha-opt.glb',
+  bilal: 'assets/characters/arslan-opt.glb', // ROUND 13 (W40): reuses Arslan rig
+  kamran: 'assets/characters/arslan-opt.glb', // ROUND 13 (W40): reuses Arslan rig
+  usman: 'assets/characters/danish-opt.glb', // ROUND 13 (W40): reuses Danish rig
+  hina: 'assets/characters/sara-opt.glb', // ROUND 13 (W40): reuses Sara rig
 });
 export const NPC_CHARACTER_GLBS = Object.freeze({
   arslan: 'assets/characters/arslan-npc.glb',
   sara: 'assets/characters/sara-npc.glb',
   danish: 'assets/characters/danish-npc.glb',
   ayesha: 'assets/characters/ayesha-npc.glb',
+  bilal: 'assets/characters/arslan-npc.glb', // ROUND 13 (W40)
+  kamran: 'assets/characters/arslan-npc.glb', // ROUND 13 (W40)
+  usman: 'assets/characters/danish-npc.glb', // ROUND 13 (W40)
+  hina: 'assets/characters/sara-npc.glb', // ROUND 13 (W40)
 });
 
 // Group scale so the rendered height matches the old procedural size.
@@ -94,7 +102,7 @@ export const NPC_CHARACTER_GLBS = Object.freeze({
 // (Remy is 3.785 units, ~2.1x larger — the old 0.53 estimate would have
 // rendered Danish at HALF height). danish 1.12 -> ~1.99 m, ayesha 1.09
 // -> ~1.90 m, matching Arslan (~1.99 m) and Sara (~1.90 m).
-export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.08, danish: 1.12, ayesha: 1.09 });
+export const CHARACTER_SCALE = Object.freeze({ arslan: 0.53, sara: 1.08, danish: 1.12, ayesha: 1.09, bilal: 0.53, kamran: 0.53, usman: 1.12, hina: 1.08 }); // ROUND 13 (W40)
 
 // Arslan's locked hair is BLACK; Remy's model hair is blond.
 export const ARSLAN_HAIR_COLOR = 0x17110c;
@@ -318,10 +326,9 @@ export function varyNPCAppearance(instance, rand) {
   const r = rand || Math.random;
   const male = instance.name === 'arslan' || instance.name === 'danish';
   if (male) {
-    const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0xd8d8d8, 0x222222,
-      0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 8)];
-    const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x4a3a4a, 0x33404d,
-      0x6b6b52][Math.floor(r() * 6)];
+    const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0x222222,
+      0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 7)]; // R13 W27 P-TINT: near-white 0xd8d8d8 removed (Danish washout)
+    const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x33404d][Math.floor(r() * 4)]; // R13 W27 P-TINT: pale 0x4a3a4a/0x6b6b52 removed
     tintMaterials(instance.materials, ['Topmat'], shirtHex);
     tintMaterials(instance.materials, ['Bottommat'], pantsHex);
     tintMaterials(instance.materials, ['Shoesmat'],

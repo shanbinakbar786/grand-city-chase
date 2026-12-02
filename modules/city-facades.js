@@ -244,7 +244,7 @@ const SKIP_FACES = [
 ];
 const KEEP_OUTS = [
   { cx: -125, cz: 53, face: 'N', from: 12, to: 20 }, // hall entrance gap x -129..-121
-  { cx: 280, cz: 280, face: 'S', from: 18, to: 30 }, // stadium south entrance x 274..286
+  { cx: 266, cz: 266, face: 'S', from: 18, to: 30 }, // stadium south entrance x 260..272 — ROUND 13 (W11): bowl moved to (266,266)
   { cx: 130, cz: -30, face: 'S', from: 26.5, to: 29.5 }, // mall door (face skipped anyway — belt & braces)
 ];
 
@@ -385,7 +385,7 @@ export function buildFacades(ctx, opts = {}) {
         if (Math.abs(c.cx - 145) < 1 && Math.abs(c.cz - -186) < 1) result.heights.terminal = +d.texturedTop.toFixed(1);
         if (Math.abs(c.cx - -125) < 1 && Math.abs(c.cz - 53) < 1) result.heights.marketHall = +d.wallTop.toFixed(1);
         if (Math.abs(c.cx - 130) < 1 && Math.abs(c.cz - -30) < 1) result.heights.mall = { wall: +d.wallTop.toFixed(1), roof: +d.roofTop.toFixed(1) };
-        if (Math.abs(c.cx - 280) < 1 && Math.abs(c.cz - 280) < 1) result.heights.stadium = { wall: +d.wallTop.toFixed(1), roof: +d.roofTop.toFixed(1) };
+        if (Math.abs(c.cx - 266) < 1 && Math.abs(c.cz - 266) < 1) result.heights.stadium = { wall: +d.wallTop.toFixed(1), roof: +d.roofTop.toFixed(1) }; // ROUND 13 (W11): bowl moved
 
         if (d.texturedTop > 1) { result.skippedTextured++; continue; } // already dressed
         if (isDressedHouse(c, ctx)) { result.skippedHouse++; continue; }
