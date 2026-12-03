@@ -3836,3 +3836,788 @@ hd-prep/, node_modules/, modules/*/module.js draft subfolders).
   texture; trees now 5-puff clustered (W11 — partly stale, W29/W31 real
   trees now exist); online foundation only (full live multiplayer = v2,
   needs a server).
+
+## §21 — ROUND 14 INTEGRATION RECORD (3 Dec 2026 ~10:02 PKT – )
+
+Round 14 = WEATHER + NIGHT + R13 LEFTOVERS. Owner order 3 Dec ~10:02 PKT:
+(A) NEW WEATHER — Murree-style mountain snow, rain, sunshine, rainbow;
+(B) COMPLETE everything left from Round 13 (§4 of R13-DEPLOY-PACKAGE.md)
++ animals (cats, dogs, all animals). Owner additions same day: NIGHT +
+MOON (~10:05 PKT, same priority as weather); DAY/NIGHT CYCLE + SEASONS
+(~10:06 PKT, numbers delegated to us, decided below); MODEL SOURCES
+(~10:07 PKT — Mint + Vinish MOST, Sketchfab LEAST, restated explicitly).
+8 workers total (W1–W8; W4 = CDP probes). All worker harnesses GREEN after
+integration (scoreboard in r14-notes.md; W7 harness anchors updated
+post-integration by the coordinator — see below).
+
+### Decided numbers (owner delegated the exact numbers)
+- SEASONS — day/night lengths: Winter day 10 min / night 15 min; Summer
+  day 20 min / night 8 min; Spring/Autumn day 15 min / night 10 min (the
+  R13 values). Phase lengths stay in the owner's 15–20 min range.
+  Winter = heavier snow (1.6x) + colder/dimmer light (sun x0.85, tint
+  0xcfdcff); Summer = brighter/warmer sun (x1.15, tint 0xfff0c8) + green.
+  Existing Day/Night/Auto option keeps working alongside the season.
+- GRADUAL transitions — sunset colours → twilight/dusk → dark night over
+  ~2–3 min (dusk span golden→night row is 0.10 of the cycle in every
+  season: Winter 150 s, Spring 150 s, Summer 168 s, Autumn 150 s);
+  sunrise the reverse. NEVER a sudden flip. The old sun/moon disc swap
+  was a hard ternary pop — replaced by a crossfade (sun+moon==1 always).
+- WEATHER CAPS (per quality tier, never hang a weak phone): rain
+  Heavy/Light Low 0/0, Med 700/350, High 1100/550, Ultra 1400/700; snow
+  Spring/Winter Low 210/300, Med 490/700, High 770/1100, Ultra 1050/1500;
+  Murree mountain snow Low 100 / Med 300 / High 600 / Ultra 1000; totals
+  with base snow 400/1000/1700/2500. AUTO weather cycle:
+  sun → rain → rainbow → mountain snow → sun. Rainbow appears when rain
+  ends, ~75 s fade, day-only, opposite the sun.
+- DAY FOG — 0.0025 (was 0.0030 R13/W23; owner ordered distant clarity
+  wins — 600 m skyline). Golden 0.0042 kept; night/rain unchanged.
+
+### What Round 14 built, per worker area
+- W1 Murree snow: 88/88 + W41 regression 55/55. New modules/city-murree.js
+  (27,039 B) + city-snow.js extended (22,978 → 23,557 B, register() API).
+  Grand Peak + mountain areas snow-covered; snowfall heavier in the
+  mountains; cold mist + bluish light. Zero new models (all procedural).
+  Wiring patch spec in r14-w1-notes.md for W2. Visual check NOT done —
+  viewer + probe script ready for W4. Caps above. Perf headless:
+  Ultra 0.44 ms/frame.
+- W2 rain/sun/rainbow/weather-control: 149/149 + W41 regression 55/55.
+  New modules/city-weather.js (25,030 B); world.js now clear|rain|snow|
+  sunshine + rain intensity + tier caps + sunshine boost (sun x1.35,
+  hemi x1.1, fog x0.7, clouds x0.4, day-only) + rainbow + AUTO cycle +
+  seasons state (default Spring); Murree wired statically (world.js:124,
+  murreeWired true); index.html gains Sunshine + Light/Heavy rain buttons,
+  rainIntensity persisted, mission-end restores the player's weather pick
+  (W41 §4.6, never applied until now); city-terrain.js W1 §2 mountain
+  return; police.js AudioSystem.setRainLevel() (silent-safe). Full
+  world.update noon + Heavy rain + Ultra: 4.15 ms/frame headless; 20 rapid
+  switches: zero exceptions. Two harness-found bugs fixed (season tint
+  clobbered by snowCover; AUTO-cycle dusk drift). Zero new models.
+  Visual check NOT done — viewer + probe ready for W4.
+- W3 animals: 104/104. W37 loaders wired (husky, shiba, fish — Quaternius
+  via Poly Pizza CC0; Vinish pigeon/gull CC BY 4.0; no new downloads).
+  modules/city-animals.js 28,958 → 42,020 B. Census at High: 66 animals
+  (was 41) — 12 walking dogs, 7 walking cats, 4 sitters, 5 perched birds,
+  2 hawks, 23 flock birds, 3 flying Vinish birds, 10 fish; Low 18 /
+  Medium 47, never zero. Follow-dog still works. Movement proof: 10 s sim
+  — walkers min 4.72 m, fish min 3.00 m, flyers min 22 m; gull wing bone
+  flaps 1.04 rad in 1 s. sw.js bumped gcc-v15 → gcc-v16 + all 18 animal
+  GLBs in CORE (W39's R13 sw.js spec was never applied — caught now);
+  CREDITS.md Animals section rewritten (previously misattributed W39
+  animals to Quaternius). TWO W37 spec claims CORRECTED by measurement:
+  fish file is 8.02 m (not 0.5–0.7 m) — correct scale 0.075; Swim clip is
+  in-place tail wiggle only (no Root.position track) — module moves fish
+  along circles in code. Cost: ~206k tris / ~192 draw calls at High
+  (Vinish flyers 69k); drop park pigeon flyer first if trimming.
+  Regression: R13 W39 harness 129/142 — all 13 failures are outdated
+  expectations. CDP visual check NOT run — probe + viewer ready for W4.
+- W5 R13 leftover code: 109/109. P-TRAFFIC: 13/20 entries baked to real
+  GLB cars (5 dc each; new modules/city-glb-bake.js 15,078 B — quantized
+  GLB geometry corrupts under applyMatrix4, fixed by toFloatGeometry
+  BEFORE the transform); wagon/dumper/tanker stay procedural
+  (dumper/tanker textured, cannot bake). W44-5: 2 box trucks + 2 GLB ring
+  buses (double-decker 34196, minibus 34198; GLB door nodes excluded,
+  procedural doors on kerb side). W44-6: traffic-light GLB 34229 merged
+  into road buckets (~0 dc delta), phases unchanged. PS-10: new
+  modules/city-streetprops.js (7,447 B) — 27 props, 23 files, 127 meshes,
+  113,069 tris, zero collider overlap. SPEC C: 18 ellipsoid loaves + 2
+  jerry cans (city-terrain.js). P-PARKED: 52/52 baked (count corrected
+  from 47; mall-west visible delta +31.5% — phone playtest is the final
+  word). W29 Phase 2 avenue trees: SKIPPED WITH REASON (+150k visible
+  tris, +64–82%; code dormant and verified; tree GLBs NOT preloaded).
+  Viewer (r14-w5-viewer.html) + CDP probe (cdp-r14-w5-leftovers.mjs, 14
+  screenshots, NOT run) ready for W4.
+- W6 real-world flags + decisions + transport audit: 113/113. Beach props
+  rebuilt (8-wedge striped umbrellas + valance + finial; loungers with
+  cylinder rails/slats/backrest + pillow; lifeguard tower tapered cylinder
+  legs + octagonal deck + pyramid roof + ladder; sandcastles stacked
+  cylinder tiers + turrets + flag + bucket). Boxy NPCs replaced
+  (tapered-cylinder torso, capsule limbs, disc/sphere hair). W29 palm:
+  flagged 540-tri palm was already dropped by W29 and never shipped;
+  procedural palm improved (curved drooping fronds + 3-nut clusters).
+  Bus-shelter glass: CONFIRMED defect (GLB glass opaque alpha 1.0, no
+  alphaMode) — fixed in place (alphaMode BLEND, alpha 0.32, roughness
+  0.08, double-sided); new file 12,716 B SHA-256
+  47d3f5dbc75f175814fc5b2e0e19f08333dd89c4aaaecd9634bba9fa466c0bab (old
+  12,672 B); original backed up at backup/ets2/3dassets-34221-orig-opaque.glb;
+  shelter GLB not yet wired to any in-game stop. DECISIONS APPLIED:
+  W40-6f discount (street-shop call site passes character; proven bread
+  20→16, medicine 30→24, phone credit 50→40, juice 15→12 for Ayesha);
+  day fog 0.0025 (RECOMMENDED_FOG.day in hd-lighting.js + initial-fog
+  literal index.html:1126); W24 markerKey all 3 phases (M9 drive-base→
+  m9-base (0,0,−300); M10 pickup-medicine→m10-pharmacy (−10.5,0,−88);
+  M10 drive-home→m10-home (−60,0,−134)). TRANSPORT AUDIT: 33 verified
+  (26 land + 4 water + 2 rail + 1 air); gap vs owner's ~43 is 10; exact
+  pick-list of 21 distinct new types on disk + 11 variants in
+  r14-w6-notes.md — parent asks owner: which 10 of the 21? Regressions:
+  W30 beach 67/67 PASS; W24 missions 255/255 PASS; W23 visibility 34/8
+  — all 8 expected by design (7 = fog change; 1 = stale regex after W2's
+  setWeather restructure). No new models downloaded, no CREDITS.md lines.
+- W7 night + moon + seasons: 138/138 (run 3x; post-integration 139/139
+  after the coordinator updated 2 stale source anchors — see W8).
+  New modules/city-moon.js (37,336 B): cratered 256px moon texture
+  (9 maria + 14 rimmed craters), sun↔moon crossfade (fixes a real pop W7
+  found: world.js swapped discs with a hard isDay? 1: 0 ternary at
+  t=0.25/0.85), moonlight curve (0 → 0.85 cool blue-white at full night,
+  monotonic), stars dome 150/350/600/900 per tier, wet sheen (same numbers
+  as live applyWeather lerp), sea moon-glint plane, seasons (Winter 10/15,
+  Spring 15/10, Summer 20/8, Autumn 15/10; dusk/dawn 150 s, Summer 168 s;
+  Winter x0.85 + cold tint, Summer x1.15 + warm; snow boost 1.6x for W2).
+  API: setSeason()/getSeason()/getDayLength()/getNightLength(). Zero
+  external assets (procedural canvas). world.js/index.html untouched —
+  patch specs P-M1–P-M12 in r14-w7-notes.md for the coordinator (applied
+  by W8). Viewer + CDP probe ready (not run).
+- W8 integration: applied all W7 patches P-M1–P-M12 + season hook +
+  sw.js CORE additions (city-murree.js, city-moon.js, city-weather.js) +
+  river waterMat return (one line in city-river.js) + stale fog comment
+  fix (world.js L1207–1209) + city-people.js header fix (54 → 118 NPCs).
+  Adaptations (r14-w8-integration-notes.md §1): normalizeSeason NOT
+  re-imported (already imported from city-weather.js — duplicate would be
+  SyntaxError); W2's `let season` not duplicated; day sun keeps W2's
+  seasonSunFactor, does NOT also multiply by W7 scale (would double-count
+  Summer 1.29x); Season panel goes after Day/Night (file order is Weather
+  → Day/Night, so "before Weather" was impossible); P-M11 anchor is the
+  rain-quality line (no setRainEnabled line exists in applyQualityLevel);
+  P-M2(a) also passes `season` + `getWetness`. Season hook verified: live
+  boot is applySeasonMode (index.html can't pass opts.season into
+  createWorldAsync — currentSettings is TDZ there); opts.season boot line
+  is the harness path and works. weatherQualityLevel confirmed RESOLVED by
+  W2 (declared, written by both quality setters, read at 5 sites).
+  Harness re-runs: W1 88/88, W2 149/149, W3 104/104, W5 109/109, W6 113/113,
+  W41 55/55, W8-counts 27/27 — all green. W7 132/138 at first (2 stale
+  pre-integration source anchors, NOT regressions) — coordinator updated
+  the anchors (§3: R13 reference table hardcoded, proven identical
+  pre-integration; §7: folded wetSheenFor form) → 139/139.
+- W4 CDP probes: RUNNING at §21 write time (started 3 Dec ~10:04 PKT).
+  Queue: W46 (mission HUD + camera), W47 (lights-clock), W48 (props),
+  W23 (far-views), W30 (beach), W31 (forest), W39 (animals), W44 (ETS2),
+  W43 (quality switch), W41 (snow, day + night), W45 sedan-E drive step,
+  W36 video-play re-run + R12 not-verified (bridge/beach/Peak climb, W6
+  Phase-B) + moon/night-sky verification + W5 leftovers probe + W9
+  transport probe + W10 sea probe + W12 water-play probe (added 3 Dec
+  ~13:47 PKT). First fixed the sibling-Chrome pgrep self-match bug in all
+  probe scripts. One Chrome at a time; does NOT edit game code.
+  INTERIM RESULTS (3 Dec ~13:47 PKT — probes still running): W46
+  NOT-VERIFIED (15-min wall cap after boot; HUD/camera checks never ran);
+  W47 NOT-VERIFIED (CDP starvation, but found real bugs B1 + B2, now with
+  W13); W48 PARTIAL (NPC props census 118, phones real size — PASS in
+  substance; bus doors NOT-VERIFIED — uncapped dwell poll killed at
+  ~95 min; weapon spot-check NOT RUN); W23 NOT-VERIFIED (boot +
+  entered-play PASS, 0 far-view shots — eval timeouts); W30 PARTIAL
+  (beachLife CONFIRMED wired + live — the earlier "NOT WIRED" was a
+  CDP-timeout artifact; 0/4 beach screenshots). PENDING: W31, W39, W44,
+  W43, W41, W45, W36, R12 items, W7 moon, W9/W10/W12 probes. The cloud
+  browser is heavily starved by SwiftShader on the ~287 MB build (evals
+  undefined, screenshots timing out) — slow, not failed. [Full verdicts
+  when W4 reports.]
+
+### Coordinator fixes (FIX-FIRST, found by the deploy-inventory check)
+- city-camera.js was statically imported by index.html:1027 but NOT in
+  sw.js CORE — one of the 6 R13-missed boot modules; the R13 fix commit
+  added the file to the repo but never added it to CORE, so offline boot
+  would fail without it. Fixed: added './modules/city-camera.js' to sw.js
+  CORE (R13 W8 line); sw.js 11,993 → 12,201 B, node --check OK. This is
+  exactly the R13 lesson the inventory check exists to catch.
+- W7 harness anchors updated post-integration (see W8 above): §3 R13
+  reference table + SKY_KEYS initializer check; §7 folded wetSheenFor
+  anchor. Harness now 139/139.
+- city-lake.js was statically imported by world.js:120 (W10's Grand Lake)
+  but NOT in sw.js CORE — same class as city-camera.js; offline boot
+  would fail without it. Fixed 3 Dec ~13:50 PKT: added
+  './modules/city-lake.js' to sw.js CORE (cache stays gcc-v17 — v17 has
+  never been deployed, so the first v17 install fetches the full CORE
+  list); node --check OK; inventory re-run: ZERO boot modules missing
+  from CORE.
+
+### Round 14 — transport gap closed + sea + own-initiative fixes + water play (3 Dec ~12:15–13:46 PKT)
+- W9 transport gap (land/air, 6): SUV (vinish-suv.glb, 2,712 tris),
+  Hatchback (vinish-hatchback.glb, 2,478 tris), School Bus (Mint
+  mint-schoolbus.glb, 19,632 tris — Vinish school bus is 1 cartoon node,
+  no wheels, rejected), Double-Decker Bus (3dassets-34196.glb, 1,096
+  tris), Police Car (vinish-police.glb, 2,704 tris), Air-Ambulance heli
+  (vinish-heli-airamb.glb, 14,413 tris — shares one flight model via new
+  isHeliModel()). All 6 drivable, proven live in sim (60 fps): 31.8–46 m
+  in 3 s on the ground, heli climbs from standstill + flies 27.1 m at
+  64.8 km/h, rotors spin, exit blocked airborne / works landed. New
+  addProceduralWheelsForGLB() in vehicles.js (4 real tyre+rim wheels,
+  spin + steer; school-bus built total 20,170 tris). Free public spawns
+  (price 0), horn + headlights work, fuel where the class has it.
+  Harness 216/216.
+- W10 sea: Grand Lake centre (−120, 268), 70×34 m, jetty + sign + 4 fish;
+  6 sea creatures swim (whale, dolphin, shark, sea turtle, octopus,
+  jellyfish — Vinish Sea Life, CC BY 4.0, all ≤25k tris), 8–25 m / 10 s;
+  4 boats rideable + drivable (ro-pax ferry GLB replaces the procedural
+  ferry on the same route — ONE ferry in the world; fishing boat,
+  sailboat, container ship; ambient loops move, driven 29–67 m / 10 s);
+  water tanker (procedural barge, DRIVABLE — ambient 14.4 m / 30 s,
+  driven 59.1 m / 10 s); M16 SEA RESCUE (4 phases, 300 s, reward 2000 —
+  completes end-to-end, 3 stars, bonus 1000, totalCoins 3000). Bugs fixed
+  fix-first: driveFerryUpdate definition/export mismatch (broke EVERY
+  world build ~11 min); rand() returned NaN with no args (NO fish or
+  creature ever swam — W3's harness had masked it with a stub); tour
+  loops + big ships pinned on the south wall z 223 (overshoot + brake-as-
+  reverse + steering gate + INVERTED loop steer sign — full laps now
+  proven); turtle model-key mismatch; M16 phase radii 8→6 (W24 rule 3–6).
+  COUNT (coordinator-verified): 44 distinct models but 43 vehicles in
+  the world — the owner's target of 43 is HIT; the +1 model is the
+  drivable water tanker from the sea scope. Harness 231/231.
+- W11 own-initiative small fixes (all 7 FIXED, harness 57/57):
+  mergeGeometries bucket FIXED (proven — the shared M.treeLeafMat
+  bucket: 274–290 non-indexed icosahedrons + 18 INDEXED riverside-tree
+  cones mixed in, so Three.js dropped the ENTIRE bucket every build —
+  hundreds of shrubs/canopies missing city-wide; fix: .toNonIndexed()
+  on both cone definitions; 0 merge failures now, recovered bucket
+  5,712–6,372 tris); W22 skyline tower ring pushed off the far-east road
+  (offender was the FIRST ring r 475–500, guard added to both rings,
+  worst stub overlap 0.00 m²); S11 rest prompt fixed ("Walk into your
+  house, then tap Sleep"); Arslan unlock-note lone "2" fixed (non-
+  breaking space); bakery ceiling + oven fixed (warm emissive ceiling
+  slab per shop + steel oven body, dark door panel, warm glow slit);
+  bus-shelter GLB (3dassets-34221.glb) wired to all 5 stops (procedural
+  shelters removed, sign kept); W23 harness stale fog assertions updated
+  (harness-only, 43/43).
+- W12 water play (owner order "تینوں", 3 Dec ~13:17 PKT): FISHING at the
+  Grand Lake jetty (prompt on jetty end only, E casts a red bobber,
+  bite after random 2.5–6 s, E within 4 s reels in an arcing orange fish
+  + splash + "+5 coins" toast EN+UR; economy copied exactly from
+  basketball — +5 coins, max 3/day, 4th cast refused); SWIMMING in sea +
+  Grand Lake (new modules/city-swim.js, 2.4 m/s, group y −0.45, entry
+  within 1.5 m of a water AABB moving toward it, exit within 0.6 m of a
+  land edge; river stays blocked; 7 water AABBs still block walking-on-
+  water; swim clips were already on disk — Quaternius swim + tread-water
+  GLBs, all 4 characters; central shore at x=0/10 has no sea AABB — live
+  sea access is the open beach past the promenade ends, verified x=120);
+  DOLPHIN LEAP + WHALE BLOW (clips verified from the GLBs — Leap 2.00 s,
+  root-motion arc peaking 1.6 m; Blow 4.00 s, Spout node 0.001→1.0 — each
+  on its own randomised 25–60 s timer + 3 staggered spout puffs; swim
+  loops resume after each event). Bug fixed: WATER_AABBS_BY_BODY was
+  referenced but never defined — added. Harness 104/104. ACCEPTED
+  CONSEQUENCE: M16 phase 3 can now also be reached by swimming on foot
+  (slower than the boat, same 300 s limit).
+- W13 (spawned 3 Dec ~13:47 PKT) — DONE 3 Dec ~14:00 PKT, harness
+  46/46: B1 FIXED (3 Poly Haven CC0 GLBs installed — street_lamp_01-opt,
+  modular_street_seating-opt, outdoor_table_chair_set_01-opt; W30 had
+  already downloaded + optimised them 2 Dec, they were never copied into
+  the game; fresh Poly Haven download currently impossible from the
+  sandbox — api.polyhaven.org HTTP 522; 13/13 beach props swap to GLBs);
+  B2 ALREADY FIXED BY W11 (0 merge failures in a full instrumented build;
+  W47 ran ~05:32 PKT, W11's fix landed ~12:24 PKT, index 274 matches
+  W11's diagnosis exactly — no game code changed). Regressions green:
+  W10 231/231, W3 104/104, W12 104/104, W11 57/57. Limitation: texture
+  decode of the 3 GLBs needs W4's browser re-probe (GLTFLoader.loadAsync
+  hangs in headless Node on embedded-image decode — pre-existing).
+  Open nit (recorded, not acted on): mergeParts() city-beachlife.js:390
+  has no null guard — unreachable today, leave for a future worker.
+- W14 mosque + prayer (owner Addition 5, 3 Dec ~14:53 PKT) — DONE 3 Dec
+  ~15:23 PKT, harness 82/82: "Jamia Masjid Grand City / جامع مسجد گرینڈ
+  سٹی" at centre (65, −60), door south toward the EW avenue. 22×22 m
+  enterable hall, 4 minarets, pointed-arch entrance + gold crescent,
+  10 warm-lit arched windows, courtyard + ablution fountain, 2 cypress
+  trees, 2 lamps, EN+UR sign, 🕌 POI. Interior: 5 carpet rows, mihrab +
+  gold crescent, minbar, shoe rack, 4 swaying hanging lamps. 17 colliders
+  (walls block, doorway open). Model: Mint "Domed Stone Mosque" GLB
+  (CC0, direct download, no sign-in), 19,040 tris, used ×9 as the dome
+  crown (top 23.5 m); hall/minarets/interior procedural + procedural
+  fallback dome. Prayer: 5 NPCs inside (white cap + tasbih, hands
+  folded, bowing on shared 6 s cycle, staggered), 2 walking NPCs on the
+  avenue↔door path; player prays via E or life-panel button (faces
+  mihrab, cap + tasbih appear, 12 s = two cycles, auto-completes,
+  E/movement ends early, never leaks into driving/missions/swimming).
+  Pose is procedural (no bow/pray clip on disk; standing + bow only, no
+  sujud). Bug fixed: Mint GLB origin is its vertical centre, not its
+  base — it hung through the roof (down to y −2.4); placeGLBDome now
+  measures + lifts the clone (top exactly 23.5 m). W16's mihrab
+  ShapeGeometry one-line fix is in the file (L492).
+- W15 logo-video fix (owner report, 3 Dec ~14:54 PKT) — DONE 3 Dec
+  ~15:02 PKT, harness 53/53: createSplash decision window 15 s → 5 s
+  (slow/no-video worst case 17,500 ms → 7,500 ms); tap during deciding
+  now SKIPS after at most one play retry (handleDecidingTap replaces
+  gestureRetry, deleted; first tap = 1 retry + 1,000 ms grace, second
+  tap skips immediately; canplay in grace rescues the video; taps
+  within 400 ms count as one). 3-retry + error + ended + 12 s cap +
+  __gccBootVideo logging intact. Bug hit BOTH the live link and APK v13
+  (video file present + md5-identical on both — shared-code fault, one
+  fix covers both).
+- W16 fast start (owner order, 3 Dec ~15:00 PKT, HARD) — DONE 3 Dec
+  ~15:23 PKT, harness 45/45: menu-first restructure in index.html (no
+  top-level await; world builds in background; character GLBs never
+  block the menu — 8 s cap, upgrade-on-arrival; heli/furniture gated
+  3 s max; Play gate via whenPlayReady() with loader overlay; SW
+  registration deferred 12 s after splash). BEFORE: sequential critical
+  path ~3,735 ms + splash, structural worst case on a slow phone
+  matching the owner's ~60 s. AFTER (headless localhost): menu-ready
+  664 ms this run (920–1,280 ms across runs) + splash. No-hang proved.
+  THE 15 S CLAIM IS NOT YET PROVEN ON THE PHONE — W4's CDP probe
+  (cold Fast-3G + warm runs) + the owner's playtest are the proof.
+  W12 boot harness re-based R13→R14 (27/27).
+- APK v14 BUILT 3 Dec ~14:24 PKT (BUILD SUCCESSFUL in 3m 2s):
+  ~/workspace/grand-city-chase-v14.apk — 207,167,672 bytes (~197.6 MB),
+  SHA-256 5e8f27e6efe58f011e4d3502ded837a9e1d5699a3a99071f9b737154d584a598,
+  MD5 ea9b5ba5157ddb5bd8cb9916f51665a9; package com.grandcitychase.game,
+  versionCode 14 / versionName 2.3, landscape, targetSdk 35. Content
+  harness check-r14-w14-apk.mjs: 75/75 PASS (all R14 files present, md5
+  matches for 20 files, missions 1..16, sw.js gcc-v17, drafts absent).
+  Parent delivers via Google Drive. Build log: BUILD-LOG-v14.md.
+- OWNER PLAN 3 Dec ~14:17 PKT — R14 IS THE FINAL ROUND FOR NOW: owner
+  does the final check himself (playtest + report every shortcoming);
+  after his playtest, if all problems are solved, GTA work PAUSES here;
+  later updates come slowly, one at a time. Do NOT start Round 15 — wait
+  for his verdict. His exact check-list is R14-DEPLOY-PACKAGE.md §6
+  (missions 1–15, M16 boat mission, fishing, swimming, weather, moon,
+  animals, transport count). W4 keeps probing in the background but does
+  NOT block the package — the owner's phone is the real check.
+
+### Verified state (R14, harness-measured 3 Dec 2026 — updated after W12)
+- Full world build (W8, pre-W9/W10/W11/W12): 371,728 tris; 2,826
+  meshes / 2,952 draw calls; visible spawn-N 179,156 tris, spawn-S
+  235,935, mall-W 223,926; colliders 1,820. Current build (W10): 1,834
+  colliders, full build GREEN (4,268 ms).
+- Missions 16 (M16 Sea Rescue added — 4 phases, 300 s, reward 2000,
+  3-star total 3950; grand 3-star + unlock total 71,375). Transport 43
+  world vehicles (32 land + 8 water + 2 rail + 1 air) / 44 distinct
+  models. Animals 76 at High (66 + 6 sea creatures + 4 lake fish);
+  fish 14 (sea 6 + river 4 + lake 4). NPCs 118.
+- Seasons timed by the real clock: Winter 10/15 (1500 s, dayEnd 0.65),
+  Summer 20/8 (1680 s, dayEnd 0.9643); midnight snap → moonOpacity 0.9,
+  stars visible; stars 150/350/600/900 per tier; river + lake waterMats
+  registered (count 2); Winter phase flip lands at 0.68.
+- Deploy inventory (r14-deploy-inventory.py, regenerated 3 Dec ~15:25
+  PKT after W14 — FINAL unless W4 turns up a bug): 592 deploy files,
+  306,020,160 bytes (291.9 MB); 19 excluded local-only (HD-PLAN.md, 7
+  asset MANIFEST/README .md files, 5 draft module.js + 5 draft README.md
+  files, node_modules symlink). Static-import closure from index.html: 67
+  modules, ZERO missing on disk, ZERO missing from inventory. sw.js CORE:
+  188 entries, ZERO missing on disk, ZERO boot modules missing from CORE
+  (after the city-camera + city-lake fixes). Cache gcc-v17. One dynamic
+  import: city-murree.js from city-weather.js:524 (also statically
+  imported by world.js:126; in CORE + inventory).
+- Harness scoreboard: W1 88/88, W2 149/149, W3 104/104, W5 109/109,
+  W6 113/113, W7 139/139, W9 216/216, W10 231/231, W11 57/57, W12
+  104/104, W13 46/46, W14 82/82, W15 53/53, W16 45/45, W24 268/268,
+  W44 141/141, W41 55/55, W8-counts 27/27, W12-boot 27/27.
+  W27 95/97 (2 fails = APK-sync deploy state, resolve at APK v14
+  build). W30 Node relative-URL artifact is a known harness
+  limitation, not a game defect.
+
+### Model sources + licences (R14)
+- Mint (mint.gg, CC0) + Vinish.dev (CC BY 4.0) MOST; Sketchfab LEAST —
+  only what the first two lack (none needed this round — no Sketchfab
+  sign-in attempted, no Sketchfab shortlist needed). Quaternius via Poly
+  Pizza (CC0) for husky/shiba/fish; Vinish pigeon/gull (CC BY 4.0);
+  3DAssets (CC0) box truck / traffic light 34229 / double-decker 34196 /
+  minibus 34198 (CREDITS.md updated). W1/W2/W7: zero new models (all
+  procedural). W5: Mint cars EXCLUDED (19k tris + textured, cannot bake).
+  No real brands/logos on any model. All vehicles ≤25k tris.
+  CREDITS.md updated (W3 animals rewrite + W5 3DAssets lines + W9/W10
+  Vinish/Mint/3DAssets lines + W10 Vinish Sea Life line). W9/W10: Mint
+  school bus (CC0), Vinish SUV/hatchback/police/air-ambulance/ferry/
+  fishing boat/sailboat/container ship + Sea Life creatures (CC BY 4.0),
+  3DAssets double-decker (CC0). W12: Quaternius swim + tread-water GLBs
+  were already on disk (CC0) — no new downloads, no CREDITS.md change.
+  No real brands/logos on any model. All vehicles ≤25k tris.
+
+### Still left (honest list — carried into R15 / owner questions)
+- W4 visual verdicts PENDING (see above — the eye-check for W1 Murree,
+  W2 weather, W3 animals, W5 leftovers, W6 flags/shelter glass, W7
+  moon/seasons, W9 transport, W10 sea, W11 fixes, W12 fishing/swimming/
+  leap/blow, W14 mosque + prayer, W15 splash, W16 fast start + the 12
+  R13 probes + R12 not-verified bridge/beach/Peak).
+  SWIM_Y = −0.45 depth tuning + swim-pose look for all 4 characters +
+  bobber/line + leap/spout readability are W4's to judge visually.
+  Mosque visuals pending W4: GLB texture stretch at ×9 up close, bow
+  depth/speed on the real skinned player, night glow balance, cap fit on
+  Arslan's head. Splash browser proof pending W4 (slow-video runs A/B/C).
+  The 15 s fast-start claim is NOT proven on the phone until W4's CDP
+  probe (cold Fast-3G + warm) + the owner's playtest.
+- W13 DONE (B1 fixed — 3 Poly Haven GLBs installed; B2 already fixed by
+  W11 — 0 merge failures). Open nit: mergeParts() city-beachlife.js:390
+  has no null guard — unreachable today (0 null merges), leave for a
+  future worker.
+- GTA 5/6 GOAL + FULL CHECK (owner direction 3 Dec ~16:05 PKT): the
+  finished game must play like GTA 5/6 — driving, missions, free roam,
+  on-foot + vehicles, world interaction, same style of play. R14 must
+  be built AND fully checked before delivery — no unchecked work handed
+  to the owner. W20 system sweep IN PROGRESS (every system one by one);
+  W21 own-initiative small completions AFTER W17/W18 land + W20's
+  findings. OWNER CHECK-IN ~18:00–19:00 PKT: counted done-vs-remaining
+  summary to be ready by then.
+- MULTIPLAYER v2 — MANDATORY NEXT STEP after the owner's R14 playtest
+  (owner confirmation 3 Dec ~15:40 PKT — NOT part of R14): Photon
+  Realtime app "Grand City Chase", App ID
+  3b6fd517-b83f-41bd-9be5-56455cc7aece, free tier 20 CCU, 60 GB traffic;
+  target 3–4 players together, up to 20 at once allowed and fine.
+  PLUS (owner order 3 Dec ~15:42 PKT): in-game VOICE CHAT + TEXT CHAT
+  between players (Photon Chat for text; Photon Voice for voice, mic
+  permission + push-to-talk). PLUS RACE MODE (owner order 3 Dec
+  ~16:00 PKT): all 3–4 players play the SAME mission, first to finish
+  wins, winner gets reward + coins (exact amounts set in v2 build). EASY ONLINE CONNECTION (v2 requirement):
+  smooth play, no lag/hang; good phones full quality, normal phones
+  AUTO setup (AUTO quality default — standing rule). No mistakes.
+- PERFECT-GAME ORDER (owner 3 Dec ~15:42 PKT): the game must be
+  PERFECT before players join — no problem running/playing, nothing
+  missing, no incomplete work. Completeness sweep re-verified 3 Dec
+  ~15:45 PKT: package §4 lists all 11 known incomplete items with
+  reasons; W27 humans closed at 97/97; the owner's final playtest
+  decides.
+- Phone playtest is the final FPS word for: parked mall-west visible delta
+  (+31.5%, +69,838 tris — the full mall lot), props spawn-south (+60,209
+  tris), traffic bake deltas.
+- W29 Phase 2 avenue trees: dormant path, harness-verified; activate only
+  after a phone FPS test of Phase 1, or after a dec1250 pass (~+75k
+  instead of ~+150k). Preload the 5 tree GLBs in index.html when activating.
+- Transport gap: CLOSED — 43 world vehicles / 44 models (owner's ~43
+  target hit 3 Dec; the +1 model is the drivable water tanker).
+- Mixamo gap list for the owner to download himself (W37 §5.2): 10 clips —
+  Wave, Lie Down, Sleep, Carry Idle, Dive Into Water, Climb Out Of Water,
+  Fishing, Lean On Wall, Selfie, Point (exact search URLs in
+  r13-w37-notes.md). NOTE: swim/tread-water clips were found on disk
+  (Quaternius, CC0) and swimming ships without Dive/Climb-Out/Fishing
+  clips; those three stay on the gap list.
+- M16 phase 3 can now also be reached by swimming on foot (slower than
+  the boat, same 300 s limit) — accepted consequence of W12 swimming.
+- Sea material still unexposed through terrainResult (moon glint plane
+  only — no sea-mat gloss registration; river + lake waterMats ARE
+  registered, count 2).
+- Dumper/tanker/wagon stay procedural; Mint cars excluded; 6 PS-10 models
+  dropped on cost (bicycle, wheelbarrow, barrel-wooden, drum-oil,
+  parasol-cafe, second dining set).
+- mergeGeometries bucket: FIXED by W11 (treeLeafMat bucket — see above);
+  W4's B2 index-274 report is with W13 for verification (may be the same
+  bucket, pre-fix).
+- W22 skyline tower ring: FIXED by W11 (guard added, 0.00 m² overlap).
+- Bakery ceiling + oven, S11 rest prompt, Arslan unlock note: ALL FIXED
+  by W11 (see above).
+- Regression stale expectations still open: W39 13 outdated expectations,
+  W28 collider band (1,798 → 1,825+), W27 APK sync (parent's rebuild),
+  W30 flaky NPC sim + Node URL-parse artifact (not a game defect).
+- Carried from §20: beach ground-level shot flat; no 2nd bus route
+  (avenue shuttle); bike has no 3D steering-wheel spin; W12 daily-reward
+  CDP tap not done live; traffic U-turn overlap (partially fixed in R13
+  — W10 U-turn bug fixed, same-lane following overlap min gap 0.01 m
+  pre-existing, out of scope); plane steering in 2D (fixed by W1);
+  parking-lot pad still single-map asphalt; boot still slow (~68 s weak
+  spoof — W12 chunking attempted in R13, 17 yields; live boot time not
+  re-measured); tower faces sharing one texture; trees now 5-puff
+  clustered (W11 — partly stale, W29/W31 real trees now exist); online
+  foundation only (full live multiplayer = v2, needs a server).
+  M7 night gate — DECIDED and implemented in R13 (W38). Fog — DECIDED in
+  R14 (day 0.0025, W6).
+- OWNER R13 PLAYTEST VERDICT 3 Dec ~16:12 PKT (CRITICAL): R13 live link
+  NEVER OPENED on his phone (stuck on loading, no menu); logo still
+  not appearing. Target: menu within 15–20 s, then character + mission
+  select and play. Fast start is now the TOP priority fix in R14 (W16
+  restructure in build; W22 boot-hang hunt + W4 cold Fast-3G probe are
+  the proof). He tested R13 (gcc-v15) — W15/W16 fixes are R14-only,
+  not yet deployed. Mission design must be good (W17 reminded).
+  Fix EVERYTHING in R14, fully checked, then hand over.
+- OWNER ASKED FOR R14 WIP LINK 3 Dec ~16:13 PKT: he wants a Round 14
+  link — however much is built — to check progress; final link later.
+  No R14 link exists yet (live link still R13 gcc-v15); local R14
+  build is deploy-ready (package FINAL + APK v14) — deploy is the
+  parent's job. M17–M20 + W20/W22 findings would follow in a second
+  deploy if the parent deploys now.
+- NPC CLOTHING VARIETY (owner order 3 Dec ~16:18 PKT, R14): the 118
+  NPCs must look like REAL humans in varied real-world clothes — men
+  pant-shirt / shalwar kameez / other outfits, women shalwar kameez +
+  dupatta / other modest real-world outfits, no two NPCs alike.
+  Locked playable characters keep their locked outfits (crowd only).
+  W23 IN PROGRESS.
+- DEPLOY DECISION 16:17 PKT (parent): WAIT for W17–W20, then deploy
+  ONCE with everything (airplane missions are IN R14) — supersedes
+  the deploy-now + second-deploy option.
+- W22 BOOT-HANG HUNT DONE 3 Dec ~16:19 PKT (45/45 fault-injection):
+  3 UNBOUNDED waits remain in the menu path — CDN three.js + 38
+  static imports (index.html:1005–1095; local vendor/three exists
+  ONLY in the CDP test copy, never deployed), render-blocking Google
+  Fonts (:18), 8.4 MB video preload (:14); + 3 unguarded top-level
+  throws (:1101, :1803, :1897) + 1 unbounded Play-only wait (world
+  build, no timeout). Worst injectable fault still reaches the menu in
+  7,500 ms. LOGO: no confirmed single cause — strongest C1: module
+  never executes/dies before the splash, #bootLoader hides only at
+  :8418, bar freezes at 88%. W16's 8 s char cap is a DEAD constant
+  (:1201). Fix list F1–F9 (BLOCKER: vendor three.js locally + 20 s
+  watchdog with retry; try/catch the 3 throw sites) — fix worker W24
+  runs AFTER W17 lands.
+- LIVING CITY: BUSINESSES + EATING (owner order 3 Dec ~16:20 PKT,
+  R14): people visibly WORKING — furniture, tools, wood, car
+  showroom, cloth, chips, bakery + more (visible goods +
+  shopkeepers); hotels + restaurants with people EATING; player
+  buys food/drinks and eats; NPCs seen buying/eating too. Extend
+  Shop Row, don't rebuild. W25 IN PROGRESS. Scope: too big → §4
+  with reason (slow updates after playtest).
+- W20 FULL SYSTEM CHECK SWEEP DONE 3 Dec ~16:22 PKT: 16 systems —
+  12 PASS / 3 PARTIAL / 1 FAIL (FAIL = sea+boats, only because B3
+  can kill the boot; boat systems pass). New bugs: BLOCKER B3
+  (city-ships.js double-prepareShipGLB, setScalar TypeError —
+  coordinator re-ran repro 5/5, confirmed LIVE; APK v14 contains it,
+  DO NOT DELIVER as-is; fix worker W26 in progress, APK rebuild
+  after fix); MAJOR light pop at dusk/dawn (world.js:1305, +25%
+  Summer dusk — against "never a sudden flip"); 2 MINOR (signal
+  pole in car collider; husky/shiba feet 2.4 cm under ground).
+  GTA judgement: thinnest pillar world interaction (no NPC jobs/
+  routines/eating; clothing colour-only) — matches owner orders
+  16:18 (W23) + 16:20 (W25) in flight.
+- ALL THREE SUGGESTIONS APPROVED 3 Dec ~16:23 PKT (R14): (1) TWO
+  AIRPORTS (main international + second; planes fly between them +
+  to international destinations) — W17 scope updated. (2) FRIENDS
+  LIST for online play (server-dependent parts v2; UI in R14 if
+  small → W21). (3) EATING GIVES ENERGY/HEALTH — Energy meter
+  0–100 in HUD, food/drink refills, sprinting drains, at 0 no
+  sprint — W25 scope updated. Voice chat with friends confirmed.
+- SIZE + GOAL + ADS 3 Dec ~16:24 PKT: 500–600 MB FINE, do not trim
+  quality for size (menu-first 15–20 s still stands); GOAL keep
+  improving until GTA 5-like, quality first, more users; ADS
+  (AdMob) AFTER Play Store publish — owner decision, NOT in R14.
+- OWNER CHECK-IN ~18:23 PKT: DETAILED counted status ready
+  (missions, systems, checks passed/failed, what is left).
+- W26 B3 FIX DONE 3 Dec ~16:31 PKT (city-ships.js only): B3 FIXED —
+  repro flipped to 7/7 PASS (coordinator re-ran it). _resolveShipGLB
+  returns the raw scene; prepareShipGLB hardened to null instead of
+  throwing; preloadShipGLBs stores .scene. Regressions: W10 230/231,
+  W12 103/104, W8 26/27, W12-boot 20/27, W2-boat 87/87, W18 134/134,
+  W33 63/63, W3 104/104 — shortfalls are W17's concurrent landing
+  (missions now 20, not 16; W24 crashes on missing M17–M20 reward
+  entries), not W26 regressions. MINORS DONE: pole moved (car
+  (136.6,10) → (136.6,14), clears by 3.66 m); dogs raised +0.024 m.
+  LIGHT POP HELD: exact patch in r14-w26-notes.md §4 (world.js
+  :1321–1323); apply after W17 lands. APK v14 file STILL contains
+  B3 — rebuild after W26 + W17 land.
+- W17 CODE LANDED 3 Dec ~16:31 PKT (formal report pending): missions
+  now 20 (M17–M20 in missions.js); city-airdestinations.js 47,320 B
+  imported by index.html:1085, in sw.js CORE; TWO airports wired
+  (main (145,0,−195) + South Airport strip centre (−60,370)).
+  STRIPS ARE NORTH–SOUTH (not E–W): an E–W approach along z ±390
+  crosses the skyline ring's diagonal towers (radius 475–500, solid,
+  random per build) — harness traces proved the plane pins against
+  a tower face and never lands. N–S strips are approached from the
+  city-centre side along their own x (±382 / −60), clearing the
+  worst-case tower footprint by ≥12 m. Destination strip centres:
+  USA (382,−360), UK (−382,−360), Saudi (−382,370), Canada
+  (382,370); South Airport 2 (−60,370). W19 verification spawns
+  on W17's report.
+- W23 NPC CLOTHING VARIETY DONE 3 Dec ~16:32 PKT (48/48): 8 styles,
+  muted real-world palettes — 118/118 distinct full outfit combos
+  (was 93; men 74/74, women 44/44), dealt without replacement;
+  shalwar kameez share 37/118; dupatta sash-verified. NPC tris
+  +0.66–0.92% (inside 2% budget). Locked characters untouched.
+  Limits (§4 item 15): skinned crowd wears baked GLB clothes
+  (outfitCard kept per record for a future overlay pass); 8
+  beachgoers still old bright palette.
+- W25 LIVING CITY DONE (BUILT, wiring pending) 3 Dec ~16:33 PKT
+  (110/110): shops 4 → 9 (Furniture 184, Tools 200, Wood 216,
+  Cloth 232, Chips 248); shopkeepers 0 → 7; hotel + lobby +
+  receptionist; car showroom (3 display-only cars); restaurant
+  with 4 seated eaters; 3 buyer NPCs; food/drink 7 → 8.
+  ENERGY new: meter 0–100, HUD bar under health, saveData.energy
+  default 100; refills bread +20 / burger +25 / biryani +30 /
+  tea-juice +15 / groceries +20 / water +10 / chips +10; sprint
+  drains 2/s, at 0 walks only. Health restore on buy is the
+  pre-existing flow. NOT LIVE until the §7 patch (world.js +
+  index.html) lands after W17 (W21's first item). Deferred:
+  NPC collision for new figures, skinned Mixamo figures, hotel
+  rooms, showroom test-drive/purchase, second restaurant/dhaba.
+- W4 FAST-START MEASURED 3 Dec ~17:05 PKT (cloud browser, file://
+  CDP, phone viewport): first interactive screen (character select)
+  56.79 s / 162.03 s — TARGET 15–20 s MISSED; world build 142.6 s
+  once, FAILED 128–147 s in 4/5 runs (PRE-FIX B3 crashes — test
+  copy synced 11:23 UTC, fix landed ~16:31 PKT; fix stands, repro
+  7/7). Menu DOES work (screenshot-verified: 8 heroes, Arslan Lvl
+  1, PLAY button, 0/20 missions). Mechanism: background world build
+  + render loop saturate the main thread (SwiftShader, no GPU —
+  far slower than a real phone; phone number still unknown,
+  owner's playtest is the verdict). Saturation fix W27 queued
+  (after W17 lands). P7: HTTP probes can't run in the sandbox
+  (loopback blocked) — file:// variant needed. P8: fresh profile
+  goes splash → character select directly; select IS the first
+  interactive screen. W4 session completed after this measurement;
+  coordinator respawned W4 to continue: (1) B3 boot check 3× on
+  the FIXED code, (2) W15 splash A/B, (3) rest of queue.
+- W17 AIRPLANE CARGO MISSIONS DONE 3 Dec ~17:17 PKT (104/104, run
+  4× + coordinator re-run 104/104): MISSIONS NOW EXACTLY 20.
+  M17 USA–New York (6 phases, 3-star 4550, incl. inter-airport
+  practice leg via South Airport 2), M18 UK–London / M19 Saudi–
+  Riyadh / M20 Canada–Toronto (5 phases, 4250 each). All reward
+  2000, bonus 1000, timer 600 s, unlock bonus 200. GRAND TOTAL
+  M1–M20: 89,475 (3-star 87,075 + unlock 2,400). TWO airports:
+  main (145,−150) + South Airport 2 (−60,370). Strips rebuilt
+  NORTH–SOUTH (E–W approaches pin against skyline-ring towers;
+  ≥12 m clearance). Bugs fixed: onAnyRunway accepts N–S rects;
+  exitPlane clamp ±195 → ±430. Sea band 34 m wall NOT fixed
+  (pre-existing quirk, §4 item 18). CREDITS complete (airliner in
+  Vinish list; landmarks in Landmarks section). W19 verification
+  + W21 integration (W25 §7 + light-pop + friends UI) spawned.
+
+- W21 INTEGRATION DONE 3 Dec ~17:24 PKT (320/320 missions): (1)
+  W25 §7 LIVING CITY WIRED IN AND LIVE — world.js import :145,
+  call :1019–1020, update :1797–1798, return :2145; index.html
+  import :1067–1073, energy/eat state :1880–1907, prompt
+  :7713–7719, E-buy :5436–5458, eat driver :5469–5492, Energy HUD
+  CSS :62–69 + HTML :737, sprint gate :7543 + 2/s drain :7579–
+  7583. Full world build GREEN (6,698 ms, 1,945 colliders, 118
+  NPCs); census exact (5 shops, 96 goods, 7 shopkeepers, 4 eaters,
+  3 buyers, 3 showroom displays, hotel, 71 colliders, 4,248 tris).
+  W25 harness 109/110 (1 fail = post-integration self-overlap
+  artifact; anchor update with W19). Adaptations: energy in
+  localStorage gcc-energy-v1 (missions.js forbidden to W21);
+  hand anchor player.handAnchor; Energy bar under the bottom-left
+  health bar; eat arm-raise from playAction('eat'). (2) LIGHT-POP
+  PATCH APPLIED (world.js:1325–1339, crossfade(k.lamps) blend,
+  isDay ternary replaced): sim proves max step ≤0.0001 at every
+  boundary (was 0.12–0.19); sky-audio still 39/43 — §3 metric
+  stale (measures branch difference, not the blended light; W19
+  updating). (3) FRIENDS-LIST UI ADDED (index.html:6649–6745):
+  offline localStorage roster gcc-friends-v1, Add/Invite/Remove,
+  marked multiplayer v2, zero server calls. Coordinator follow-up:
+  energy: 100 added to defaultSave + clamped in normalizeSave
+  (missions.js) — gcc-energy-v1 key now redundant but harmless.
+  §4 items 13 (light pop) + 16 (Living City wiring) CLOSED.
+- OWNER ADDITION 3 Dec ~17:23 PKT — MINAR-E-PAKISTAN + PAKISTANI
+  FLAG (R14, MANDATORY), clarified ~17:26 PKT: build BOTH the REAL
+  Greater Iqbal Park (green lawns, paths, trees) AND the REAL
+  Minar-e-Pakistan standing inside it, both real-looking, with the
+  REAL Pakistani flag flying on top — the game's IDENTITY (پہچان),
+  clearly visible and recognisable. Research reference images
+  first; free model if one exists, else procedural to match the
+  real tower. Worker W28 spawned ~17:30 PKT (new module
+  city-minar.js + harness + viewer + CDP probe for W4).
+- W24 BOOT FIXES SPAWNED 3 Dec ~17:30 PKT: applies W22's F1–F9
+  (vendor three.js locally + 20 s watchdog with retry; try/catch
+  the 3 throw sites; 60 s world-build cap; wire/delete the dead
+  char constant; de-block head resources; looping loader bar;
+  logo.webp onerror fallback; verify webp hash; drop double video
+  preload). Re-audits anchors after W17/W21; must not break W15
+  splash / W16 fast-start; headless proof only (W4 owns browser
+  probes). W27 saturation fix follows W24.
+- W19 HEADS-UP SENT 3 Dec ~17:30 PKT: re-base now includes the
+  W25 collision-audit anchor (exclude module's own colliders,
+  109/110 → 110/110) and the W20 sky-audio §3 anchor (sample the
+  blended intensity, 39/43 → 43/43); post-W21 baselines (world.js
+  123,916 B, index.html 495,580 B, 1,945 colliders, W24 missions
+  320/320); re-run the deploy inventory after W28 lands.
+- OWNER ADDITION 3 Dec ~17:27 PKT — BANKS (R14): 3–4 banks at
+  DIFFERENT locations, working like real banks — WITHDRAW +
+  DEPOSIT money; GTA-style bank ROBBERY (escape the police); with
+  each bank: ATM machines (bank + streets), interior (counter,
+  cashier, manager room, vault/locker room), security guard, CCTV.
+  NAMES PENDING (owner deciding): he named real banks (Meezan,
+  HBL, UBL, National Bank) — CONFLICTS with the standing
+  no-real-brands rule (Play Store trademark risk; robbery of a
+  real-named bank is worse). Parent asked him to choose: real
+  names OR fictional Pakistani-style names (e.g. Grand City Bank,
+  Awam Bank). Worker W29 spawned ~17:27 PKT (new module
+  city-banks.js; fictional placeholder names in one central table,
+  NEVER any real bank name/logo/colours; robbery is a FREE-ROAM
+  activity only — missions stay at exactly 20, no 21st mission).
+
+- BANK NAMES DECIDED 3 Dec ~17:28 PKT (owner): NO real bank names —
+  fictional, similar in style (real names were only a reference),
+  each bank different: (1) Grand City Bank, (2) Awam Bank, (3)
+  Ittehad Bank, (4) Aman Bank. Reason: must not steal anyone's
+  brand/name, or the app cannot upload on Play Store. W29 notified
+  — the 4 names go in the central name table in city-banks.js, one
+  per branch. Package §5 item 6 + §4 item 20 updated to decided.
+
+- OWNER ADDITION + CORRECTION 3 Dec ~17:30 PKT — 2 BANK MISSIONS,
+  TOTAL 22: banks are the MOST important thing and the coordinator
+  should have flagged them as missing when the owner asked what was
+  missing. M21 + M22 bank missions added (total 22: 15 + M16 boat +
+  M17–M20 airplane + M21–M22 bank). Both must show the bank
+  properly: real 3D model like a real bank, complete interior
+  (counter, cashier, manager room, vault, ATM), people going inside,
+  security guards, bank agents/staff. This SUPERSEDES the 16:03 PKT
+  "do NOT exceed 20 missions" rule. W29 scope extended (M21 lawful
+  bank mission + M22 robbery mission, M17–M20 pattern: reward 2000,
+  bonus 1000, timer 600 s, unlock bonus 200, chain M20→M21→M22;
+  free-roam robbery stays as well). W19 notified (expect map gains
+  M21/M22; grand total = 89,475 + M21 + M22 contributions, computed
+  from W29's exact values). Package §4 item 20, §5 item 5, §6 check
+  14 updated.
+
+- OWNER ADDITION 3 Dec ~17:33 PKT — BANK DETAILS + LOAN + POLICE
+  TEAM (R14): (1) ATM in ALL 4 banks, slightly separate spot (not
+  right at the counter). (2) 2–3 clerks sitting at the counter in
+  each bank (glass-front interior, counter in front). (3) LOAN
+  SYSTEM (new): player takes a loan at the counter and pays it back,
+  repayment amount shown. Terms (coordinator design, simple + fair):
+  borrow 500/1000/2000; repay loan + 10% (550/1100/2200), always
+  shown; repay in full at counter/ATM any time; no new loan while
+  one is outstanding; one-time +5% late fee after 3 in-game days
+  unpaid (once only — no compounding, no game-over, no police for
+  loans); persisted in save (bankLoan field). (4) Deposit (already
+  ordered — keep). (5) Police chase after robbery (M22 + free-roam
+  — keep). (6) POLICE TEAM: 6–7 people, ONE officer in charge +
+  constables, distinct uniforms/ranks, extending the existing R13
+  police station building. Worker W30 spawned ~17:34 PKT. (7) BANK
+  WATCHMAN (chowkidar) inside each bank, in addition to the door
+  security guard. W29 notified of (1)(2)(3)(7). GAP LIST: owner
+  asked the parent to keep telling him what else is missing — the
+  running gap list is package §4 (still-left); parent maintains it
+  from the package.
+
+- W24 BOOT FIXES F1–F9 DONE 3 Dec ~17:41 PKT (harness 97/97): three.js r160
+  vendored locally (assets/vendor/three/, 5 files, zero cdn.jsdelivr in
+  index.html); 20 s module-alive watchdog with RETRY button; try/catch
+  on WebGLRenderer/MissionSystem/SideTaskSystem/buildPlayer; 60 s world
+  build cap; dead FASTSTART_CHAR_TIMEOUT_MS now a real cap; head video
+  preload removed; Google Fonts non-blocking; looping loader bar; logo
+  onerror fallback on 4 surfaces; logo.webp sha256 matches deploy record
+  + both APK copies.
+- W27 FAST-START SATURATION FIX DONE 3 Dec ~18:06 PKT (harness 42/42
+  ×3): build gate (no world build during splash/select) + yieldFn
+  setTimeout(0) + 26 slice yields; worst single step 2,098 ms →
+  152–666 ms; menu-ready headless 586 → 469 ms; content identical.
+- W28 MINAR-E-PAKISTAN + GREATER IQBAL PARK DONE 3 Dec ~17:53 PKT
+  (harness 46/46): park at (-150, -220), 100×120 m; procedural tower
+  56.3 m (real Minar 70 m; no usable free GLB exists) with the REAL
+  Pakistani flag waving on top (dark green #01411C, white crescent +
+  star); 28 trees, 8 benches, 10 lamps, 6 flower beds, 1 fountain,
+  4 floodlight poles, 2 crescent pools; 15,740 tris, 58 colliders.
+- W29 BANKS DONE 3 Dec ~17:55 PKT (harness 121/121): 4 banks — Grand
+  City Bank (Mall, navy), Awam Bank (Bazaar, teal), Ittehad Bank
+  (Village, maroon), Aman Bank (South Airport, purple); complete
+  interiors ×4 (counter + glass front, 3 seated clerks + cashier,
+  manager room, vault with hinged steel door, inside ATM, 3 CCTV,
+  queuing customer, watchman khaki + stick); 28 figures, 11 ATMs;
+  deposit/withdraw 100/500/1000/all (saveData.bankBalance); LOAN
+  500→550 / 1000→1100 / 2000→2200 (+10%, always shown; one-time +5%
+  late fee after 3 in-game days; saveData.bankLoan); robbery free-roam
+  + M22 (+1500 coins capped, wanted 3 stars, once per bank per day).
+  ZERO real bank names anywhere.
+- W30 POLICE TEAM DONE 3 Dec ~17:54 PKT (harness 46/46): Officer Imran
+  (seated at station desk, 6 gold meshes) + 6 constables (1 gold mesh
+  each) at the Police Station (-65, 55); patrols walk 1.1 m/s with
+  leg/arm swing + 2.5 s pauses; 0 new colliders.
+- W19 FULL REGRESSION VERIFICATION DONE 3 Dec ~18:12 PKT
+  (W19-continued): W24 missions 346/346 PASS ×3 fresh runs — marker
+  fix verified (M22 safehouse uses m5-safehouse, (-9, 0, 72)); grand
+  total 98,375 confirmed three ways. All harnesses green: W1 88/88,
+  W2 149/149, W3 104/104 ×3, W5 109/109, W6 113/113, W7 139/139,
+  W8 27/27, W9 216/216, W10 231/231, W11 57/57, W12-boot 27/27,
+  W13 46/46, W14 82/82, W15 53/53, W16 45/45 (re-based), W17 104/104,
+  W20 B3-repro 7/7, W20 sky-audio 46/46, W22 45/45, W23 48/48,
+  W25 110/110, W28 46/46, W29 121/121, W30 46/46, W44 141/141,
+  W41 55/55, W2-boat 87/87. Baselines re-measured: procedural tris
+  ~470k, meshes 3,969 (skinned 3,976), colliders 2,068–2,081, skinned
+  tris 504k–506k, menu-ready 688 ms this run (gate ≤15 s).
+- APK v14 REBUILT 3 Dec ~18:19 PKT (second rebuild; BUILD SUCCESSFUL
+  2m 48s): 223,115,580 bytes, SHA-256
+  5f4516a27f857c5aedb22f42a4165f34f4bf2c543ee53da1810bac51a269c407,
+  MD5 28abdf7111ea98073dac92323044f525; versionCode 14 / 2.3;
+  harness 97/97 PASS (missions 1..22, all new modules, vendored
+  three.js, logo video md5 fa4637fd… inside the APK). Earlier v14
+  files SUPERSEDED (5e8f27e6… first build; 31859a9c… 15:37 rebuild —
+  contained blocker B3, never delivered).
+- DEPLOY INVENTORY FINAL 3 Dec ~18:15 PKT: 606 files, 322,084,887
+  bytes (307.2 MB); 19 excluded local-only; static-import closure
+  72 modules, 0 missing; sw.js CORE 203 entries, 0 boot modules
+  missing; cache gcc-v17.
+- R14 COMPLETE — OWNER DECISION 3 Dec ~18:19 PKT: Round 14 is the
+  final round for now. Link + APK go to the owner for his playtest;
+  after his playtest, if all problems are solved, GTA work PAUSES;
+  later updates come slowly, one at a time. REMAINING ITEMS GO TO
+  ROUND 15: Spain airplane destination (5th), friends list (UI is in
+  R14, server part is v2), anything else still left in package §4.
+  Do NOT start Round 15 build work — R15 planning starts after the
+  owner's R14 playtest. Multiplayer v2 (Photon Realtime App ID
+  3b6fd517-b83f-41bd-9be5-56455cc7aece, up to 20 CCU, target 3–4
+  players, race mode, voice + text chat, easy connection) is MANDATORY
+  after R14 + playtest. Ads (AdMob) after Play Store publish.

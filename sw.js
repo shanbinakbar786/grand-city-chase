@@ -6,9 +6,18 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v15'; // ROUND 13: R13 modules + vehicle/boat GLBs added to CORE — new install replaces the gcc-v14 cache
+const CACHE = 'gcc-v17'; // ROUND 14 (W10): sea GLBs added to CORE — new install replaces the gcc-v16 cache (W9's files ride along: W9 added CORE entries without a bump)
 const CORE = [
-  './',
+  './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
+  // depends on the jsDelivr CDN; these files MUST stay in CORE or an
+  // offline boot fails at the import map. Cache stays gcc-v17 (sw.js
+  // byte change alone triggers the update, so existing installs pick
+  // the new entries up on the next load).
+  './assets/vendor/three/build/three.module.js',
+  './assets/vendor/three/examples/jsm/loaders/GLTFLoader.js',
+  './assets/vendor/three/examples/jsm/loaders/RGBELoader.js',
+  './assets/vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
+  './assets/vendor/three/examples/jsm/utils/SkeletonUtils.js',
   './index.html',
   './manifest.json',
   './CREDITS.md', // ROUND 13 (W13): third-party model attributions
@@ -31,6 +40,16 @@ const CORE = [
   './modules/hd-lighting.js', // ROUND 4 (E): HDRI env + neon pulse
   './modules/city-events.js', // ROUND 5 (B): random events
   './modules/city-minigames.js', // ROUND 5 (C): Coin Rush + Parking Master
+  './modules/city-swim.js', // ROUND 14 (W12): swimming — sea + Grand Lake (cache stays gcc-v17)
+  './modules/city-mosque.js', // ROUND 14 (W14): Jamia Masjid Grand City + prayer (cache stays gcc-v17)
+  './modules/city-minar.js', // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan + Pakistani flag (cache stays gcc-v17)
+  './assets/mosque/mint-domed-stone-mosque.glb', // ROUND 14 (W14): Mint mosque dome crown (cache stays gcc-v17)
+  './modules/city-airdestinations.js', // ROUND 14 (W17): airplane cargo destinations M17–M20 (cache stays gcc-v17)
+  './assets/vehicles/vinish-airliner.glb', // ROUND 14 (W17): cargo plane (cache stays gcc-v17)
+  './assets/landmarks/statue-of-liberty.glb', // ROUND 14 (W17/W18): New York (cache stays gcc-v17)
+  './assets/landmarks/big-ben.glb', // ROUND 14 (W17/W18): London (cache stays gcc-v17)
+  './assets/landmarks/tower-bridge.glb', // ROUND 14 (W17/W18): London bonus (cache stays gcc-v17)
+  './assets/landmarks/nyc-art-deco-skyscraper.glb', // ROUND 14 (W17/W18): NYC skyline dressing (cache stays gcc-v17)
   './modules/city-newdistricts.js', // ROUND 8 (B1): airport / university / port / stadium / industrial
   './modules/city-interiors.js', // ROUND 8 (B2): restaurant / 4 houses / market / library
   './modules/city-cricket.js', // ROUND 12 (W7): cricket ground
@@ -39,12 +58,14 @@ const CORE = [
   './modules/city-decor.js', // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
   './modules/city-facades.js', // ROUND 12 (W4): facade dressing (windows/awnings/signage)
   // ROUND 13 (W13 integration): every new R13 module.
+  './modules/city-camera.js', // ROUND 13 (W8): photo mode + first-person camera — R14 coordinator fix: statically imported by index.html:1027 but was missing from CORE (offline boot would fail without it)
   './modules/city-achievements.js', // W7: achievements
   './modules/city-animals.js', // W39: dogs/cats/birds
   './modules/city-beachlife.js', // W30: promenade + beachgoers
   './modules/city-boat.js', // W2: speedboat + jet ski
   './modules/city-bicycle.js', // W1: pedal bicycle (helper)
   './modules/city-civic.js', // W3: hospitals + police station
+  './modules/city-policeteam.js', // ROUND 14 (W30): police team — 1 officer + 6 constables at the police station (cache stays gcc-v17)
   './modules/city-cockpit.js', // W44: in-cab dashboard
   './modules/city-ets2-look.js', // W44: roundabout greenery + scaffolding
   './modules/city-forest.js', // W31: Green Forest
@@ -63,7 +84,13 @@ const CORE = [
   './modules/city-roadfixes.js', // W22: road fixes
   './modules/city-ships.js', // W18: ferry + yacht
   './modules/city-shopgoods.js', // W28: visible shop goods
+  './modules/city-livingcity.js', // ROUND 14 (W25): living city — 5 new shops + hotel + showroom + eaters (cache stays gcc-v17)
+  './modules/city-banks.js', // ROUND 14 (W29): banks — 4 branches + ATMs + banking + robbery + loans (cache stays gcc-v17)
   './modules/city-snow.js', // W41: snow
+  './modules/city-murree.js', // ROUND 14 (W1): Murree mountain snow — statically imported by world.js
+  './modules/city-moon.js', // ROUND 14 (W7): moon + night sky + seasons — statically imported by world.js (R14 W8)
+  './modules/city-weather.js', // ROUND 14 (W2): rain / sunshine / rainbow / AUTO cycle — statically imported by world.js
+  './modules/city-lake.js', // ROUND 14 (W10): Grand Lake — R14 coordinator fix: statically imported by world.js:120 but was missing from CORE (offline boot would fail without it; same class as city-camera.js)
   './modules/city-special.js', // W20: farm + tractor + crane
   './modules/city-style.js', // W6: gym/barber/tattoo
   './modules/city-trafficlights.js', // W47: traffic-light driver
@@ -79,6 +106,10 @@ const CORE = [
   // (113 MB total) and are NOT precached.
   './assets/vehicles/vinish-speedboat.glb', // W2
   './assets/vehicles/vinish-jet-ski.glb', // W2
+  './assets/vehicles/vinish-ferry-ropax.glb', // ROUND 14 (W10): ro-pax ferry GLB
+  './assets/vehicles/vinish-fishingboat.glb', // ROUND 14 (W10): fishing boat GLB
+  './assets/vehicles/vinish-sailboat.glb', // ROUND 14 (W10): sailboat GLB
+  './assets/vehicles/vinish-containership.glb', // ROUND 14 (W10): container ship GLB
   './assets/vehicles/vinish-heli.glb', // W1 helicopter (if present)
   './assets/vehicles/vinish-bus.glb', // W16 busAC
   './assets/vehicles/vinish-sedan.glb',
@@ -86,8 +117,51 @@ const CORE = [
   './assets/vehicles/vinish-sports.glb',
   './assets/vehicles/vinish-suv.glb',
   './assets/vehicles/vinish-police.glb',
+  './assets/vehicles/vinish-hatchback.glb', // R14 W9: drivable hatchback
+  './assets/vehicles/vinish-heli-airamb.glb', // R14 W9: drivable air ambulance
+  './assets/vehicles/mint-schoolbus.glb', // R14 W9: drivable school bus
   './assets/vehicles/vinish-bike-125.glb',
   './assets/ets2/3dassets-34194.glb', // W44-2: default drivable bus
+  // ROUND 14 (W5): the R14 traffic/parked/light GLBs precached so the
+  // sync bakes at build time (parked cars, traffic lights) and the
+  // async traffic bakes work offline too (~0.7 MB total).
+  './modules/city-glb-bake.js', // W5: GLB -> merged vertex-colour bake
+  './modules/city-streetprops.js', // W5 (W32 PS-10): real prop GLBs
+  './assets/vehicles/vinish-van.glb', // W5: parked species + traffic hiRoof
+  './assets/vehicles/vinish-pickup.glb', // W5: parked species + traffic pickup
+  './assets/vehicles/vinish-boxtruck.glb', // W5: traffic cargoTruck
+  './assets/ets2/3dassets-box-truck.glb', // W5 (W44-5): box-truck traffic
+  './assets/ets2/3dassets-34196.glb', // W5 (W44-5): double-decker ring bus
+  './assets/ets2/3dassets-34198.glb', // W5 (W44-5): minibus ring bus
+  './assets/ets2/3dassets-34229.glb', // W5 (W44-6): traffic-light model
+  './assets/ets2/3dassets-34221.glb', // ROUND 14 (W11): bus-shelter GLB (5 stops use it, preloaded in index.html)
+  './assets/props/street_lamp_01-opt.glb', // ROUND 14 (W13, B1): Poly Haven CC0 beach lamp (preloadBeachGLBs)
+  './assets/props/modular_street_seating-opt.glb', // ROUND 14 (W13, B1): Poly Haven CC0 beach bench (preloadBeachGLBs)
+  './assets/props/outdoor_table_chair_set_01-opt.glb', // ROUND 14 (W13, B1): Poly Haven CC0 beach café set (preloadBeachGLBs)
+  // ROUND 14 (W3): animal GLBs precached so offline play includes
+  // them (W39 spec, applied here: the 13 R13 animals + the 5 R14
+  // husky/shiba/fish/Vinish-bird GLBs, ~18.8 MB total).
+  './assets/animals/dog-golden.glb', './assets/animals/dog-shepherd.glb',
+  './assets/animals/dog-dachshund.glb', './assets/animals/cat-ginger.glb',
+  './assets/animals/cat-grey.glb', './assets/animals/cat-kitten.glb',
+  './assets/animals/dog-labrador-sit.glb', './assets/animals/cat-tabby-sit.glb',
+  './assets/animals/cat-black-sit.glb', './assets/animals/bird-pigeon.glb',
+  './assets/animals/bird-gull.glb', './assets/animals/bird-crow.glb',
+  './assets/animals/bird-hawk.glb',
+  './assets/animated/poly-pizza-quaternius/husky.glb',
+  './assets/animated/poly-pizza-quaternius/shiba.glb',
+  './assets/animated/poly-pizza-quaternius/fish.glb',
+  './assets/animated/vinish/vinish-pigeon-dec.glb',
+  './assets/animated/vinish/vinish-gull-dec.glb',
+  // ROUND 14 (W10): Vinish Sea Life GLBs (whale, dolphin, shark, sea
+  // turtle, octopus, jellyfish — ~2.5 MB total) so offline play
+  // includes the swimming sea creatures.
+  './assets/animated/vinish/vinish-whale.glb',
+  './assets/animated/vinish/vinish-dolphin.glb',
+  './assets/animated/vinish/vinish-shark.glb',
+  './assets/animated/vinish/vinish-sea-turtle.glb',
+  './assets/animated/vinish/vinish-octopus.glb',
+  './assets/animated/vinish/vinish-jellyfish.glb',
   // ROUND 4 (B): 15 CC0 photo textures (Poly Haven) — the game paints
   // first and repaints with the photo when it arrives, so offline play
   // never breaks even before these are cached.
