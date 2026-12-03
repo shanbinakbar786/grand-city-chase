@@ -82,6 +82,48 @@ export const JETSKI_SPAWNS = [
   { x: -238, z: 167, rotY: 0, name: 'Jet Ski', nameUr: 'جیٹ اسکی', accent: 0xff7a00 },
 ];
 export const DOCK = { x: 244, z: 166, name: 'Boat Dock', nameUr: 'کشتی گھاٹ' };
+// ROUND 14 (W10) — tour boats: ride as a passenger (E), take the helm
+// to drive (E while sailing), exit to the sand (E). They cruise an
+// ambient waypoint loop when nobody is aboard (dock 20 s at the
+// mooring each lap) so the sea always has boats MOVING on it.
+//   Fishing boat loop (west basin): mooring (-180,168) -> (-180,205)
+//     -> (-60,205) -> (-60,190) -> (-180,190) -> mooring.
+//   Sailboat loop (east basin): mooring (210,168) -> (210,205)
+//     -> (100,205) -> (100,190) -> (210,190) -> mooring.
+// South legs run at z=190 (NOT z=168) so the loops never cross the
+// piers (x 130 / 270, z <= 180) or the ferry lane (z 180). The loops
+// stay clear of the R12 scenery boats, the yacht (-200,176) and the
+// W10 container ship / tanker lanes (z 200, x 220 / -160).
+export const BOARD_TOUR_DISTANCE = 7.0; // board gate, to the craft centre (12 m boats)
+export const FISHING_SPAWNS = [
+  { x: -180, z: 168, rotY: 0, name: 'Fishing Boat', nameUr: 'ماہی گیری کشتی', accent: 0x2a6db0 },
+];
+export const SAIL_SPAWNS = [
+  { x: 210, z: 168, rotY: 0, name: 'Sailboat', nameUr: 'بادبانی کشتی', accent: 0xf4f7f8 },
+];
+export const FISHING_LOOP = [
+  { x: -180, z: 168, dock: true }, // mooring — dock 20 s each lap
+  { x: -180, z: 205 },
+  { x: -60, z: 205 },
+  { x: -60, z: 190 },
+  { x: -180, z: 190 },
+];
+export const SAIL_LOOP = [
+  { x: 210, z: 168, dock: true }, // mooring — dock 20 s each lap
+  { x: 210, z: 205 },
+  { x: 100, z: 205 },
+  { x: 100, z: 190 },
+  { x: 210, z: 190 },
+];
+// Rider deck points (group-local, after the GLB yOffset): the open
+// aft deck, where the player stands visible while riding. Fishing
+// boat deck top ~1.5 m in file - 0.5 offset = 1.0; sailboat deck
+// top ~1.6 m - 0.4 offset = 1.2. W4's CDP visual check confirms the
+// rider's feet sit on the deck (see r14-w10-notes.md).
+export const TOUR_DECK_LOCAL = {
+  fishingboat: { x: 0, y: 1.0, z: -3.5 },
+  sailboat: { x: 0, y: 1.2, z: -1.5 },
+};
 
 // ---- Real GLB models (Round 13 pivot, owner order 2 Dec ~22:40 PKT) ----
 // W0 sourced these from Vinish.dev (CC BY 4.0, no login, original designs,
@@ -92,11 +134,17 @@ export const DOCK = { x: 244, z: 166, name: 'Boat Dock', nameUr: 'کشتی گھ�
 //     front +Z (Handlebar at z +0.4), keel at y 0.
 // Both under the 25k tri target, real metres, front +Z like the game.
 // Mint's red speedboat was REJECTED (1 mesh, no separate nodes, 1.9 m
-// scale, 1.5 MB). Sailboat (14.8 m mast) + fishing boat (11.9 m) rejected.
-// Files land in the game at assets/vehicles/ (W0/coordinator copy step —
-// W0's backup dir is ~/workspace/gcc-r5-harness/backup/vehicles/).
-// Credit (coordinator adds to game credits):
-//   "Speedboat" + "Jet Ski" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+// scale, 1.5 MB). Sailboat (14.8 m mast) + fishing boat (11.9 m) were
+// rejected for the SMALL speedboat role — ROUND 14 (W10) revives them
+// as their OWN craft kinds (tour boats: ride as a passenger, take the
+// helm to drive, ambient waypoint loops). VERIFIED by W10 from the
+// files (probe-r14-w10-glb.mjs, 3 Dec 2026):
+//   fishing boat 18,222 tris, 4.55 x 11.90 m, nodes Propeller/Radar/Rudder,
+//     front +Z (Propeller at z -4.81), keel at y 0.
+//   sailboat 19,554 tris, 2.80 x 8.45 m (mast 13.48), nodes Boom/Rudder,
+//     front +Z, keel at y 0.
+// Credit (already in CREDITS.md — the 43-model Vinish list names both):
+//   "Fishing Boat" + "Sailboat" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
 export const BOAT_GLB = {
   speedboat: {
     url: 'assets/vehicles/vinish-speedboat.glb',
@@ -112,6 +160,21 @@ export const BOAT_GLB = {
     tris: 10994, yOffset: -0.08, // jet ski floats shallow
     nodes: { handlebar: 'Handlebar' },
   },
+  // ROUND 14 (W10) — tour boats (ride + drive + ambient loops).
+  fishingboat: {
+    url: 'assets/vehicles/vinish-fishingboat.glb',
+    file: 'vinish-fishingboat.glb',
+    credit: '"Fishing Boat" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0',
+    tris: 18222, yOffset: -0.5, // trawler draft ~0.5 m
+    nodes: { propeller: 'Propeller', radar: 'Radar', rudder: 'Rudder' },
+  },
+  sailboat: {
+    url: 'assets/vehicles/vinish-sailboat.glb',
+    file: 'vinish-sailboat.glb',
+    credit: '"Sailboat" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0',
+    tris: 19554, yOffset: -0.4, // keel 0.4 m under the waterline at rest
+    nodes: { boom: 'Boom', rudder: 'Rudder' },
+  },
 };
 
 /**
@@ -123,10 +186,11 @@ export const BOAT_GLB = {
  * wake keep working exactly as with the placeholder. The GLB's own
  * forward is +Z, matching the game's forward, so no rotation is needed.
  * @param {Object} gltfScene — a loaded gltf.scene (THREE.Object3D)
- * @param {string} kind — 'boat' | 'jetski'
+ * @param {string} kind — 'boat' | 'jetski' | 'fishingboat' | 'sailboat'
+ *   ('boat' is the speedboat kind key in BOAT_GLB).
  */
 export function prepareBoatGLB(gltfScene, kind) {
-  const spec = kind === 'jetski' ? BOAT_GLB.jetski : BOAT_GLB.speedboat;
+  const spec = BOAT_GLB[kind === 'boat' ? 'speedboat' : kind] || BOAT_GLB.speedboat;
   const object = gltfScene.clone(true);
   object.position.set(0, spec.yOffset, 0);
   object.traverse((o) => { if (o.isMesh) o.castShadow = true; });
@@ -160,13 +224,30 @@ function _findGLBNode(root, exact, fuzzy) {
 // refs + glbMissing[] (names of animations that could not be wired —
 // recorded, never fatal).
 export function wireBoatGLBNodes(kind, root, nodeSpec = {}) {
-  const refs = { motor: null, propeller: null, handlebar: null, glbMissing: [] };
+  const refs = { motor: null, propeller: null, handlebar: null, rudder: null, radar: null, boom: null, glbMissing: [] };
   if (kind === 'boat') {
     refs.motor = _findGLBNode(root, nodeSpec.motor, 'motor');
     refs.propeller = _findGLBNode(root, nodeSpec.propeller, 'propeller')
       || _findGLBNode(root, nodeSpec.propeller, 'prop');
     if (!refs.motor) refs.glbMissing.push('motor');
     if (!refs.propeller) refs.glbMissing.push('propeller');
+  } else if (kind === 'fishingboat') {
+    // ROUND 14 (W10): trawler — propeller spins with speed, rudder
+    // steers, radar is recorded (spun by the craft update if present).
+    refs.propeller = _findGLBNode(root, nodeSpec.propeller, 'propeller')
+      || _findGLBNode(root, nodeSpec.propeller, 'prop');
+    refs.rudder = _findGLBNode(root, nodeSpec.rudder, 'rudder');
+    refs.radar = _findGLBNode(root, nodeSpec.radar, 'radar');
+    if (!refs.propeller) refs.glbMissing.push('propeller');
+    if (!refs.rudder) refs.glbMissing.push('rudder');
+    if (!refs.radar) refs.glbMissing.push('radar');
+  } else if (kind === 'sailboat') {
+    // ROUND 14 (W10): sailboat — rudder steers; the boom is recorded
+    // but stays fixed (no sail trim simulation).
+    refs.rudder = _findGLBNode(root, nodeSpec.rudder, 'rudder');
+    refs.boom = _findGLBNode(root, nodeSpec.boom, 'boom');
+    if (!refs.rudder) refs.glbMissing.push('rudder');
+    if (!refs.boom) refs.glbMissing.push('boom');
   } else {
     refs.handlebar = _findGLBNode(root, nodeSpec.handlebar, 'handlebar')
       || _findGLBNode(root, nodeSpec.handlebar, 'handle');
@@ -180,7 +261,7 @@ export function wireBoatGLBNodes(kind, root, nodeSpec = {}) {
 const _boatGLBs = new Map();
 export function registerBoatGLB(kind, scene, opts = {}) {
   if (!kind || !scene || (!scene.isGroup && !scene.isObject3D)) return false;
-  const spec = kind === 'jetski' ? BOAT_GLB.jetski : BOAT_GLB.speedboat;
+  const spec = BOAT_GLB[kind === 'boat' ? 'speedboat' : kind] || BOAT_GLB.speedboat;
   _boatGLBs.set(kind, {
     scene,
     yOffset: opts.yOffset !== undefined ? opts.yOffset : spec.yOffset,
@@ -214,10 +295,13 @@ const _boatLoader = new GLTFLoader();
 // swap already-built craft (craft.swapModel) when the world builds FIRST.
 // A failed load simply never registers: the placeholder builds instead.
 export async function preloadBoatGLBs(base = '', onEach) {
-  const out = { boat: null, jetski: null };
+  const out = { boat: null, jetski: null, fishingboat: null, sailboat: null };
   const jobs = [
     ['boat', BOAT_GLB.speedboat.url],
     ['jetski', BOAT_GLB.jetski.url],
+    // ROUND 14 (W10): tour boats — same background pattern.
+    ['fishingboat', BOAT_GLB.fishingboat.url],
+    ['sailboat', BOAT_GLB.sailboat.url],
   ];
   await Promise.all(jobs.map(async ([kind, file]) => {
     try {
@@ -242,7 +326,9 @@ export async function preloadBoatGLBs(base = '', onEach) {
  */
 export function swapCraftModel(craft, gltfScene) {
   if (!craft || !craft.bodyGroup || !gltfScene) return false;
-  const kind = craft.kind === 'jetski' ? 'jetski' : 'boat';
+  const kind = craft.kind === 'jetski' ? 'jetski'
+    : craft.kind === 'fishingboat' ? 'fishingboat'
+    : craft.kind === 'sailboat' ? 'sailboat' : 'boat';
   const prep = prepareBoatGLB(gltfScene, kind);
   while (craft.bodyGroup.children.length) {
     craft.bodyGroup.remove(craft.bodyGroup.children[0]);
@@ -526,7 +612,135 @@ export function buildBoat(ctx) {
     };
   }
 
+  /* ---------- Tour boats (ROUND 14 W10 — fishing boat + sailboat) ----------
+     Real Vinish GLBs (registry / ctx.boatGLBs) with a simple procedural
+     fallback (hull + cabin + mast) so a failed GLB load never leaves a
+     missing craft. The fallback is deliberately plain: it only shows
+     when the real model failed to load. */
+  function buildTourBoatMesh(spawn, glbScene, kind) {
+    const craftGroup = new T.Group();
+    craftGroup.name = `${kind}-${spawn.name}`;
+    const body = new T.Group();
+    body.name = 'bodyGroup';
+    craftGroup.add(body);
+    const glbPrep = glbScene ? prepareBoatGLB(glbScene, kind) : null;
+    if (glbPrep) body.add(glbPrep.object);
+    else {
+      const accent = accentMat(spawn.accent);
+      if (kind === 'fishingboat') {
+        // Trawler fallback: hull + deck + wheelhouse + mast + net drum.
+        part(body, hullGeo(11.9, 4.5, 1.6, 0.3), hullWhiteMat, 0, 0.1, 0);
+        part(body, hullGeo(11.9, 4.54, 0.22, 0.3), accent, 0, 1.35, 0);
+        part(body, deckGeo(11.5, 4.1, 0.09), deckMat, 0, 1.55, 0);
+        box(body, hullWhiteMat, 3.2, 2.0, 3.0, 0, 2.6, 1.2); // wheelhouse
+        box(body, glassMat, 3.0, 0.7, 0.06, 0, 3.1, 2.72, 0, -0.15, 0);
+        cyl(body, darkMat, 0.07, 0.09, 4.5, 8, 0, 4.5, 0.5); // mast
+        cyl(body, darkMat, 0.5, 0.5, 1.6, 12, 0, 2.0, -3.2, 0, 0, Math.PI / 2); // net drum
+        box(body, darkMat, 0.5, 0.5, 0.5, 0, 1.0, -3.4); // stern post
+      } else {
+        // Sailboat fallback: hull + deck + cabin + mast + boom.
+        part(body, hullGeo(8.5, 2.8, 1.4, 0.2), hullWhiteMat, 0, 0.1, 0);
+        part(body, hullGeo(8.5, 2.84, 0.18, 0.2), accent, 0, 1.15, 0);
+        part(body, deckGeo(8.2, 2.5, 0.09), deckMat, 0, 1.3, 0);
+        box(body, hullWhiteMat, 1.6, 0.7, 2.6, 0, 1.75, 0.6); // cabin
+        box(body, glassMat, 1.4, 0.4, 0.06, 0, 1.95, 1.92, 0, -0.2, 0);
+        cyl(body, darkMat, 0.05, 0.07, 9.5, 8, 0, 6.2, 0.5); // mast
+        cyl(body, woodMat, 0.05, 0.05, 3.2, 8, 0, 2.6, -1.2, Math.PI / 2, 0, 0); // boom
+      }
+    }
+    const wakeGeo = new T.PlaneGeometry(kind === 'fishingboat' ? 3.5 : 2.6, kind === 'fishingboat' ? 10 : 8);
+    wakeGeo.rotateX(-Math.PI / 2);
+    const wake = new T.Mesh(wakeGeo, foamMat.clone());
+    wake.position.set(0, 0.03, kind === 'fishingboat' ? -6 : -5);
+    craftGroup.add(wake);
+    tris += triOf(wakeGeo);
+    separateMeshes++;
+    craftGroup.position.set(spawn.x, WATER_Y, spawn.z);
+    craftGroup.rotation.y = spawn.rotY;
+    group.add(craftGroup);
+    return {
+      group: craftGroup, body, wake, wakeMat: wake.material,
+      model: glbPrep ? 'glb' : 'placeholder',
+      nodes: glbPrep ? glbPrep.nodes : {},
+      glbMissing: glbPrep ? glbPrep.glbMissing : [],
+      glbSize: glbPrep ? glbPrep.size : null,
+    };
+  }
+
   /* ---------- Craft objects (drive API mirrors vehicles.js) ---------- */
+  // ROUND 14 (W10): ambient loop input for tour boats. Synthesises the
+  // same { accel, brake, steer } shape the drive physics understands
+  // (throttle maps to a target speed, so cruise = fractional throttle).
+  // Dock approach: brake from 15 m out so the craft stops within ~2 m
+  // of the mooring (drag alone would carry it ~6 m past — out of the
+  // 7 m boarding gate). While docked, returns {} — drag holds the
+  // craft still at the mooring for the 20 s boarding window.
+  function loopInput(dt, craft, mesh, spec) {
+    const wp = spec.loop[craft._loopIndex];
+    if (!wp) return {};
+    if (craft._loopState === 'dock') {
+      craft._dockTimer -= dt;
+      if (craft._dockTimer <= 0) {
+        craft._loopState = 'sail';
+        craft._loopIndex = (craft._loopIndex + 1) % spec.loop.length;
+      }
+      return {};
+    }
+    const dx = wp.x - mesh.group.position.x;
+    const dz = wp.z - mesh.group.position.z;
+    const d = Math.hypot(dx, dz);
+    // ROUND 14 (W10 — WALL-PIN FIX): the old 3 m arrival radius made
+    // the boat drive straight at the waypoint at full cruise speed and
+    // only start turning once on top of it — at 6.75 m/s the turning
+    // circle (~17 m) carried it 14 m past the waypoint into the north
+    // wall (z 223), where the clamp zeroed its speed every frame and
+    // the steering gate (|speed| > 0.3) never opened, so the loop died
+    // pinned forever. Non-dock waypoints now arrive at 8 m (the dock
+    // waypoint stays at 3 m, so the boat still reaches the mooring the
+    // player boards from), and the boat brakes on the approach so the
+    // turn fits inside the waypoint area.
+    const arriveR = wp.dock ? 3 : 8;
+    if (d < arriveR) {
+      if (wp.dock) {
+        craft._loopState = 'dock';
+        craft._dockTimer = spec.dockSeconds || 20;
+      } else {
+        craft._loopIndex = (craft._loopIndex + 1) % spec.loop.length;
+      }
+      return {};
+    }
+    const targetAngle = Math.atan2(dx, dz);
+    let diff = targetAngle - mesh.group.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    // ROUND 14 (W10 — STEER-SIGN FIX): the physics turns RIGHT on
+    // steer +1 (rotY decreases — D key), so a target at HIGHER rotY
+    // is a LEFT turn (steer -1). The old +diff steered AWAY from the
+    // waypoint: the boats turned west, pinned on the south wall (z 223)
+    // and never completed a lap. Negated here; the physics is untouched.
+    const steer = clamp(-diff * 1.5, -1, 1);
+    // Speed-aware braking (ROUND 14 W10 — FIX): the physics treats
+    // brake as REVERSE below 0.5 m/s, so commanding brake at low speed
+    // drove the boat BACKWARDS away from the waypoint (the container
+    // ship crept south at -0.07 m/s forever). Brake only while faster
+    // than the approach speed; creep forward once slow.
+    const spd = Math.abs(craft.speed || 0);
+    if (wp.dock && d < 15) {
+      if (spd > 0.8) return { accel: 0, brake: 0.7, steer };
+      return { accel: 0.15, brake: 0, steer }; // creep the last metres
+    }
+    // Approach brake (non-dock only): ease to ~2 m/s inside 20 m so
+    // the turn fits; plain accel scaling cannot slow the boat (the
+    // physics only stops accelerating above the target — it never
+    // brakes), so a real brake is needed, but only while fast.
+    if (d < 20) {
+      if (spd > 2.0) return { accel: 0, brake: 0.5, steer };
+      return { accel: 0.2, brake: 0, steer }; // hold ~2 m/s
+    }
+    const cruise = (spec.cruiseKmh || spec.topKmh * 0.6) / 3.6;
+    return { accel: cruise / (spec.topKmh / 3.6), brake: 0, steer };
+  }
+
   function makeCraft(mesh, spawn, kind, spec) {
     const topMs = spec.topKmh / 3.6;
     let speed = 0; // m/s, negative = reversing
@@ -544,6 +758,7 @@ export function buildBoat(ctx) {
       nodes: mesh.nodes || {}, // GLB animation nodes (motor/propeller/handlebar)
       glbMissing: mesh.glbMissing || [],
       glbSize: mesh.glbSize || null,
+      passenger: null, // ROUND 14 (W10): player group riding on deck (visible), or null
       get speed() { return speed; },
       get speedKmh() { return Math.abs(speed) * 3.6; },
       get wakeOpacity() { return mesh.wakeMat.opacity; },
@@ -579,7 +794,14 @@ export function buildBoat(ctx) {
        */
       update(dt, input = {}, elapsed = 0) {
         if (dt <= 0) return;
-        const inp = input || {};
+        // ROUND 14 (W10): an EMPTY input object means "nobody is at
+        // the helm" — the module passes {} for every craft it is not
+        // driving, while index.html passes {accel, brake, steer} for
+        // the driven one. A loop craft with no helm follows its route.
+        let inp = input || {};
+        if (spec.loop && Object.keys(inp).length === 0) {
+          inp = loopInput(dt, craft, mesh, spec);
+        }
         const accelIn = clamp(numIn(inp.accel), 0, 1);
         const brakeIn = clamp(numIn(inp.brake), 0, 1);
         const steerIn = clamp(numIn(inp.steer), -1, 1);
@@ -613,9 +835,17 @@ export function buildBoat(ctx) {
         speed = clamp(speed, -spec.reverseMax, topMs);
 
         // Steering: slower + wider than cars; soft cap at speed.
-        if (Math.abs(speed) > 0.3) {
+        // ROUND 14 (W10 — WALL-PIN FIX): a boat pressed against a wall
+        // had its speed zeroed by the clamp every frame, so |speed|
+        // never reached 0.3 and the rudder NEVER turned — the boat was
+        // pinned forever (the tour loops died on the north wall, and a
+        // player driving into a wall was stuck the same way). Holding
+        // the throttle now lets the rudder swing the bow away: at ~0
+        // speed the direction is forward, like prop wash.
+        if (Math.abs(speed) > 0.3 || accelS > 0.1) {
+          const dir = Math.abs(speed) > 0.05 ? Math.sign(speed) : 1;
           const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(speed) / topMs);
-          let turn = -steerS * Math.sign(speed) * speedFactor * spec.turnRate;
+          let turn = -steerS * dir * speedFactor * spec.turnRate;
           const cap = spec.turnCap * (1 - 0.35 * Math.min(1, Math.abs(speed) / topMs));
           turn = cap * Math.tanh(turn / cap);
           mesh.group.rotation.y += turn * dt;
@@ -660,16 +890,51 @@ export function buildBoat(ctx) {
         // (The wake plane is rotated flat, so its LENGTH is local Y.)
         mesh.wakeMat.opacity = 0.12 + 0.5 * speedRatio;
         mesh.wake.scale.set(0.7 + 0.6 * speedRatio, 0.6 + 0.9 * speedRatio, 1);
-        mesh.wake.position.z = kind === 'boat' ? -(4.4 + 1.2 * speedRatio) : -(3.3 + 1.0 * speedRatio);
+        mesh.wake.position.z = kind === 'boat' ? -(4.4 + 1.2 * speedRatio)
+          : kind === 'fishingboat' ? -(6 + 1.2 * speedRatio)
+          : kind === 'sailboat' ? -(5 + 1.0 * speedRatio)
+          : -(3.3 + 1.0 * speedRatio);
 
         // GLB animation nodes (no-ops on the placeholder — it has none):
         // the propeller spins with speed, the jet-ski handlebar steers.
         // The propeller disc is thin in Z, so it spins around local Z.
         if (craft.nodes.propeller) craft.nodes.propeller.rotation.z += speed * dt * 2.5;
         if (craft.nodes.handlebar) craft.nodes.handlebar.rotation.y = -steerS * 0.35;
+        // ROUND 14 (W10): the tour-boat rudder steers, the trawler radar sweeps.
+        if (craft.nodes.rudder) craft.nodes.rudder.rotation.y = -steerS * 0.3;
+        if (craft.nodes.radar) craft.nodes.radar.rotation.y = elapsed * 1.5;
+        // ROUND 14 (W10): a passenger riding on deck moves WITH the craft.
+        if (craft.passenger) {
+          const dl = spec.deckLocal || { x: 0, y: 1, z: 0 };
+          const local = new T.Vector3(dl.x, dl.y, dl.z);
+          const w = local.clone().applyEuler(mesh.group.rotation);
+          craft.passenger.position.set(
+            mesh.group.position.x + w.x,
+            mesh.group.position.y + w.y,
+            mesh.group.position.z + w.z);
+          craft.passenger.rotation.y = mesh.group.rotation.y;
+        }
       },
     };
     craft._phase = spawn.x > 0 ? 1.3 : 0.4; // east/west craft bob out of phase
+    // ROUND 14 (W10): tour-boat loop state (only used when spec.loop exists).
+    craft._loopIndex = 0;
+    craft._loopState = 'sail';
+    craft._dockTimer = 0;
+    // After the player drives a tour boat away, resume the loop from
+    // the NEAREST waypoint instead of cutting back across the sea.
+    craft.resumeLoop = () => {
+      if (!spec.loop) return;
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < spec.loop.length; i++) {
+        const d = Math.hypot(spec.loop[i].x - mesh.group.position.x, spec.loop[i].z - mesh.group.position.z);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      craft._loopIndex = best;
+      craft._loopState = 'sail';
+      craft._dockTimer = 0;
+    };
+    craft.isSailing = () => craft._loopState === 'sail';
     return craft;
   }
 
@@ -688,6 +953,23 @@ export function buildBoat(ctx) {
       topKmh: 85, accel: 9, reverseMax: 5,
       turnRate: 1.35, turnCap: 0.95, steerEase: 5, bobAmp: 0.06,
     }));
+  // ROUND 14 (W10): tour boats — slower, wide turns, ambient loops,
+  // cruise at ~60% of top speed on the loop (24 / 16 km/h).
+  const fishingBoats = FISHING_SPAWNS.map((s) => makeCraft(
+    buildTourBoatMesh(s, _resolveBoatGLB('fishingboat', glbScenes.fishingboat), 'fishingboat'), s, 'fishingboat', {
+      topKmh: 40, accel: 4, reverseMax: 3,
+      turnRate: 0.5, turnCap: 0.3, steerEase: 2.5, bobAmp: 0.09,
+      loop: FISHING_LOOP, dockSeconds: 20, cruiseKmh: 24,
+      deckLocal: TOUR_DECK_LOCAL.fishingboat,
+    }));
+  const sailboats = SAIL_SPAWNS.map((s) => makeCraft(
+    buildTourBoatMesh(s, _resolveBoatGLB('sailboat', glbScenes.sailboat), 'sailboat'), s, 'sailboat', {
+      topKmh: 25, accel: 3, reverseMax: 2.5,
+      turnRate: 0.4, turnCap: 0.25, steerEase: 2.5, bobAmp: 0.1,
+      loop: SAIL_LOOP, dockSeconds: 20, cruiseKmh: 16,
+      deckLocal: TOUR_DECK_LOCAL.sailboat,
+    }));
+  const tourCraft = [...fishingBoats, ...sailboats];
   const craft = [...boats, ...jetSkis];
 
   /* ---------- Dock (east mooring) + signs ---------- */
@@ -771,6 +1053,7 @@ export function buildBoat(ctx) {
     player.position.z = clamp(player.position.z, -430, 164);
     player.visible = true;
     boatCraft.stop();
+    if (boatCraft.resumeLoop) boatCraft.resumeLoop(); // tour boat: back on its route
     return player;
   }
 
@@ -784,6 +1067,62 @@ export function buildBoat(ctx) {
     return best ? { craft: best, dist: bestD } : null;
   }
 
+  /* ---------- Tour-boat ride / helm (ROUND 14 W10) ---------- */
+  // E boards as a PASSENGER (player stays visible on deck, the boat
+  // keeps its loop); E while sailing takes the HELM (player hidden,
+  // drives like any boat); E while docked steps off to the sand.
+  let passengerCraft = null; // tour craft currently being ridden (passenger)
+
+  function nearestTourCraft(px, pz) {
+    let best = null, bestD = BOARD_TOUR_DISTANCE;
+    for (const c of tourCraft) {
+      const p = c.getPosition();
+      const d = Math.hypot(p.x - px, p.z - pz);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    return best ? { craft: best, dist: bestD } : null;
+  }
+  function boardAsPassenger(player, tourBoat) {
+    if (!player || !tourBoat || !tourBoat.group) return null;
+    if (passengerCraft || activeCraft) return null; // one ride at a time
+    const d = Math.hypot(player.position.x - tourBoat.group.position.x,
+      player.position.z - tourBoat.group.position.z);
+    if (d > BOARD_TOUR_DISTANCE) return null;
+    passengerCraft = tourBoat;
+    tourBoat.passenger = player;
+    return tourBoat;
+  }
+  function takeHelm(player) {
+    if (!passengerCraft || !player) return null;
+    if (passengerCraft.passenger !== player) return null;
+    if (passengerCraft._loopState !== 'sail') return null; // docked: E exits instead
+    if (activeCraft) return null;
+    const tourBoat = passengerCraft;
+    passengerCraft = null;
+    tourBoat.passenger = null;
+    activeCraft = tourBoat;
+    activePlayer = player;
+    player.visible = false;
+    return tourBoat;
+  }
+  function exitPassenger() {
+    if (!passengerCraft || !passengerCraft.passenger) return null;
+    const tourBoat = passengerCraft;
+    const player = tourBoat.passenger;
+    passengerCraft = null;
+    tourBoat.passenger = null;
+    // Same sand landing as exitBoat (only reachable while docked).
+    const off = new T.Vector3(-2.2, 0, 0)
+      .applyAxisAngle(new T.Vector3(0, 1, 0), tourBoat.group.rotation.y);
+    player.position.copy(tourBoat.group.position).add(off);
+    player.position.y = 0;
+    if (player.position.z >= 164.5) player.position.z = 163.8;
+    player.position.x = clamp(player.position.x, -288, 288);
+    player.position.z = clamp(player.position.z, -430, 164);
+    player.visible = true;
+    return player;
+  }
+
   /* ---------- Return contract ---------- */
   return {
     colliders,
@@ -792,17 +1131,39 @@ export function buildBoat(ctx) {
     boats,
     jetSkis,
     craft,
+    fishingBoats, // ROUND 14 (W10): tour boats
+    sailboats,
+    tourCraft,
     dock: { ...DOCK },
     pois: [
       { name: 'Boat Dock', nameUr: 'کشتی گھاٹ', x: 244, z: 166, icon: '⛵' },
       { name: 'Jet Ski', nameUr: 'جیٹ اسکی', x: 238, z: 167, icon: '🛥️' },
       { name: 'Grand Beach', nameUr: 'گرینڈ بیچ', x: 0, z: 140, icon: '🏖️' },
+      { name: 'Fishing Boat', nameUr: 'ماہی گیری کشتی', x: -180, z: 168, icon: '🎣' },
+      { name: 'Sailboat', nameUr: 'بادبانی کشتی', x: 210, z: 168, icon: '⛵' },
     ],
     waterBounds: { ...WATER_BOUNDS },
     waterY: WATER_Y,
     enterBoat,
     exitBoat,
     nearestCraft,
+    boardAsPassenger, // ROUND 14 (W10): ride a tour boat (passenger)
+    takeHelm, // ROUND 14 (W10): passenger -> driver (sailing only)
+    exitPassenger, // ROUND 14 (W10): step off a tour boat (docked)
+    getPassengerCraft() { return passengerCraft; },
+    isRidingTourBoat() { return passengerCraft !== null; },
+    nearestTourCraft,
+    updateAmbient(dt, elapsed) {
+      // ROUND 14 (W10): ambient-only update — called from index.html's
+      // 'boat' branch, where the full update() is skipped so the driven
+      // craft is not moved twice. Every craft EXCEPT the driven one
+      // keeps running (tour loops + passenger sync + parked bob).
+      if (dt <= 0) return;
+      for (const c of [...craft, ...tourCraft]) {
+        if (c === activeCraft) continue;
+        c.update(dt, {}, elapsed);
+      }
+    },
     swapCraftModel, // ROUND 13 (W2): post-boot GLB upgrade for one craft
     registerBoatGLB, // ROUND 13 (W2): boot-time GLB registry (same as vehicles.js)
     getRegisteredBoatGLB,
@@ -814,6 +1175,12 @@ export function buildBoat(ctx) {
       for (const c of craft) {
         if (c === activeCraft && input) c.update(dt, input, elapsed);
         else c.update(dt, {}, elapsed); // parked: drag to stop + idle bob
+      }
+      // ROUND 14 (W10): tour boats — loop / dock / passenger sync when
+      // nobody is driving them (an empty input runs the ambient loop).
+      for (const c of tourCraft) {
+        if (c === activeCraft && input) c.update(dt, input, elapsed);
+        else c.update(dt, {}, elapsed);
       }
       for (const b of buoys) {
         b.mesh.position.y = 0.22 + Math.sin(elapsed * 1.1 + b.phase) * 0.09;

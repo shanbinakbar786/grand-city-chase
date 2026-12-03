@@ -171,6 +171,9 @@
 // ROUND 9 (R): asphaltNormalMap() — the shared Poly Haven asphalt_01
 // normal companion (city-shared.js) for the main roads below.
 import { enhanceCanvasTexture, asphaltNormalMap } from './city-shared.js';
+import { getCachedFurnitureGLB } from './city-furniture.js'; // ROUND 14 (W5, W44-6): traffic-light GLB cache
+import { toFloatGeometry } from './city-glb-bake.js'; // ROUND 14 (W5): de-quantize 3DAssets Int16 GLB geometry before bucketing
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'; // ROUND 14 (W5): index non-indexed GLB geometry for bucketing
 
 // Road texture colours — exported so the harness can verify the painted
 // canvas colours (plan §9: "verify via the painted canvas colours").
@@ -1027,6 +1030,58 @@ export function buildRoads(ctx) {
   let trafficLightCount = 0;
   let trafficLightCountA = 0;
   let trafficLightCountB = 0;
+  // ROUND 14 (W5, W44-6): the real 3DAssets traffic-light GLB
+  // (assets/ets2/3dassets-34229.glb, CC0, 156 tris, 3.35 m tall).
+  // The GLB's geometries are NON-indexed with NO uv attribute, and the
+  // buckets they join hold indexed + uv'd geometry — mergeGeometries
+  // would fail and silently drop the whole bucket. So every GLB part
+  // is normalised first (mergeVertices to index it, dummy zero uv when
+  // absent, normals when absent) — the same rule as the traffic bake
+  // in modules/city-glb-bake.js. Parts are classified by their baked
+  // centre height: the charcoal pole+head spans 0..3.35 m (centre
+  // ~1.67), the lamps sit at y 2.35 (green) / 2.69 (amber) / 3.03 (red).
+  // The GLB's own lamp colours are discarded — each lamp is bucketed
+  // with the group's shared dot material, so trafficLightPhase() keeps
+  // painting both groups exactly as before. The light is shorter than
+  // the procedural 4.6 m pole (head 4.4 m) — 3.35 m is a real light's
+  // height, and the 0.6x0.6 pole collider is unchanged.
+  const TL_GLB_FILE = 'assets/ets2/3dassets-34229.glb';
+  function normaliseBucketGeo(geo) {
+    // De-quantize FIRST (3DAssets GLBs store positions as normalized
+    // Int16 — applyMatrix4 would mangle them; see toFloatGeometry),
+    // then index + uv + normals for the bucket merge.
+    let g = toFloatGeometry(THREE, geo);
+    if (!g.index) g = mergeVertices(g);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      const n = g.attributes.position.count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    }
+    return g;
+  }
+  function addTrafficLightGLB(x, z, rotY, dots) {
+    const scene = (ctx.cachedGLBs && ctx.cachedGLBs[TL_GLB_FILE]) || getCachedFurnitureGLB(TL_GLB_FILE);
+    if (!scene) return false;
+    scene.updateMatrixWorld(true);
+    const m = place(x, z, rotY, 1, 0, 0, 0);
+    let used = false;
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      // De-quantize BEFORE applying the node transform (a quantized
+      // Int16 geometry would be mangled by applyMatrix4; see
+      // toFloatGeometry). The clone keeps the cached scene untouched.
+      const g = toFloatGeometry(THREE, o.geometry.clone());
+      g.applyMatrix4(o.matrixWorld); // the GLB's own node transforms
+      const ng = normaliseBucketGeo(g);
+      if (!ng.boundingBox) ng.computeBoundingBox();
+      const cy = (ng.boundingBox.min.y + ng.boundingBox.max.y) / 2;
+      let mat = tlHeadMat; // charcoal pole+head
+      if (cy > 2.2) mat = cy > 2.86 ? dots.red : cy > 2.5 ? dots.amber : dots.green;
+      bucketAdd(mat, ng, m, { castShadow: true });
+      used = true;
+    });
+    return used;
+  }
   function addTrafficLight(x, z, rotY) {
     trafficLightCount++;
     // ROUND 13 (W10): phase group from the facing — rotY 0/PI faces
@@ -1035,10 +1090,13 @@ export function buildRoads(ctx) {
     if (groupB) trafficLightCountB++;
     else trafficLightCountA++;
     const dots = groupB ? tlDotsB : tlDotsA;
+    addCollider(x - 0.3, x + 0.3, z - 0.3, z + 0.3); // pole (round 2)
+    // ROUND 14 (W5, W44-6): real GLB when cached, procedural below
+    // when it is not (cold start, failed preload, offline).
+    if (addTrafficLightGLB(x, z, rotY, dots)) return;
     // Merged: pole -> poleMat, head -> tlHeadMat, dots -> 3 shared dot mats.
     bucketAdd(mats.poleMat, tlPoleGeo, place(x, z, rotY, 1, 0, 2.3, 0),
       { castShadow: true });
-    addCollider(x - 0.3, x + 0.3, z - 0.3, z + 0.3); // pole (round 2)
     bucketAdd(tlHeadMat, boxGeo, place(x, z, rotY, 1, 0, 4.4, 0, 0, 0.45, 1.1, 0.45),
       { castShadow: true });
     // Three dots: red / amber / green — green lit (player direction).

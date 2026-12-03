@@ -49,6 +49,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; // ROUND 14 (W10): preloadShipGLBs
 
 export const WATER_Y = 0.06;
 export const WATER_BOUNDS = { minX: -290, maxX: 290, minZ: 166, maxZ: 224 };
@@ -72,6 +73,41 @@ export const PIERS = [
 ];
 export const YACHT_SPAWN = { x: -200, z: 176, rotY: 0, name: 'Sea Pearl', nameUr: 'سی پرل یاٹ' };
 export const MARINA = { x: -208, z: 168, name: 'Yacht Marina', nameUr: 'یاٹ مرینا' };
+// ROUND 14 (W10) — big ships: ride as a passenger (E), take the helm
+// to drive (E while sailing), exit to the sand (E). Moored STERN-TO-
+// SHORE (bow north): the stern tip sits ~4 m off the sand, inside the
+// 6 m boarding gate. Loops run the outer sea (z 200 lane), clear of
+// the ferry lane (z 180), the piers, the moored boats and the yacht.
+//   Container ship loop (east basin): mooring (220,187) -> (220,200)
+//     -> (270,200) -> mooring. The (270,200) end sits 20 m north of
+//     Port Pier (x 270, z <= 180) and clear of the ferry at dock B.
+//   Water tanker loop (west basin): mooring (-160,179) -> (-160,200)
+//     -> (-250,200) -> mooring. The (-250,200) end clears the R12
+//     scenery boat (-258,208) by ~11 m and the yacht (-200,176).
+// The container ship is a real Vinish GLB (40.17 m); the tanker is
+// procedural (barge hull + 3 tank cylinders) — no vessel file exists
+// on disk (vinish-tanker.glb is the LAND tanker truck, already counted).
+export const BOARD_SHIP_DISTANCE = 6.0; // board gate, to the stern tip
+export const CONTAINER_SPAWN = { x: 220, z: 187, rotY: 0, name: 'Container Ship', nameUr: 'کنٹینر جہاز' };
+export const TANKER_SPAWN = { x: -160, z: 179, rotY: 0, name: 'Water Tanker', nameUr: 'پانی کا ٹینکر' };
+export const CONTAINER_LOOP = [
+  { x: 220, z: 187, dock: true }, // mooring — dock 20 s each lap
+  { x: 220, z: 200 },
+  { x: 270, z: 200 },
+];
+export const TANKER_LOOP = [
+  { x: -160, z: 179, dock: true }, // mooring — dock 20 s each lap
+  { x: -160, z: 200 },
+  { x: -250, z: 200 },
+];
+export const SHIP_DECK_LOCAL = {
+  // Rider deck points (group-local): container ship open fore deck
+  // (GLB file 3.9 - 2.0 sink = 1.9; the procedural placeholder builds
+  // its deck at the same 1.9 so the point never moves on a swap).
+  containership: { x: 0, y: 1.9, z: 13 },
+  // Tanker fore deck (procedural deck plate at y 1.6 — see buildTankerMesh).
+  tanker: { x: 0, y: 1.6, z: 10 },
+};
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function numIn(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
@@ -87,7 +123,7 @@ function numIn(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
    sits at WATER_Y. A missing node degrades that ONE animation
    (recorded on glbMissing) and never throws. Until a GLB registers, the
    procedural model builds — a ship is never missing. */
-const _shipGLBs = new Map(); // kind ('ferry'|'yacht') -> { scene, scale, nodes, forwardAxis }
+const _shipGLBs = new Map(); // kind ('ferry'|'yacht'|'containership') -> { scene, scale, nodes, forwardAxis, waterlineY, deckLocal }
 export function registerShipGLB(kind, scene, opts = {}) {
   if (!kind || !scene || (!scene.isGroup && !scene.isObject3D)) return false;
   _shipGLBs.set(kind, {
@@ -95,9 +131,39 @@ export function registerShipGLB(kind, scene, opts = {}) {
     scale: opts.scale !== undefined ? opts.scale : 1,
     nodes: opts.nodes || {},
     forwardAxis: opts.forwardAxis || '+z',
+    // ROUND 14 (W10): waterlineY sinks the model so its PAINTED
+    // waterline (not its keel) sits on the water — a real ship's
+    // antifouling paint ends at the waterline, and the keel is ~2 m
+    // under it. deckLocal is the rider's deck point in file coords.
+    waterlineY: opts.waterlineY || 0,
+    deckLocal: opts.deckLocal || null,
   });
   return true;
 }
+// ROUND 14 (W10) — real ship GLBs (Vinish, CC BY 4.0; already in
+// CREDITS.md's 43-model list). Measured 3 Dec 2026 (probe-r14-w10-glb.mjs
+// + probe-deck.py): ferry 40.16 m, waterline at the top of the red
+// hull (y 1.9), foredeck top y 4.67 at (0,14); container ship 40.17 m,
+// waterline y 2.0, fore-deck top y 3.9 at (0,13)-(0,14).
+export const SHIP_GLB = {
+  ferry: {
+    url: 'assets/vehicles/vinish-ferry-ropax.glb',
+    file: 'vinish-ferry-ropax.glb',
+    credit: '"Ro-Pax Car Ferry" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0',
+    tris: 21999, waterlineY: 1.9,
+    deckLocal: { x: 0, y: 4.67, z: 14 }, // open foredeck (file coords)
+    nodes: { funnel: 'funnel', radar: 'radar', bridge: 'bridge' },
+  },
+  containership: {
+    url: 'assets/vehicles/vinish-containership.glb',
+    file: 'vinish-containership.glb',
+    credit: '"Container Ship" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0',
+    tris: 16902, waterlineY: 2.0,
+    deckLocal: { x: 0, y: 3.9, z: 13 }, // open fore deck (file coords)
+    nodes: { propeller: 'Propeller', radar: 'Radar', rudder: 'Rudder' },
+  },
+};
+
 export function getRegisteredShipGLB(kind) {
   return _shipGLBs.get(kind) || null;
 }
@@ -107,19 +173,33 @@ export function clearShipGLB(kind) {
   return true;
 }
 export function prepareShipGLB(gltfScene, kind) {
-  if (!gltfScene) return null;
+  // ROUND 14 (W26 — B3 FIX): never throw on a bad argument. A raw
+  // GLTFLoader result ({ scene }) is unwrapped to its scene; anything
+  // that is not an Object3D after unwrapping (null, {}, or a prepared
+  // REFS object { object, nodes, ... } passed in a second time)
+  // returns null so the caller degrades to the procedural ship instead
+  // of aborting the whole world build (the B3 boot-blocker: the old
+  // code ran obj.scale.setScalar on the REFS object and threw).
+  const scene = (gltfScene && gltfScene.scene && gltfScene.scene.isObject3D)
+    ? gltfScene.scene
+    : gltfScene;
+  if (!scene || !scene.isObject3D || typeof scene.clone !== 'function'
+    || !scene.scale || typeof scene.scale.setScalar !== 'function') return null;
   const reg = _shipGLBs.get(kind);
-  const obj = gltfScene.clone ? gltfScene.clone() : gltfScene;
+  const obj = scene.clone();
   const scale = reg ? reg.scale : 1;
   obj.scale.setScalar(scale);
   const fwd = reg ? reg.forwardAxis : '+z';
   if (fwd === '+x') obj.rotation.y = -Math.PI / 2;
   else if (fwd === '-x') obj.rotation.y = Math.PI / 2;
   else if (fwd === '-z') obj.rotation.y = Math.PI;
-  // Drop the model so its lowest point sits on the waterline.
+  // Drop the model so its lowest point sits on the waterline — minus
+  // the registered waterlineY (ROUND 14 W10): the painted waterline,
+  // not the keel, meets the water, so the hull sits IN the sea.
   try {
     const box = new THREE.Box3().setFromObject(obj);
-    obj.position.y = WATER_Y - box.min.y;
+    const sink = reg ? (reg.waterlineY || 0) : 0;
+    obj.position.y = WATER_Y - box.min.y - sink;
   } catch (e) { obj.position.y = WATER_Y; }
   const refs = { object: obj, nodes: {}, glbMissing: [], size: null };
   try {
@@ -130,6 +210,8 @@ export function prepareShipGLB(gltfScene, kind) {
   } catch (e) { /* size stays null */ }
   const want = kind === 'ferry'
     ? { funnel: 'funnel', radar: 'radar', bridge: 'bridge' }
+    : kind === 'containership'
+    ? { propeller: 'propeller', radar: 'radar', rudder: 'rudder' }
     : { mast: 'mast', radar: 'radar', wheel: 'wheel' };
   for (const [key, fuzzy] of Object.entries(want)) {
     let found = null;
@@ -142,9 +224,59 @@ export function prepareShipGLB(gltfScene, kind) {
   return refs;
 }
 function _resolveShipGLB(kind, scene) {
-  if (scene) return prepareShipGLB(scene, kind);
-  const reg = getRegisteredShipGLB(kind);
-  return reg ? prepareShipGLB(reg.scene, kind) : null;
+  // ROUND 14 (W26 — B3 FIX): return the RAW scene and let the builder
+  // do the SINGLE prepareShipGLB call — exactly the pattern
+  // city-boat.js _resolveBoatGLB already uses (returns reg.scene).
+  // The old code prepared here AND in the builder, so a registered
+  // GLB was prepared twice and the second prepare threw on the REFS
+  // object (no .clone/.scale), aborting createWorldAsync.
+  // Accepts a raw scene, a raw GLTFLoader result ({ scene }), or —
+  // defensively — a prepared REFS object ({ object }), and normalises
+  // all three to the raw scene. Anything else -> null (procedural).
+  const raw = (s) => {
+    if (!s) return null;
+    if (s.isObject3D) return s;
+    if (s.scene && s.scene.isObject3D) return s.scene;
+    if (s.object && s.object.isObject3D) return s.object;
+    return null;
+  };
+  return raw(scene) || (getRegisteredShipGLB(kind) || {}).scene || null;
+}
+
+// ROUND 14 (W10): load the real ship GLBs in the background (same
+// pattern as city-boat.js preloadBoatGLBs). Each GLB registers itself
+// as it lands, so buildShips() uses it when the world builds AFTER the
+// load — and `onEach(kind, gltf)` lets index.html swap already-built
+// ships (ferry.swapModel / containerShip.swapModel) when the world
+// builds FIRST. A failed load simply never registers: the procedural
+// build stays — a ship is never missing.
+const _shipLoader = new GLTFLoader();
+export async function preloadShipGLBs(base = '', onEach) {
+  const out = { ferry: null, containership: null };
+  const jobs = [
+    ['ferry', SHIP_GLB.ferry],
+    ['containership', SHIP_GLB.containership],
+  ];
+  await Promise.all(jobs.map(async ([kind, spec]) => {
+    try {
+      const gltf = await _shipLoader.loadAsync(base + spec.url);
+      // ROUND 14 (W26 — B3 FIX): out stores the SCENE, not the raw
+      // gltf result, so any consumer that passes out[kind] into
+      // buildShips / _resolveShipGLB hands it a real Object3D.
+      // onEach STILL receives the raw gltf result: index.html:1271
+      // reads `.scene` off it (gltf.scene) for the post-boot swap, and
+      // index.html is owned by W17 — do not change the callback shape.
+      out[kind] = gltf.scene;
+      registerShipGLB(kind, gltf.scene, {
+        waterlineY: spec.waterlineY, deckLocal: spec.deckLocal, nodes: spec.nodes,
+      });
+      if (typeof onEach === 'function') { try { onEach(kind, gltf); } catch (e) { /* never break the load */ } }
+    } catch (e) {
+      console.warn('[ships] FAILED to load', spec.url, e && e.message);
+      out[kind] = null;
+    }
+  }));
+  return out;
 }
 
 export function buildShips(ctx) {
@@ -329,6 +461,14 @@ export function buildShips(ctx) {
     body.name = 'bodyGroup';
     ferryGroup.add(body);
     const glbPrep = glbScene ? prepareShipGLB(glbScene, 'ferry') : null;
+    // ROUND 14 (W10): rider deck point in GROUP coords. Procedural:
+    // the open main deck (1.0, 2.35, 0), starboard side. GLB: the open
+    // FOREDECK (0, 4.67, 14) in file coords, minus the 1.9 m waterline
+    // sink — the main deck is ENCLOSED on the real ferry (vehicle
+    // deck), so a rider there would stand inside the ship.
+    const deckLocal = glbPrep
+      ? { x: SHIP_GLB.ferry.deckLocal.x, y: SHIP_GLB.ferry.deckLocal.y - SHIP_GLB.ferry.waterlineY, z: SHIP_GLB.ferry.deckLocal.z }
+      : { x: 1.0, y: FERRY_DECK_Y, z: 0 };
     const anim = { radar: null, flag: null, smoke: [] };
     if (glbPrep) {
       body.add(glbPrep.object);
@@ -447,7 +587,7 @@ export function buildShips(ctx) {
     }
     const wake = makeWake(ferryGroup, 7.5, 16, -16);
     group.add(ferryGroup);
-    return { group: ferryGroup, body, anim, wake, model: glbPrep ? 'glb' : 'placeholder' };
+    return { group: ferryGroup, body, anim, wake, model: glbPrep ? 'glb' : 'placeholder', deckLocal };
   }
 
   /* ---------- YACHT (14 m luxury — local forward +z, bow at +z) ---------- */
@@ -563,13 +703,18 @@ export function buildShips(ctx) {
       nameUr: 'گرینڈ فیری',
       topSpeedKmh: FERRY_TOP_KMH,
       model: mesh.model || 'placeholder',
+      // Post-boot GLB upgrade for THIS ferry (see swapFerryModel below).
+      swapModel(gltfScene) { return swapFerryModel(ferry, gltfScene); },
       get state() { return state; },
       get dockIndex() { return dockIndex; },
       get stateTimer() { return stateTimer; },
       get speed() { return speed; },
       get speedKmh() { return Math.abs(speed) * 3.6; },
       get wakeOpacity() { return mesh.wake.mat.opacity; },
-      get deckY() { return FERRY_DECK_Y; },
+      get deckY() { return (ferry.deckLocal && ferry.deckLocal.y) || FERRY_DECK_Y; },
+      deckLocal: mesh.deckLocal || { x: 1.0, y: FERRY_DECK_Y, z: 0 },
+      wake: mesh.wake, // ROUND 14 (W10): driveFerryUpdate animates it
+      anim: mesh.anim, // ROUND 14 (W10): radar / flag / smoke while driving
       getPosition() {
         return { x: mesh.group.position.x, z: mesh.group.position.z, rotY: mesh.group.rotation.y };
       },
@@ -588,6 +733,14 @@ export function buildShips(ctx) {
         this.setPosition(d.x, d.z, Math.PI / 2);
         state = 'docked';
         stateTimer = timer;
+      },
+      // ROUND 14 (W10): after the player drives the ferry away, resume
+      // the schedule — sail toward the OTHER dock from the nearest one.
+      resumeSailing() {
+        dockIndex = mesh.group.position.x < 200 ? 0 : 1;
+        state = 'sailing';
+        stateTimer = 0;
+        speed = 0;
       },
       // Side boarding point (starboard / shore side, midship).
       boardingPoint() {
@@ -634,8 +787,15 @@ export function buildShips(ctx) {
           }
         }
         mesh.group.position.y = WATER_Y;
-        mesh.group.position.z = FERRY_LANE_Z;
-        mesh.group.rotation.y = Math.PI / 2; // heading fixed east
+        // Ease back onto the lane + heading (ROUND 14 W10: after the
+        // player drives the ferry away, a hard set would teleport it
+        // 30 m sideways; in normal schedule operation the ferry is
+        // already on the lane, so the ease is a no-op).
+        mesh.group.position.z += (FERRY_LANE_Z - mesh.group.position.z) * (1 - Math.exp(-1.5 * dt));
+        let dr = Math.PI / 2 - mesh.group.rotation.y;
+        while (dr > Math.PI) dr -= Math.PI * 2;
+        while (dr < -Math.PI) dr += Math.PI * 2;
+        mesh.group.rotation.y += dr * (1 - Math.exp(-2 * dt));
         // Gentle roll + pitch on the body only; bow lifts a touch at speed.
         const speedRatio = Math.min(1, Math.abs(speed) / topMs);
         mesh.body.position.y = Math.sin(_elapsed * 0.8) * 0.07 * (1 - 0.4 * speedRatio);
@@ -743,9 +903,14 @@ export function buildShips(ctx) {
           if (Math.abs(speed) < 0.15) speed = 0;
         }
         speed = clamp(speed, -spec.reverseMax, topMs);
-        if (Math.abs(speed) > 0.3) {
+        // ROUND 14 (W10 — WALL-PIN FIX): same as city-boat.js — a boat
+        // pressed against a wall had its speed zeroed every frame, so
+        // the rudder never turned and it pinned forever. Holding the
+        // throttle now lets the rudder swing the bow away.
+        if (Math.abs(speed) > 0.3 || accelS > 0.1) {
+          const dir = Math.abs(speed) > 0.05 ? Math.sign(speed) : 1;
           const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(speed) / topMs);
-          let turn = -steerS * Math.sign(speed) * speedFactor * spec.turnRate;
+          let turn = -steerS * dir * speedFactor * spec.turnRate;
           const cap = spec.turnCap * (1 - 0.35 * Math.min(1, Math.abs(speed) / topMs));
           turn = cap * Math.tanh(turn / cap);
           mesh.group.rotation.y += turn * dt;
@@ -785,6 +950,318 @@ export function buildShips(ctx) {
     return yacht;
   }
 
+  /* ---------- Big ships (ROUND 14 W10 — container ship + water tanker) ---
+     Shared waypoint-loop + ride/drive craft for the big ships. The
+     container ship is a real Vinish GLB with a procedural placeholder
+     (hull + containers + bridge) that builds its deck at the SAME 1.9 m
+     as the GLB, so the rider point never moves on a swap. The tanker
+     is procedural only (barge hull + 3 tank cylinders + wheelhouse). */
+  function buildContainerShipMesh(glbScene) {
+    const shipGroup = new T.Group();
+    shipGroup.name = 'ship-CONTAINER SHIP';
+    const body = new T.Group();
+    body.name = 'bodyGroup';
+    shipGroup.add(body);
+    const glbPrep = glbScene ? prepareShipGLB(glbScene, 'containership') : null;
+    const anim = { radar: null, propeller: null, rudder: null };
+    if (glbPrep) {
+      body.add(glbPrep.object);
+      anim.radar = glbPrep.nodes.radar || null;
+      anim.propeller = glbPrep.nodes.propeller || null;
+      anim.rudder = glbPrep.nodes.rudder || null;
+    } else {
+      // Placeholder: navy hull + red waterline + deck at y 1.9 (same as
+      // the GLB rider point) + colourful container stacks + stern bridge.
+      part(body, hullGeo(40, 6.4, 2.2, 0.6), hullNavyMat, 0, 0.1, 0);
+      part(body, hullGeo(40, 6.44, 0.3, 0.6), stripeMat, 0, 0.35, 0);
+      part(body, deckGeo(39, 6.0, 0.14), deckMat, 0, 1.9, 0);
+      const contCols = [0xd81e2c, 0x2a6db0, 0x2a8a3a, 0xffc400, 0x6a4a8a, 0xe86a1a];
+      for (let row = 0; row < 3; row++) {
+        for (let col = 0; col < 4; col++) {
+          const cm = new T.MeshStandardMaterial({ color: contCols[(row * 4 + col) % contCols.length], roughness: 0.6, metalness: 0.2 });
+          const h = col % 2 === 0 ? 5.2 : 2.6; // two-high / one-high stacks
+          box(body, cm, 2.2, h, 5.5, -1.9 + row * 1.9, 1.9 + h / 2, -8 + col * 5.2);
+        }
+      }
+      // Stern bridge (white, z -15) + funnel + radar mast.
+      box(body, whitePaintMat, 5.0, 4.6, 3.6, 0, 4.2, -15.5);
+      box(body, darkGlassMat, 4.6, 0.9, 0.1, 0, 5.2, -13.7);
+      cyl(body, funnelYellowMat, 0.6, 0.8, 1.8, 10, 2.0, 7.2, -16.5);
+      cyl(body, chromeMat, 0.05, 0.07, 2.2, 8, -1.5, 7.8, -15.5);
+      const radar = new T.Group();
+      radar.position.set(-1.5, 9.0, -15.5);
+      const radarBar = new T.Mesh(unitBox, chromeMat);
+      radarBar.scale.set(1.8, 0.1, 0.25);
+      radarBar.castShadow = true;
+      radar.add(radarBar);
+      body.add(radar);
+      tris += 12; separateMeshes += 1;
+      anim.radar = radar;
+    }
+    const wake = makeWake(shipGroup, 8, 24, -24);
+    group.add(shipGroup);
+    return { group: shipGroup, body, anim, wake, model: glbPrep ? 'glb' : 'placeholder' };
+  }
+  function buildTankerMesh() {
+    // Procedural water tanker: barge hull + 3 tank cylinders along the
+    // deck + stern wheelhouse + funnel. No vessel GLB exists on disk.
+    const shipGroup = new T.Group();
+    shipGroup.name = 'ship-WATER TANKER';
+    const body = new T.Group();
+    body.name = 'bodyGroup';
+    shipGroup.add(body);
+    const anim = { radar: null };
+    const tankMat = new T.MeshPhysicalMaterial({
+      color: 0xe8e8e8, roughness: 0.25, metalness: 0.35,
+      clearcoat: 0.8, clearcoatRoughness: 0.2, envMapIntensity: 1.0,
+    });
+    const tankBandMat = new T.MeshStandardMaterial({ color: 0x2a6db0, roughness: 0.5 });
+    part(body, hullGeo(24, 6.4, 1.8, 0.4), hullNavyMat, 0, 0.1, 0);
+    part(body, hullGeo(24, 6.44, 0.3, 0.4), stripeMat, 0, 0.35, 0);
+    part(body, deckGeo(23, 6.0, 0.14), deckMat, 0, 1.6, 0);
+    // 3 cylindrical tanks along the deck (axis Z), with blue bands.
+    for (const tz of [-6.5, 0, 6.5]) {
+      cyl(body, tankMat, 1.4, 1.4, 4.5, 16, 0, 3.0, tz, Math.PI / 2, 0, 0);
+      cyl(body, tankBandMat, 1.42, 1.42, 0.3, 16, 0, 3.0, tz - 1.2, Math.PI / 2, 0, 0);
+      cyl(body, tankBandMat, 1.42, 1.42, 0.3, 16, 0, 3.0, tz + 1.2, Math.PI / 2, 0, 0);
+    }
+    // Stern wheelhouse (white) + funnel + small radar mast.
+    box(body, whitePaintMat, 4.4, 2.6, 2.6, 0, 2.9, -10.2);
+    box(body, darkGlassMat, 4.0, 0.8, 0.1, 0, 3.4, -8.9);
+    cyl(body, funnelYellowMat, 0.5, 0.65, 1.6, 10, 1.6, 4.9, -10.5);
+    cyl(body, chromeMat, 0.05, 0.07, 1.8, 8, -1.6, 5.2, -10.2);
+    const radar = new T.Group();
+    radar.position.set(-1.6, 6.2, -10.2);
+    const radarBar = new T.Mesh(unitBox, chromeMat);
+    radarBar.scale.set(1.4, 0.1, 0.22);
+    radarBar.castShadow = true;
+    radar.add(radarBar);
+    body.add(radar);
+    tris += 12; separateMeshes += 1;
+    anim.radar = radar;
+    const wake = makeWake(shipGroup, 7, 14, -14);
+    group.add(shipGroup);
+    return { group: shipGroup, body, anim, wake, model: 'placeholder' };
+  }
+
+  // Ambient loop input for big ships — same shape as city-boat.js
+  // loopInput (throttle maps to a target speed; brake from 15 m out so
+  // the ship stops at its mooring instead of overshooting it).
+  function shipLoopInput(dt, ship, mesh, spec) {
+    const wp = spec.loop[ship._loopIndex];
+    if (!wp) return {};
+    if (ship._loopState === 'dock') {
+      ship._dockTimer -= dt;
+      if (ship._dockTimer <= 0) {
+        ship._loopState = 'sail';
+        ship._loopIndex = (ship._loopIndex + 1) % spec.loop.length;
+      }
+      return {};
+    }
+    const dx = wp.x - mesh.group.position.x;
+    const dz = wp.z - mesh.group.position.z;
+    const d = Math.hypot(dx, dz);
+    // ROUND 14 (W10 — WALL-PIN FIX): same as the tour boats in
+    // city-boat.js — the 4 m arrival radius + full cruise speed
+    // overshot the waypoint into the north wall (z 223) and the
+    // steering gate never opened, so the big ships pinned forever.
+    // Non-dock waypoints arrive at 8 m (dock stays 4 m so the ship
+    // still reaches the mooring), with an approach brake inside 20 m.
+    const arriveR = wp.dock ? 4 : 8;
+    if (d < arriveR) {
+      if (wp.dock) {
+        ship._loopState = 'dock';
+        ship._dockTimer = spec.dockSeconds || 20;
+      } else {
+        ship._loopIndex = (ship._loopIndex + 1) % spec.loop.length;
+      }
+      return {};
+    }
+    const targetAngle = Math.atan2(dx, dz);
+    let diff = targetAngle - mesh.group.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    // ROUND 14 (W10 — STEER-SIGN FIX): same as the tour boats — the
+    // physics turns right on steer +1, so a target at higher rotY is
+    // a LEFT turn (steer -1). The old +diff steered the ships away
+    // from their waypoints into the south wall (z 223).
+    const steer = clamp(-diff * 1.5, -1, 1);
+    // Speed-aware braking (ROUND 14 W10 — FIX): the physics treats
+    // brake as REVERSE below 0.5 m/s, so commanding brake at low speed
+    // drove the ship BACKWARDS away from the waypoint. Brake only
+    // while faster than the approach speed; creep forward once slow.
+    const spd = Math.abs(ship.speed || 0);
+    if (wp.dock && d < 18) {
+      if (spd > 0.8) return { accel: 0, brake: 0.7, steer };
+      return { accel: 0.15, brake: 0, steer }; // creep the last metres
+    }
+    if (d < 20) {
+      if (spd > 2.0) return { accel: 0, brake: 0.5, steer };
+      return { accel: 0.2, brake: 0, steer }; // hold ~2 m/s
+    }
+    const cruise = (spec.cruiseKmh || spec.topKmh * 0.6) / 3.6;
+    return { accel: cruise / (spec.topKmh / 3.6), brake: 0, steer };
+  }
+
+  /* ---------- Big ship craft (drive API mirrors makeYacht) ---------- */
+  function makeShip(mesh, spawn, kind, spec) {
+    const topMs = spec.topKmh / 3.6;
+    let speed = 0;
+    let accelS = 0, brakeS = 0, steerS = 0;
+    const ship = {
+      group: mesh.group,
+      bodyGroup: mesh.body,
+      kind,
+      name: spawn.name,
+      nameUr: spawn.nameUr,
+      topSpeedKmh: spec.topKmh,
+      bounds: { ...WATER_BOUNDS },
+      model: mesh.model || 'placeholder',
+      nodes: mesh.anim || {},
+      passenger: null, // ROUND 14 (W10): player group riding on deck (visible), or null
+      get speed() { return speed; },
+      get speedKmh() { return Math.abs(speed) * 3.6; },
+      get wakeOpacity() { return mesh.wake.mat.opacity; },
+      get deckY() { return (spec.deckLocal && spec.deckLocal.y) || 1.9; },
+      deckLocal: spec.deckLocal || { x: 0, y: 1.9, z: 0 },
+      swapModel(gltfScene) { return swapShipModel(ship, gltfScene); },
+      setPosition(x, z, rotY = 0) {
+        mesh.group.position.set(x, WATER_Y, z);
+        mesh.group.rotation.y = rotY;
+        mesh.group.rotation.x = 0; mesh.group.rotation.z = 0;
+        mesh.body.position.y = 0;
+        mesh.body.rotation.x = 0; mesh.body.rotation.z = 0;
+        speed = 0; accelS = 0; brakeS = 0; steerS = 0;
+      },
+      getPosition() {
+        return { x: mesh.group.position.x, z: mesh.group.position.z, rotY: mesh.group.rotation.y };
+      },
+      stop() {
+        speed = 0; accelS = 0; brakeS = 0; steerS = 0;
+        mesh.body.position.y = 0;
+        mesh.body.rotation.x = 0; mesh.body.rotation.z = 0;
+      },
+      remove() { group.remove(mesh.group); },
+      // Stern boarding point (the transom faces the shore at the mooring).
+      boardingPoint() {
+        const sin = Math.sin(mesh.group.rotation.y);
+        const cos = Math.cos(mesh.group.rotation.y);
+        const d = (spec.halfLength || 20) - 1;
+        return {
+          x: mesh.group.position.x - sin * d,
+          z: mesh.group.position.z - cos * d,
+        };
+      },
+      update(dt, input = {}, elapsed = 0) {
+        if (dt <= 0) return;
+        // Ambient loop when nobody is at the helm (empty input).
+        let inp = input || {};
+        if (spec.loop && Object.keys(inp).length === 0) {
+          inp = shipLoopInput(dt, ship, mesh, spec);
+        }
+        const accelIn = clamp(numIn(inp.accel), 0, 1);
+        const brakeIn = clamp(numIn(inp.brake), 0, 1);
+        const steerIn = clamp(numIn(inp.steer), -1, 1);
+        const easeK = (rate) => 1 - Math.exp(-rate * dt);
+        accelS += (accelIn - accelS) * easeK(5);
+        brakeS += (brakeIn - brakeS) * easeK(6);
+        const steerRate = spec.steerEase * (1 - 0.5 * Math.min(1, Math.abs(speed) / topMs));
+        steerS += (steerIn - steerS) * easeK(steerRate);
+        if (accelS > 0.01) {
+          const target = accelS * topMs;
+          const pull = speed >= target ? 0 : Math.max(0.5, 1 - speed / target);
+          speed += spec.accel * accelS * pull * dt;
+        }
+        if (brakeS > 0.01) {
+          if (speed > 0.5) {
+            speed -= 18 * brakeS * Math.min(1, speed / 6 + 0.35) * dt;
+          } else {
+            const revTarget = brakeS * spec.reverseMax;
+            const revPull = -speed >= revTarget ? 0
+              : Math.max(0.5, 1 - (-speed) / Math.max(revTarget, 0.01));
+            speed -= spec.accel * 0.6 * brakeS * revPull * dt;
+          }
+        }
+        if (accelS < 0.05 && brakeS < 0.05) {
+          speed -= Math.sign(speed) * 4 * dt; // water drag
+          if (Math.abs(speed) < 0.15) speed = 0;
+        }
+        speed = clamp(speed, -spec.reverseMax, topMs);
+        // ROUND 14 (W10 — WALL-PIN FIX): same as city-boat.js — a ship
+        // pressed against a wall had its speed zeroed every frame, so
+        // the rudder never turned and it pinned forever (the container
+        // ship + tanker died on the north wall). Holding the throttle
+        // now lets the rudder swing the bow away.
+        if (Math.abs(speed) > 0.3 || accelS > 0.1) {
+          const dir = Math.abs(speed) > 0.05 ? Math.sign(speed) : 1;
+          const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(speed) / topMs);
+          let turn = -steerS * dir * speedFactor * spec.turnRate;
+          const cap = spec.turnCap * (1 - 0.35 * Math.min(1, Math.abs(speed) / topMs));
+          turn = cap * Math.tanh(turn / cap);
+          mesh.group.rotation.y += turn * dt;
+        }
+        const sin = Math.sin(mesh.group.rotation.y);
+        const cos = Math.cos(mesh.group.rotation.y);
+        mesh.group.position.x += sin * speed * dt;
+        mesh.group.position.z += cos * speed * dt;
+        // Water bounds (same clamp as the yacht) + bridge corridor.
+        let hit = false;
+        if (mesh.group.position.x < WATER_BOUNDS.minX + 2) { mesh.group.position.x = WATER_BOUNDS.minX + 2; hit = true; }
+        if (mesh.group.position.x > WATER_BOUNDS.maxX - 2) { mesh.group.position.x = WATER_BOUNDS.maxX - 2; hit = true; }
+        if (mesh.group.position.z < WATER_BOUNDS.minZ + 1) { mesh.group.position.z = WATER_BOUNDS.minZ + 1; hit = true; }
+        if (mesh.group.position.z > WATER_BOUNDS.maxZ - 1) { mesh.group.position.z = WATER_BOUNDS.maxZ - 1; hit = true; }
+        if (Math.abs(mesh.group.position.x) < BRIDGE_HALF_WIDTH
+          && mesh.group.position.z > WATER_BOUNDS.minZ
+          && mesh.group.position.z < WATER_BOUNDS.maxZ) {
+          mesh.group.position.x = (mesh.group.position.x >= 0 ? 1 : -1) * BRIDGE_HALF_WIDTH;
+          hit = true;
+        }
+        if (hit) speed = 0;
+        mesh.group.position.y = WATER_Y;
+        const speedRatio = Math.min(1, Math.abs(speed) / topMs);
+        const bobAmp = spec.bobAmp * (1 - 0.45 * speedRatio);
+        mesh.body.position.y = Math.sin(elapsed * 0.9 + 0.4) * bobAmp;
+        mesh.body.rotation.x = Math.sin(elapsed * 0.7 + 0.4) * 0.02 + accelS * 0.025;
+        mesh.body.rotation.z = Math.sin(elapsed * 0.8 + 1.4) * 0.03;
+        mesh.wake.mat.opacity = 0.12 + 0.5 * speedRatio;
+        mesh.wake.mesh.scale.set(0.7 + 0.6 * speedRatio, 0.6 + 0.9 * speedRatio, 1);
+        mesh.wake.mesh.position.z = -(spec.wakeZ || 14) - 1.2 * speedRatio;
+        // GLB animation nodes (no-ops on the placeholder — it has none).
+        if (mesh.anim.radar) mesh.anim.radar.rotation.y = elapsed * 1.5;
+        if (mesh.anim.propeller) mesh.anim.propeller.rotation.z += speed * dt * 2.5;
+        if (mesh.anim.rudder) mesh.anim.rudder.rotation.y = -steerS * 0.3;
+        // A passenger riding on deck moves WITH the ship.
+        if (ship.passenger) {
+          const dl = spec.deckLocal || { x: 0, y: 1.9, z: 0 };
+          const local = new T.Vector3(dl.x, dl.y, dl.z);
+          const w = local.clone().applyEuler(mesh.group.rotation);
+          ship.passenger.position.set(
+            mesh.group.position.x + w.x,
+            mesh.group.position.y + w.y,
+            mesh.group.position.z + w.z);
+          ship.passenger.rotation.y = mesh.group.rotation.y;
+        }
+      },
+    };
+    ship._loopIndex = 0;
+    ship._loopState = 'sail';
+    ship._dockTimer = 0;
+    ship.resumeLoop = () => {
+      if (!spec.loop) return;
+      let best = 0, bestD = Infinity;
+      for (let i = 0; i < spec.loop.length; i++) {
+        const d = Math.hypot(spec.loop[i].x - mesh.group.position.x, spec.loop[i].z - mesh.group.position.z);
+        if (d < bestD) { bestD = d; best = i; }
+      }
+      ship._loopIndex = best;
+      ship._loopState = 'sail';
+      ship._dockTimer = 0;
+    };
+    ship.isSailing = () => ship._loopState === 'sail';
+    ship.setPosition(spawn.x, spawn.z, spawn.rotY);
+    return ship;
+  }
+
   /* ---------- Build the ships ----------
      GLB resolution: the boot registry first (registerShipGLB), then
      preloaded scenes via ctx.shipGLBs ({ ferry, yacht } — same pattern
@@ -795,6 +1272,23 @@ export function buildShips(ctx) {
   const yacht = makeYacht(buildYachtMesh(
     _resolveShipGLB('yacht', glbScenes.yacht)), YACHT_SPAWN);
   yacht.setPosition(YACHT_SPAWN.x, YACHT_SPAWN.z, YACHT_SPAWN.rotY);
+  // ROUND 14 (W10): big ships — container ship (real Vinish GLB, or
+  // the procedural placeholder) + water tanker (procedural). Slow,
+  // wide turns, ambient loops, cruise at ~60% of top speed.
+  const containerShip = makeShip(buildContainerShipMesh(
+    _resolveShipGLB('containership', glbScenes.containership)), CONTAINER_SPAWN, 'containership', {
+      topKmh: 25, accel: 3, reverseMax: 2.5,
+      turnRate: 0.3, turnCap: 0.2, steerEase: 2.5, bobAmp: 0.06,
+      loop: CONTAINER_LOOP, dockSeconds: 20, cruiseKmh: 15,
+      deckLocal: SHIP_DECK_LOCAL.containership, halfLength: 20, wakeZ: 24,
+    });
+  const tanker = makeShip(buildTankerMesh(), TANKER_SPAWN, 'tanker', {
+    topKmh: 25, accel: 3, reverseMax: 2.5,
+    turnRate: 0.35, turnCap: 0.22, steerEase: 2.5, bobAmp: 0.07,
+    loop: TANKER_LOOP, dockSeconds: 20, cruiseKmh: 15,
+    deckLocal: SHIP_DECK_LOCAL.tanker, halfLength: 12, wakeZ: 14,
+  });
+  const ships = [containerShip, tanker];
 
   /* ---------- Piers (Beach + Port) + marina dock ---------- */
   // Wooden pier: plank deck + support posts + end lamps + sign posts.
@@ -898,9 +1392,11 @@ export function buildShips(ctx) {
   }
   function syncFerryRider() {
     if (!ferryRider) return;
-    // Deck point, starboard side of the main deck (local +x = -z world
-    // when the ferry heads east, i.e. the shore side).
-    const local = new T.Vector3(1.0, FERRY_DECK_Y, 0);
+    // Deck point (ROUND 14 W10: model-dependent — procedural main
+    // deck (1.0, 2.35, 0), GLB open foredeck (0, 2.77, 14)). Local +x
+    // = -z world when the ferry heads east, i.e. the shore side.
+    const dl = ferry.deckLocal || { x: 1.0, y: FERRY_DECK_Y, z: 0 };
+    const local = new T.Vector3(dl.x, dl.y, dl.z);
     const world = local.clone().applyEuler(ferry.group.rotation);
     ferryRider.position.set(
       ferry.group.position.x + world.x,
@@ -930,7 +1426,8 @@ export function buildShips(ctx) {
       nextDockName: other.name,
       nextDockNameUr: other.nameUr,
       nextDepartureIn: ferry.state === 'docked' ? Math.max(0, Math.ceil(ferry.stateTimer)) : 0,
-      speedKmh: ferry.speedKmh,
+      speedKmh: ferryDriving ? Math.abs(ferryDriveSpeed) * 3.6 : ferry.speedKmh,
+      driving: ferryDriving, // ROUND 14 (W10): player at the helm
       position: ferry.getPosition(),
       riderAboard: !!ferryRider,
     };
@@ -970,10 +1467,208 @@ export function buildShips(ctx) {
     return driver;
   }
 
+  /* ---------- Ferry drive (ROUND 14 W10) ----------
+     While riding the ferry, E takes the HELM — mid-sail only (docked:
+     E exits instead). The schedule suspends and the player drives the
+     ferry like a yacht (same input shape). E again exits to the sand
+     and the ferry resumes its schedule toward the other dock. */
+  let ferryDriving = false;
+  let ferryDriver = null;
+  let ferryDriveSpeed = 0, ferryDriveAccelS = 0, ferryDriveBrakeS = 0, ferryDriveSteerS = 0;
+  function driveFerry(playerGroup) {
+    if (!playerGroup || ferryDriving) return null;
+    if (ferryRider !== playerGroup) return null; // must be riding
+    if (ferry.state !== 'sailing') return null; // docked: E exits instead
+    ferryDriving = true;
+    ferryDriver = playerGroup;
+    ferryDriveSpeed = ferry.speed;
+    ferryDriveAccelS = 0; ferryDriveBrakeS = 0; ferryDriveSteerS = 0;
+    playerGroup.visible = false;
+    return ferry;
+  }
+  function exitFerryDrive() {
+    if (!ferryDriving || !ferryDriver) return null;
+    const driver = ferryDriver;
+    ferryDriving = false;
+    ferryDriver = null;
+    ferryDriveSpeed = 0;
+    // Back on the sand: nearest shore point, never in the water.
+    const ex = clamp(ferry.group.position.x, -288, 288);
+    driver.position.set(ex, 0, 163.8);
+    driver.rotation.y = Math.PI;
+    driver.visible = true;
+    ferry.stop();
+    ferry.resumeSailing();
+    return driver;
+  }
+  // Drive the ferry one frame (called from index.html's 'ferrydrive'
+  // branch via the exported driveFerryUpdate — the per-frame
+  // ships.update() skips the schedule while ferryDriving, so the two
+  // never fight). Same physics as the yacht, ferry-sized.
+  function driveFerryUpdate(dt, input = {}, elapsed = 0) {
+    if (dt <= 0 || !ferryDriving) return;
+    const spec = { topKmh: FERRY_TOP_KMH, accel: 5, reverseMax: 3, turnRate: 0.5, turnCap: 0.3, steerEase: 3, bobAmp: 0.07 };
+    const topMs = spec.topKmh / 3.6;
+    const inp = input || {};
+    const accelIn = clamp(numIn(inp.accel), 0, 1);
+    const brakeIn = clamp(numIn(inp.brake), 0, 1);
+    const steerIn = clamp(numIn(inp.steer), -1, 1);
+    const easeK = (rate) => 1 - Math.exp(-rate * dt);
+    ferryDriveAccelS += (accelIn - ferryDriveAccelS) * easeK(5);
+    ferryDriveBrakeS += (brakeIn - ferryDriveBrakeS) * easeK(6);
+    const steerRate = spec.steerEase * (1 - 0.5 * Math.min(1, Math.abs(ferryDriveSpeed) / topMs));
+    ferryDriveSteerS += (steerIn - ferryDriveSteerS) * easeK(steerRate);
+    if (ferryDriveAccelS > 0.01) {
+      const target = ferryDriveAccelS * topMs;
+      const pull = ferryDriveSpeed >= target ? 0 : Math.max(0.5, 1 - ferryDriveSpeed / target);
+      ferryDriveSpeed += spec.accel * ferryDriveAccelS * pull * dt;
+    }
+    if (ferryDriveBrakeS > 0.01) {
+      if (ferryDriveSpeed > 0.5) {
+        ferryDriveSpeed -= 18 * ferryDriveBrakeS * Math.min(1, ferryDriveSpeed / 6 + 0.35) * dt;
+      } else {
+        const revTarget = ferryDriveBrakeS * spec.reverseMax;
+        const revPull = -ferryDriveSpeed >= revTarget ? 0
+          : Math.max(0.5, 1 - (-ferryDriveSpeed) / Math.max(revTarget, 0.01));
+        ferryDriveSpeed -= spec.accel * 0.6 * ferryDriveBrakeS * revPull * dt;
+      }
+    }
+    if (ferryDriveAccelS < 0.05 && ferryDriveBrakeS < 0.05) {
+      ferryDriveSpeed -= Math.sign(ferryDriveSpeed) * 4 * dt;
+      if (Math.abs(ferryDriveSpeed) < 0.15) ferryDriveSpeed = 0;
+    }
+    ferryDriveSpeed = clamp(ferryDriveSpeed, -spec.reverseMax, topMs);
+    // ROUND 14 (W10 — WALL-PIN FIX): same as the boats — a ferry
+    // pressed against a wall had its speed zeroed every frame, so the
+    // rudder never turned and it pinned forever. Holding the throttle
+    // now lets the rudder swing the bow away.
+    if (Math.abs(ferryDriveSpeed) > 0.3 || ferryDriveAccelS > 0.1) {
+      const dir = Math.abs(ferryDriveSpeed) > 0.05 ? Math.sign(ferryDriveSpeed) : 1;
+      const speedFactor = Math.min(1, 0.25 + 0.75 * Math.abs(ferryDriveSpeed) / topMs);
+      let turn = -ferryDriveSteerS * dir * speedFactor * spec.turnRate;
+      const cap = spec.turnCap * (1 - 0.35 * Math.min(1, Math.abs(ferryDriveSpeed) / topMs));
+      turn = cap * Math.tanh(turn / cap);
+      ferry.group.rotation.y += turn * dt;
+    }
+    const sin = Math.sin(ferry.group.rotation.y);
+    const cos = Math.cos(ferry.group.rotation.y);
+    ferry.group.position.x += sin * ferryDriveSpeed * dt;
+    ferry.group.position.z += cos * ferryDriveSpeed * dt;
+    let hit = false;
+    if (ferry.group.position.x < WATER_BOUNDS.minX + 2) { ferry.group.position.x = WATER_BOUNDS.minX + 2; hit = true; }
+    if (ferry.group.position.x > WATER_BOUNDS.maxX - 2) { ferry.group.position.x = WATER_BOUNDS.maxX - 2; hit = true; }
+    if (ferry.group.position.z < WATER_BOUNDS.minZ + 1) { ferry.group.position.z = WATER_BOUNDS.minZ + 1; hit = true; }
+    if (ferry.group.position.z > WATER_BOUNDS.maxZ - 1) { ferry.group.position.z = WATER_BOUNDS.maxZ - 1; hit = true; }
+    if (Math.abs(ferry.group.position.x) < BRIDGE_HALF_WIDTH
+      && ferry.group.position.z > WATER_BOUNDS.minZ
+      && ferry.group.position.z < WATER_BOUNDS.maxZ) {
+      ferry.group.position.x = (ferry.group.position.x >= 0 ? 1 : -1) * BRIDGE_HALF_WIDTH;
+      hit = true;
+    }
+    if (hit) ferryDriveSpeed = 0;
+    ferry.group.position.y = WATER_Y;
+    const speedRatio = Math.min(1, Math.abs(ferryDriveSpeed) / topMs);
+    ferry.bodyGroup.position.y = Math.sin(elapsed * 0.8) * spec.bobAmp * (1 - 0.4 * speedRatio);
+    ferry.bodyGroup.rotation.z = Math.sin(elapsed * 0.6) * 0.015;
+    ferry.bodyGroup.rotation.x = Math.sin(elapsed * 0.5 + 1) * 0.01 + speedRatio * 0.012;
+    if (ferry.wake) {
+      ferry.wake.mat.opacity = 0.1 + 0.45 * speedRatio;
+      ferry.wake.mesh.scale.set(0.7 + 0.6 * speedRatio, 0.6 + 0.9 * speedRatio, 1);
+    }
+    if (ferry.anim) {
+      if (ferry.anim.radar) ferry.anim.radar.rotation.y = elapsed * 1.5;
+      if (ferry.anim.flag) {
+        ferry.anim.flag.rotation.y = Math.sin(elapsed * 2.2) * 0.3;
+        ferry.anim.flag.scale.x = 1 + 0.08 * Math.sin(elapsed * 3);
+      }
+      for (const p of ferry.anim.smoke || []) {
+        const c = (elapsed * 0.22 + p.phase) % 1;
+        p.mesh.position.y = p.baseY + c * 3.2;
+        const s = 0.6 + c * 1.3;
+        p.mesh.scale.set(s, s, s);
+        p.mat.opacity = 0.5 * (1 - c);
+      }
+    }
+  }
+
+  /* ---------- Big-ship boarding / riding / driving (ROUND 14 W10) ----------
+     E boards as a PASSENGER (player stays visible on the fore deck,
+     the ship keeps its loop); E while sailing takes the HELM (player
+     hidden, drives like any ship); E while docked steps off to the
+     sand. Boarding is measured to the STERN TIP (the transom faces
+     the shore at the mooring, ~4 m off the sand). */
+  let activeShip = null; // ship currently ridden (passenger) or driven
+  let shipDriver = null; // player group hidden while driving a ship
+  let shipDriving = false;
+
+  function nearestShip(px, pz) {
+    if (activeShip) return null;
+    let best = null, bestD = BOARD_SHIP_DISTANCE;
+    for (const s of ships) {
+      const bp = s.boardingPoint();
+      const d = Math.hypot(px - bp.x, pz - bp.z);
+      if (d < bestD) { bestD = d; best = s; }
+    }
+    return best ? { ship: best, dist: bestD } : null;
+  }
+  function boardShip(playerGroup, ship) {
+    if (!playerGroup || activeShip) return null;
+    if (!ship || !ships.includes(ship)) return null;
+    const bp = ship.boardingPoint();
+    const d = Math.hypot(playerGroup.position.x - bp.x, playerGroup.position.z - bp.z);
+    if (d > BOARD_SHIP_DISTANCE) return null;
+    activeShip = ship;
+    ship.passenger = playerGroup;
+    return ship;
+  }
+  function exitShip() {
+    if (!activeShip || shipDriving) return null;
+    if (activeShip.isSailing()) return null; // wait for the mooring (docked)
+    const ship = activeShip;
+    const rider = ship.passenger;
+    if (!rider) return null;
+    activeShip = null;
+    ship.passenger = null;
+    // Back on the sand: nearest shore point by the stern.
+    const ex = clamp(ship.group.position.x, -288, 288);
+    rider.position.set(ex, 0, 163.8);
+    rider.rotation.y = Math.PI;
+    rider.visible = true;
+    return rider;
+  }
+  function driveShip(playerGroup) {
+    if (!playerGroup || shipDriving) return null;
+    if (!activeShip || activeShip.passenger !== playerGroup) return null;
+    if (!activeShip.isSailing()) return null; // docked: E exits instead
+    const ship = activeShip;
+    ship.passenger = null;
+    shipDriving = true;
+    shipDriver = playerGroup;
+    playerGroup.visible = false;
+    return ship;
+  }
+  function exitShipDrive() {
+    if (!shipDriving || !shipDriver) return null;
+    const ship = activeShip;
+    const driver = shipDriver;
+    activeShip = null;
+    shipDriving = false;
+    shipDriver = null;
+    // Back on the sand: nearest shore point, never in the water.
+    const ex = clamp(ship.group.position.x, -288, 288);
+    driver.position.set(ex, 0, 163.8);
+    driver.rotation.y = Math.PI;
+    driver.visible = true;
+    if (ship) { ship.stop(); if (ship.resumeLoop) ship.resumeLoop(); }
+    return driver;
+  }
+
   const pois = [
     { name: 'Beach Pier', nameUr: 'بیچ گھاٹ', x: 130, z: 170, icon: '⛴️' },
     { name: 'Port Pier', nameUr: 'بندرگاہ گھاٹ', x: 270, z: 170, icon: '⛴️' },
     { name: 'Yacht Marina', nameUr: 'یاٹ مرینا', x: -208, z: 168, icon: '🛥️' },
+    { name: 'Container Ship', nameUr: 'کنٹینر جہاز', x: 220, z: 187, icon: '🚢' },
+    { name: 'Water Tanker', nameUr: 'پانی کا ٹینکر', x: -160, z: 179, icon: '🛢️' },
   ];
 
   return {
@@ -982,6 +1677,9 @@ export function buildShips(ctx) {
     meshes: { bucketMaterials: bucketMats.size, separate: separateMeshes },
     ferry,
     yacht,
+    containerShip, // ROUND 14 (W10): big ships
+    tanker,
+    ships,
     piers: PIERS.map((p) => ({ ...p })),
     marina: { ...MARINA },
     pois,
@@ -997,11 +1695,53 @@ export function buildShips(ctx) {
     isYachting() { return !!activeYacht; },
     isRidingFerry() { return !!ferryRider; },
     nearestYacht,
-    update(dt, elapsed = 0, input = null) {
-      ferry.update(dt, elapsed);
+    driveFerry, // ROUND 14 (W10): rider -> helm (sailing only)
+    exitFerryDrive, // ROUND 14 (W10): helm -> sand, schedule resumes
+    isDrivingFerry() { return ferryDriving; },
+    getFerryDriveSpeedKmh() { return Math.abs(ferryDriveSpeed) * 3.6; },
+    driveFerryUpdate, // ROUND 14 (W10): one driven frame (index.html 'ferrydrive' branch)
+    boardShip, // ROUND 14 (W10): ride a big ship (passenger)
+    exitShip, // ROUND 14 (W10): step off a big ship (docked)
+    driveShip, // ROUND 14 (W10): passenger -> helm (sailing only)
+    exitShipDrive, // ROUND 14 (W10): helm -> sand, loop resumes
+    getActiveShip() { return activeShip; },
+    isRidingShip() { return !!activeShip && !shipDriving; },
+    isDrivingShip() { return shipDriving; },
+    nearestShip,
+    updateAmbient(dt, elapsed = 0) {
+      // ROUND 14 (W10): ambient-only update — called from index.html's
+      // 'yacht' branch, where the full update() is skipped so the
+      // driven yacht is not moved twice. The ferry schedule + the big
+      // ships' loops keep running while the player drives the yacht.
+      if (dt <= 0) return;
+      if (!ferryDriving) ferry.update(dt, elapsed);
       if (ferryRider) syncFerryRider();
+      if (!activeYacht) yacht.update(dt, {}, elapsed);
+      for (const s of ships) {
+        if (s === activeShip && shipDriving) continue;
+        s.update(dt, {}, elapsed);
+      }
+    },
+    update(dt, elapsed = 0, input = null) {
+      // ROUND 14 (W10): while the player drives the ferry, the
+      // schedule is suspended — driveFerryUpdate (called from the
+      // 'ferrydrive' branch) moves it instead.
+      if (ferryDriving) {
+        // The hidden driver rides the deck point with the ferry.
+        if (ferryRider) syncFerryRider();
+      } else {
+        ferry.update(dt, elapsed);
+        if (ferryRider) syncFerryRider();
+      }
       if (activeYacht && input) activeYacht.update(dt, input, elapsed);
       else yacht.update(dt, {}, elapsed); // parked yacht still bobs + wakes faintly
+      // ROUND 14 (W10): big ships — loop / dock / passenger sync when
+      // nobody is driving them. The DRIVEN ship is skipped here: the
+      // 'shipdrive' branch updates it directly, once per frame.
+      for (const s of ships) {
+        if (s === activeShip && shipDriving) continue;
+        s.update(dt, {}, elapsed);
+      }
     },
   };
 }
@@ -1021,6 +1761,13 @@ export function swapFerryModel(ferry, gltfScene) {
   ferry.model = 'glb';
   ferry.glbMissing = prep.glbMissing;
   ferry.glbSize = prep.size;
+  // ROUND 14 (W10): the GLB rider stands on the open FOREDECK, not
+  // the procedural main deck (which is enclosed on the real ferry).
+  ferry.deckLocal = {
+    x: SHIP_GLB.ferry.deckLocal.x,
+    y: SHIP_GLB.ferry.deckLocal.y - SHIP_GLB.ferry.waterlineY,
+    z: SHIP_GLB.ferry.deckLocal.z,
+  };
   return true;
 }
 export function swapYachtModel(yacht, gltfScene) {
@@ -1034,5 +1781,26 @@ export function swapYachtModel(yacht, gltfScene) {
   yacht.model = 'glb';
   yacht.glbMissing = prep.glbMissing;
   yacht.glbSize = prep.size;
+  return true;
+}
+// ROUND 14 (W10): post-boot GLB upgrade for a big ship (container
+// ship only — the tanker is procedural). Same pattern as
+// swapFerryModel: the group/bodyGroup/wake/loop/boarding code only
+// touches the body, so the swap never moves the ship or the rider.
+export function swapShipModel(ship, gltfScene) {
+  if (!ship || !ship.bodyGroup || !gltfScene) return false;
+  if (ship.kind !== 'containership') return false;
+  const prep = prepareShipGLB(gltfScene, 'containership');
+  if (!prep) return false;
+  while (ship.bodyGroup.children.length) {
+    ship.bodyGroup.remove(ship.bodyGroup.children[0]);
+  }
+  ship.bodyGroup.add(prep.object);
+  ship.model = 'glb';
+  ship.glbMissing = prep.glbMissing;
+  ship.glbSize = prep.size;
+  ship.nodes = prep.nodes || {};
+  // The placeholder deck was built at the same 1.9 m as the GLB fore
+  // deck, so the rider point does not move on the swap.
   return true;
 }

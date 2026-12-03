@@ -139,6 +139,55 @@ export const FLEET_GLB_MAP = Object.freeze({
   cargoTruck: PK_GLB_MAP.cargoTruck,
   dumper: { ...PK_GLB_MAP.dumper, scale: 0.85 },
   tanker: { ...PK_GLB_MAP.tanker, scale: 0.85 },
+  // ---- R14 W9 — transport gap (owner order 3 Dec ~12:12 PKT: 33 → 43).
+  // Six new drivable models. All verified on disk, all ≤25k tris
+  // (see r14-w9-notes.md for the measured counts). School bus: the Mint
+  // realistic bus is used, NOT the Vinish cartoon one — the Vinish file
+  // (vinish-bus-school.glb, 8,876 tris) is one cartoon node with no
+  // wheels and a cartoon style, against the standing real-world-like
+  // rule; the Mint file is a realistic textured single mesh, also with
+  // no wheel nodes, so vehicles.js adds procedural wheels for it
+  // (nodes: {} below is deliberate — see addProceduralWheelsForGLB).
+  suv: {
+    file: 'assets/vehicles/vinish-suv.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 2712, size: [1.95, 1.88, 4.89], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
+    status: 'glb-ready',
+  },
+  hatchback: {
+    file: 'assets/vehicles/vinish-hatchback.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 2478, size: [1.78, 1.52, 4.10], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
+    status: 'glb-ready',
+  },
+  schoolBus: {
+    file: 'assets/vehicles/mint-schoolbus.glb', source: 'Mint', licence: 'CC0 1.0',
+    tris: 19632, size: [2.412, 3.017, 8.0], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: {},
+    status: 'glb-ready',
+    note: 'Realistic Mint bus (textured single mesh, no wheel nodes) — procedural wheels added by vehicles.js. Vinish vinish-bus-school.glb rejected: 1 cartoon node, no wheels, cartoon style.',
+  },
+  busDD: {
+    file: 'assets/ets2/3dassets-34196.glb', source: '3DAssets', licence: 'CC0',
+    tris: 1096, size: [2.58, 4.42, 11.14], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'], doors: ['door-1', 'door-2'] },
+    status: 'glb-ready',
+    note: 'W44 traffic variety (ring bus) extended to drivable by R14 W9: GLB door nodes hidden, procedural kerb doors attached (same W5 solution as traffic).',
+  },
+  policeCar: {
+    file: 'assets/vehicles/vinish-police.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 2704, size: [1.84, 1.57, 4.98], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
+    status: 'glb-ready',
+    note: 'Vinish police car (was police pool / police traffic, NPC only). Mint mint-police.glb stays parked-only — not used for the drivable one.',
+  },
+  heliAirAmb: {
+    file: 'assets/vehicles/vinish-heli-airamb.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 14413, size: [2.28, 2.90, 9.31], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' },
+    status: 'glb-ready',
+    note: 'Second drivable helicopter (air ambulance); the drivable helicopter keeps vinish-heli.glb. Same +z forward, same rotor node names.',
+  },
   // ---- R13 service/special vehicles (W15/W19/W20 — no Mint/Vinish GLB
   // exists for any of them; procedural models are the real models).
   ambulance: {

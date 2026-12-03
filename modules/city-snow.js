@@ -415,10 +415,14 @@ export function createSnowCover(THREE, opts = {}) {
   const _c = new THREE.Color();
   let coverage = 0;
 
-  function register(material, kind = 'ground') {
+  function register(material, kind = 'ground', maxCoverage = 1) {
     if (!material || typeof material.color === 'undefined') return false;
     if (entries.some((e) => e.material === material)) return false; // already registered
     const k = ['ground', 'roof', 'sidewalk', 'pad'].includes(kind) ? kind : 'ground';
+    // ROUND 14 (W1 Murree): optional per-material max whitening —
+    // mountain pines are snow-DUSTED (max 0.45), not painted white.
+    // Default 1 = the original full-white behaviour, unchanged.
+    const max = THREE.MathUtils.clamp(typeof maxCoverage === 'number' && isFinite(maxCoverage) ? maxCoverage : 1, 0, 1);
     const snowMap = snowTexture(opts);
     if (material.map && material.map.repeat) snowMap.repeat.copy(material.map.repeat);
     if (material.map && material.map.wrapS !== undefined) {
@@ -426,7 +430,7 @@ export function createSnowCover(THREE, opts = {}) {
       snowMap.wrapT = material.map.wrapT;
     }
     entries.push({
-      material, kind: k,
+      material, kind: k, max,
       orig: {
         color: material.color.getHex(),
         map: material.map || null,
@@ -442,15 +446,18 @@ export function createSnowCover(THREE, opts = {}) {
     coverage = THREE.MathUtils.clamp(typeof amount === 'number' ? amount : 0, 0, 1);
     for (const e of entries) {
       const m = e.material;
+      // Effective coverage honours the per-material max (ROUND 14 W1:
+      // a dusted pine at max 0.45 never goes fully white).
+      const eff = coverage * (typeof e.max === 'number' ? e.max : 1);
       // Colour lerps continuously 0..1 — the fade, never a pop.
-      _c.setHex(e.orig.color).lerp(snowColor, coverage);
+      _c.setHex(e.orig.color).lerp(snowColor, eff);
       m.color.copy(_c);
-      m.roughness = THREE.MathUtils.lerp(e.orig.roughness, 0.95, coverage);
-      if (typeof m.metalness === 'number') m.metalness = THREE.MathUtils.lerp(e.orig.metalness, 0, coverage);
+      m.roughness = THREE.MathUtils.lerp(e.orig.roughness, 0.95, eff);
+      if (typeof m.metalness === 'number') m.metalness = THREE.MathUtils.lerp(e.orig.metalness, 0, eff);
       // The MAP cannot lerp, so it swaps at half-cover — invisible in
       // practice because the colour is already ~50% white by then.
       // needsUpdate only on an actual swap (no per-frame re-upload).
-      const wantSnowMap = coverage >= 0.5;
+      const wantSnowMap = eff >= 0.5;
       const nextMap = wantSnowMap ? e.snowMap : e.orig.map;
       if (m.map !== nextMap) { m.map = nextMap; m.needsUpdate = true; }
     }
@@ -478,6 +485,7 @@ export function createSnowCover(THREE, opts = {}) {
     snapshot() {
       return entries.map((e) => ({
         kind: e.kind,
+        max: typeof e.max === 'number' ? e.max : 1,
         color: '0x' + e.material.color.getHex().toString(16).padStart(6, '0'),
         origColor: '0x' + e.orig.color.toString(16).padStart(6, '0'),
         mapIsOriginal: e.material.map === e.orig.map,

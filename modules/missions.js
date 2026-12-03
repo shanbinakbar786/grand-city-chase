@@ -302,6 +302,7 @@ export const STRINGS = {
       'You are Arslan, new in Grand City. Take jobs, earn coins, and save enough for a house for your family.',
       'Walk with WASD / arrow keys or the touch joystick. Drag the mouse (or the right side of the screen) to look around.',
       'SHIFT — run. SPACE — jump. E — enter / exit a car or bike. Drive with W/S (accelerate / brake) and A/D (steer).',
+      'E — board a boat, the ferry or the yacht at the beach. On a tour boat or a big ship, E rides as a passenger; E again while sailing takes the helm; E at the mooring steps off.',
       'Follow the YELLOW marker on the map and in the world — that is your mission target.',
       'Finish missions fast for more stars: 3 stars pay a 50% coin bonus, 2 stars pay 25%.',
       'Every mission takes 5–15 minutes — finish before the timer runs out to WIN. Each stage pays coins at once.',
@@ -336,6 +337,8 @@ export const STRINGS = {
     stageDone: 'Stage complete',
     needBus: 'You need the bus for this!',
     needVehicle: 'You need the right vehicle for this!',
+    needPlane: 'You need the plane for this!',
+    landPlane: 'Land the plane first!',
     sideTasks: 'SIDE TASKS',
     taskComplete: 'Task complete!',
     taskFailed: 'Task failed — try again!',
@@ -418,6 +421,7 @@ export const STRINGS = {
       'آپ ارسلان ہیں، گرینڈ سٹی میں نئے آئے ہیں۔ کام کریں، سکے کمائیں، اور اپنے خاندان کے لیے گھر بچائیں۔',
       'WASD / تیر والے بٹن یا ٹچ جوائسٹک سے چلیں۔ دیکھنے کے لیے ماؤس گھسیٹیں (یا اسکرین کا دایاں حصہ)۔',
       'SHIFT — دوڑیں۔ SPACE — چھلانگ۔ E — گاڑی میں بیٹھیں / باہر نکلیں۔ W/S سے گاڑی چلائیں، A/D سے موڑیں۔',
+      'E — ساحل پر کشتی، فیری یا یاٹ پر سوار ہوں۔ ٹور کشتی یا بڑے جہاز پر E مسافر بن کر سوار ہوں؛ چلتے ہوئے E دبائیں تو آپ خود چلائیں گے؛ گھاٹ پر E دبائیں تو باہر نکلیں۔',
       'نقشے اور دنیا میں پیلے نشان کی طرف جائیں — وہی آپ کا مشن ہے۔',
       'مشن جلدی مکمل کریں تو زیادہ ستارے ملیں گے: 3 ستاروں پر 50٪ اضافی سکے، 2 ستاروں پر 25٪۔',
       'ہر مشن 5–15 منٹ کا ہے — وقت ختم ہونے سے پہلے مکمل کریں تو جیت آپ کی۔ ہر مرحلے پر سکے فوراً ملتے ہیں۔',
@@ -452,6 +456,8 @@ export const STRINGS = {
     stageDone: 'مرحلہ مکمل',
     needBus: 'اس کے لیے بس چاہیے!',
     needVehicle: 'اس کے لیے صحیح گاڑی چاہیے!',
+    needPlane: 'اس کے لیے جہاز چاہیے!',
+    landPlane: 'پہلے جہاز اتاریں!',
     sideTasks: 'اضافی کام',
     taskComplete: 'کام مکمل!',
     taskFailed: 'کام ناکام — دوبارہ کوشش کریں!',
@@ -502,6 +508,8 @@ export const LOCATIONS = [
   { id: 'mall', name: 'Shopping Mall', nameUr: 'شاپنگ مال', unlockAfter: 'mission-3' },
   { id: 'village', name: 'Village', nameUr: 'گاؤں', unlockAfter: 'mission-4' },
   { id: 'airport', name: 'Airport', nameUr: 'ایئرپورٹ', unlockAfter: 'mission-6' },
+  // ROUND 14 (W17, scope update): second airport — same unlock as the main one.
+  { id: 'airport2', name: 'South Airport', nameUr: 'ساؤتھ ایئرپورٹ', unlockAfter: 'mission-6' },
   { id: 'port', name: 'Port', nameUr: 'بندرگاہ', unlockAfter: 'mission-6' },
   { id: 'university', name: 'University', nameUr: 'یونیورسٹی', unlockAfter: 'mission-7' },
   { id: 'stadium', name: 'Stadium', nameUr: 'اسٹیڈیم', unlockAfter: 'mission-7' },
@@ -521,6 +529,13 @@ export const LOCATIONS = [
   { id: 'forest', name: 'Forest Trail', nameUr: 'جنگل کی پگڈنڈی', unlockAfter: 'mission-12' },
   { id: 'rail', name: 'Rail Stations', nameUr: 'ریل اسٹیشن', unlockAfter: 'mission-14' },
   { id: 'ferry', name: 'Ferry Piers', nameUr: 'فیری گھاٹ', unlockAfter: 'mission-14' },
+  // ROUND 14 (W17): airplane cargo destinations — one per mission.
+  // They unlock when their mission is done, but the mission itself
+  // flies there first (phases resolve via markerKeys, not unlocks).
+  { id: 'usa-newyork', name: 'New York, USA', nameUr: 'نیو یارک، امریکہ', unlockAfter: 'mission-17' },
+  { id: 'uk-london', name: 'London, UK', nameUr: 'لندن، برطانیہ', unlockAfter: 'mission-18' },
+  { id: 'saudi-riyadh', name: 'Riyadh, Saudi Arabia', nameUr: 'ریاض، سعودی عرب', unlockAfter: 'mission-19' },
+  { id: 'canada-toronto', name: 'Toronto, Canada', nameUr: 'ٹورنٹو، کینیڈا', unlockAfter: 'mission-20' },
 ];
 
 export function getUnlockedLocations(missionsDone) {
@@ -545,9 +560,11 @@ export function getUnlockedAbilities(missionsDone, character) {
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — 15 missions, unlock one by one (plan §6 + ROUND 8; +2 in
+// MISSIONS — 22 missions, unlock one by one (plan §6 + ROUND 8; +2 in
 // ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest;
-// +1 in ROUND 13 W9: mission-11 Grand Peak Summit, the real-trail climb).
+// +1 in ROUND 13 W9: mission-11 Grand Peak Summit, the real-trail climb;
+// +1 in ROUND 14 W10: mission-16 Sea Rescue; +4 in ROUND 14 W17:
+// mission-17..20 airplane cargo; +2 in ROUND 14 W29: mission-21..22 bank).
 // ROUND 13 (W35): mission timers are sized per mission: small 5 min, big
 // 10–15 min (see MISSION_TIMER_TABLE in missions-r13b.js). Finish before
 // the timer runs out = WIN;
@@ -673,6 +690,13 @@ function missionUpdate(mission, dt, gameState, runtime) {
   const phase = mission.phases[runtime.phaseIndex];
   const playerPos = getPlayerPos(gameState);
   const inCar = !!(gameState && gameState.inCar);
+  // ROUND 14 (W17) — airplane cargo legs: while flying, inCar is
+  // false and vehicleId is null (the engine only reports cars), so
+  // the plane reports inPlane + planeAirborne instead. A phase with
+  // requiresVehicle 'plane' must be IN the plane; requiresLanded
+  // additionally needs the plane on the ground.
+  const inPlane = !!(gameState && (gameState.inPlane || gameState.vehicleId === 'plane'));
+  const planeAirborne = !!(gameState && gameState.planeAirborne);
   // ROUND 8 — the engine reports the driven vehicle id when it knows it
   // (e.g. 'bus' on the bus route). When it does not report one, the plain
   // inCar check below applies instead — never fail a phase for a missing id.
@@ -775,12 +799,30 @@ function missionUpdate(mission, dt, gameState, runtime) {
     }
   } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5' ||
     mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8' ||
-    mission.id === 'mission-9' || mission.id === 'mission-10' || mission.id === 'mission-11' || mission.id === 'mission-12' || mission.id === 'mission-13' || mission.id === 'mission-14' || mission.id === 'mission-15') {
+    mission.id === 'mission-9' || mission.id === 'mission-10' || mission.id === 'mission-11' || mission.id === 'mission-12' || mission.id === 'mission-13' || mission.id === 'mission-14' || mission.id === 'mission-15' || mission.id === 'mission-16' || mission.id === 'mission-17' || mission.id === 'mission-18' || mission.id === 'mission-19' || mission.id === 'mission-20' || mission.id === 'mission-21' || mission.id === 'mission-22') {
     // Driving legs: the target only counts while in a car (or, when a
     // phase names one, in that exact vehicle). Phases without
     // requiresCar (pickups, plan/meet) also count on foot.
     if (playerPos && runtime.target && posDistance(playerPos, runtime.target) <= (phase.radius || 4)) {
-      if (phase.requiresVehicle && vehicleId && vehicleId !== phase.requiresVehicle) {
+      // ROUND 14 (W29) — M22 robbery phase: the vault grab only counts
+      // once the alarm is actually ringing (gameState.wanted >= 1).
+      // The engine raises wanted when the player triggers the robbery
+      // at the vault (police.addStars(3)); until then the phase waits
+      // with a hint instead of advancing for free.
+      if (phase.requiresWanted && !(gameState && gameState.wanted >= 1)) {
+        runtime.hint = 'Rob the vault first — the alarm must be ringing!';
+      } else if (phase.requiresVehicle === 'plane') {
+        // ROUND 14 (W17) — airplane cargo legs (see inPlane above):
+        // the fly phase completes mid-air over the strip, the land
+        // phase only once the plane has actually touched down.
+        if (!inPlane) {
+          runtime.hint = t('needPlane');
+        } else if (phase.requiresLanded && planeAirborne) {
+          runtime.hint = t('landPlane');
+        } else if (missionAdvance(mission, runtime, gameState)) {
+          return missionComplete(mission, runtime, gameState);
+        }
+      } else if (phase.requiresVehicle && vehicleId && vehicleId !== phase.requiresVehicle) {
         runtime.hint = phase.requiresVehicle === 'bus' ? t('needBus') : t('needVehicle');
       } else if (!inCar && phase.requiresCar) {
         runtime.hint = t('getInCar');
@@ -1146,7 +1188,7 @@ export const MISSIONS = [
     objectiveUr: 'بیس کیمپ ← شمالی نظارہ گاہ ← مغربی نظارہ گاہ ← گاؤں میں ڈیلیوری ← گھر آرام۔',
     phases: [
       { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
-      { id: 'drive-base', label: 'Drive to the mountain base camp — Village north', labelUr: 'پہاڑی بیس کیمپ تک گاڑی چلائیں — گاؤں کے شمال', location: 'village', target: new Vector3(0, 0, -300), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'drive-base', label: 'Drive to the mountain base camp — Village north', labelUr: 'پہاڑی بیس کیمپ تک گاڑی چلائیں — گاؤں کے شمال', location: 'village', markerKey: 'm9-base', target: new Vector3(0, 0, -300), radius: 6, requiresCar: true, stageCoins: 200 }, // ROUND 14 (W6): W24 markerKey spec phase 1 of 3 — live marker now pins the baked base camp (0,-300), not the village centre (0,-145), 155 m off
       { id: 'view-north', label: 'Climb to the north ridge viewpoint', labelUr: 'شمالی نظارہ گاہ تک چڑھیں', location: 'mountains', target: new Vector3(0, 0, -415), radius: 6, stageCoins: 250, anim: 'walk' },
       { id: 'view-west', label: 'Reach the west ridge viewpoint', labelUr: 'مغربی نظارہ گاہ تک پہنچیں', location: 'mountains', target: new Vector3(-400, 0, -150), radius: 6, requiresCar: true, stageCoins: 250 },
       { id: 'deliver-village', label: 'Deliver the summit parcel — Village', labelUr: 'چوٹی کا پارسل پہنچائیں — گاؤں', location: 'village', target: new Vector3(0, 0, -145), radius: 5, stageCoins: 200 },
@@ -1174,9 +1216,9 @@ export const MISSIONS = [
     objectiveUr: 'سارہ سے ملیں ← فارمیسی ← سینما میں پناہ ← بارش میں گھر ← سوئیں۔',
     phases: [
       { id: 'meet-sara', label: 'Meet Sara in the rain — Downtown', labelUr: 'بارش میں سارہ سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(8, 0, 20), radius: 4, stageCoins: 100, anim: 'talk' },
-      { id: 'pickup-medicine', label: 'Pick up the medicine — Pharmacy', labelUr: 'دوا لیں — فارمیسی', location: 'downtown', target: new Vector3(-10.5, 0, -88), radius: 4, stageCoins: 150 },
+      { id: 'pickup-medicine', label: 'Pick up the medicine — Pharmacy', labelUr: 'دوا لیں — فارمیسی', location: 'downtown', markerKey: 'm10-pharmacy', target: new Vector3(-10.5, 0, -88), radius: 4, stageCoins: 150 }, // ROUND 14 (W6): W24 markerKey spec phase 2 of 3 — live marker now pins the pharmacy (-10.5,-88), not the downtown centre (0,0), 88.6 m off
       { id: 'shelter-cinema', label: 'Shelter from the rain — Grand Cinema', labelUr: 'بارش سے بچیں — گرینڈ سینما', location: 'cinema', target: new Vector3(250, 0, -105), radius: 6, requiresCar: true, stageCoins: 200 },
-      { id: 'drive-home', label: 'Drive home through the rain', labelUr: 'بارش میں گاڑی چلا کر گھر آئیں', location: 'village', target: new Vector3(-60, 0, -134), radius: 5, requiresCar: true, stageCoins: 150 },
+      { id: 'drive-home', label: 'Drive home through the rain', labelUr: 'بارش میں گاڑی چلا کر گھر آئیں', location: 'village', markerKey: 'm10-home', target: new Vector3(-60, 0, -134), radius: 5, requiresCar: true, stageCoins: 150 }, // ROUND 14 (W6): W24 markerKey spec phase 3 of 3 — live marker now pins home (-60,-134), not the village centre (0,-145), 61 m off
       { id: 'sleep-home', label: 'Sleep in your own bed — rest until morning', labelUr: 'اپنے بستر پر سوئیں — صبح تک آرام', location: 'village', target: new Vector3(-61.6, 0, -128.45), radius: 3, rest: true, restSeconds: 5, restHouse: 'own', stageCoins: 200, anim: 'sit' },
     ],
     start(runtime) { return missionStart(this, runtime); },
@@ -1364,6 +1406,256 @@ export const MISSIONS = [
       { id: 'ferry-beach-pier', label: 'Reach the ferry pier — Beach', labelUr: 'فیری گھاٹ پہنچیں — ساحل', location: 'ferry', target: new Vector3(130, 0, 162), radius: 6, requiresCar: true, stageCoins: 250 },
       { id: 'ferry-port-pier', label: 'Reach the ferry pier — Port', labelUr: 'فیری گھاٹ پہنچیں — بندرگاہ', location: 'ferry', target: new Vector3(270, 0, 162), radius: 6, requiresCar: true, stageCoins: 250 },
       { id: 'finale-downtown', label: 'Finish the grand tour — Downtown', labelUr: 'گرینڈ ٹور ختم کریں — ڈاؤن ٹاؤن', location: 'downtown', target: new Vector3(0, 0, 0), radius: 6, requiresCar: true, stageCoins: 300 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W10) — MISSION 16: SEA RESCUE. The first BOAT mission:
+    // meet your friend, drive to the west beach fishing boat, sail out
+    // to a stranded swimmer in the open sea, and bring them back to
+    // Beach Pier. The sea phases are POSITION-only (no requiresCar —
+    // any boat works; the fishing boat is the intended one, moored at
+    // (-180,168), 6 m from the phase-2 target). The swimmer at (0,200)
+    // sits in open water — the sea AABBs block walking past z=165, so
+    // the player MUST be on a boat (the fixed playerPosVec follows the
+    // boat, so the radius check works while sailing). 4 phases, route
+    // ~580 m (265 m road + 183 m sail + 132 m sail) -> SMALL, 300 s.
+    // markerKeys pin the exact baked targets (M1/M4/M5/M6 audit
+    // pattern): without them, phase 1 would fall through to the
+    // downtown centre (0,0) and phase 2 to the promenade. Requires
+    // 'mission-16' in the missionUpdate driving-legs list below, so
+    // phase 2's requiresCar is enforced.
+    id: 'mission-16',
+    name: 'Sea Rescue',
+    nameUr: 'سمندر میں بچاؤ',
+    reward: 2000,
+    timer: 'short',
+    timerSeconds: 300, // 5 min — SMALL mission (4 phases, ~580 m)
+    location: 'promenade',
+    unlockAfter: 'mission-15',
+    unlocks: { locations: ['promenade'], bonusCoins: 200 },
+    description: 'Trouble out at sea: meet your friend in Downtown, drive to the west beach fishing boat, then sail out to a stranded swimmer in the open sea — reach them fast, and bring them back to Beach Pier. The rescue is on the water: board the fishing boat and sail.',
+    descriptionUr: 'سمندر میں مصیبت: ڈاؤن ٹاؤن میں دوست سے ملیں، مغربی ساحل کی ماہی گیری کشتی تک گاڑی چلائیں، پھر کھلے سمندر میں پھنسے تیراک تک کشتی چلائیں — جلدی ان تک پہنچیں، اور انہیں واپس بیچ گھاٹ تک لائیں۔ بچاؤ پانی پر ہے: ماہی گیری کشتی پر سوار ہوں اور چلائیں۔',
+    objective: 'Drive to the fishing boat → sail to the swimmer → bring them to Beach Pier.',
+    objectiveUr: 'ماہی گیری کشتی تک گاڑی چلائیں ← تیراک تک کشتی چلائیں ← انہیں بیچ گھاٹ تک لائیں۔',
+    phases: [
+      { id: 'meet-friend', label: 'Meet your friend — Downtown', labelUr: 'دوست سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm16-meet', target: new Vector3(5, 0, -30), radius: 4, stageCoins: 150, anim: 'talk' },
+      { id: 'drive-fishing-boat', label: 'Drive to the fishing boat — West Beach', labelUr: 'ماہی گیری کشتی تک گاڑی چلائیں — مغربی ساحل', location: 'promenade', markerKey: 'm16-boat', target: new Vector3(-180, 0, 162), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'sail-swimmer', label: 'Sail to the stranded swimmer — open sea', labelUr: 'پھنسے تیراک تک کشتی چلائیں — کھلا سمندر', location: 'promenade', markerKey: 'm16-swimmer', target: new Vector3(0, 0, 200), radius: 6, stageCoins: 300, anim: 'run' },
+      { id: 'return-pier', label: 'Bring the swimmer back — Beach Pier', labelUr: 'تیراک کو واپس لائیں — بیچ گھاٹ', location: 'promenade', markerKey: 'm16-pier', target: new Vector3(130, 0, 178), radius: 6, stageCoins: 300, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W17) — AIRPLANE CARGO, M17 USA / New York. 6 phases
+    // (scope update 3 Dec ~16:23 PKT — TWO airports): the first
+    // cargo flight hops Airport 1 → South Airport 2 and LANDS there
+    // (a practice landing before the international leg — the fly
+    // phase itself carries requiresLanded, so it completes only on
+    // touchdown), then flies on to New York. Route ~1600 m (drive
+    // 60 m + fly ~590 m + fly ~900 m + land/taxi + deliver) with
+    // climbs, so BIG: timer 'medium', 600 s. 3-star threshold is
+    // 240 s (drive ~30 s + load ~10 s + fly+land ~50 s + fly ~30 s
+    // + land/taxi ~30 s + deliver ~15 s — generous). Reward 2000,
+    // 3-star bonus 1000, stage sum 1550 -> 3-star total 4550.
+    // The Statue of Liberty (60 m) + Art Deco skyline stand at the
+    // strip's west end, 12+ m clear of the approach line; the plane
+    // flies AROUND them, never over (ceiling 60 m). markerKeys pin
+    // the exact baked targets (M16 audit pattern).
+    id: 'mission-17',
+    name: 'Cargo Flight: New York',
+    nameUr: 'کارگو پرواز: نیو یارک',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600, // 10 min — BIG mission (6 phases, ~1600 m, climbs)
+    location: 'usa-newyork',
+    unlockAfter: 'mission-16',
+    unlocks: { locations: ['usa-newyork'], bonusCoins: 200 },
+    description: 'Grand City needs goods in New York! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to the South Airport and land there, then fly across the world to New York — past the Statue of Liberty and the tall skyscrapers — land gently on the runway and deliver the cargo at the terminal.',
+    descriptionUr: 'گرینڈ سٹی کو نیو یارک میں سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، ساؤتھ ایئرپورٹ کی طرف پرواز کریں اور وہاں اتریں، پھر دنیا بھر کی پرواز کر کے نیو یارک جائیں — مجسمہ آزادی اور اونچی عمارتوں کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔',
+    objective: 'Pick up cargo → load the plane → fly to South Airport and land → fly to New York → land → deliver.',
+    objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← ساؤتھ ایئرپورٹ پرواز کریں اور اتریں ← نیو یارک پرواز کریں ← اتریں ← پہنچائیں۔',
+    phases: [
+      { id: 'drive-airport', label: 'Drive to the Airport cargo depot', labelUr: 'ایئرپورٹ کارگو ڈپو تک گاڑی چلائیں', location: 'airport', markerKey: 'm17-depot', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'load-plane', label: 'Load the cargo on the plane', labelUr: 'کارگو جہاز پر لادیں', location: 'airport', markerKey: 'm17-load', target: new Vector3(182, 0, -150), radius: 6, stageCoins: 200, anim: 'talk' },
+      { id: 'fly-airport2', label: 'Fly to South Airport and land', labelUr: 'ساؤتھ ایئرپورٹ کی طرف پرواز کریں اور اتریں', location: 'airport2', markerKey: 'm17-airport2', target: new Vector3(-60, 0, 370), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'fly-usa', label: 'Fly to New York — USA', labelUr: 'نیو یارک کی طرف پرواز کریں — امریکہ', location: 'usa-newyork', markerKey: 'm17-fly', target: new Vector3(382, 0, -360), radius: 6, requiresCar: true, requiresVehicle: 'plane', stageCoins: 250 },
+      { id: 'land-usa', label: 'Land on the New York runway', labelUr: 'نیو یارک رن وے پر اتریں', location: 'usa-newyork', markerKey: 'm17-land', target: new Vector3(382, 0, -360), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'deliver-usa', label: 'Deliver the cargo — New York terminal', labelUr: 'کارگو پہنچائیں — نیو یارک ٹرمینل', location: 'usa-newyork', markerKey: 'm17-deliver', target: new Vector3(400, 0, -360), radius: 6, stageCoins: 300, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W17) — AIRPLANE CARGO, M18 UK / London. Same shape
+    // as M17 (5 phases, ~1070 m, BIG, 600 s, 3-star total 4250).
+    // Big Ben (60 m) + Tower Bridge stand at the strip's west end,
+    // clear of the approach line; the London Eye wheel stands east.
+    id: 'mission-18',
+    name: 'Cargo Flight: London',
+    nameUr: 'کارگو پرواز: لندن',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'uk-london',
+    unlockAfter: 'mission-17',
+    unlocks: { locations: ['uk-london'], bonusCoins: 200 },
+    description: 'London is waiting for Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to London — past Big Ben, Tower Bridge and the London Eye — land gently on the runway and deliver the cargo at the terminal.',
+    descriptionUr: 'لندن کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، لندن کی طرف پرواز کریں — بگ بین، ٹاور برج اور لندن آئی کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔',
+    objective: 'Pick up cargo → load the plane → fly to London → land → deliver.',
+    objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← لندن پرواز کریں ← اتریں ← پہنچائیں۔',
+    phases: [
+      { id: 'drive-airport', label: 'Drive to the Airport cargo depot', labelUr: 'ایئرپورٹ کارگو ڈپو تک گاڑی چلائیں', location: 'airport', markerKey: 'm18-depot', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'load-plane', label: 'Load the cargo on the plane', labelUr: 'کارگو جہاز پر لادیں', location: 'airport', markerKey: 'm18-load', target: new Vector3(182, 0, -150), radius: 6, stageCoins: 200, anim: 'talk' },
+      { id: 'fly-uk', label: 'Fly to London — UK', labelUr: 'لندن کی طرف پرواز کریں — برطانیہ', location: 'uk-london', markerKey: 'm18-fly', target: new Vector3(-382, 0, -360), radius: 6, requiresCar: true, requiresVehicle: 'plane', stageCoins: 250 },
+      { id: 'land-uk', label: 'Land on the London runway', labelUr: 'لندن رن وے پر اتریں', location: 'uk-london', markerKey: 'm18-land', target: new Vector3(-382, 0, -360), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'deliver-uk', label: 'Deliver the cargo — London terminal', labelUr: 'کارگو پہنچائیں — لندن ٹرمینل', location: 'uk-london', markerKey: 'm18-deliver', target: new Vector3(-400, 0, -360), radius: 6, stageCoins: 300, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W17) — AIRPLANE CARGO, M19 Saudi Arabia / Riyadh.
+    // Same shape as M17 (5 phases, ~1070 m, BIG, 600 s, 3-star
+    // total 4250). The Kingdom Centre Tower (~100 m, arch + sky-
+    // bridge) stands east of the strip, 18 m clear of the approach
+    // line — the plane flies around it, never over.
+    id: 'mission-19',
+    name: 'Cargo Flight: Riyadh',
+    nameUr: 'کارگو پرواز: ریاض',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'saudi-riyadh',
+    unlockAfter: 'mission-18',
+    unlocks: { locations: ['saudi-riyadh'], bonusCoins: 200 },
+    description: 'Riyadh needs Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to Riyadh — past the Kingdom Centre Tower with its great arch — land gently on the runway and deliver the cargo at the terminal.',
+    descriptionUr: 'ریاض کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، ریاض کی طرف پرواز کریں — کنگڈم سینٹر ٹاور کی بڑی محراب کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔',
+    objective: 'Pick up cargo → load the plane → fly to Riyadh → land → deliver.',
+    objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← ریاض پرواز کریں ← اتریں ← پہنچائیں۔',
+    phases: [
+      { id: 'drive-airport', label: 'Drive to the Airport cargo depot', labelUr: 'ایئرپورٹ کارگو ڈپو تک گاڑی چلائیں', location: 'airport', markerKey: 'm19-depot', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'load-plane', label: 'Load the cargo on the plane', labelUr: 'کارگو جہاز پر لادیں', location: 'airport', markerKey: 'm19-load', target: new Vector3(182, 0, -150), radius: 6, stageCoins: 200, anim: 'talk' },
+      { id: 'fly-saudi', label: 'Fly to Riyadh — Saudi Arabia', labelUr: 'ریاض کی طرف پرواز کریں — سعودی عرب', location: 'saudi-riyadh', markerKey: 'm19-fly', target: new Vector3(-382, 0, 370), radius: 6, requiresCar: true, requiresVehicle: 'plane', stageCoins: 250 },
+      { id: 'land-saudi', label: 'Land on the Riyadh runway', labelUr: 'ریاض رن وے پر اتریں', location: 'saudi-riyadh', markerKey: 'm19-land', target: new Vector3(-382, 0, 370), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'deliver-saudi', label: 'Deliver the cargo — Riyadh terminal', labelUr: 'کارگو پہنچائیں — ریاض ٹرمینل', location: 'saudi-riyadh', markerKey: 'm19-deliver', target: new Vector3(-400, 0, 370), radius: 6, stageCoins: 300, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W17) — AIRPLANE CARGO, M20 Canada / Toronto. Same
+    // shape as M17 (5 phases, ~1070 m, BIG, 600 s, 3-star total
+    // 4250). The CN Tower (~120 m, tallest of the four) stands
+    // west of the strip, clear of the approach line — fly around
+    // it, never over. M20 was the last mission until W29 added M21–M22.
+    id: 'mission-20',
+    name: 'Cargo Flight: Toronto',
+    nameUr: 'کارگو پرواز: ٹورنٹو',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'canada-toronto',
+    unlockAfter: 'mission-19',
+    unlocks: { locations: ['canada-toronto'], bonusCoins: 200 },
+    description: 'Toronto is waiting for Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to Toronto — past the mighty CN Tower — land gently on the runway and deliver the cargo at the terminal. The final flight!',
+    descriptionUr: 'ٹورنٹو کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، ٹورنٹو کی طرف پرواز کریں — زبردست سی این ٹاور کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔ آخری پرواز!',
+    objective: 'Pick up cargo → load the plane → fly to Toronto → land → deliver.',
+    objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← ٹورنٹو پرواز کریں ← اتریں ← پہنچائیں۔',
+    phases: [
+      { id: 'drive-airport', label: 'Drive to the Airport cargo depot', labelUr: 'ایئرپورٹ کارگو ڈپو تک گاڑی چلائیں', location: 'airport', markerKey: 'm20-depot', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'load-plane', label: 'Load the cargo on the plane', labelUr: 'کارگو جہاز پر لادیں', location: 'airport', markerKey: 'm20-load', target: new Vector3(182, 0, -150), radius: 6, stageCoins: 200, anim: 'talk' },
+      { id: 'fly-canada', label: 'Fly to Toronto — Canada', labelUr: 'ٹورنٹو کی طرف پرواز کریں — کینیڈا', location: 'canada-toronto', markerKey: 'm20-fly', target: new Vector3(382, 0, 370), radius: 6, requiresCar: true, requiresVehicle: 'plane', stageCoins: 250 },
+      { id: 'land-canada', label: 'Land on the Toronto runway', labelUr: 'ٹورنٹو رن وے پر اتریں', location: 'canada-toronto', markerKey: 'm20-land', target: new Vector3(382, 0, 370), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'deliver-canada', label: 'Deliver the cargo — Toronto terminal', labelUr: 'کارگو پہنچائیں — ٹورنٹو ٹرمینل', location: 'canada-toronto', markerKey: 'm20-deliver', target: new Vector3(400, 0, 370), radius: 6, stageCoins: 300, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W29) — BANK, M21 CASH DELIVERY (lawful). Owner scope
+    // change 3 Dec ~17:30 PKT: banks are the most important thing, so
+    // the bank missions must SHOW the bank properly. This one takes the
+    // player INSIDE Grand City Bank (Mall, 110..130, -70..-54): meet
+    // the bank agent downtown, drive to the bank, walk in to the
+    // counter (cashier behind it), carry the cash case to the vault
+    // door, then report to the manager in the manager room — the full
+    // interior, with the guard, the cashier, the manager and a queuing
+    // customer all visible. 5 phases, ~150 m driving + on-foot bank
+    // walk, timer 'medium' 600 s. 3-star threshold 240 s (0.4 x 600).
+    // Reward 2000, 3-star bonus 1000, stage sum 1250 -> 3-star total
+    // 4250 (same as M18–M20). Unlock chain M20 -> M21 -> M22.
+    id: 'mission-21',
+    name: 'Cash Delivery: Grand City Bank',
+    nameUr: 'نقد رقم کی ترسیل: گرینڈ سٹی بینک',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'mall',
+    unlockAfter: 'mission-20',
+    unlocks: { locations: ['mall'], bonusCoins: 200 },
+    description: 'Grand City Bank needs cash delivered — safely! Meet the bank agent in Downtown, pick up the cash case, drive to Grand City Bank at the Mall, walk inside past the security guard to the counter, carry the case to the vault door, then report to the manager in the manager room. See the whole bank: counter, cashier, vault and manager office.',
+    descriptionUr: 'گرینڈ سٹی بینک کو نقد رقم محفوظ طریقے سے پہنچانی ہے! ڈاؤن ٹاؤن میں بینک ایجنٹ سے ملیں، نقد رقم کا کیس اٹھائیں، مال والے گرینڈ سٹی بینک تک گاڑی چلائیں، سیکیورٹی گارڈ کے پاس سے اندر کاؤنٹر تک جائیں، کیس والٹ کے دروازے تک لے جائیں، پھر مینیجر کے کمرے میں مینیجر کو رپورٹ کریں۔ پورا بینک دیکھیں: کاؤنٹر، کیشیئر، والٹ اور مینیجر کا دفتر۔',
+    objective: 'Meet the agent → drive to Grand City Bank → counter → vault door → report to the manager.',
+    objectiveUr: 'ایجنٹ سے ملیں ← گرینڈ سٹی بینک گاڑی چلائیں ← کاؤنٹر ← والٹ کا دروازہ ← مینیجر کو رپورٹ کریں۔',
+    phases: [
+      { id: 'meet-agent', label: 'Meet the bank agent — Downtown', labelUr: 'بینک ایجنٹ سے ملیں — ڈاؤن ٹاؤن', location: 'downtown', markerKey: 'm21-agent', target: new Vector3(8, 0, 30), radius: 4, stageCoins: 200, anim: 'talk' },
+      { id: 'drive-bank', label: 'Drive to Grand City Bank — Mall', labelUr: 'گرینڈ سٹی بینک تک گاڑی چلائیں — مال', location: 'mall', markerKey: 'm21-bank', target: new Vector3(120, 0, -50), radius: 5, requiresCar: true, stageCoins: 250 },
+      { id: 'enter-counter', label: 'Walk inside to the bank counter', labelUr: 'اندر جا کر بینک کاؤنٹر تک پہنچیں', location: 'mall', markerKey: 'm21-counter', target: new Vector3(120, 0, -61), radius: 3, stageCoins: 250, anim: 'talk' },
+      { id: 'vault-door', label: 'Carry the cash case to the vault door', labelUr: 'نقد رقم کا کیس والٹ کے دروازے تک لے جائیں', location: 'mall', markerKey: 'm21-vault', target: new Vector3(127, 0, -64), radius: 3, stageCoins: 300, anim: 'talk' },
+      { id: 'report-manager', label: 'Report to the manager — manager room', labelUr: 'مینیجر کو رپورٹ کریں — مینیجر کا کمرہ', location: 'mall', markerKey: 'm21-manager', target: new Vector3(113, 0, -67), radius: 3, stageCoins: 250, anim: 'talk' },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 14 (W29) — BANK, M22 BANK ROBBERY (mission form of the
+    // free-roam robbery in city-banks.js — same flow, same caps, same
+    // wanted rules). Rob Awam Bank (Bazaar, -150..-130, -70..-54):
+    // drive there, walk in to the counter, then the vault grab only
+    // counts once the alarm is ringing (phase requiresWanted — the
+    // engine raises wanted by 3 stars when the player triggers the
+    // robbery at the vault, vault door opens, +1500 coins), then
+    // escape the police through the Village to the safehouse (the
+    // same safehouse as M5, (-9,72)). 5 phases, timer 'medium' 600 s,
+    // 3-star threshold 240 s. Reward 2000, 3-star bonus 1000, stage
+    // sum 1250 -> 3-star total 4250. Unlock chain M21 -> M22; M22 is
+    // the LAST mission: 22 of 22.
+    id: 'mission-22',
+    name: 'Bank Robbery: Awam Bank',
+    nameUr: 'بینک ڈکیتی: عوام بینک',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'bazaar',
+    unlockAfter: 'mission-21',
+    unlocks: { locations: ['bazaar'], bonusCoins: 200 },
+    description: 'The big one: rob Awam Bank in the Bazaar! Drive to the bank, walk inside past the guard to the counter, grab the cash from the vault — the alarm will ring and the police will come after you with 3 wanted stars — then escape through the Village and reach the safehouse. If the police catch you, the stolen cash is gone.',
+    descriptionUr: 'سب سے بڑا کام: بازار والے عوام بینک کو لوٹیں! بینک تک گاڑی چلائیں، گارڈ کے پاس سے اندر کاؤنٹر تک جائیں، والٹ سے نقد رقم اٹھائیں — الارم بجے گا اور پولیس 3 ستاروں کے ساتھ آپ کے پیچھے آئے گی — پھر گاؤں سے ہوتے ہوئے فرار ہو کر محفوظ گھر پہنچیں۔ اگر پولیس نے پکڑ لیا تو چرائے ہوئے سکے چلے جائیں گے۔',
+    objective: 'Drive to Awam Bank → counter → rob the vault → escape the police → reach the safehouse.',
+    objectiveUr: 'عوام بینک گاڑی چلائیں ← کاؤنٹر ← والٹ لوٹیں ← پولیس سے بچیں ← محفوظ گھر پہنچیں۔',
+    phases: [
+      { id: 'drive-bank', label: 'Drive to Awam Bank — Bazaar', labelUr: 'عوام بینک تک گاڑی چلائیں — بازار', location: 'bazaar', markerKey: 'm22-bank', target: new Vector3(-140, 0, -50), radius: 5, requiresCar: true, stageCoins: 200 },
+      { id: 'enter-counter', label: 'Walk inside to the bank counter', labelUr: 'اندر جا کر بینک کاؤنٹر تک پہنچیں', location: 'bazaar', markerKey: 'm22-counter', target: new Vector3(-140, 0, -61), radius: 3, stageCoins: 250, anim: 'talk' },
+      { id: 'rob-vault', label: 'Rob the vault — grab the cash!', labelUr: 'والٹ لوٹیں — نقد رقم اٹھائیں!', location: 'bazaar', markerKey: 'm22-vault', target: new Vector3(-133, 0, -64), radius: 3, requiresWanted: true, stageCoins: 300, anim: 'run' },
+      { id: 'escape-village', label: 'Escape the police — through the Village', labelUr: 'پولیس سے بچیں — گاؤں سے ہوتے ہوئے', location: 'village', markerKey: 'm22-escape', target: new Vector3(0, 0, -110), radius: 5, requiresCar: true, stageCoins: 250, anim: 'run' },
+      { id: 'safehouse', label: 'Escape: reach the safehouse', labelUr: 'فرار: محفوظ گھر پہنچیں', location: 'village', markerKey: 'm5-safehouse', target: new Vector3(-9, 0, 72), radius: 6, requiresCar: true, stageCoins: 250 },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -1983,6 +2275,8 @@ export function defaultSave(character) {
     // ROUND 8: four playable characters (characters.js, another worker).
     character: ['arslan', 'sara', 'ayesha', 'danish', 'bilal', 'kamran', 'usman', 'hina'].includes(character) ? character : 'arslan', // ROUND 13 (W40)
     coins: 0,
+    bankBalance: 0, // ROUND 14 (W29): bank savings — deposit/withdraw at any bank counter or ATM, clamped >= 0
+    bankLoan: null, // ROUND 14 (W29): outstanding loan {amount, repayAmount, borrowedDay, lateFeeApplied, lateFee} or null
     missionsDone: [],
     stars: {},
     unlockedLocations: ['downtown'],
@@ -1993,6 +2287,7 @@ export function defaultSave(character) {
     language: currentLanguage,
     settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
     health: 100,
+    energy: 100, // ROUND 14 (W21/W25): Living City energy meter 0–100, default 100
     achievements: [], // ROUND 13 (W7)
     achievementStats: defaultAchievementStats(), // ROUND 13 (W7)
     phoneCredit: 0, // ROUND 5: mobile-shop top-ups (fun only, no gameplay power)
@@ -2023,6 +2318,16 @@ function normalizeSave(raw) {
     version: 1,
     character: ['arslan', 'sara', 'ayesha', 'danish', 'bilal', 'kamran', 'usman', 'hina'].includes(raw.character) ? raw.character : 'arslan', // ROUND 13 (W40)
     coins: typeof raw.coins === 'number' ? Math.max(0, Math.floor(raw.coins)) : 0,
+    bankBalance: typeof raw.bankBalance === 'number' ? Math.max(0, Math.floor(raw.bankBalance)) : 0, // ROUND 14 (W29): bank savings, clamped >= 0
+    bankLoan: (raw.bankLoan && typeof raw.bankLoan === 'object' && typeof raw.bankLoan.amount === 'number' && raw.bankLoan.amount > 0) // ROUND 14 (W29): outstanding loan or null
+      ? {
+          amount: Math.max(0, Math.floor(raw.bankLoan.amount)),
+          repayAmount: Math.max(0, Math.floor(raw.bankLoan.repayAmount || 0)),
+          borrowedDay: Math.max(0, Math.floor(raw.bankLoan.borrowedDay || 0)),
+          lateFeeApplied: !!raw.bankLoan.lateFeeApplied,
+          lateFee: Math.max(0, Math.floor(raw.bankLoan.lateFee || 0)),
+        }
+      : null,
     missionsDone: Array.isArray(raw.missionsDone)
       ? raw.missionsDone.filter((id) => !!getMission(id)) : [],
     achievements: normalizeAchievements(raw.achievements), // ROUND 13 (W7)
@@ -2072,6 +2377,7 @@ function normalizeSave(raw) {
       minimapSize: ['small', 'medium', 'large'].includes(raw.settings.minimapSize) ? raw.settings.minimapSize : 'medium',
     } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
+    energy: typeof raw.energy === 'number' ? clamp(raw.energy, 0, 100) : 100, // ROUND 14 (W21/W25): Living City energy meter
     phoneCredit: typeof raw.phoneCredit === 'number' ? Math.max(0, Math.floor(raw.phoneCredit)) : 0,
     savedAt: raw.savedAt || new Date().toISOString(),
   };
@@ -2314,7 +2620,7 @@ export function createSplash(container, onDone) {
   const el = document.createElement('div');
   el.className = 'gcc-screen';
   el.innerHTML =
-    '<img class="gcc-logo-img" src="assets/logo.webp" alt="Grand City Chase logo" />' +
+    '<img class="gcc-logo-img" src="assets/logo.webp" alt="Grand City Chase logo" width="1600" height="1600" onerror="this.style.display=\'none\'" />' +
     '<div class="gcc-logo">GRAND CITY CHASE</div>' +
     '<div class="gcc-tag">New in the city. One job at a time. Earn the house.</div>' +
     '<div class="gcc-tag-ur">شہر میں نیا۔ ایک وقت میں ایک کام۔ گھر کمائیں۔</div>' +
@@ -2351,6 +2657,7 @@ export function createSplash(container, onDone) {
     done = true;
     clearInterval(tick);
     for (const st of stageTimers) clearTimeout(st);
+    if (tapSkipTimer) { clearTimeout(tapSkipTimer); tapSkipTimer = null; }
     // R13 W36-5: if the video is showing, fade it out (250 ms) before
     // clearing — no flash-cut to the menu. (videoShown/logoVideoEl are
     // declared below; finish is only ever called after the body runs.)
@@ -2365,12 +2672,15 @@ export function createSplash(container, onDone) {
   // ROUND 11 (FINISH — logo video must actually play on slow devices):
   // the static 2.5 s splash must NOT kill the video before it can load.
   // The splash now waits for the video DECISION (canplay -> video path;
-  // error -> static path; 15 s decision window -> static path) and only
+  // error -> static path; 5 s decision window -> static path) and only
   // then starts the 2.5 s static timer (or the 12 s video cap). On a fast
   // device canplay fires in ~250 ms, so the video shows immediately as
   // before; on a slow device the video still gets its chance instead of
   // being destroyed by the static timer while its load is queued behind
-  // long render frames. R13 W36-3: 15 s decision window (was 8 s).
+  // long render frames. R14 W15: 5 s decision window (was 15 s — owner
+  // bug 3 Dec, live link AND APK v13: video never started on his phone,
+  // 15 s + 2.5 s static = 17.5 s staring at the logo read as a stuck
+  // game; a video that cannot start in 5 s must not hold the boot).
   // R13 W36-1: every boot-video decision is logged + recorded (no more
   // silent fallback — a CDP/phone-log read can see which path won).
   const logBootVideo = (path, reason, extra) => {
@@ -2408,12 +2718,16 @@ export function createSplash(container, onDone) {
   logoVideoEl = logoVideo;
   let videoAllowed = true; // cleared if the file is slow/missing/blocked — a late canplay must not pop the video over the static splash
   let videoShown = false;
-  // R13 W36-3: 15 s decision window (first-run SW install + world build get room).
-  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; logBootVideo('static', 'canplay-timeout-15s'); startStaticTimer(); }, 15000);
+  let tapSkipTimer = null; // R14 W15: grace timer after a deciding-tap retry (see handleDecidingTap)
+  let tapRetryUsed = false; // R14 W15: the deciding tap gets at most ONE play retry
+  let lastDecidingTapAt = 0; // R14 W15: dedupe pointerdown/touchstart/click of one physical tap
+  // R14 W15: 5 s decision window (was 15 s — see comment above).
+  const videoFallbackTimer = setTimeout(() => { videoAllowed = false; logBootVideo('static', 'canplay-timeout-5s'); startStaticTimer(); }, 5000);
   const showLogoVideo = () => {
     if (videoShown || done || !videoAllowed) return;
     videoShown = true;
     clearTimeout(videoFallbackTimer);
+    if (tapSkipTimer) { clearTimeout(tapSkipTimer); tapSkipTimer = null; } // R14 W15: retry worked — cancel the tap-skip grace
     clearTimeout(timer); // R13 W36-3: a stale static timer must never fire under a playing video
     logoVideo.style.display = 'block';
     logoVideo.style.opacity = '1'; // R13 W36-5: fade-in, no hard pop
@@ -2447,18 +2761,51 @@ export function createSplash(container, onDone) {
     }
   };
   attemptPlay();
-  // R13 W36-2 + W36-4: first-gesture backup — while the video is still
-  // deciding, a tap re-attempts play() instead of skipping. Skip stays on
-  // the dedicated chip / a tap AFTER the video is showing.
-  const gestureRetry = () => { if (!done && !videoShown && videoAllowed) attemptPlay(); };
-  el.addEventListener('pointerdown', gestureRetry, { once: true });
-  el.addEventListener('touchstart', gestureRetry, { once: true });
+  // R14 W15 (owner bug 3 Dec — video never plays on phone, game feels
+  // stuck at logo; confirmed on BOTH live link and APK v13, file present
+  // on both, fault in this shared code): while the video is still
+  // deciding, a tap used to ONLY retry play() and never skip, so the
+  // player could tap forever with nothing happening. Now a tap during
+  // the deciding window gets at most ONE play retry, then skips to the
+  // menu: the first distinct tap retries play() once and starts a 1 s
+  // grace timer — if the video still has not started when it fires, the
+  // tap skips (finish). A second distinct tap skips immediately. A tap
+  // AFTER the video is showing still skips via the click handler below;
+  // the 1 s grace is cancelled by showLogoVideo if the retry actually
+  // starts the video. pointerdown/touchstart/click of ONE physical tap
+  // all fire, so taps within 400 ms of each other count as one tap.
+  const handleDecidingTap = () => {
+    if (done || videoShown || !videoAllowed) return;
+    const now = Date.now();
+    if (now - lastDecidingTapAt < 400) return;
+    lastDecidingTapAt = now;
+    if (!tapRetryUsed) {
+      tapRetryUsed = true;
+      attemptPlay();
+      tapSkipTimer = setTimeout(() => {
+        if (!done && !videoShown) {
+          videoAllowed = false;
+          clearTimeout(videoFallbackTimer);
+          logBootVideo('static', 'tap-skip-after-retry');
+          finish();
+        }
+      }, 1000);
+    } else {
+      if (tapSkipTimer) { clearTimeout(tapSkipTimer); tapSkipTimer = null; }
+      videoAllowed = false;
+      clearTimeout(videoFallbackTimer);
+      logBootVideo('static', 'tap-skip');
+      finish();
+    }
+  };
+  el.addEventListener('pointerdown', handleDecidingTap, { once: true });
+  el.addEventListener('touchstart', handleDecidingTap, { once: true });
   el.addEventListener('click', () => {
     if (videoShown) { finish(); return; } // video playing -> tap skips (finish fades, W36-5)
     if (timer) finish(); // static fallback already running -> tap skips it
-    else gestureRetry(); // still deciding -> tap retries play, does not skip
+    else handleDecidingTap(); // still deciding -> one play retry, then skip (R14 W15)
   });
-  return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearTimeout(videoFallbackTimer); clearContainer(container); };
+  return () => { clearTimeout(timer); clearInterval(tick); for (const st of stageTimers) clearTimeout(st); clearTimeout(videoFallbackTimer); if (tapSkipTimer) clearTimeout(tapSkipTimer); clearContainer(container); };
 }
 
 // ---------------------------------------------------------------------------
@@ -2704,7 +3051,7 @@ export function createMainMenu(container, callbacks) {
         '</div></div>' +
         '<div class="gcc-mid">' +
         '<div class="gcc-lb"><div class="gcc-lb-title">' + (currentLanguage === 'ur' ? 'میرے ریکارڈ' : 'MY RECORDS') + '</div>' + lbHtml + '</div>' +
-        '<div class="gcc-stage"><img src="assets/logo.webp" alt="Grand City Chase — boy and girl with a red sports car in a neon rainy night city" />' +
+        '<div class="gcc-stage"><img src="assets/logo.webp" alt="Grand City Chase — boy and girl with a red sports car in a neon rainy night city" width="1600" height="1600" onerror="this.style.display=\'none\'" />' +
         '<div class="gcc-stage-tag">GRAND CITY CHASE &nbsp;•&nbsp; ' + t('tagline') + '</div></div>' +
         '</div>' +
         '<div class="gcc-bottom">' +

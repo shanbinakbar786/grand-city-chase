@@ -1,4 +1,6 @@
 import { getLiveNPCs } from './city-people.js';
+import { bakeGLBVehicle, buildBakedVehicleGroup, makeBakedMaterial } from './city-glb-bake.js'; // ROUND 14 (W5): GLB bake for P-TRAFFIC
+import { loadFurnitureGLB } from './city-furniture.js'; // ROUND 14 (W5): shared GLB loader cache
 import { PK_TRAFFIC } from './city-pkvehicles.js'; // ROUND 13 (W16 P6): PK traffic variants
 import { attachBusDoors, BUS_DOOR_PRESETS } from './city-npc-props.js';
 import { createPedestrianYield } from './city-pedestrian.js'; // ROUND 13 (W33): traffic yields to pedestrians on crossings
@@ -129,8 +131,119 @@ import { buildTrafficBikeRider, syncTrafficBikeRider } from './city-glb-fleet.js
  *             setPlayerPosition: function(number, number): void,
  *             cars: Array, tram: Object, colliders: Array }}
  */
-export function createTraffic(ctx) {
+//   ROUND 14 (W5): R13 leftover P-TRAFFIC — the GLB fleet swap, done as a
+//   BAKE, not a raw clone (see modules/city-glb-bake.js for why: a Vinish
+//   car loads as 18–21 draw calls, a bake is 5). Each car keeps its
+//   procedural body as a fallback: the bake lands async after build, and
+//   on any load/bake failure the procedural car stays forever — a vehicle
+//   is never missing. Box trucks (W44-5) and two GLB ring buses
+//   (double-decker 34196, minibus 34198) ride the same bake. Dumper and
+//   tanker stay procedural: their GLBs are textured (23/22 images), and
+//   a textured model cannot bake to vertex colours. Bikes stay
+//   procedural (the Vinish bikes are ~22k tris each).
+// ---------------------------------------------------------------------------
+const TRAFFIC_GLB_FILES = {
+  sedan: 'assets/vehicles/vinish-sedan.glb',
+  taxi: 'assets/vehicles/vinish-taxi.glb',
+  sports: 'assets/vehicles/vinish-sports.glb',
+  suv: 'assets/vehicles/vinish-suv.glb',
+  hiRoof: 'assets/vehicles/vinish-van.glb',
+  pickup: 'assets/vehicles/vinish-pickup.glb',
+  cargoTruck: 'assets/vehicles/vinish-boxtruck.glb',
+  boxtruck3d: 'assets/ets2/3dassets-box-truck.glb',
+  busDD: 'assets/ets2/3dassets-34196.glb',
+  busMini: 'assets/ets2/3dassets-34198.glb',
+};
+const TRAFFIC_GLB_WHEELS = {
+  sedan: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  taxi: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  sports: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  suv: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  hiRoof: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  pickup: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  cargoTruck: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  boxtruck3d: ['wheel-left-front', 'wheel-right-front', 'wheel-left-rear', 'wheel-right-rear'],
+  busDD: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'],
+  busMini: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'],
+};
+const TRAFFIC_GLB_SCALE = { boxtruck3d: 1, busDD: 1, busMini: 1 }; // Vinish traffic cars bake at scale 1 (their GLB is already car-sized)
+
+export function createTraffic(ctx, opts = {}) {
   const { THREE, group } = ctx;
+
+  // --- R14 W5 bake plumbing -------------------------------------------------
+  // opts.loadGLB injects the loader (the Node harness passes a file-based
+  // loader; the browser uses the shared furniture cache,
+  // loadFurnitureGLB). One shared vertex-colour material for every baked
+  // vehicle. Bakes are cached per (species, tint): the same sedan in two
+  // paints is two bakes, because the tint is baked into the vertex
+  // colours. A species that fails to load or bake resolves null and the
+  // procedural vehicle simply stays — never a gap.
+  const loadGLB = opts.loadGLB || loadFurnitureGLB;
+  const bakedMat = makeBakedMaterial(THREE);
+  const bakedCache = new Map(); // key `${species}|${tintHex||''}` -> Promise<baked|null>
+  const _bakedJobs = [];
+  function getBakedSpecies(species, tintHex, excludeNames) {
+    const key = species + '|' + (tintHex === undefined || tintHex === null ? '' : tintHex);
+    if (bakedCache.has(key)) return bakedCache.get(key);
+    const job = Promise.resolve()
+      .then(() => loadGLB(TRAFFIC_GLB_FILES[species]))
+      .then((scene) => {
+        if (!scene) return null;
+        const clone = scene.clone();
+        const s = TRAFFIC_GLB_SCALE[species] || 1;
+        if (s !== 1) clone.scale.setScalar(s);
+        return bakeGLBVehicle(THREE, clone, {
+          wheelNames: TRAFFIC_GLB_WHEELS[species] || [],
+          excludeNames: excludeNames || [],
+          tintHex,
+        });
+      })
+      .catch(() => null);
+    bakedCache.set(key, job);
+    _bakedJobs.push(job);
+    return job;
+  }
+  // Swap one car from its procedural meshes to the baked GLB group. The
+  // procedural meshes stay in the scene, hidden, as the fallback (they
+  // are what the player sees until the bake lands, and what stays if it
+  // never does — nothing is ever removed).
+  function swapCarToBaked(car, species, tintHex) {
+    return getBakedSpecies(species, tintHex).then((baked) => {
+      if (!baked || !car || !car.mesh) return false;
+      const built = buildBakedVehicleGroup(THREE, baked, bakedMat);
+      if (!built) return false;
+      car.mesh.add(built.group);
+      car.bakedGroup = built.group;
+      car.bakedPivots = built.wheelPivots;
+      car.bakedRadius = built.wheelRadius;
+      car.baked = true;
+      car.procWheelPivots = car.wheelPivots; // procedural pivots, hidden now
+      car.wheelPivots = built.wheelPivots; // the update loop spins these
+      car.wheelRadius = built.wheelRadius;
+      applyWheelDetail(car);
+      return true;
+    }).catch(() => false);
+  }
+  // Same for a ring bus: only the body + wheel pivots swap; the doors
+  // (attached by attachBusDoors at the bus's own doorway centres) stay.
+  function swapBusToBaked(bus, species, excludeNames) {
+    return getBakedSpecies(species, null, excludeNames).then((baked) => {
+      if (!baked || !bus || !bus.group) return false;
+      const built = buildBakedVehicleGroup(THREE, baked, bakedMat);
+      if (!built) return false;
+      bus.group.add(built.group);
+      bus.bakedGroup = built.group;
+      bus.bakedPivots = built.wheelPivots;
+      bus.bakedRadius = built.wheelRadius;
+      bus.baked = true;
+      if (bus.procBody) bus.procBody.visible = false;
+      if (bus.wheelPivots) bus.wheelPivots.forEach((p) => { p.visible = false; });
+      bus.wheelPivots = built.wheelPivots;
+      bus.wheelRadius = built.wheelRadius;
+      return true;
+    }).catch(() => false);
+  }
 
   // --- merge helper -------------------------------------------------------
   // Merge indexed geometries that all carry position/normal/uv (+ the
@@ -341,25 +454,31 @@ export function createTraffic(ctx) {
   const EDGE = 425; // ROUND 8: traffic lanes run to the new +/-430 edge (was 210);
   const specs = [
     // NS northbound (x = +2.5, toward -z / Village), nose -z => rotY PI.
-    { lane: 'NS-north', x: 2.5, z: 120, dx: 0, dz: -1, rotY: Math.PI, paint: 0xc40000, cruiseKmh: 41 },
-    { lane: 'NS-north', x: 2.5, z: -40, dx: 0, dz: -1, rotY: Math.PI, paint: 0x1a5cff, cruiseKmh: 32 },
-    { lane: 'NS-north', x: 2.5, z: -260, dx: 0, dz: -1, rotY: Math.PI, paint: 0xe8e8e8, cruiseKmh: 36 }, // ROUND 8: 7th car
+    { lane: 'NS-north', x: 2.5, z: 120, dx: 0, dz: -1, rotY: Math.PI, paint: 0xc40000, cruiseKmh: 41, glb: 'sedan', tint: true },
+    { lane: 'NS-north', x: 2.5, z: -40, dx: 0, dz: -1, rotY: Math.PI, paint: 0x1a5cff, cruiseKmh: 32, glb: 'taxi', tint: true },
+    { lane: 'NS-north', x: 2.5, z: -260, dx: 0, dz: -1, rotY: Math.PI, paint: 0xe8e8e8, cruiseKmh: 36, glb: 'sports', tint: true }, // ROUND 8: 7th car
     // NS southbound (x = -2.5, toward +z / Beach), nose +z => rotY 0.
-    { lane: 'NS-south', x: -2.5, z: -120, dx: 0, dz: 1, rotY: 0, paint: 0xffc400, cruiseKmh: 43 },
-    { lane: 'NS-south', x: -2.5, z: 30, dx: 0, dz: 1, rotY: 0, paint: 0x00e5ff, cruiseKmh: 31 },
-    { lane: 'NS-south', x: -2.5, z: 260, dx: 0, dz: 1, rotY: 0, paint: 0x7a4a21, cruiseKmh: 39 }, // ROUND 8: 8th car
+    { lane: 'NS-south', x: -2.5, z: -120, dx: 0, dz: 1, rotY: 0, paint: 0xffc400, cruiseKmh: 43, glb: 'suv', tint: true },
+    { lane: 'NS-south', x: -2.5, z: 30, dx: 0, dz: 1, rotY: 0, paint: 0x00e5ff, cruiseKmh: 31, glb: 'sedan', tint: true },
+    { lane: 'NS-south', x: -2.5, z: 260, dx: 0, dz: 1, rotY: 0, paint: 0x7a4a21, cruiseKmh: 39, glb: 'taxi', tint: true }, // ROUND 8: 8th car
     // EW eastbound (z = +2.5, toward +x / Mall), nose +x => rotY PI/2.
-    { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xff2d95, cruiseKmh: 38 },
+    { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xff2d95, cruiseKmh: 38, glb: 'sports', tint: true },
     // EW westbound (z = -2.5, toward -x / Bazaar), nose -x => rotY -PI/2.
-    { lane: 'EW-west', x: 60, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x21e04c, cruiseKmh: 34 },
+    { lane: 'EW-west', x: 60, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x21e04c, cruiseKmh: 34, glb: 'suv', tint: true },
     // ROUND 13 (W16 P6): Pakistani traffic variants — same merged-mesh
     // pattern as the existing cars (colours + cruiseKmh + radius from PK_TRAFFIC).
     { lane: 'NS-north', x: 2.5, z: 140, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 38, radius: 1.6 }, // wagon (ROUND 13 W13: was z=200 — in the sea, coast at z~164)
-    { lane: 'NS-south', x: -2.5, z: -200, dx: 0, dz: 1, rotY: 0, paint: 0x2f6fd0, cruiseKmh: 36, radius: 1.6 }, // hi-roof
-    { lane: 'EW-east', x: -200, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0x8a5a44, cruiseKmh: 40, radius: 1.6 }, // pickup
-    { lane: 'EW-west', x: 200, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x2e8b57, cruiseKmh: 32, radius: 2.0 }, // cargo truck
-    { lane: 'NS-north', x: 2.5, z: -160, dx: 0, dz: -1, rotY: Math.PI, paint: 0xff7a00, cruiseKmh: 30, radius: 2.0 }, // dumper
-    { lane: 'NS-south', x: -2.5, z: 160, dx: 0, dz: 1, rotY: 0, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.0 }, // tanker
+    { lane: 'NS-south', x: -2.5, z: -200, dx: 0, dz: 1, rotY: 0, paint: 0x2f6fd0, cruiseKmh: 36, radius: 1.6, glb: 'hiRoof', tint: true }, // hi-roof
+    { lane: 'EW-east', x: -200, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0x8a5a44, cruiseKmh: 40, radius: 1.6, glb: 'pickup', tint: true }, // pickup
+    { lane: 'EW-west', x: 200, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x2e8b57, cruiseKmh: 32, radius: 2.0, glb: 'cargoTruck', tint: true }, // cargo truck
+    { lane: 'NS-north', x: 2.5, z: -160, dx: 0, dz: -1, rotY: Math.PI, paint: 0xff7a00, cruiseKmh: 30, radius: 2.0 }, // dumper (textured GLB — cannot bake, stays procedural)
+    { lane: 'NS-south', x: -2.5, z: 160, dx: 0, dz: 1, rotY: 0, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.0 }, // tanker (textured GLB — cannot bake, stays procedural)
+    // ROUND 14 (W5, W44-5): 2 box trucks (3DAssets CC0 box truck, baked,
+    // no tint — the GLB keeps its own livery). Starts in the mid-gaps so
+    // same-lane spacing holds (a pre-existing limitation: cars never
+    // avoid each other, lanes are separate).
+    { lane: 'NS-north', x: 2.5, z: -100, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.0, glb: 'boxtruck3d' },
+    { lane: 'EW-east', x: -140, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.0, glb: 'boxtruck3d' },
   ];
 
   // ROUND 13 (W10) — wheel-detail gate (P2): `wheelsSplit` is the
@@ -370,6 +489,17 @@ export function createTraffic(ctx) {
   let wheelsSplit = true;
   function applyWheelDetail(car) {
     if (!car.mergedMesh) return; // buses keep their own pivots
+    if (car.bakedGroup) {
+      // Baked car: the procedural body/wheels are hidden for good, the
+      // baked body is always shown, and the baked wheel pivots follow
+      // the same Low/Medium+ gate as the procedural ones.
+      car.mergedMesh.visible = false;
+      car.bodyMesh.visible = false;
+      for (const p of (car.procWheelPivots || [])) p.visible = false;
+      car.bakedGroup.visible = true;
+      for (const p of car.wheelPivots) p.visible = wheelsSplit;
+      return;
+    }
     car.mergedMesh.visible = !wheelsSplit;
     car.bodyMesh.visible = wheelsSplit;
     for (const p of car.wheelPivots) p.visible = wheelsSplit;
@@ -395,6 +525,9 @@ export function createTraffic(ctx) {
       turning: null, // ROUND 13 (W10): U-turn arc state, or null
     };
     applyWheelDetail(car);
+    // R14 W5: swap the procedural car for its baked GLB when the bake
+    // lands (async, cached per species+tint; failure keeps procedural).
+    if (s.glb) swapCarToBaked(car, s.glb, s.tint ? s.paint : null);
     return car;
   });
 
@@ -547,7 +680,7 @@ export function createTraffic(ctx) {
   // Bus mesh: merged body (same pattern as the cars) + 4 SEPARATE wheel
   // pivots (they spin) + 2 sliding door panels on the kerb (right)
   // side, local -x. Local forward is +z (nose south), like the cars.
-  function buildBusMesh(paintHex, kind) { // ROUND 13 (W16 P6): kind 'ac' (default) / 'nonac'
+  function buildBusMesh(paintHex, kind, doorPreset) { // ROUND 13 (W16 P6): kind 'ac' (default) / 'nonac'; ROUND 14 (W5): doorPreset overrides the doorway centres for GLB buses
     const busGroup = new THREE.Group();
     const parts = [];
     parts.push(part(new THREE.BoxGeometry(2.5, 1.1, 10), paintHex, xlate(0, 0.85, 0)));
@@ -595,9 +728,9 @@ export function createTraffic(ctx) {
     // step light — the old bare glass panels were invisible against the
     // glass bus side. Same closed centres / slide, so the bus loop
     // (doorOpen, ±0.7 m) drives them unchanged.
-    const busDoor = attachBusDoors(busGroup, { ...BUS_DOOR_PRESETS.traffic });
+    const busDoor = attachBusDoors(busGroup, doorPreset || { ...BUS_DOOR_PRESETS.traffic });
     const doorA = busDoor.doorA, doorB = busDoor.doorB;
-    return { busGroup, wheelPivots, doorA, doorB };
+    return { busGroup, body, wheelPivots, doorA, doorB };
   }
 
   const BUS_CRUISE = 29 / 3.6; // ~8 m/s
@@ -611,21 +744,40 @@ export function createTraffic(ctx) {
     return best;
   }
   const buses = [];
-  function addBus(paintHex, startX, startZ, startRotY, nextStop, kind) {
-    const { busGroup, wheelPivots, doorA, doorB } = buildBusMesh(paintHex, kind);
+  // glbSpec (ROUND 14 W5, W44-5): { key, doorZ0, doorZ1, doorX,
+  // circleOffsets } — a ring bus whose body is the baked GLB. The GLB's
+  // own doors sit on local +x (the OUTER side for the clockwise ring
+  // route) and are EXCLUDED from the bake; attachBusDoors puts the
+  // working doors on local -x (kerb/platform side) at the GLB's own
+  // doorway centres. doorZ0/doorZ1 are the CLOSED centres; the loop
+  // slides them ±0.7 m from there. circleOffsets are the collision
+  // circles along the heading (half-length aware: the 11.14 m
+  // double-decker needs ±4 m, the 7.14 m minibus ±2 m).
+  function addBus(paintHex, startX, startZ, startRotY, nextStop, kind, glbSpec) {
+    const doorPreset = glbSpec ? {
+      ...BUS_DOOR_PRESETS.traffic,
+      x: glbSpec.doorX, doorZ0: glbSpec.doorZ0, doorZ1: glbSpec.doorZ1,
+    } : null;
+    const { busGroup, body, wheelPivots, doorA, doorB } = buildBusMesh(paintHex, kind, doorPreset);
     busGroup.position.set(startX, 0, startZ);
     busGroup.rotation.y = startRotY;
     group.add(busGroup);
     const idx = nearestRouteIndex(startX, startZ);
-    buses.push({
-      mesh: busGroup, kind: 'bus', radius: 2.5,
+    const bus = {
+      mesh: busGroup, group: busGroup, procBody: body, kind: 'bus', radius: 2.5,
       x: startX, z: startZ, rotY: startRotY,
       dx: Math.sin(startRotY), dz: Math.cos(startRotY),
       cruiseSpeed: BUS_CRUISE, speed: 0,
       routeIdx: (idx + 1) % ringRoute.length,
       nextStop, dwellUntil: 0, stoppedUntil: 0,
-      doorOpen: 0, wheelPivots, doorA, doorB,
-    });
+      doorOpen: 0, wheelPivots, wheelRadius: 0.45, doorA, doorB,
+      doorClosedA: glbSpec ? glbSpec.doorZ0 : 3.025,
+      doorClosedB: glbSpec ? glbSpec.doorZ1 : 3.775,
+      circleOffsets: glbSpec ? glbSpec.circleOffsets : [3.3, 0, -3.3],
+    };
+    buses.push(bus);
+    if (glbSpec) swapBusToBaked(bus, glbSpec.key, ['door-1', 'door-2']);
+    return bus;
   }
   addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1);  // city blue, north side eastbound
   addBus(0x0e7a5f, 0, RING_H, -Math.PI / 2, 3);  // teal, south side westbound
@@ -633,6 +785,13 @@ export function createTraffic(ctx) {
   // + non-AC (green, south side). 4 buses total on the ring road.
   addBus(0x1e5fd6, 100, -RING_H, Math.PI / 2, 1, 'ac');
   addBus(0x0e7a5f, -100, RING_H, -Math.PI / 2, 3, 'nonac');
+  // ROUND 14 (W5, W44-5): 2 GLB ring buses — double-decker (3DAssets
+  // 34196, 11.14 m, door-1 centre z 3.00) and minibus (3DAssets 34198,
+  // 7.14 m, door-1 centre z 1.10). 6 buses total on the ring road.
+  addBus(0x1e5fd6, -150, -RING_H, Math.PI / 2, 1, 'ac',
+    { key: 'busDD', doorZ0: 2.625, doorZ1: 3.375, doorX: -1.28, circleOffsets: [4, 0, -4] });
+  addBus(0x0e7a5f, 150, RING_H, -Math.PI / 2, 3, 'nonac',
+    { key: 'busMini', doorZ0: 0.725, doorZ1: 1.475, doorX: -1.10, circleOffsets: [2, 0, -2] });
   // "BUS STOP" signs at the 4 stops, on the kerb (inner) side of the road.
   if (typeof ctx.addSign === 'function') {
     for (const s of BUS_STOPS) {
@@ -1083,13 +1242,17 @@ export function createTraffic(ctx) {
       bus.mesh.position.set(bus.x, 0, bus.z);
       bus.mesh.rotation.y = bus.rotY;
       // Wheels spin with road speed; doors slide open while dwelling.
-      const wSpin = (bus.speed * dt) / 0.45;
+      // ROUND 14 (W5): the spin divisor is the bus's own wheel radius
+      // (0.45 procedural, 0.52 double-decker, 0.40 minibus) and the door
+      // slide is from each bus's own closed centres (the GLB buses'
+      // doorways sit at different z than the procedural 3.025/3.775).
+      const wSpin = (bus.speed * dt) / (bus.wheelRadius || 0.45);
       for (const w of bus.wheelPivots) w.rotation.x += wSpin;
       const doorTarget = now < bus.dwellUntil ? 1 : 0;
       bus.doorOpen += (doorTarget - bus.doorOpen) * (1 - Math.exp(-2.5 * dt));
       if (Math.abs(doorTarget - bus.doorOpen) < 0.005) bus.doorOpen = doorTarget;
-      bus.doorA.position.z = 3.025 - 0.7 * bus.doorOpen;
-      bus.doorB.position.z = 3.775 + 0.7 * bus.doorOpen;
+      bus.doorA.position.z = (bus.doorClosedA ?? 3.025) - 0.7 * bus.doorOpen;
+      bus.doorB.position.z = (bus.doorClosedB ?? 3.775) + 0.7 * bus.doorOpen;
     }
 
     // --- tram: shuttle the NS centreline, dwell at stations, turn
@@ -1187,9 +1350,11 @@ export function createTraffic(ctx) {
     }
     // Buses (ROUND 12 W10): three circles along the heading (0, ±3.3 m),
     // r 2.0 m — a 10 m bus is long; two circles left the exact centre
-    // uncovered (2.5 m from each circle > r 2.0).
+    // uncovered (2.5 m from each circle > r 2.0). ROUND 14 (W5): the
+    // GLB buses carry their own offsets (double-decker ±4 m, minibus
+    // ±2 m) so the circles match the body length.
     for (const bus of buses) {
-      for (const off of [3.3, 0, -3.3]) {
+      for (const off of (bus.circleOffsets || [3.3, 0, -3.3])) {
         const cx = bus.x + bus.dx * off;
         const cz = bus.z + bus.dz * off;
         const hit = circlePush(px, pz, cx, cz, bus.dx, bus.dz, 2.0 + r);
@@ -1217,5 +1382,9 @@ export function createTraffic(ctx) {
 
   return { update, setPlayerPosition, setPedestrians, setWheelDetail,
     getWheelsSplit: () => wheelsSplit, // ROUND 13 (W10): harness/debug
+    // ROUND 14 (W5): resolves when every traffic bake has settled
+    // (resolved or failed-and-stayed-procedural); the harness awaits it
+    // before counting baked cars. The browser never awaits it.
+    bakedPromise: Promise.allSettled(_bakedJobs),
     cars, checkPlayerCollision, tram, buses, busRoutes, colliders: shelterColliders };
 }

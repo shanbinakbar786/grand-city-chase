@@ -14,7 +14,7 @@ import { applyPedestrianRouting, nextPedLeg } from './city-pedestrian.js'; // RO
 //   export function buildPeople(ctx) → { npcs, setPlayerPosition,
 //                                        separateNPCs }
 //
-// NPCs (54 total — ROUND 8: 45 + 5 new-district adults + 4 children.
+// NPCs (118 total — headless build count, R14 W6 verified; was 54 in ROUND 8: 45 + 5 new-district adults + 4 children.
 // DENSITY, CITY-PLAN.md §9: the 28-NPC count is the floor; 17 more
 // walkers were added so every district and the outer avenue stretches
 // have people in them, not just the centre avenues):
@@ -33,9 +33,14 @@ import { applyPedestrianRouting, nextPedLeg } from './city-pedestrian.js'; // RO
 // sphere heads with painted faces via a LOCAL 6-variant painter
 // (paintNpcFace: male / beard / moustache / female / elder + per-face
 // jitter in eye size, brow angle, blush, freckles), 5 skin tones,
-// 5 hair colours, 8 hair styles, 6 jacket / 5 trouser / 10 shirt
-// colours, heights 0.93..1.07, blob contact shadows via
-// ctx.makeBlobShadow. NPCs stay as separate animated meshes/groups —
+// 5 hair colours, 8 hair styles, heights 0.93..1.07, blob contact
+// shadows via ctx.makeBlobShadow. ROUND 14 (W23): clothes are now a
+// dealt outfit card per NPC — 9 styles (men: pant-shirt, pant-shirt
+// + jacket, shalwar kameez, kurta + waistcoat, jacket/hoodie; women:
+// shalwar kameez + dupatta, long dress, kurta + trousers, shalwar
+// kameez plain) in muted real-world palettes, dealt without
+// replacement from a 276/230-card deck, so no two NPCs share a full
+// outfit combination. NPCs stay as separate animated meshes/groups —
 // NOTHING here goes in a merge bucket.
 //
 // ROUND 3 (owner 29 Nov 2026: face still not human, game still
@@ -187,6 +192,128 @@ function npcNaturalSpeed(n, clipName) {
   const table = (n && n.rigName && NPC_WALK_NATURAL[n.rigName])
     || NPC_WALK_NATURAL.arslan;
   return table[clipName] || table.walk;
+}
+
+// ============================================================================
+// ROUND 14 (W23 — NPC CLOTHING VARIETY, owner 3 Dec 2026 ~16:18 PKT):
+// the crowd must look like REAL people in real-world clothes — men in
+// pant-shirt, shalwar kameez, kurta + waistcoat and jacket/hoodie;
+// women in shalwar kameez + dupatta, modest long dress / frock and
+// kurta + trousers. All modest, all in the game's Pakistani-city
+// style, NO real brands or logos anywhere (Google Play policy).
+//
+// HOW IT WORKS: an outfit is one card — { sex, style, top, bottom,
+// accent, sleeve } — dealt WITHOUT REPLACEMENT from a shuffled deck
+// (one deck per sex), so no two NPCs in a build can share a full
+// outfit combination (style + every colour). The deck is the whole
+// catalogue: 276 male cards + 230 female cards for 118 NPCs, so a
+// build never exhausts a deck (the deal falls back to modulo on the
+// same deck if it ever did — a repeat, never a crash).
+//
+// PALETTES are real-world and muted on purpose: the old shirt palette
+// (bright red / green / yellow / pink) was the crowd's cartoon tell.
+// Top = shirt / kurta / dress colour, bottom = trouser / shalwar /
+// legging colour, accent = jacket / waistcoat / dupatta colour (0 =
+// none), sleeve = 'long' or 'short' (short = shirt upper arm + bare
+// forearm, pant-shirt styles only — kurtas and dresses stay long-
+// sleeved, as in real life).
+//
+// The procedural fallback is the ONLY place outfits are built: a
+// skinned NPC wears its Mixamo GLB's baked clothes + the
+// varyNPCAppearance tints (male 7 shirts x 4 trousers x 4 shoes;
+// female brightness jitter only — a known limit, see the W23 notes).
+// A skinned record still carries its dealt card as `outfitCard`
+// (the intent, not the look) and `outfit: 'skinned:<rig>'` (the look).
+// The mosque prayer cap + tasbih (city-mosque.js) is an OVERLAY added
+// on top of a praying NPC's base outfit — it never replaces clothing,
+// so nothing here conflicts with it.
+// ============================================================================
+export const NPC_OUTFIT_PALETTES = Object.freeze({
+  menShirt: [0xf5f5f0, 0xdfe9f2, 0x9db8d2, 0x2c4a6b, 0x5a5a5a, 0x1f1f1f, 0x7a2e2e, 0x6b7a4a, 0x8a6b45, 0xd9c9a8],
+  menTrouser: [0x2c3e50, 0x1f1f1f, 0x4a4a55, 0x3a2c22, 0x6b6b5a, 0x5a5a5a],
+  menKurta: [0xf8f6ef, 0xf2ead8, 0xdfe9f2, 0x9db8d2, 0x2c4a6b, 0x1f1f1f, 0x7a2e2e, 0x3a5a3a, 0xc9a227, 0xd9c9a8],
+  menShalwar: [0xf8f6ef, 0xf2ead8, 0x1f1f1f, 0x2c4a6b, 0x5a5a5a, 0x3a2c22],
+  menWaistcoat: [0x2c4a6b, 0x1f1f1f, 0x3a2c22, 0x4a4a55, 0x7a2e2e, 0x5a5a5a],
+  menJacket: [0x2c4a6b, 0x1f1f1f, 0x3a5a3a, 0x7a2e2e, 0x4a4a55, 0x6b4a2f],
+  womenKurta: [0xe8b4b8, 0xc9b8d9, 0x9db8d2, 0xf2d8a8, 0xa8d0b8, 0x7a2e2e, 0x2c4a6b, 0x3a7d7d, 0xf8f6ef, 0xd9c9a8],
+  womenShalwar: [0xf8f6ef, 0xf2ead8, 0x1f1f1f, 0x2c4a6b, 0x5a5a5a, 0x3a2c22],
+  womenDupatta: [0xa83232, 0x7a2e2e, 0x3a7d44, 0x2c5fa3, 0xc97a9a, 0xc98a2e, 0x6b4fa3, 0xc9a227],
+  womenDress: [0xe8b4b8, 0xc9b8d9, 0x9db8d2, 0xf2d8a8, 0xa8d0b8, 0x7a2e2e, 0x2c4a6b, 0x3a7d7d, 0x8a4a6b, 0xf8f6ef],
+  womenLegging: [0x1f1f1f, 0x2c3e50, 0x4a4a55, 0x5a5a5a, 0xf8f6ef],
+  womenTrouser: [0x2c3e50, 0x1f1f1f, 0x4a4a55, 0x3a2c22, 0x5a5a5a, 0xf2ead8],
+});
+
+// Full outfit key: sex + style + every colour + sleeve. Two NPCs
+// share a key only if they wear the exact same outfit — a man's kurta
+// and a woman's kurta are different garments even in the same colour
+// (different cut — see the torso switch in makeNPC), so the sex is
+// part of the key, not a fudge: without it a white-kurta man and a
+// white-kurta woman would collide across the two decks.
+export function npcOutfitKey(card) {
+  if (!card) return 'none';
+  const h = (v) => (v || 0).toString(16).padStart(6, '0');
+  return `${card.sex || '?'}|${card.style}|${h(card.top)}|${h(card.bottom)}|${h(card.accent)}|${card.sleeve || 'long'}`;
+}
+
+// Build the two shuffled decks (male 276 cards, female 230 cards).
+// rand01 is () => [0,1) — the caller's RNG (seeded in harnesses, so a
+// harness build is deterministic; Math.random live, so a live build
+// varies). Accent colours that would need a full cross product are
+// paired by index ((i + j) % n) — every card is still a distinct
+// (style, top, bottom, accent, sleeve) tuple, which is what the key
+// counts.
+export function buildNpcOutfitDecks(rand01) {
+  const r = typeof rand01 === 'function' ? rand01 : Math.random;
+  const P = NPC_OUTFIT_PALETTES;
+  const male = [];
+  const female = [];
+  // MEN — pant-shirt (60: 10 shirts x 6 trousers, sleeves alternate).
+  let i = 0;
+  for (const top of P.menShirt) for (const bottom of P.menTrouser) {
+    male.push({ sex: 'm', style: 'pant-shirt', top, bottom, accent: 0, sleeve: (i++ % 2 === 0) ? 'long' : 'short' });
+  }
+  // MEN — pant-shirt + open jacket (60: shirt + trouser + jacket colour).
+  i = 0;
+  for (const top of P.menShirt) for (const bottom of P.menTrouser) {
+    male.push({ sex: 'm', style: 'pant-shirt-jacket', top, bottom, accent: P.menJacket[i % P.menJacket.length], sleeve: (i++ % 2 === 0) ? 'long' : 'short' });
+  }
+  // MEN — shalwar kameez (60: 10 kurtas x 6 shalwars, long sleeves).
+  for (const top of P.menKurta) for (const bottom of P.menShalwar) {
+    male.push({ sex: 'm', style: 'shalwar-kameez', top, bottom, accent: 0, sleeve: 'long' });
+  }
+  // MEN — kurta + waistcoat (60: kurta x shalwar, waistcoat by index).
+  for (let ki = 0; ki < P.menKurta.length; ki++) for (let si = 0; si < P.menShalwar.length; si++) {
+    male.push({ sex: 'm', style: 'kurta-waistcoat', top: P.menKurta[ki], bottom: P.menShalwar[si], accent: P.menWaistcoat[(ki + si) % P.menWaistcoat.length], sleeve: 'long' });
+  }
+  // MEN — jacket / hoodie (60: jacket colour + trouser, sleeves alternate).
+  i = 0;
+  for (const accent of P.menJacket) for (const bottom of P.menTrouser) {
+    male.push({ sex: 'm', style: 'jacket', top: P.menShirt[i % P.menShirt.length], bottom, accent, sleeve: (i++ % 2 === 0) ? 'long' : 'short' });
+  }
+  // WOMEN — shalwar kameez + dupatta (60: kurta x shalwar, dupatta by index).
+  for (let ki = 0; ki < P.womenKurta.length; ki++) for (let si = 0; si < P.womenShalwar.length; si++) {
+    female.push({ sex: 'f', style: 'shalwar-kameez-dupatta', top: P.womenKurta[ki], bottom: P.womenShalwar[si], accent: P.womenDupatta[(ki + si) % P.womenDupatta.length], sleeve: 'long' });
+  }
+  // WOMEN — modest long dress / frock (50: 10 dresses x 5 leggings).
+  for (const top of P.womenDress) for (const bottom of P.womenLegging) {
+    female.push({ sex: 'f', style: 'long-dress', top, bottom, accent: 0, sleeve: 'long' });
+  }
+  // WOMEN — kurta + trousers (60: 10 kurtas x 6 trousers).
+  for (const top of P.womenKurta) for (const bottom of P.womenTrouser) {
+    female.push({ sex: 'f', style: 'kurta-trousers', top, bottom, accent: 0, sleeve: 'long' });
+  }
+  // WOMEN — shalwar kameez, plain (60: 10 kurtas x 6 shalwars).
+  for (const top of P.womenKurta) for (const bottom of P.womenShalwar) {
+    female.push({ sex: 'f', style: 'shalwar-kameez', top, bottom, accent: 0, sleeve: 'long' });
+  }
+  // Fisher-Yates shuffle, in place, with the caller's RNG.
+  for (const deck of [male, female]) {
+    for (let k = deck.length - 1; k > 0; k--) {
+      const j = Math.floor(r() * (k + 1));
+      const tmp = deck[k]; deck[k] = deck[j]; deck[j] = tmp;
+    }
+  }
+  return { male, female };
 }
 // centred on the path line, so ±0.6 m stays well on the pavement, and
 // 0.6 m between neighbouring lanes keeps shoulders from overlapping.
@@ -702,6 +829,11 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
     npc.rig = inst.rig; npc.skinned = true; npc._restPose = inst.restPose;
     npc.modelHips = inst.modelHips; npc._clipPlayer = null;
     npc.rigName = rigName;
+    // ROUND 14 (W23): the procedural outfit is gone with the old
+    // group — the visible clothes are now the GLB + its tints. Keep
+    // the dealt card as the intent, never as the claim.
+    npc.outfitCard = npc.outfit; // the dealt procedural key, before overwrite
+    npc.outfit = 'skinned:' + rigName;
     // ROUND 12 (W1): move the hand prop to the new rig's hand (the old
     // procedural arm pivot is disposed with the old group), and
     // re-apply a placed NPC's intended transform (sleeper lying pose,
@@ -1078,20 +1210,44 @@ export function buildPeople(ctx) {
   const npcVcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   // ROUND 4: colours are hex values now (vertex colours carry them),
   // not shared materials — one vc material serves every NPC.
-  // Same palettes as round 3: 5 skins, 5 trousers, 6 jackets, 5 hair,
-  // 10 shirts.
+  // ROUND 14 (W23): the outfit palettes moved to the module-level
+  // NPC_OUTFIT_PALETTES (real-world muted colours — the old bright
+  // shirt palette is gone); only skin + hair stay local, unchanged.
   const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b, 0xe8b48a, 0x6b4226];
-  const npcPantsHex = [0x2c3e50, 0x3a2c22, 0x1a2a3a, 0x4a4a55, 0x2a1f1a];
-  const npcJacketHex = [0x2c3e50, 0x4a2c2c, 0x1a3a2c, 0x3a3a4a, 0x5a3a1a, 0x24382e];
   const npcHairHex = [0x1a1a1a, 0x1a1a1a, 0x3a2418, 0x5a3a22, 0xc9a227];
-  const npcShirtHex = [0xe74c3c, 0x3498db, 0x2ecc71, 0xf1c40f, 0x9b59b6,
-    0xe67e22, 0x1abc9c, 0xecf0f1, 0xff6b9d, 0x00b8a9];
+  // ROUND 14 (W23): outfit decks — one shuffled deck per sex, dealt
+  // without replacement (see buildNpcOutfitDecks). The deal pointer
+  // only moves forward; a deck holds 276 / 230 cards for 118 NPCs,
+  // so the modulo fallback below is unreachable in a real build.
+  let outfitDecks = buildNpcOutfitDecks(() => ctx.rand(0, 1));
+  let outfitDealM = 0, outfitDealF = 0;
+  function dealOutfit(female) {
+    const deck = female ? outfitDecks.female : outfitDecks.male;
+    const idx = female ? outfitDealF++ : outfitDealM++;
+    if (idx < deck.length) return deck[idx];
+    return deck[idx % deck.length]; // unreachable safety — never a crash
+  }
   const npcPlaneGeo = new THREE.PlaneGeometry(1, 1);
   // ROUND 4: low-segment spheres — the face texture is sampled
   // per-fragment and the sphere normals stay smooth, so the lower
   // tessellation costs almost no visible detail at NPC distances.
   // Head 80 -> 24 tris, face plate 96 -> 24, hair cap 72 -> 15.
   const npcHeadGeo = new THREE.SphereGeometry(0.14, 6, 3);
+  // ROUND 14 (W6): W37 boxy-NPC flag — the procedural fallback was
+  // box pivots (box torso, box limbs, box hair). Rounded shapes now:
+  // tapered-cylinder torso, capsule limbs, disc/sphere hair pieces.
+  // Pivot names, positions and sizes are UNCHANGED, so clip retarget
+  // (mixamo.js, by pivot name) and the walk/sit swing math are
+  // untouched; only the inner mesh geometry changes. The skinned rigs
+  // (real Mixamo GLBs) are still the primary path — this is the
+  // fallback when a GLB has not loaded.
+  const npcTorsoGeo = new THREE.CylinderGeometry(0.9, 1, 1, 10);
+  const npcLimbGeo = new THREE.CapsuleGeometry(1, 1, 2, 6);
+  // ROUND 14 (W23): low-segment capsule for short-sleeve forearms
+  // only (radius ~0.065 m — 4 radial segments read identically at
+  // NPC distance, and it keeps the split-sleeve tri cost down).
+  const npcLimbLowGeo = new THREE.CapsuleGeometry(1, 1, 2, 4);
+  const npcDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
   const npcFaceGeo = new THREE.SphereGeometry(
     0.147, 4, 3, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
   const npcHairCapGeo = new THREE.SphereGeometry(0.15, 5, 2, 0, Math.PI * 2, 0, Math.PI * 0.30);
@@ -1117,6 +1273,14 @@ export function buildPeople(ctx) {
   function mat4(x, y, z, sx, sy, sz) {
     return new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z), new THREE.Quaternion(),
+      new THREE.Vector3(sx, sy, sz));
+  }
+  // ROUND 14 (W23): same, with Euler rotation — for the dupatta sash
+  // (diagonal across the chest). Rotation is in radians, XYZ order.
+  function mat4r(x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
       new THREE.Vector3(sx, sy, sz));
   }
   // Merge painted parts into one mesh. Parts painted by paintPart are
@@ -1170,8 +1334,15 @@ export function buildPeople(ctx) {
   // changed. Head scale 0.78 x / 0.86 y (round 3 proportions) is baked
   // into the part matrices, and the head pivot sits at y 1.51 so the
   // head-look rotation in world.js turns about the head centre.
-  function makeNPC(shirtHex, opts = {}) {
+  function makeNPC(opts = {}) {
     const variant = opts.variant || pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
+    const female = variant === 'female';
+    // ROUND 14 (W23): deal this NPC's outfit card FIRST — the card is
+    // the outfit for the procedural build below, and the recorded
+    // intent (`outfitCard`) for a skinned NPC, whose visible clothes
+    // are its GLB + varyNPCAppearance tints (see the module header).
+    const outfit = dealOutfit(female);
+    const outfitKey = npcOutfitKey(outfit);
     // ROUND 7 — real humans: when the preloaded character GLBs are
     // available (ctx.characters, preloaded in index.html), NPCs are
     // skinned Mixamo models (the decimated -npc variants) instead of
@@ -1202,7 +1373,6 @@ export function buildPeople(ctx) {
     // female variants alternate Sara/Ayesha (danish-npc / ayesha-npc
     // are decimated Adam/Jody, ~6.5k tris each). A missing file
     // falls back to the Arslan/Sara rig of the same sex, as before.
-    const female = variant === 'female';
     const pendingRig = female
       ? ((npcRigCounterFemale++ % 2 === 0) ? 'sara' : 'ayesha')
       : ((npcRigCounterMale++ % 2 === 0) ? 'arslan' : 'danish');
@@ -1233,6 +1403,12 @@ export function buildPeople(ctx) {
           modelHips: inst.modelHips, _clipPlayer: null,
           rigName: charName, // ROUND 9: which NPC GLB this walker uses
           pendingRig,
+          // ROUND 14 (W23): the visible clothes are the GLB + the
+          // varyNPCAppearance tints — the dealt card is the intent,
+          // kept so the upgrade path can re-apply it if a skinned
+          // outfit system ever lands (see the W23 notes).
+          outfit: 'skinned:' + charName, outfitCard: outfitKey,
+          outfitStyle: outfit.style,
         };
         attachProp(rec, inst.bones.RightHand || inst.bones.RightForeArm, opts.prop, true);
         return rec;
@@ -1242,17 +1418,62 @@ export function buildPeople(ctx) {
     const npc = new THREE.Group();
     const skinIdx = Math.floor(Math.random() * npcSkinColors.length);
     const skinHex = npcSkinColors[skinIdx];
-    const pantsHex = pick(npcPantsHex);
-    // Torso + open-jacket panels, one vertex-coloured mesh. Panels
-    // are single-sided planes on the chest front (identical from the
+    // ROUND 14 (W23): torso silhouette per outfit style — the SAME
+    // tapered-cylinder geometry, re-scaled (0 extra tris for length
+    // and flare; only the panels / sash / hood below add parts, 2-36
+    // tris each, and only on the NPCs wearing that style). Panels are
+    // single-sided planes on the chest front (identical from the
     // front; their 0.03 m box edge was invisible at NPC distance).
-    const torsoParts = [paintPart(boxGeo, shirtHex, mat4(0, 1.06, 0, 0.5, 0.62, 0.28))];
-    if (Math.random() < 0.5) {
-      const jmHex = pick(npcJacketHex);
+    //   pant-shirt: short shirt (as before) | pant-shirt-jacket:
+    //     shirt + open-jacket panels | shalwar-kameez / kurta-
+    //     waistcoat: LONG kurta, hem mid-thigh | long-dress: flared
+    //     frock, hem below the knee | kurta-trousers: hip-length
+    //     kurta | jacket: jacket/hoodie colour over the shirt, with
+    //     a hood bump behind the neck.
+    const o = outfit;
+    let torsoHex = o.top;
+    let torsoMat = mat4(0, 1.06, 0, 0.25, 0.62, 0.14); // pant-shirt
+    if (o.style === 'shalwar-kameez' || o.style === 'kurta-waistcoat'
+      || o.style === 'shalwar-kameez-dupatta') {
+      // Long kurta — and the women's cut is a touch wider / more
+      // flared at the hem than the men's (see npcOutfitKey: the sex
+      // is part of the key because the cut differs).
+      torsoMat = o.sex === 'f'
+        ? mat4(0, 0.98, 0, 0.28, 0.98, 0.16)
+        : mat4(0, 0.98, 0, 0.27, 0.98, 0.15);
+    } else if (o.style === 'long-dress') {
+      torsoMat = mat4(0, 0.92, 0, 0.30, 1.05, 0.17); // flared frock
+    } else if (o.style === 'kurta-trousers') {
+      torsoMat = mat4(0, 1.02, 0, 0.26, 0.78, 0.15); // hip-length kurta
+    } else if (o.style === 'jacket') {
+      torsoHex = o.accent; // jacket/hoodie colour covers the shirt
+      torsoMat = mat4(0, 1.06, 0, 0.26, 0.64, 0.15);
+    }
+    const torsoParts = [paintPart(npcTorsoGeo, torsoHex, torsoMat)];
+    if (o.style === 'kurta-waistcoat') {
+      // Waistcoat: two front panels in the waistcoat colour.
       for (const s of [-1, 1]) {
-        torsoParts.push(paintPart(npcPlaneGeo, jmHex,
+        torsoParts.push(paintPart(npcPlaneGeo, o.accent,
+          mat4(s * 0.15, 1.12, 0.165, 0.14, 0.42, 1)));
+      }
+    } else if (o.style === 'pant-shirt-jacket') {
+      // Open jacket over the shirt: two front panels.
+      for (const s of [-1, 1]) {
+        torsoParts.push(paintPart(npcPlaneGeo, o.accent,
           mat4(s * 0.15, 1.08, 0.165, 0.14, 0.5, 1)));
       }
+    } else if (o.style === 'jacket') {
+      // Hoodie: a hood bump resting behind the neck.
+      torsoParts.push(paintPart(npcHeadGeo, o.accent, mat4(0, 1.44, -0.14, 0.17, 0.11, 0.12)));
+    } else if (o.style === 'shalwar-kameez-dupatta') {
+      // Dupatta: a diagonal sash across the chest — the classic drape
+      // (over one shoulder, across the chest). It stays on the chest
+      // (half-extent ~0.15 m vs torso half-width ~0.26 m) and floats
+      // 1-2 cm proud of the chest front (z 0.16 vs surface ~0.147).
+      // (A second shoulder-top drape was tried and dropped: at the
+      // shoulder height it sits INSIDE the torso cylinder — invisible.)
+      torsoParts.push(paintPart(npcPlaneGeo, o.accent,
+        mat4r(0.02, 1.12, 0.16, 0.14, 0.42, 1, 0, 0, 0.45)));
     }
     npc.add(mergedMesh(torsoParts, true));
     // Head pivot (n.head): ONE multi-material mesh. Group 0 is the
@@ -1270,14 +1491,15 @@ export function buildPeople(ctx) {
       headVcParts.push(paintPart(npcHairCapGeo, hairMatHex, mat4(0, 0, 0, 0.78, 0.86, 0.78)));
     }
     if (hairStyle === 'cap') {
-      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, 0.12, 0.12, 0.24, 0.04, 0.16)));
+      headVcParts.push(paintPart(npcDiscGeo, hairMatHex, mat4(0, 0.12, 0.12, 0.12, 0.04, 0.08)));
     } else if (hairStyle === 'long') {
-      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, -0.21, -0.14, 0.24, 0.5, 0.08)));
+      headVcParts.push(paintPart(npcHeadGeo, hairMatHex, mat4(0, -0.21, -0.14, 0.86, 1.79, 0.29)));
     } else if (hairStyle === 'bun') {
       // ROUND 4: bun sphere (80 tris) -> box (12 tris).
-      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, 0.13, -0.09, 0.13, 0.13, 0.13)));
+      // ROUND 14 (W6): box -> sphere again (rounded, same envelope).
+      headVcParts.push(paintPart(npcHeadGeo, hairMatHex, mat4(0, 0.13, -0.09, 0.46, 0.46, 0.46)));
     } else if (hairStyle === 'sidepart') {
-      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0.05, 0.13, 0.05, 0.17, 0.05, 0.14)));
+      headVcParts.push(paintPart(npcHeadGeo, hairMatHex, mat4(0.05, 0.13, 0.05, 0.61, 0.18, 0.5)));
     }
     // ROUND 4 dropped: curly bumps + bald side-hair boxes (see header).
     const faceMat = new THREE.MeshStandardMaterial({
@@ -1295,23 +1517,48 @@ export function buildPeople(ctx) {
     headMesh.castShadow = true;
     headPivot.add(headMesh);
     npc.add(headPivot);
-    // Limbs: one vertex-coloured mesh per pivot (leg = trouser box;
+    // Limbs: one vertex-coloured mesh per pivot (leg = trouser capsule;
+    // arm = shirt capsule — ROUND 14 (W6): capsules, not boxes; the
+    // capsule is unit radius/length 1+2, so scale y by h/3 for total
+    // height h and x/z by w/2, d/2 for the limb's width/depth).
     // ROUND 4: the shoe boxes are dropped, see header). The pivots
     // keep their round-3 positions, so swing/fold rotations are
     // unchanged.
-    function limb(w, h, d, hex, px, py, name = '') {
+    // ROUND 14 (W23): `splitHex` builds a SHORT sleeve — the arm is
+    // two capsules in one merged mesh (shirt upper arm + bare forearm,
+    // same radius, so the joint reads continuous). Legs stay one
+    // capsule each.
+    function limb(w, h, d, hex, px, py, name = '', splitHex = null) {
       const pivot = new THREE.Group();
       if (name) pivot.name = name; // Mixamo bone name — see modules/mixamo.js
       pivot.position.set(px, py, 0);
-      pivot.add(mergedMesh(
-        [paintPart(boxGeo, hex, mat4(0, -h / 2, 0, w, h, d))], true));
+      let parts;
+      if (splitHex === null) {
+        parts = [paintPart(npcLimbGeo, hex, mat4(0, -h / 2, 0, w / 2, h / 3, d / 2))];
+      } else {
+        const uh = h * 0.58, lh = h * 0.42;
+        parts = [
+          paintPart(npcLimbGeo, hex, mat4(0, -uh / 2, 0, w / 2, uh / 3, d / 2)),
+          paintPart(npcLimbLowGeo, splitHex, mat4(0, -uh - lh / 2, 0, w / 2, lh / 3, d / 2)),
+        ];
+      }
+      pivot.add(mergedMesh(parts, true));
       npc.add(pivot);
       return pivot;
     }
-    const legL = limb(0.18, 0.75, 0.2, pantsHex, -0.13, 0.75, 'LeftUpLeg');
-    const legR = limb(0.18, 0.75, 0.2, pantsHex, 0.13, 0.75, 'RightUpLeg');
-    const armL = limb(0.13, 0.58, 0.15, shirtHex, -0.32, 1.32, 'LeftArm');
-    const armR = limb(0.13, 0.58, 0.15, shirtHex, 0.32, 1.32, 'RightArm');
+    // ROUND 14 (W23): shalwar legs are looser (wider capsules) than
+    // trousers; the frock's leggings and the kurta's trousers keep the
+    // straight cut. Arms wear the top colour (kurta / dress / shirt),
+    // the jacket colour on jacket styles; short sleeves (pant-shirt
+    // styles only) show the forearm skin.
+    const legW = (o.style === 'shalwar-kameez' || o.style === 'shalwar-kameez-dupatta'
+      || o.style === 'kurta-waistcoat') ? 0.22 : 0.18;
+    const legL = limb(legW, 0.75, 0.2, o.bottom, -0.13, 0.75, 'LeftUpLeg');
+    const legR = limb(legW, 0.75, 0.2, o.bottom, 0.13, 0.75, 'RightUpLeg');
+    const armHex = o.style === 'jacket' ? o.accent : o.top;
+    const armSplit = o.sleeve === 'short' ? skinHex : null;
+    const armL = limb(0.13, 0.58, 0.15, armHex, -0.32, 1.32, 'LeftArm', armSplit);
+    const armR = limb(0.13, 0.58, 0.15, armHex, 0.32, 1.32, 'RightArm', armSplit);
     // Blob contact shadow grounds the NPC even off the shadow map.
     npc.add(makeBlobShadow(0.45, 0.45, 0.9));
     // Heights: real crowds are not all the same height — 0.93..1.07 in
@@ -1329,7 +1576,13 @@ export function buildPeople(ctx) {
       LeftUpLeg: legL, RightUpLeg: legR, LeftArm: armL, RightArm: armR,
     };
     const rec = { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
-             variant, hairStyle, skinHex, heightScale, childScale, rig, pendingRig };
+             variant, hairStyle, skinHex, heightScale, childScale, rig, pendingRig,
+             // ROUND 14 (W23): the full outfit key — the harness census
+             // counts distinct keys (style + top + bottom + accent +
+             // sleeve); the deck deal guarantees no two share one.
+             outfit: outfitKey, outfitStyle: outfit.style,
+             outfitTop: outfit.top, outfitBottom: outfit.bottom,
+             outfitAccent: outfit.accent, outfitSleeve: outfit.sleeve };
     attachProp(rec, armR, opts.prop, false);
     return rec;
   }
@@ -1379,7 +1632,7 @@ export function buildPeople(ctx) {
     else if (!opts.child && phoneCount < 6 && isAvenue) { activity = 'phone'; prop = 'phone'; phoneCount++; }
     else if (!opts.child && eatCount < 3 && isBeachBazaar) { activity = 'eat'; prop = 'food'; eatCount++; }
     else if (!opts.child && drinkCount < 3 && isBeachBazaar) { activity = 'drink'; prop = 'drink'; drinkCount++; }
-    const npc = makeNPC(pick(npcShirtHex), { ...opts, prop });
+    const npc = makeNPC({ ...opts, prop });
     const lane = nextLane(axis, pathFixed);
     // ROUND 8 — per-NPC variety: swing amplitude 0.8-1.3x, phase offset
     // (n.phase, already random per NPC). Children walk a little slower.
@@ -1479,7 +1732,7 @@ export function buildPeople(ctx) {
   // Chatting pairs — two NPCs standing face-to-face, idle sway.
   function addChatPair(x, z, alongX) {
     for (const s of [-1, 1]) {
-      const npc = makeNPC(pick(npcShirtHex));
+      const npc = makeNPC();
       const px = alongX ? x + s * 0.7 : x;
       const pz = alongX ? z : z + s * 0.7;
       npc.group.position.set(px, 0, pz);
@@ -1499,7 +1752,7 @@ export function buildPeople(ctx) {
   // -0.28 put the hips 0.20 m below the seat — same bug fixed for the
   // sofa + food-court sitters below, R12 W1 resumed, probe-sit-seat).
   (function addSitNPC(x, z, rotY) {
-    const npc = makeNPC(pick(npcShirtHex));
+    const npc = makeNPC();
     npc.group.position.set(x, 0.02, z);
     npc.group.rotation.y = rotY;
     npcs.push({ ...npc, mode: 'sit' });
@@ -1518,7 +1771,7 @@ export function buildPeople(ctx) {
   // upgradeNPCToSkinned can re-apply it after swapping the group
   // (the swap otherwise copies the standing procedural transform).
   function addPlacedNPC(mode, x, y, z, rotY, opts = {}) {
-    const npc = makeNPC(pick(npcShirtHex), opts);
+    const npc = makeNPC(opts);
     npc.group.position.set(x, y, z);
     npc.group.rotation.y = rotY;
     const rec = {
@@ -1551,7 +1804,7 @@ export function buildPeople(ctx) {
   // Arslan bed (-61.6,-128.45), head (-61.6,-127.6), feet (-61.6,-129.3);
   // this sleeper's feet-origin at z=-129.45 puts the head at ≈-127.65.
   (function addSleeper() {
-    const npc = makeNPC(pick(npcShirtHex), { variant: 'male' });
+    const npc = makeNPC({ variant: 'male' });
     const qx = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
     const qy = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
     npc.group.quaternion.copy(qy).multiply(qx);

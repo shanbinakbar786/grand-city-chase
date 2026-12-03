@@ -13,16 +13,34 @@
 //     real lot) and staggered, with varied colours and angles;
 //   - street parking in EVERY district: Downtown NS avenue (10) + EW
 //     avenue (10), bazaar edge (2), beach road (6), village approach (2)
-//     + village lanes (4) — 47 parked cars total, so driving forward
+//     + village lanes (4) — 52 parked cars total, so driving forward
 //     there are always cars ahead;
 //   - 2 more parked bikes (village path edge, bazaar edge) — 4 total.
 // The glossy clearcoat PBR paint is kept on the InstancedMesh bodies/
 // hoods so the paint reads crisp at Medium/DPR 1.5, not blurry.
 //
+// ROUND 14 (W5, P-PARKED): a parked car is a REAL Vinish GLB car when
+// its file is already cached at build time (preloaded at boot in
+// index.html, or passed in via ctx.cachedGLBs in the harness) — the
+// bake is SYNCHRONOUS and the baked car is ONE merged mesh (1 draw
+// call, ~2.6k tris, wheels merged in — a parked car never spins them).
+// Sync-only ON PURPOSE: the procedural car's detail parts merge into
+// shared buckets at build time and cannot be hidden per-car afterwards,
+// so a car that is not baked HERE stays procedural forever — never a
+// half-swapped car with procedural wheels poking through a GLB body.
+// When the GLB is not cached (slow network, failed preload, offline),
+// the car stays procedural (the pre-R14 behaviour) — nothing is ever
+// missing. The 6 species cycle round-robin (sedan/taxi/sports/suv/van/
+// pickup) with the spec's own colour as the paint tint; the collider
+// is the baked footprint (up to 4.812 m long, 1.92 m wide — the Vinish
+// cars are longer than the old 4.0 m procedural box).
+import { bakeGLBVehicle, buildParkedBakedMesh, makeBakedMaterial } from './city-glb-bake.js';
+import { getCachedFurnitureGLB } from './city-furniture.js';
+//
 // STATIC geometry only. Parked-car bodies + sloped hoods + roof panels
 // share ONE body geometry + ONE hood geometry + ONE roof geometry in
 // three InstancedMeshes with per-instance paint colour (3 draw calls
-// for 48 cars); roof tops + wheels merge into shared buckets. Parked
+// for 52 cars); roof tops + wheels merge into shared buckets. Parked
 // bikes merge into buckets, matching the rebuilt City Bike (round torus
 // wheels + rim discs + headlight).
 //
@@ -37,7 +55,7 @@
 // All positions are inside ±215 (ROUND 3: bounds extended).
 //
 // Exports: buildParkedVehicles(ctx) → { colliders } — one AABB
-// { minX, maxX, minZ, maxZ } per parked car (48) + per parked bike (4),
+// { minX, maxX, minZ, maxZ } per parked car (52) + per parked bike (4),
 // for the coordinator's collision resolver (CITY-PLAN §10.1). ctx is the
 // frozen interface from CITY-PLAN.md §4 (scene, group, THREE, rand, pick,
 // bucketAdd, xform, place, boxGeo, mats, tex, addSign, makeBlobShadow,
@@ -52,6 +70,39 @@
 export function buildParkedVehicles(ctx) {
   const { THREE, group, bucketAdd, place } = ctx;
   const darkWindowMat = ctx.mats.darkWindowMat;
+
+  // ROUND 14 (W5, P-PARKED): real-GLB bake (see header). One bake per
+  // (species, tint); the GEOMETRY is shared across cars of the same
+  // species+tint, each placement getting its own Mesh (1 dc each).
+  const PARKED_SPECIES = ['sedan', 'taxi', 'sports', 'suv', 'van', 'pickup'];
+  const PARKED_GLB_FILES = {
+    sedan: 'assets/vehicles/vinish-sedan.glb',
+    taxi: 'assets/vehicles/vinish-taxi.glb',
+    sports: 'assets/vehicles/vinish-sports.glb',
+    suv: 'assets/vehicles/vinish-suv.glb',
+    van: 'assets/vehicles/vinish-van.glb',
+    pickup: 'assets/vehicles/vinish-pickup.glb',
+  };
+  const PARKED_WHEELS = ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'];
+  const _parkedBakeCache = new Map(); // `${species}|${tint}` -> baked geometry | null
+  const _parkedBakedMat = makeBakedMaterial(THREE);
+  let bakedCount = 0;
+  function tryBakeParkedCar(species, tint) {
+    const key = species + '|' + tint;
+    if (_parkedBakeCache.has(key)) {
+      const geo = _parkedBakeCache.get(key);
+      return geo ? new THREE.Mesh(geo, _parkedBakedMat) : null;
+    }
+    const file = PARKED_GLB_FILES[species];
+    const scene = (ctx.cachedGLBs && ctx.cachedGLBs[file]) || getCachedFurnitureGLB(file);
+    if (!scene) { _parkedBakeCache.set(key, null); return null; }
+    const baked = bakeGLBVehicle(THREE, scene.clone(), { wheelNames: PARKED_WHEELS, tintHex: tint });
+    if (!baked) { _parkedBakeCache.set(key, null); return null; }
+    const mesh = buildParkedBakedMesh(THREE, baked, _parkedBakedMat);
+    if (!mesh) { _parkedBakeCache.set(key, null); return null; }
+    _parkedBakeCache.set(key, mesh.geometry);
+    return mesh;
+  }
 
   /* ROUND 8 tri accounting for the NEW items only (row-3 cars counted
      analytically — see ROW3_CAR_TRIS below; district bikes + the
@@ -178,10 +229,22 @@ export function buildParkedVehicles(ctx) {
   // { x, z, rotY, color } — rotY 0 = nose (+z, hood) pointing south,
   // rotY ~PI = reversed, nose pointing north. Angles vary a little per
   // car, as in a real lot — never all facing exactly one way.
-  const parkedCarSpecs = []; // { x, z, rotY, color } — bodies/hoods instanced below
+  const parkedCarSpecs = []; // { x, z, rotY, color, species, baked } — bodies/hoods instanced below (procedural cars only)
   function addParkedCar(x, z, color, rotY = 0) {
     const carIdx = parkedCarSpecs.length;
-    parkedCarSpecs.push({ x, z, rotY, color });
+    const species = PARKED_SPECIES[carIdx % PARKED_SPECIES.length];
+    // ROUND 14 (W5, P-PARKED): real GLB car when cached (see header).
+    // A baked car gets NO procedural parts at all — no bucketed detail,
+    // no instanced body/hood/roof — so there is nothing to hide later.
+    const bakedMesh = tryBakeParkedCar(species, color);
+    parkedCarSpecs.push({ x, z, rotY, color, species, baked: !!bakedMesh });
+    if (bakedMesh) {
+      bakedMesh.position.set(x, 0, z);
+      bakedMesh.rotation.y = rotY;
+      group.add(bakedMesh);
+      bakedCount++;
+      return;
+    }
     // Roof top (dark glass, shared material) + 4 wheels merge into buckets.
     // ROUND 10 (W6): glasshouse is shorter (0.32 vs 0.45) — the roof
     // panel (instanced, body colour) goes on in buildParkedCars below.
@@ -257,7 +320,13 @@ export function buildParkedVehicles(ctx) {
   addedTris += 5 * 296; // 5 row-3 cars (see arithmetic above)
   // --- Mall link road shoulders (x = 130 road, cars just off it). ---
   addParkedCar(124, -10, 0x8a5a44, 0);
-  addParkedCar(136.6, 10, 0x2f6fd0, 0.1); // ROUND 13 (W22 F19): was 0.1 m into the mall link east edge
+  // ROUND 14 (W26): moved z 10 -> 14 — the old spot put the car's
+  // AABB (135.40-137.80, 7.51-12.49) over the pedestrian signal pole
+  // at (137.6, 7.6) (W20-3). New AABB z 11.51-16.49 clears the pole's
+  // 0.5x0.5 collider (137.35-137.85, 7.35-7.85) by 3.66 m. x unchanged
+  // (still clear of the mall link road edge); W5's PARKED_POS mirror
+  // updated to [136.6, 14] in the same round.
+  addParkedCar(136.6, 14, 0x2f6fd0, 0.1); // ROUND 13 (W22 F19): was 0.1 m into the mall link east edge
 
   // --- Downtown, NS avenue shoulders (x = +/-10) — §9 DENSITY. ---
   // Parallel-parked between the sidewalk edge (x = +/-8) and the tower
@@ -328,9 +397,15 @@ export function buildParkedVehicles(ctx) {
 
   // Bodies + hoods + roof panels: ONE body geometry + ONE hood geometry
   // + ONE roof-panel geometry, per-instance paint colour — 3 draw calls
-  // for all 48 cars (was 2 for 10 in world.js).
+  // for all 52 cars (was 2 for 10 in world.js).
   (function buildParkedCars() {
-    const n = parkedCarSpecs.length;
+    // ROUND 14 (W5, P-PARKED): only the cars that did NOT bake get
+    // instanced bodies/hoods/roofs. When every car baked (the normal
+    // browser path — the 6 species are preloaded), there are no
+    // InstancedMeshes at all.
+    const procSpecs = parkedCarSpecs.filter((s) => !s.baked);
+    const n = procSpecs.length;
+    if (!n) return;
     const instBodyMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff, roughness: 0.28, metalness: 0.85,
       clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.2,
@@ -341,7 +416,7 @@ export function buildParkedVehicles(ctx) {
     // glasshouse — one more InstancedMesh, same colours as the bodies.
     const roofs = new THREE.InstancedMesh(parkedRoofGeo, instBodyMat, n);
     const col = new THREE.Color();
-    parkedCarSpecs.forEach((spec, i) => {
+    procSpecs.forEach((spec, i) => {
       const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, spec.rotY, 0));
       bodies.setMatrixAt(i, new THREE.Matrix4().compose(
         new THREE.Vector3(spec.x, 0.5, spec.z), q, new THREE.Vector3(1, 1, 1)));
@@ -486,7 +561,11 @@ export function buildParkedVehicles(ctx) {
      rotated by rotY — halfX = |cos|*hw + |sin|*hl,
      halfZ = |sin|*hw + |cos|*hl (conservative AABB of the rotated
      footprint, exact for axis-aligned cars, slightly padded on the
-     diagonal). Cars: body 1.8 x 4.0 → hw 0.9, hl 2.0. Bikes: narrow,
+     diagonal). ROUND 14 (W5, P-PARKED): cars use the BAKED footprint
+     (1.92 x 4.812 m — the longest/widest Vinish car) instead of the old
+     1.8 x 4.0 m procedural box, so the player can never clip a baked
+     car's nose; a procedural car (bake failed) just gets a slightly
+     padded collider. Bikes: narrow,
      ~0.5 wide x 2.1 long → hw 0.25, hl 1.05. */
   function aabbFor(x, z, rotY, hw, hl) {
     const c = Math.abs(Math.cos(rotY));
@@ -496,10 +575,16 @@ export function buildParkedVehicles(ctx) {
     return { minX: x - halfX, maxX: x + halfX, minZ: z - halfZ, maxZ: z + halfZ };
   }
   const colliders = [];
-  for (const spec of parkedCarSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.9, 2.0));
+  for (const spec of parkedCarSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.96, 2.41));
   for (const spec of parkedBikeSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.25, 1.05));
   // ROUND 8: district motorcycles + static rickshaw colliders.
   for (const spec of districtBikeSpecs) colliders.push(aabbFor(spec.x, spec.z, spec.rotY, 0.25, 1.05));
   if (rickshawSpec) colliders.push(aabbFor(rickshawSpec.x, rickshawSpec.z, rickshawSpec.rotY, 0.75, 1.3));
-  return { colliders, addedTris: Math.round(addedTris) };
+  return {
+    colliders,
+    addedTris: Math.round(addedTris),
+    // ROUND 14 (W5, P-PARKED): harness/debug — how many of the 52 cars
+    // baked to real GLB cars vs stayed procedural (see header).
+    counts: { cars: parkedCarSpecs.length, baked: bakedCount, procedural: parkedCarSpecs.length - bakedCount },
+  };
 }

@@ -1,0 +1,539 @@
+/**
+ * Grand City Chase — WEATHER SYSTEMS (Round 14, W2)
+ * ==================================================
+ * Rain (Light/Heavy) + Sunshine + Rainbow + AUTO weather cycle +
+ * season-aware weather. Plugs into the SAME weather pattern as the
+ * existing rain in modules/world.js and snow in modules/city-snow.js —
+ * it does NOT replace either:
+ *
+ *   rain (world.js):  RAIN_COUNT 1400 streaks, fall 38-60 m/s.
+ *                     This module adds per-tier CAPS + Light/Heavy
+ *                     intensity (drawRange only — the 1400 buffer is
+ *                     allocated once, never reallocated per switch).
+ *   snow (city-snow.js): 2 Points layers, SNOW_TIERS 300/700/1100/1500.
+ *                     This module adds the SEASON factor (winter draws
+ *                     the full tier cap, spring/summer/autumn 70%).
+ *   sunshine (this file + world.js): a weather VALUE 'sunshine' —
+ *                     strong warm sun (x1.35), clear thin fog (x0.7),
+ *                     fewer clouds (x0.4), brighter hemi (x1.1).
+ *                     Day-only boost; at night it is a clear sky.
+ *   rainbow (this file): 7 concentric arc ribbons in the sky,
+ *                     opposite the sun, appears when rain ends, fades
+ *                     over ~75 s (60-90 s), day-only.
+ *   AUTO cycle (world.js update + pure rules here): sun -> rain ->
+ *                     rainbow -> mountain snow -> sun, with sensible
+ *                     durations. Summer skips the snow phase; night
+ *                     skips the rainbow phase (no rainbow at night).
+ *   seasons (this file + world.js setSeason/getSeason): Winter =
+ *                     heavier snow (full tier cap); Summer = brighter
+ *                     sun (x1.12) + lusher green ground tint; Spring /
+ *                     Autumn = current behaviour. W7 (moon/night
+ *                     worker) owns the Season SETTING + day/night
+ *                     lengths and exposes getSeason() from
+ *                     modules/city-moon.js — that file does NOT exist
+ *                     yet (checked 3 Dec ~10:10 PKT), so world.js
+ *                     defaults to 'spring' and exposes setSeason(s) /
+ *                     getSeason() for the coordinator to wire once W7
+ *                     lands. The season NEVER breaks weather modes or
+ *                     the AUTO cycle (pure guards below).
+ *   murree (city-murree.js, W1 — LANDED 3 Dec ~10:10 PKT): mountain
+ *                     snow wired STATICALLY in world.js per
+ *                     r14-w1-notes.md §3 (terrain §2 return included);
+ *                     driven by the world's snowAmount, cold light in
+ *                     applyTimeOfDay. wireMurreeSnowIfPresent() below
+ *                     remains as a probe / fallback helper.
+ *
+ * What this module NEVER touches (world.js owns those):
+ *   - the `weather` state variable itself (world.js setWeather owns
+ *     it; resolveWeatherSelectionExt() below is the PURE rule).
+ *   - fog DENSITY values (W23 owns fogDensityFor; sunshine only
+ *     multiplies the existing value by 0.7 — a weather factor, like
+ *     the existing fogScale tier multiplier).
+ *   - SKY_KEYS values (day rows are the R8-approved look); sunshine
+ *     multiplies the keyframe sun intensity, never rewrites keys.
+ *   - missions (M10 Rainy Night Rest is untouched — mission weather
+ *     still wins during a mission via setWeather + manualWeatherHold).
+ *   - city-snow.js internals (only its exported API: SNOW_TIERS,
+ *     createSnow / setQualityLevel / nearPoints / farPoints).
+ *
+ * Real-world rules (owner standing rule, 2 Dec ~23:31 PKT):
+ *   rain falls fast in streaks and wets the roads (glossier when
+ *   heavy, less when light); sunshine is a bright ETS2-style sun with
+ *   sharp shadows, NOT just "clear"; a rainbow arches across the sky
+ *   AFTER rain stops, opposite the sun, 7 colours, and fades slowly —
+ *   it never appears while it is still raining, and never at night.
+ *
+ * Performance (SMOOTHNESS IS #1 — owner order): every particle system
+ * is built ONCE at world build. Mode switches only move drawRange /
+ * opacity / targets — no allocation, no dispose, no new Points per
+ * switch. Rain update loops only over the DRAWN count. dt is clamped
+ * to 0.1 like world.js update().
+ *
+ * Model sources (owner order 3 Dec ~10:07 PKT): this worker adds NO
+ * external 3D models at all — rain is the existing canvas-painted
+ * streak texture, the rainbow is 7 painted-geometry ribbons, sunshine
+ * is light only. No downloads, no sign-ins, nothing to credit in
+ * CREDITS.md for this worker.
+ *
+ * @module city-weather
+ */
+import * as THREE from 'three';
+import { SNOW_TIERS } from './city-snow.js';
+
+/* ------------------------------------------------------------------ */
+/* Modes, values, intensities (pure)                                   */
+/* ------------------------------------------------------------------ */
+
+/** Settings choices (index.html Weather section). */
+export const WEATHER_MODES_EXT = Object.freeze(['auto', 'clear', 'rain', 'snow', 'sunshine']);
+/** world.js `weather` values (extends city-snow.js WEATHER_VALUES). */
+export const WEATHER_VALUES_EXT = Object.freeze(['clear', 'rain', 'snow', 'sunshine']);
+/** Rain intensity choices (index.html, under the Weather section). */
+export const RAIN_INTENSITIES = Object.freeze(['light', 'heavy']);
+export const DEFAULT_RAIN_INTENSITY = 'heavy'; // preserves today's 1400-drop rain look
+
+/**
+ * Rain particle budget per quality level (index.html qualityLevel 0..3).
+ * The buffer stays 1400 (world.js RAIN_COUNT) on every tier; these are
+ * the DRAWN caps — tier + intensity only move setDrawRange, so switching
+ * tier or intensity never reallocates. Low = 0 (existing R11 W1 rule:
+ * Low disables rain particles; a manual rain pick still thickens fog).
+ * Light draws half the tier cap; Heavy draws the full cap.
+ */
+export const RAIN_TIERS = Object.freeze([
+  Object.freeze({ level: 0, name: 'low', cap: 0 }),
+  Object.freeze({ level: 1, name: 'medium', cap: 700 }),
+  Object.freeze({ level: 2, name: 'high', cap: 1100 }),
+  Object.freeze({ level: 3, name: 'ultra', cap: 1400 }),
+]);
+
+/** Rain streak opacity at full rainAmount (world.js: rainMat.opacity = rainAmount * this). */
+export const RAIN_OPACITY = Object.freeze({ light: 0.45, heavy: 0.75 });
+/** Wet-road factor at full rainAmount (world.js: wet = rainAmount * this). */
+export const RAIN_WET = Object.freeze({ light: 0.6, heavy: 1.0 });
+/** Rain sound level 0..1 for AudioSystem.setRainLevel (police.js). */
+export const RAIN_SOUND_LEVEL = Object.freeze({ light: 0.35, heavy: 1.0 });
+
+export function normalizeRainIntensity(v) {
+  return v === 'light' ? 'light' : 'heavy';
+}
+export function normalizeQualityLevel(level) {
+  const l = typeof level === 'number' && isFinite(level) ? level | 0 : 1;
+  return Math.max(0, Math.min(3, l));
+}
+
+/** Drawn rain count for a tier + intensity (0 on Low, always within the tier cap). */
+export function rainDrawCount(tierLevel, intensity) {
+  const cap = RAIN_TIERS[normalizeQualityLevel(tierLevel)].cap;
+  if (cap <= 0) return 0;
+  return normalizeRainIntensity(intensity) === 'light' ? Math.ceil(cap / 2) : cap;
+}
+
+/**
+ * Weather selection — the rule world.js setWeather() must implement.
+ * Extends city-snow.js resolveWeatherSelection with 'sunshine'.
+ * Sunshine clears rain + snow targets (it is a dry bright mode).
+ * Unknown requests are ignored (current state returned unchanged).
+ * Returns { weather, rainTarget, snowTarget }.
+ */
+export function resolveWeatherSelectionExt(currentWeather, requested) {
+  const cur = WEATHER_VALUES_EXT.includes(currentWeather) ? currentWeather : 'clear';
+  if (!WEATHER_VALUES_EXT.includes(requested)) {
+    return { weather: cur, rainTarget: cur === 'rain' ? 1 : 0, snowTarget: cur === 'snow' ? 1 : 0 };
+  }
+  return {
+    weather: requested,
+    rainTarget: requested === 'rain' ? 1 : 0,
+    snowTarget: requested === 'snow' ? 1 : 0,
+  };
+}
+
+/**
+ * What each settings choice does (index.html applyWeatherMode).
+ * 'auto' resumes the game's AUTO cycle (auto-weather ON, weather
+ * cleared to 'clear' — the cycle decides from there). Every other
+ * choice turns auto-weather OFF for the session. Sunshine is a manual
+ * dry bright mode like Clear, with the sun boost (day-only).
+ * Returns { autoWeather, weather, rainIntensity }.
+ */
+export function weatherModeActionExt(mode, rainIntensity) {
+  const m = WEATHER_MODES_EXT.includes(mode) ? mode : 'auto';
+  const ri = normalizeRainIntensity(rainIntensity);
+  if (m === 'auto') return { autoWeather: true, weather: 'clear', rainIntensity: ri };
+  return { autoWeather: false, weather: m, rainIntensity: ri };
+}
+
+/* ------------------------------------------------------------------ */
+/* Seasons (pure) — W7 owns the setting; this module only READS it    */
+/* ------------------------------------------------------------------ */
+
+export const SEASONS = Object.freeze(['winter', 'spring', 'summer', 'autumn']);
+export const DEFAULT_SEASON = 'spring'; // Spring/Autumn = current behaviour
+
+/** Unknown / missing season input always falls back to Spring behaviour. */
+export function normalizeSeason(s) {
+  return SEASONS.includes(s) ? s : DEFAULT_SEASON;
+}
+
+/**
+ * Snow draw factor per season, applied to the SNOW_TIERS counts.
+ * Winter draws the FULL tier cap (heaviest snowfall); Spring / Summer /
+ * Autumn draw 70% of the cap (today's snow, slightly lighter). Never 0,
+ * never above the cap. Counts stay integers; near/far split keeps the
+ * tier's own near:far ratio.
+ */
+export const SEASON_SNOW_FACTOR = Object.freeze({ winter: 1.0, spring: 0.7, summer: 0.7, autumn: 0.7 });
+
+/** Day-sun multiplier per season (applied on top of the sunshine boost). */
+export const SEASON_SUN_FACTOR = Object.freeze({ winter: 0.92, spring: 1.0, summer: 1.12, autumn: 1.0 });
+
+/** Snow drawn counts { near, far, total } for a tier + season. */
+export function snowDrawCounts(tierLevel, season) {
+  const t = SNOW_TIERS[normalizeQualityLevel(tierLevel)];
+  const f = SEASON_SNOW_FACTOR[normalizeSeason(season)];
+  const total = Math.max(1, Math.round(t.total * f));
+  // Keep the tier's near:far ratio (near = big flakes, far = small).
+  const near = Math.max(1, Math.round(total * (t.near / t.total)));
+  const far = Math.max(1, total - near);
+  return { near, far, total: near + far };
+}
+
+/** Day sun multiplier for a season (1.0 outside day — summer nights are not brighter). */
+export function seasonSunFactor(season, isDay) {
+  if (!isDay) return 1;
+  return SEASON_SUN_FACTOR[normalizeSeason(season)];
+}
+
+/* ------------------------------------------------------------------ */
+/* Sunshine (pure factors — applied in world.js applyTimeOfDay)        */
+/* ------------------------------------------------------------------ */
+
+export const SUNSHINE_SUN_BOOST = 1.35; // directional sun intensity x1.35 (day only)
+export const SUNSHINE_HEMI_BOOST = 1.1; // hemisphere fill x1.1 (day only)
+export const SUNSHINE_FOG_FACTOR = 0.7; // clearer air — multiplies the W23 fog density (day only)
+export const SUNSHINE_CLOUD_FACTOR = 0.4; // mostly-clear sky (day only)
+export const SUNSHINE_WARM_COLOR = 0xfff6d8; // warm noon sun tint
+export const SUNSHINE_WARM_LERP = 0.35; // how far the keyframe sun colour warms
+
+/** Sunshine boost factors for a weather value + day flag (1.0 = no boost). */
+export function sunshineFactors(weather, isDay) {
+  const on = weather === 'sunshine' && isDay;
+  return {
+    on,
+    sun: on ? SUNSHINE_SUN_BOOST : 1,
+    hemi: on ? SUNSHINE_HEMI_BOOST : 1,
+    fog: on ? SUNSHINE_FOG_FACTOR : 1,
+    clouds: on ? SUNSHINE_CLOUD_FACTOR : 1,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* AUTO weather cycle (pure rules — world.js update() drives them)     */
+/* ------------------------------------------------------------------ */
+
+/** AUTO phases in order. Durations are game seconds [min, max]. */
+export const AUTO_CYCLE_PHASES = Object.freeze(['sun', 'rain', 'rainbow', 'snow']);
+export const AUTO_CYCLE_DURATIONS = Object.freeze({
+  sun: Object.freeze([240, 420]), // 4-7 min of clear / sunshine
+  rain: Object.freeze([90, 180]), // 1.5-3 min of rain
+  rainbow: Object.freeze([60, 90]), // rainbow fade window (matches RAINBOW_FADE_SECONDS)
+  snow: Object.freeze([120, 240]), // 2-4 min of mountain snow
+});
+/** Winter snow lingers longer (heavier season). */
+export const AUTO_CYCLE_DURATIONS_WINTER_SNOW = Object.freeze([180, 300]);
+
+/** Duration range [min, max] seconds for a phase + season. */
+export function cyclePhaseDurationRange(phase, season) {
+  if (phase === 'snow' && normalizeSeason(season) === 'winter') return [...AUTO_CYCLE_DURATIONS_WINTER_SNOW];
+  const d = AUTO_CYCLE_DURATIONS[phase];
+  return d ? [...d] : [60, 120];
+}
+
+/**
+ * Next AUTO phase after `current` (pure, harness-provable).
+ * Order: sun -> rain -> rainbow -> snow -> sun.
+ * Summer SKIPS snow (no summer snowstorms); night SKIPS rainbow
+ * (a rainbow needs daylight). `isDay` follows world.js DAY_START /
+ * DAY_END (0.22 / 0.86-ish day window — the caller passes it).
+ * Unknown current phase restarts at 'sun'.
+ */
+export function nextAutoPhase(current, season, isDay) {
+  const s = normalizeSeason(season);
+  const order = ['sun', 'rain', 'rainbow', 'snow'];
+  let i = order.indexOf(current);
+  if (i < 0) return 'sun';
+  for (let step = 0; step < order.length; step++) {
+    i = (i + 1) % order.length;
+    const next = order[i];
+    if (next === 'snow' && s === 'summer') continue; // summer never snows
+    if (next === 'rainbow' && !isDay) continue; // no rainbow at night
+    return next;
+  }
+  return 'sun';
+}
+
+/** Weather value a cycle phase sets (rainbow phase sets 'clear' — the
+ *  rainbow itself is triggered by the rain -> clear transition). */
+export function cyclePhaseWeather(phase) {
+  if (phase === 'sun') return 'sunshine';
+  if (phase === 'rain') return 'rain';
+  if (phase === 'snow') return 'snow';
+  return 'clear'; // 'rainbow' phase
+}
+
+/* ------------------------------------------------------------------ */
+/* Rainbow                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Classic 7-colour rainbow, outer band (red) first. */
+export const RAINBOW_COLORS = Object.freeze([
+  0xff0000, // red
+  0xff7f00, // orange
+  0xffff00, // yellow
+  0x00c800, // green
+  0x0064ff, // blue
+  0x4b0082, // indigo
+  0x9400d3, // violet
+]);
+export const RAINBOW_RADIUS = 280; // m from the player anchor to the arc feet
+export const RAINBOW_BAND_WIDTH = 4; // m per colour band (7 bands = 28 m wide)
+export const RAINBOW_FADE_SECONDS = 75; // slow fade after rain ends (owner: 60-90 s)
+export const RAINBOW_MAX_OPACITY = 0.55; // soft, not a neon bar
+export const RAINBOW_SEGMENTS = 64;
+
+function buildRainbowBandGeometry(THREE, innerR, outerR, segments) {
+  const pos = [];
+  const idx = [];
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI; // 0..PI — half-circle over the horizon
+    const c = Math.cos(a), s = Math.sin(a);
+    pos.push(outerR * c, outerR * s, 0);
+    pos.push(innerR * c, innerR * s, 0);
+  }
+  for (let i = 0; i < segments; i++) {
+    const b = i * 2;
+    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * createRainbow(THREE, opts) — 7 concentric arc ribbons, one shared
+ * group, built ONCE at world build and reused forever (never rebuilt
+ * per rain / per switch). The group follows the player anchor (the
+ * rainbow is "at infinity": its centre sits on the player, so the arc
+ * feet stay ~280 m out in every direction the player drives).
+ *
+ *   const rb = createRainbow(THREE, {});
+ *   group.add(rb.group);
+ *   // per frame (world.js applyWeather): rb.update(dt, { x, z, sunAzimuthDeg, amount });
+ *   //   amount 0..1 — world.js lerps it up fast when rain ends, then
+ *   //   fades it over RAINBOW_FADE_SECONDS; 0 hides the group.
+ *   // sunAzimuthDeg: world.js getSunInfo().sunAzimuthDeg — the arc
+ *   //   plane faces the sun, so the bow stands OPPOSITE the sun.
+ * Materials are MeshBasicMaterial, fog:false (a 280 m bow must stay
+ * vivid through the fog), depthWrite:false, DoubleSide (visible from
+ * either side as the player drives under it).
+ */
+export function createRainbow(THREE, opts = {}) {
+  const group = new THREE.Group();
+  group.name = 'Rainbow';
+  const radius = typeof opts.radius === 'number' && opts.radius > 0 ? opts.radius : RAINBOW_RADIUS;
+  const bandW = typeof opts.bandWidth === 'number' && opts.bandWidth > 0 ? opts.bandWidth : RAINBOW_BAND_WIDTH;
+  const segments = typeof opts.segments === 'number' && opts.segments > 0 ? opts.segments | 0 : RAINBOW_SEGMENTS;
+  const bands = [];
+  for (let b = 0; b < RAINBOW_COLORS.length; b++) {
+    const outerR = radius - b * bandW;
+    const innerR = radius - (b + 1) * bandW;
+    const geo = buildRainbowBandGeometry(THREE, innerR, outerR, segments);
+    const mat = new THREE.MeshBasicMaterial({
+      color: RAINBOW_COLORS[b], transparent: true, opacity: 0,
+      side: THREE.DoubleSide, fog: false, depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false; // the arc is huge; never let the frustum cull it mid-frame
+    group.add(mesh);
+    bands.push({ mesh, geo, mat });
+  }
+  group.visible = false;
+  let amount = 0;
+
+  return {
+    group,
+    bands: bands.map((b) => b.mesh),
+    getAmount() { return amount; },
+    isVisible() { return group.visible; },
+    /** Sun azimuth in degrees (world.js getSunInfo().sunAzimuthDeg).
+     *  The arc plane's normal (+Z) points AT the sun, so the bow
+     *  stands opposite the sun — the antisolar point. */
+    setSunAzimuthDeg(azDeg) {
+      const az = (typeof azDeg === 'number' && isFinite(azDeg) ? azDeg : 0) * Math.PI / 180;
+      group.rotation.y = az;
+      return azDeg;
+    },
+    /**
+     * Per-frame render step. anchor = { x, z } player position.
+     * amount 0..1 — world.js owns the fade timing; this only renders.
+     */
+    update(dt, anchor = {}) {
+      const ax = typeof anchor.x === 'number' ? anchor.x : 0;
+      const az = typeof anchor.z === 'number' ? anchor.z : 0;
+      group.position.set(ax, 0, az);
+      if (typeof anchor.sunAzimuthDeg === 'number') this.setSunAzimuthDeg(anchor.sunAzimuthDeg);
+      amount = THREE.MathUtils.clamp(typeof anchor.amount === 'number' ? anchor.amount : amount, 0, 1);
+      const vis = amount > 0.02;
+      group.visible = vis;
+      if (vis) {
+        for (const b of bands) b.mat.opacity = amount * RAINBOW_MAX_OPACITY;
+      } else {
+        for (const b of bands) b.mat.opacity = 0;
+      }
+      return amount;
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Season ground tint — Summer greener world, where cheap              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * createSeasonTint(THREE) — Summer lusher-green tint on the big green
+ * ground materials only (far ground + village grass pad — the two
+ * materials world.js can already reach via buildRoads; the leaf
+ * materials live inside city-nature.js as locals and are NOT touched).
+ * Snapshot + restore, same pattern as city-snow.js createSnowCover:
+ * applySeason(season, snowAmount) lerps each registered material's
+ * colour toward its season target; snowAmount > 0.02 hands the ground
+ * back to the snow (white ground beats green tint, never both).
+ * Winter dulls the green slightly (cold, muted grass). Spring /
+ * Autumn restore the EXACT originals. While snowed it writes nothing
+ * (the snow cover owns the ground); while clear it re-asserts the tint
+ * every frame, because the snow cover rewrites these same materials
+ * every frame too — a write-once tint would be clobbered on the next
+ * frame and the ground would stay white in summer.
+ * Colours are material colours (the pads/ground use canvas textures
+ * whose base tint multiplies the colour — tinting the colour tints
+ * the grass, it does not repaint the texture).
+ */
+export function createSeasonTint(THREE) {
+  const entries = []; // { material, origHex, summerHex, winterHex }
+  const _c = new THREE.Color();
+  const _t = new THREE.Color();
+  let lastKey = '';
+
+  // Lusher green: move the original colour 45% toward a vivid leaf green.
+  function summerTarget(hex) {
+    _c.setHex(hex);
+    _t.setHex(0x3f7a2e);
+    _c.lerp(_t, 0.45);
+    return _c.getHex();
+  }
+  // Winter: move 30% toward a cold grey-green (muted, not dead).
+  function winterTarget(hex) {
+    _c.setHex(hex);
+    _t.setHex(0x5a6a58);
+    _c.lerp(_t, 0.3);
+    return _c.getHex();
+  }
+
+  function register(material, kind = 'ground') {
+    if (!material || typeof material.color === 'undefined') return false;
+    if (entries.some((e) => e.material === material)) return false;
+    const origHex = material.color.getHex();
+    entries.push({
+      material, kind,
+      origHex,
+      summerHex: summerTarget(origHex),
+      winterHex: winterTarget(origHex),
+    });
+    return true;
+  }
+
+  function applySeason(season, snowAmount = 0) {
+    const s = normalizeSeason(season);
+    const snowed = snowAmount > 0.02;
+    if (snowed) {
+      // Snow owns the ground while it lasts — write NOTHING. (The
+      // snow cover rewrites these same materials every frame from its
+      // own snapshot; any tint write here would erase the whitening.)
+      lastKey = s + '|snow';
+      return s;
+    }
+    // NOT snowed: re-assert the season tint EVERY frame. No early
+    // return on key — the snow cover rewrites these same materials
+    // every frame (applySnow always lerps from its own snapshot), so a
+    // write-once tint would be clobbered on the very next frame and
+    // the ground would stay white in summer (found by harness 6e).
+    lastKey = s + '|clear';
+    for (const e of entries) {
+      const target = s === 'summer' ? e.summerHex : s === 'winter' ? e.winterHex : e.origHex;
+      e.material.color.setHex(target);
+    }
+    return s;
+  }
+
+  return {
+    register,
+    applySeason,
+    /** Restore every registered material to its exact original colour. */
+    restore() { lastKey = ''; return applySeason(DEFAULT_SEASON, 0); },
+    registeredCount() { return entries.length; },
+    kinds() { return entries.map((e) => e.kind); },
+    isFullyRestored() {
+      return entries.every((e) => e.material.color.getHex() === e.origHex);
+    },
+    snapshot() {
+      return entries.map((e) => ({
+        kind: e.kind,
+        color: '0x' + e.material.color.getHex().toString(16).padStart(6, '0'),
+        origColor: '0x' + e.origHex.toString(16).padStart(6, '0'),
+      }));
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Murree snow (W1) — STATIC WIRE (file landed 3 Dec ~10:10 PKT)       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * wireMurreeSnowIfPresent(ctx) — PROBE / fallback helper. W1's module
+ * modules/city-murree.js EXISTS (landed 3 Dec ~10:10 PKT, 27,039 bytes)
+ * and world.js now wires it STATICALLY per r14-w1-notes.md §3
+ * (import + construction beside the snow block + applyWeather driving
+ * + quality forwarding + cold light in applyTimeOfDay). This helper
+ * remains for harnesses / future guarded re-wires: it dynamic-imports
+ * './city-murree.js', checks for createMurreeSnow, and calls it with
+ * the SAME ctx shape as createSnow ({ THREE, group }) plus the
+ * terrainHeight the Murree flakes need to land on the slope.
+ * It NEVER throws (a missing module is a normal "not yet" result, not
+ * an error). The controller contract (verified from the file):
+ * setSnowfall(v) / setMountainSnow(v) / update(dt, cameraPos, tier?) /
+ * getColdFactor() / getCounts() / setQualityLevel(l).
+ * world.js feeds it the world's already-lerped snowAmount every frame
+ * and passes the player focus as the camera proxy (chase camera sits
+ * ~15 m from the player — inside the proximity tolerance).
+ */
+export async function wireMurreeSnowIfPresent(ctx = {}) {
+  try {
+    const mod = await import('./city-murree.js');
+    if (mod && typeof mod.createMurreeSnow === 'function') {
+      const controller = mod.createMurreeSnow({
+        THREE: ctx.THREE, group: ctx.group,
+        terrainHeight: ctx.terrainHeight,
+        mountainMesh: ctx.mountainMesh || null,
+        mountainMats: ctx.mountainMats || null,
+        qualityLevel: ctx.qualityLevel,
+      });
+      return { wired: true, reason: 'createMurreeSnow found in city-murree.js', controller: controller || null };
+    }
+    return { wired: false, reason: 'city-murree.js loaded but exports no createMurreeSnow', controller: null };
+  } catch (e) {
+    return { wired: false, reason: 'city-murree.js not present: ' + (e && e.message ? e.message : String(e)), controller: null };
+  }
+}

@@ -43,6 +43,7 @@ import * as THREE from 'three';
 import { makeBlobShadow } from './world.js';
 import { tintMaterials } from './skinned.js';
 import { NEW_CHARACTER_DEFS, NEW_CHARACTER_URDU, NEW_CHARACTER_IDS } from './city-newchars.js'; // ROUND 13 (W40)
+import { prayerBowK, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing (stand folded -> bow -> stand)
 
 export const STORAGE_KEY = 'gcc_character';
 
@@ -999,6 +1000,10 @@ const ACTIONS = {
   climb: { duration: 0, loop: true },
   swim: { duration: 0, loop: true },
   crouch: { duration: 0, loop: true },
+  // ROUND 14 (W14): prayer — held looped pose (the 6 s stand/bow cycle
+  // is driven by state.actionTime in the 'pray' case below; no Mixamo
+  // clip exists on disk, so this is a procedural pose, like 'swim').
+  pray: { duration: 0, loop: true },
   punch: { duration: 0.45, loop: false },
   push: { duration: 0.5, loop: false },
   cover: { duration: 0, loop: true },
@@ -1015,6 +1020,7 @@ const ACTIONS = {
 
 const WALK_SPEED = 5.5; // Test 1 walk speed
 const RUN_SPEED = 9.5; // Test 1 sprint speed
+const SWIM_SPEED = 2.4; // ROUND 14 (W12): swimming pace — slower than walk, a real swim
 
 export function createPlayer(scene, options = {}) {
   // ROUND 8: four playable characters. Unknown name falls back to Arslan.
@@ -1183,7 +1189,7 @@ export function createPlayer(scene, options = {}) {
     // Direct action request via the shared input object.
     if (input.action && input.action !== state.action) playAction(input.action);
     // Movement-driven action when no pose is held.
-    const poseHeld = ['crouch', 'cover', 'aim', 'phone', 'swim', 'climb'].includes(state.action);
+    const poseHeld = ['crouch', 'cover', 'aim', 'phone', 'swim', 'climb', 'pray'].includes(state.action); // ROUND 14 (W14): 'pray' is held like 'swim' — the movement branch must never override it mid-prayer
     if (!poseHeld && ACTIONS[state.action] && ACTIONS[state.action].loop) {
       state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
     }
@@ -1205,10 +1211,12 @@ export function createPlayer(scene, options = {}) {
     // eases back toward 0 faster (rate 6/s) when the stick is released,
     // so stopping is a short glide, not a dead halt and not a slide.
     // Turning eases too (rate 12/s ≈ 90° in ~0.35 s) — no snap turns.
-    if (moving && state.action !== 'climb' && state.action !== 'swim') {
+    if (moving && state.action !== 'climb') {
       // SMOOTHNESS: ease the actual speed toward the target speed, so
       // starting to run (or slowing to a walk) ramps instead of snapping.
-      const targetSpeed = state.action === 'crouch' ? WALK_SPEED * 0.45
+      // ROUND 14 (W12): swimming moves too — at SWIM_SPEED, no sprint.
+      const targetSpeed = state.action === 'swim' ? SWIM_SPEED
+        : state.action === 'crouch' ? WALK_SPEED * 0.45
         : sprint ? RUN_SPEED * (def.runSpeedMult || 1) : WALK_SPEED; // Danish Sprinter: run +25%
       state.speedS += (targetSpeed - state.speedS) * (1 - Math.exp(-5 * dt));
       const speed = state.speedS;
@@ -1319,6 +1327,24 @@ export function createPlayer(scene, options = {}) {
         p.legs.R.knee.rotation.x = 0.3;
         p.headPivot.rotation.x = 0.5; // head up out of the water
         if (p.ponytail) p.ponytail.rotation.x = 0.6;
+        break;
+      }
+      case 'pray': {
+        // ROUND 14 (W14): prayer — standing with hands folded (qiyam),
+        // then a bow (ruku), on the shared 6 s cycle (prayerBowK).
+        // Legs stay straight; the head dips with the bow. No Mixamo
+        // clip exists for this — procedural, like 'swim' / 'crouch'.
+        // The skinned twin of this pose is the 'pray' overlay in
+        // mixamo.js (same numbers, same cycle).
+        const bowK = prayerBowK(t);
+        p.arms.L.shoulder.rotation.x = -0.55;
+        p.arms.R.shoulder.rotation.x = -0.55;
+        p.arms.L.shoulder.rotation.z = 0.32;
+        p.arms.R.shoulder.rotation.z = -0.32;
+        p.arms.L.elbow.rotation.x = -0.15;
+        p.arms.R.elbow.rotation.x = -0.15;
+        p.torsoPivot.rotation.x = PRAYER_BOW_RAD * bowK;
+        p.headPivot.rotation.x = 0.25 * bowK;
         break;
       }
       case 'crouch': {
@@ -1524,7 +1550,11 @@ export function createCharacterSelect(container, onSelect, onBack) {
       done = Array.isArray(saved && saved.missionsDone) ? saved.missionsDone.length : 0;
     } catch (e) { /* private mode / no save — treat as 0 done */ }
     if (isAbilityUnlocked(def.name, done)) return base;
-    return base + ' • Unlocks after Mission ' + def.ability.unlockAfterMission;
+    // ROUND 14 (W11): non-breaking space between "Mission" and its
+    // number — the line wrapped with a lone "2" on Arslan's card
+    // ("...Mission / 2"). The wording is unchanged; "Mission 2" now
+    // wraps as one unit, never orphaning the digit.
+    return base + ' • Unlocks after Mission ' + def.ability.unlockAfterMission;
   }
   overlay.setAttribute('style', [
     'position:fixed', 'inset:0', 'z-index:200', 'display:none',

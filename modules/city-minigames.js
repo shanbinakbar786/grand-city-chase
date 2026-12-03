@@ -1,7 +1,7 @@
 // ============================================================================
 // Grand City Chase — MINI-GAMES (Worker C, round 5)
 // ----------------------------------------------------------------------------
-// TWO session-only mini-games in one file. No mission, save-format or
+// THREE session-only mini-games in one file. No mission, save-format or
 // world change: the ONLY thing that ever leaves this module into the
 // player's persistent state is the coin reward, paid through the
 // hooks.addCoins(n) hook (the same hook the coordinator uses for
@@ -24,6 +24,11 @@
 //      inside = 50 (half of the good grade). Fail (no reward) if you
 //      hit another car, get out of the car, drive out of the bay after
 //      getting fully inside it, or run out of the 90 s limit.
+//
+//   3. FISHING (Round 14, W12) — Grand Lake jetty. Cast a line, wait
+//      for a bite, reel in inside the 4 s bite window. Same reward
+//      pattern as basketball: +5 coins per catch, max 3 per day.
+//      Too early or too late and the fish gets away (no coins).
 //
 // REUSED CONTROLS: both games use the existing walk/drive controls —
 // no new control scheme, no new keys. Coin Rush works on foot AND in
@@ -109,6 +114,10 @@
 //     Street basketball at the Stadium court (280, 260): +5 coins per
 //     basket, max 3 per day. isInBasketballZone(pos) /
 //     getBasketballState() for the HUD prompt.
+//   cast() -> { ok, reason? } — Grand Lake jetty fishing: cast a line.
+//   reelIn() -> { ok, caught, coins, catchesToday, catchesLeft, reason? }
+//     Fishing: +5 coins per catch, max 3 per day. isInFishingZone(pos) /
+//     getFishingState() for the HUD prompt.
 //
 // BUDGETS (measured by the harness, check-r8-worker-g.mjs, Round 8):
 //   8 coins (40 tris each) + 1 merged bay mesh (3 lines + 2 posts,
@@ -168,6 +177,27 @@ export function coinRushPayout(collected) {
   return Math.max(0, Math.min(Math.floor(collected) || 0, COIN_RUSH.payoutCap));
 }
 
+/**
+ * FISHING (Round 14, W12) — Grand Lake jetty.
+ * Cast a line from the jetty, wait for a bite, reel in. Same reward
+ * pattern as street basketball (copy, not a new economy): +5 coins per
+ * catch, max 3 catches per day (day key = calendar date, resets at
+ * midnight). The bite is the skill: reel in inside the 4 s bite
+ * window and the catch is yours; too early or too late and the fish
+ * gets away (no coins). The zone is the jetty end only — the lake
+ * shore is for watching, the jetty is for fishing.
+ */
+export const FISHING = {
+  zone: { x0: -122.5, x1: -117.5, z0: 252, z1: 259 }, // jetty end (deck x -121.5..-118.5, z 251..258)
+  bobber: { x: -120, z: 260.5 }, // in the open lake, 2.5 m past the jetty end
+  reward: 5,                        // coins per catch (same as a basket)
+  dailyMax: 3,                      // catches per day (same as baskets)
+  biteMin: 2.5,                     // s until the earliest bite
+  biteMax: 6,                       // s until the latest bite
+  biteWindow: 4,                    // s to reel in once it bites
+  catchArc: 0.8,                    // s the caught fish arcs out of the water
+};
+
 /** Grade + reward for a Parking Master stop. */
 export function parkingGrade(inside, seconds) {
   if (inside === 'full') {
@@ -204,6 +234,15 @@ export const MINIGAME_STRINGS = {
     basketballMiss: 'Missed — try again!',
     basketballLimit: 'Daily limit reached — 3 baskets today. Come back tomorrow!',
     basketballZone: 'Street Basketball! Press SHOOT to take a shot.',
+    fishing: 'Fishing',
+    fishingDesc: 'Fish from the Grand Lake jetty — cast a line, wait for a bite, reel it in! 5 coins per catch, up to 3 a day.',
+    fishingCast: 'Line cast — wait for a bite…',
+    fishingBite: 'Bite! Press E to reel it in!',
+    fishingCatch: 'Caught a fish! +5 coins!',
+    fishingAway: 'Too slow — the fish got away…',
+    fishingEarly: 'Reeled in too early — wait for the bite!',
+    fishingLimit: 'Daily limit reached — 3 fish today. Come back tomorrow!',
+    fishingBusy: 'Finish the other mini-game first!',
     coins: 'coins',
   },
   ur: {
@@ -229,6 +268,15 @@ export const MINIGAME_STRINGS = {
     basketballMiss: 'چھوٹ گیا — دوبارہ کوشش کریں!',
     basketballLimit: 'آج کی حد پوری — آج 3 باسکٹ ہو گئیں۔ کل دوبارہ آئیں!',
     basketballZone: 'اسٹریٹ باسکٹ بال! شاٹ لگانے کے لیے SHOOT دبائیں۔',
+    fishing: 'ماہی گیری',
+    fishingDesc: 'گرینڈ جھیل کے گھاٹ سے مچھلی پکڑیں — ڈور ڈالیں، کاٹے کا انتظار کریں، کھینچیں! ہر مچھلی پر 5 سکے، دن میں 3 تک۔',
+    fishingCast: 'ڈور ڈال دی — کاٹے کا انتظار کریں…',
+    fishingBite: 'کاٹا! کھینچنے کے لیے E دبائیں!',
+    fishingCatch: 'مچھلی پکڑ لی! +5 سکے!',
+    fishingAway: 'دیر ہو گئی — مچھلی نکل گئی…',
+    fishingEarly: 'جلدی کھینچ لیا — کاٹے کا انتظار کریں!',
+    fishingLimit: 'آج کی حد پوری — آج 3 مچھلیاں ہو گئیں۔ کل دوبارہ آئیں!',
+    fishingBusy: 'پہلے دوسرا منی گیم مکمل کریں!',
     coins: 'سکے',
   },
 };
@@ -421,12 +469,66 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     group.add(ring); basketballMeshes.push(ring);
   }
 
+  // --- Fishing (Round 14, W12): bobber + line + splash + caught fish
+  // at the Grand Lake jetty. All hidden until a cast; the line follows
+  // the player (hand) to the bobber every frame while a line is out.
+  const FZONE = FISHING.zone;
+  const FBOB = FISHING.bobber;
+  const fishingMeshes = [];
+  let bobber = null, bobberTip = null, fishLine = null, splashRing = null, catchFish = null;
+  {
+    const bobberMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 });
+    const tipMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+    const lineMat = new THREE.LineBasicMaterial({ color: 0xeeeeee, transparent: true, opacity: 0.75 });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false,
+    });
+    const fishMat = new THREE.MeshStandardMaterial({ color: 0xff9f1c, roughness: 0.6 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0xff6b1a, roughness: 0.6 });
+    bobber = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), bobberMat);
+    bobber.position.set(FBOB.x, 0.16, FBOB.z);
+    bobber.visible = false;
+    group.add(bobber); fishingMeshes.push(bobber);
+    bobberTip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 5), tipMat);
+    bobberTip.position.set(FBOB.x, 0.28, FBOB.z);
+    bobberTip.visible = false;
+    group.add(bobberTip); fishingMeshes.push(bobberTip);
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+    fishLine = new THREE.Line(lineGeo, lineMat);
+    fishLine.visible = false;
+    fishLine.frustumCulled = false; // positions move every frame
+    group.add(fishLine); fishingMeshes.push(fishLine);
+    const ringGeo = new THREE.RingGeometry(0.15, 0.42, 14);
+    ringGeo.rotateX(-Math.PI / 2);
+    splashRing = new THREE.Mesh(ringGeo, ringMat);
+    splashRing.position.set(FBOB.x, 0.09, FBOB.z);
+    splashRing.visible = false;
+    group.add(splashRing); fishingMeshes.push(splashRing);
+    catchFish = new THREE.Group();
+    const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), fishMat);
+    fBody.scale.set(1.5, 0.6, 0.6);
+    catchFish.add(fBody);
+    const fTail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.22, 4), tailMat);
+    fTail.rotation.z = Math.PI / 2;
+    fTail.position.set(-0.38, 0, 0);
+    catchFish.add(fTail);
+    catchFish.position.set(FBOB.x, 0.2, FBOB.z);
+    catchFish.visible = false;
+    group.add(catchFish); fishingMeshes.push(catchFish);
+  }
+
   let tris = 0;
   for (const m of coinMeshes) tris += triCount(m.geometry);
   tris += triCount(bayGeo);
   if (signMesh) tris += triCount(signMesh.geometry);
   for (const m of basketballMeshes) tris += triCount(m.geometry);
-  const meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0) + basketballMeshes.length;
+  for (const m of fishingMeshes) {
+    if (m === fishLine) continue; // a line has no triangles
+    if (m === catchFish) { m.traverse((o) => { if (o.isMesh) tris += triCount(o.geometry); }); continue; }
+    tris += triCount(m.geometry);
+  }
+  const meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0) + basketballMeshes.length + fishingMeshes.length;
 
   // --- State (SESSION-ONLY — nothing here is ever saved) ---------------
   let simNow = 0;           // sim clock, advanced by update(dt)
@@ -464,6 +566,37 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     basketDay: '',
     lastShotScored: null, // true / false after a shot, null before any shot
   };
+
+  // Fishing state (Round 14, W12 — session-only; the per-day count is
+  // keyed by calendar date, same as basketball). status: 'idle' (no
+  // line out) | 'waiting' (line out, bite not yet) | 'biting' (reel
+  // in NOW — biteWindow seconds). catchT >= 0 while the caught fish
+  // arcs out of the water after a catch (visual only, 0.8 s).
+  const fishing = {
+    status: 'idle',
+    biteAt: 0,
+    biteUntil: 0,
+    catchesToday: 0,
+    catchDay: '',
+    catchT: -1,
+    splashT: -1,
+    lastCatch: null, // { coins, catchesToday } after a catch
+  };
+
+  function hideFishingVisuals() {
+    bobber.visible = false;
+    bobberTip.visible = false;
+    fishLine.visible = false;
+    splashRing.visible = false;
+    fishing.splashT = -1;
+  }
+  function showSplash(strength) {
+    splashRing.position.set(FBOB.x, 0.09, FBOB.z);
+    splashRing.visible = true;
+    splashRing.material.opacity = 0.85 * (strength || 1);
+    splashRing.scale.setScalar(0.6);
+    fishing.splashT = 0;
+  }
 
   function coinRushCooldownLeft() {
     if (coinRush.status === 'active') return 0;
@@ -585,10 +718,12 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     coinRush: { ...COIN_RUSH },
     parking: { ...PARKING },
     basketball: { ...BASKETBALL },
+    fishing: { ...FISHING },
 
     get active() {
       if (coinRush.status === 'active') return 'coin-rush';
       if (parking.status === 'active') return 'parking';
+      if (fishing.status !== 'idle' || fishing.catchT >= 0) return 'fishing';
       return null;
     },
     isActive() { return api.active !== null; },
@@ -688,6 +823,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
         coinRush: api.getCoinRushState(),
         parking: api.getParkingState(),
         basketball: api.getBasketballState(),
+        fishing: api.getFishingState(),
         bay: { ...BAY },
         coinRushCooldownLeft: Math.ceil(coinRushCooldownLeft()),
       };
@@ -749,6 +885,104 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
       }
       toast(tMiniGame('basketballMiss'), MINIGAME_STRINGS.ur.basketballMiss);
       return { ok: true, scored: false, coins: 0, basketsToday: basketball.basketsToday, basketsLeft: BASKETBALL.dailyMax - basketball.basketsToday };
+    },
+
+    // --- Fishing (Round 14, W12) ----------------------------------------
+    // The cast zone is the Grand Lake jetty end (FISHING.zone). E
+    // casts, E again reels in: inside the bite window it catches
+    // (+5 coins, max 3/day — the basketball pattern); too early it
+    // cancels the cast, too late the fish gets away.
+    isInFishingZone(pos) {
+      if (!pos || typeof pos.x !== 'number' || typeof pos.z !== 'number') return false;
+      return pos.x >= FZONE.x0 && pos.x <= FZONE.x1 && pos.z >= FZONE.z0 && pos.z <= FZONE.z1;
+    },
+
+    getFishingState() {
+      const today = new Date().toDateString();
+      const caught = fishing.catchDay === today ? fishing.catchesToday : 0;
+      return {
+        status: fishing.status,
+        catchesToday: caught,
+        catchesLeft: Math.max(0, FISHING.dailyMax - caught),
+        reward: FISHING.reward,
+        dailyMax: FISHING.dailyMax,
+        zone: { ...FZONE },
+        bobber: { ...FBOB },
+        lastCatch: fishing.lastCatch,
+      };
+    },
+
+    /**
+     * Cast a line from the jetty.
+     * @returns {{ ok: boolean, reason?: string }} ok false + reason
+     *   'not-in-zone' (not on the jetty end) | 'busy' (another
+     *   mini-game running, or a line already out) | 'daily-limit'
+     *   (3 catches already today) | 'no-player'.
+     */
+    cast() {
+      const pos = getPlayerPos();
+      if (!pos) return { ok: false, reason: 'no-player' };
+      if (!api.isInFishingZone(pos)) return { ok: false, reason: 'not-in-zone' };
+      if (api.active) return { ok: false, reason: 'busy' };
+      const today = new Date().toDateString();
+      if (fishing.catchDay !== today) {
+        fishing.catchDay = today;
+        fishing.catchesToday = 0;
+      }
+      if (fishing.catchesToday >= FISHING.dailyMax) {
+        toast(tMiniGame('fishingLimit'), MINIGAME_STRINGS.ur.fishingLimit);
+        return { ok: false, reason: 'daily-limit' };
+      }
+      fishing.status = 'waiting';
+      fishing.biteAt = simNow + FISHING.biteMin + rand(0, FISHING.biteMax - FISHING.biteMin);
+      fishing.biteUntil = 0;
+      bobber.position.set(FBOB.x, 0.16, FBOB.z);
+      bobberTip.position.set(FBOB.x, 0.28, FBOB.z);
+      bobber.visible = true;
+      bobberTip.visible = true;
+      fishLine.visible = true;
+      toast(tMiniGame('fishingCast'), MINIGAME_STRINGS.ur.fishingCast);
+      return { ok: true };
+    },
+
+    /**
+     * Reel the line in.
+     * @returns {{ ok: boolean, caught: boolean, coins: number,
+     *   catchesToday: number, catchesLeft: number, reason?: string }}
+     *   'not-fishing' (no line out) | 'too-early' (reeled in before
+     *   the bite — cast cancelled, no coins) | 'caught' (+5 coins) |
+     *   'got-away' (bite window passed — handled by update, not here).
+     */
+    reelIn() {
+      if (fishing.status === 'idle') {
+        return { ok: false, caught: false, coins: 0, catchesToday: fishing.catchesToday, catchesLeft: Math.max(0, FISHING.dailyMax - fishing.catchesToday), reason: 'not-fishing' };
+      }
+      if (fishing.status === 'waiting') {
+        fishing.status = 'idle';
+        hideFishingVisuals();
+        toast(tMiniGame('fishingEarly'), MINIGAME_STRINGS.ur.fishingEarly);
+        return { ok: true, caught: false, coins: 0, catchesToday: fishing.catchesToday, catchesLeft: Math.max(0, FISHING.dailyMax - fishing.catchesToday), reason: 'too-early' };
+      }
+      // Biting: the catch is yours.
+      const today = new Date().toDateString();
+      if (fishing.catchDay !== today) {
+        fishing.catchDay = today;
+        fishing.catchesToday = 0;
+      }
+      fishing.catchesToday += 1;
+      fishing.lastCatch = { coins: FISHING.reward, catchesToday: fishing.catchesToday };
+      fishing.status = 'idle';
+      fishing.catchT = 0; // the caught fish arcs out of the water (update animates it)
+      hideFishingVisuals();
+      catchFish.position.set(FBOB.x, 0.2, FBOB.z);
+      catchFish.visible = true;
+      showSplash(1);
+      pay(FISHING.reward);
+      toast(
+        `${tMiniGame('fishingCatch')} (${fishing.catchesToday}/${FISHING.dailyMax} today)`,
+        `${MINIGAME_STRINGS.ur.fishingCatch} (${fishing.catchesToday}/${FISHING.dailyMax})`,
+      );
+      return { ok: true, caught: true, coins: FISHING.reward, catchesToday: fishing.catchesToday, catchesLeft: Math.max(0, FISHING.dailyMax - fishing.catchesToday), reason: 'caught' };
     },
 
     setLanguage(lang) { return setMiniGameLanguage(lang); },
@@ -826,6 +1060,64 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
         return null;
       }
 
+      // --- Fishing (Round 14, W12): bite timing + bobber/line/fish animation.
+      if (fishing.status !== 'idle') {
+        const pos = getPlayerPos();
+        if (!pos || !api.isInFishingZone(pos)) {
+          // Walked off the jetty mid-cast — the line comes in, no catch.
+          fishing.status = 'idle';
+          hideFishingVisuals();
+        } else {
+          // Bobber bobs on the lake; the line runs from the player's
+          // hand to the bobber (both move every frame).
+          const dip = fishing.status === 'biting' ? -0.09 : 0;
+          bobber.position.y = 0.16 + Math.sin(spinT * 2.2) * 0.03 + dip;
+          bobberTip.position.y = bobber.position.y + 0.12;
+          const lp = fishLine.geometry.attributes.position.array;
+          lp[0] = pos.x; lp[1] = 1.25; lp[2] = pos.z;
+          lp[3] = bobber.position.x; lp[4] = bobber.position.y; lp[5] = bobber.position.z;
+          fishLine.geometry.attributes.position.needsUpdate = true;
+          if (fishing.status === 'waiting' && simNow >= fishing.biteAt) {
+            fishing.status = 'biting';
+            fishing.biteUntil = simNow + FISHING.biteWindow;
+            showSplash(0.7);
+            toast(tMiniGame('fishingBite'), MINIGAME_STRINGS.ur.fishingBite);
+          } else if (fishing.status === 'biting' && simNow > fishing.biteUntil) {
+            // Too slow — the fish got away.
+            fishing.status = 'idle';
+            hideFishingVisuals();
+            toast(tMiniGame('fishingAway'), MINIGAME_STRINGS.ur.fishingAway);
+            return { type: 'fishing-got-away' };
+          }
+        }
+      }
+      // Splash ring: expands + fades over 0.7 s (bite dip / catch).
+      if (fishing.splashT >= 0) {
+        fishing.splashT += dt;
+        const k = fishing.splashT / 0.7;
+        if (k >= 1) {
+          fishing.splashT = -1;
+          splashRing.visible = false;
+          splashRing.material.opacity = 0;
+        } else {
+          splashRing.scale.setScalar(0.6 + k * 1.6);
+          splashRing.material.opacity = 0.85 * (1 - k);
+        }
+      }
+      // Caught fish: arcs out of the water above the bobber, then gone.
+      if (fishing.catchT >= 0) {
+        fishing.catchT += dt;
+        const k = Math.min(1, fishing.catchT / FISHING.catchArc);
+        if (k >= 1) {
+          fishing.catchT = -1;
+          catchFish.visible = false;
+        } else {
+          catchFish.position.y = 0.2 + Math.sin(k * Math.PI) * 1.1;
+          catchFish.position.x = FBOB.x + k * 0.6;
+          catchFish.rotation.z = -0.4 + k * 0.8;
+        }
+      }
+
       return null;
     },
 
@@ -835,12 +1127,15 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
       disposed = true;
       coinRush.status = 'idle';
       parking.status = 'idle';
+      fishing.status = 'idle';
       for (const m of coinMeshes) group.remove(m);
       group.remove(bayMesh);
       for (const m of basketballMeshes) group.remove(m);
+      for (const m of fishingMeshes) group.remove(m);
       if (signMesh) group.remove(signMesh);
       coinGeo.dispose();
       bayGeo.dispose();
+      fishLine.geometry.dispose();
       coinMat.dispose();
       bayMat.dispose();
     },

@@ -832,7 +832,12 @@ export function buildBeachLife(ctx, opts = {}) {
     const faceGeo = new T.SphereGeometry(
       0.147, 4, 3, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
     const hairCapGeo = new T.SphereGeometry(0.15, 5, 2, 0, Math.PI * 2, 0, Math.PI * 0.30);
-    npc.add(mergedMesh([paintPart(boxGeo, shirtHex, mat4(0, 1.06, 0, 0.5, 0.62, 0.28))], true));
+    // ROUND 14 (W6): W37 boxy-NPC flag — same rounded shapes as
+    // city-people.js makeNPC (cylinder torso, capsule limbs, sphere
+    // hair); pivots/names/positions unchanged, clips unaffected.
+    const torsoGeo = new T.CylinderGeometry(0.9, 1, 1, 10);
+    const limbGeo = new T.CapsuleGeometry(1, 1, 2, 6);
+    npc.add(mergedMesh([paintPart(torsoGeo, shirtHex, mat4(0, 1.06, 0, 0.25, 0.62, 0.14))], true));
     const headPivot = new T.Group();
     headPivot.name = 'Head';
     headPivot.position.y = 1.51;
@@ -840,7 +845,7 @@ export function buildBeachLife(ctx, opts = {}) {
     const headVcParts = [paintPart(headGeo, skinHex, mat4(0, 0, 0, 0.78, 0.86, 0.78))];
     headVcParts.push(paintPart(hairCapGeo, hairMatHex, mat4(0, 0, 0, 0.78, 0.86, 0.78)));
     if (female) {
-      headVcParts.push(paintPart(boxGeo, hairMatHex, mat4(0, -0.21, -0.14, 0.24, 0.5, 0.08)));
+      headVcParts.push(paintPart(headGeo, hairMatHex, mat4(0, -0.21, -0.14, 0.86, 1.79, 0.29)));
     }
     const faceMat = new T.MeshStandardMaterial({
       map: ctx.tex.npcFaceTexture(female ? 'female' : 'male', skinHex), roughness: 0.8,
@@ -859,7 +864,7 @@ export function buildBeachLife(ctx, opts = {}) {
       const pivot = new T.Group();
       if (name) pivot.name = name;
       pivot.position.set(px, py, 0);
-      pivot.add(mergedMesh([paintPart(boxGeo, hex, mat4(0, -h / 2, 0, w, h, d))], true));
+      pivot.add(mergedMesh([paintPart(limbGeo, hex, mat4(0, -h / 2, 0, w / 2, h / 3, d / 2))], true));
       npc.add(pivot);
       return pivot;
     }

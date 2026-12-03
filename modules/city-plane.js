@@ -130,6 +130,14 @@ export const AIRSTRIP = {
 // Same "near vehicle" distance as the cars (vehicles.js ENTER_DISTANCE).
 export const PLANE_ENTER_DISTANCE = 4.2;
 
+// ROUND 14 (W17) — cargo plane: the Vinish airliner GLB, used as the
+// flyable plane when index.html preloaded it (opts.glbScene). CC BY
+// 4.0 (Vinish), already credited. Nose +Z (nose gear z +12.32),
+// Fan_L/Fan_R spin about local Z, Wheel_* about local X, Gear_*
+// fold aft (rotation.x +90°). No door nodes — the cargo door is a
+// procedural panel added on the fuselage in createPlane.
+export const AIRLINER_GLB_FILE = 'assets/vehicles/vinish-airliner.glb';
+
 // Flight tuning (arcade — feels like flying, not a sim).
 export const PLANE_TUNING = {
   maxSpeed: 55,       // m/s (~198 km/h) at full throttle
@@ -668,6 +676,11 @@ export function createPlaneSounds(opts = {}) {
  * @param {Function} [opts.getAudioContext] — () => AudioContext | null
  *   (shorthand for enableSounds; the game's context, e.g. audio.ctx)
  * @param {Function|boolean} [opts.isAudioMuted] — () => bool, or a bool
+ * @param {Object} [opts.glbScene] — preloaded airliner GLB scene
+ *   (ROUND 14 W17 cargo plane; null = procedural light plane).
+ *   The plane exposes camBack/camHeight for the fly chase camera
+ *   (24/5 for the airliner, 10/3.2 for the light plane) and
+ *   getState().visual ('glb-airliner' | 'procedural').
  * @returns {Object} plane — { group, update(dt, input), setPosition,
  *   getPosition, getState, resetToPark, stop, remove, tris, drawCalls,
  *   airborne, speed, damage, ... } (see the header contract)
@@ -676,7 +689,33 @@ export function createPlane(THREE, scene, opts = {}) {
   const T = PLANE_TUNING;
   const parkSpot = opts.parkSpot || AIRSTRIP.parkSpot;
   const runway = opts.runway || AIRSTRIP.runway;
+  // ROUND 14 (W17): destination strips count as runways too — a
+  // gentle touchdown on one is a SMOOTH landing, not a rough one.
+  // Same rect shape as AIRSTRIP.runway ({ xMin, xMax, cz, width }).
+  const extraRunways = Array.isArray(opts.extraRunways) ? opts.extraRunways : [];
+  const allRunways = [runway, ...extraRunways];
+  function onAnyRunway(x, z) {
+    for (const r of allRunways) {
+      if (!r || typeof r.xMin !== 'number') continue;
+      // ROUND 14 (W17): two runway shapes. The home runway is E–W
+      // { xMin, xMax, cz, width }; destination + Airport 2 strips
+      // are N–S axis-aligned rects { xMin, xMax, zMin, zMax } (the
+      // strip object carries both). Same +5/+2 margin either way —
+      // a gentle touchdown on a destination strip is SMOOTH.
+      if (typeof r.zMin === 'number' && typeof r.zMax === 'number') {
+        if (x >= r.xMin - 5 && x <= r.xMax + 5 && z >= r.zMin - 2 && z <= r.zMax + 2) return true;
+      } else if (typeof r.cz === 'number' && typeof r.width === 'number') {
+        if (x >= r.xMin - 5 && x <= r.xMax + 5
+          && Math.abs(z - r.cz) <= r.width / 2 + 2) return true;
+      }
+    }
+    return false;
+  }
   const bounds = opts.bounds || { minX: -195, maxX: 195, minZ: -195, maxZ: 195 };
+  planeBounds = bounds; // ROUND 14 (W17): exitPlane clamps to this
+  // ROUND 14 (W17): preloaded airliner GLB scene (or null) — the
+  // cargo-plane visual. world.js reads it from the furniture cache.
+  const glbScene = opts.glbScene || null;
   const resolveCollision = opts.resolveCollision || null;
   // Round 5: the SAME world collider array (live reference — world.js
   // keeps pushing into it after the plane is created: mall split, gate
@@ -714,6 +753,58 @@ export function createPlane(THREE, scene, opts = {}) {
   group.rotation.order = 'YXZ'; // heading, then pitch, then bank
   scene.add(group);
 
+  // ROUND 14 (W17) — cargo-plane visual. When the airliner GLB was
+  // preloaded, it IS the plane (same flight model, same park spot,
+  // same group transform — only the visual changes). The procedural
+  // light-plane block below is skipped then and stays as the fallback
+  // when the GLB has not loaded. The GLB already carries nav-lamp
+  // materials (Lamp_Red/Green/White), so no lights are added here.
+  const useGLB = !!glbScene;
+  let glbParts = null; // { fans, gears, wheels } — animated in update()
+  let glbTris = 0;
+  let glbDrawCalls = 0;
+  let propGroup = null; // procedural prop (null when the GLB is used)
+  let gearRetract = 0; // 0 = gear down, 1 = gear up (eased in update)
+  if (useGLB) {
+    const glb = glbScene.clone();
+    glb.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        glbTris += triCount(o.geometry);
+        glbDrawCalls += 1;
+      }
+    });
+    group.add(glb);
+    const byName = (n) => glb.getObjectByName(n);
+    glbParts = {
+      fans: [byName('Fan_L'), byName('Fan_R')].filter(Boolean),
+      gears: [byName('Gear_L'), byName('Gear_Nose'), byName('Gear_R')].filter(Boolean),
+      wheels: [byName('Wheel_L'), byName('Wheel_Nose'), byName('Wheel_R')].filter(Boolean),
+    };
+    // Cargo-door panel on the left (port, -X) fuselage side, forward
+    // of the wing — visual only, the GLB has no door nodes. The
+    // fuselage is the mesh with the longest Z extent; the door sits
+    // flush on its side at its vertical centre.
+    let fusBox = null;
+    glb.traverse((o) => {
+      if (!o.isMesh) return;
+      const b = new THREE.Box3().setFromObject(o);
+      if (b.isEmpty()) return;
+      if (!fusBox || (b.max.z - b.min.z) > (fusBox.max.z - fusBox.min.z)) fusBox = b;
+    });
+    const doorGeo = new THREE.BoxGeometry(0.08, 2.4, 3.4);
+    glbTris += triCount(doorGeo);
+    glbDrawCalls += 1;
+    const door = new THREE.Mesh(doorGeo, new THREE.MeshStandardMaterial({
+      color: 0x1e3a5f, roughness: 0.5, metalness: 0.4,
+    }));
+    const doorX = fusBox ? fusBox.min.x - 0.02 : -2.4;
+    const doorY = fusBox ? (fusBox.min.y + fusBox.max.y) / 2 : 3.5;
+    door.position.set(doorX, doorY, 6.0);
+    door.castShadow = true;
+    group.add(door);
+  }
+
   let tris = 0;
   function addMesh(geo, mat) {
     tris += triCount(geo);
@@ -723,6 +814,7 @@ export function createPlane(THREE, scene, opts = {}) {
     return m;
   }
 
+  if (!useGLB) {
   // Airframe (nose toward +z, like the cars): tapered fuselage, nose
   // cone, dihedral wing halves, tailplane, fin.
   const fusGeo = new THREE.CylinderGeometry(0.42, 0.28, 5.6, 12);
@@ -806,7 +898,7 @@ export function createPlane(THREE, scene, opts = {}) {
 
   // Propeller: spins around the nose (local z). Blades 1.9 m tip to
   // tip — the bottom tip stays 0.1 m above the ground while parked.
-  const propGroup = new THREE.Group();
+  propGroup = new THREE.Group();
   propGroup.position.set(0, 1.05, 4.15);
   group.add(propGroup);
   const propGeo = mergeParts(THREE, [
@@ -838,6 +930,7 @@ export function createPlane(THREE, scene, opts = {}) {
     { geo: new THREE.BoxGeometry(0.72, 0.1, 0.14), pos: [0, 1.05, -2.7], rot: [0, 0, 0], scl: [1, 1, 1] },
   ]);
   addMesh(goldGeo, goldMat);
+  } // end procedural light plane (skipped when the airliner GLB is used)
 
   // --- Flight state (pre-allocated temps: update() allocates nothing —
   // smoothness is #1, no per-frame garbage, no freezes).
@@ -916,8 +1009,13 @@ export function createPlane(THREE, scene, opts = {}) {
     group,
     model: 'plane',
     name: 'Grand City Plane',
-    tris: Math.round(tris),
-    drawCalls: 6, // airframe, glass, dark, prop, lights, gold
+    // ROUND 14 (W17): the airliner is 30.7 m long — the fly camera
+    // must sit further back and higher or it ends up inside the tail.
+    tris: useGLB ? Math.round(glbTris) : Math.round(tris),
+    drawCalls: useGLB ? glbDrawCalls : 6, // airframe, glass, dark, prop, lights, gold
+    camBack: useGLB ? 24 : 10,
+    camHeight: useGLB ? 5 : 3.2,
+    visual: useGLB ? 'glb-airliner' : 'procedural',
 
     get airborne() { return airborne; },
     get speed() { return speed; },
@@ -1015,6 +1113,8 @@ export function createPlane(THREE, scene, opts = {}) {
         damage, buildingContact, buildingHits, resets,
         airColliders: airColliders.length,
         soundReady: !!(sounds && sounds.ready),
+        visual: useGLB ? 'glb-airliner' : 'procedural',
+        gearRetract,
       };
     },
 
@@ -1218,8 +1318,8 @@ export function createPlane(THREE, scene, opts = {}) {
           pos.y = 0;
           const sink = -vy;
           // Runway is E-W: x along its length, z across its width.
-          const onRunway = pos.x >= runway.xMin - 5 && pos.x <= runway.xMax + 5
-            && Math.abs(pos.z - runway.cz) <= runway.width / 2 + 2;
+          // ROUND 14 (W17): the home runway OR any destination strip.
+          const onRunway = onAnyRunway(pos.x, pos.z);
           vy = 0;
           pitch = 0;
           bank = 0;
@@ -1251,9 +1351,23 @@ export function createPlane(THREE, scene, opts = {}) {
       }
 
       // Propeller spins with the (eased) throttle — still at idle on
-      // the ground, a blur at full throttle.
+      // the ground, a blur at full throttle. Airliner: the two fans
+      // spin about local Z instead; wheels roll on the ground only
+      // (about local X, radius 0.45 m); the gear folds aft after
+      // liftoff and drops again on touchdown.
       propSpeed += (throttle * 45 - propSpeed) * (1 - Math.exp(-2 * dt));
-      propGroup.rotation.z += propSpeed * dt;
+      if (useGLB && glbParts) {
+        const spin = propSpeed * dt;
+        for (const f of glbParts.fans) f.rotation.z += spin;
+        if (!airborne) {
+          const roll = (speed / 0.45) * dt;
+          for (const w of glbParts.wheels) w.rotation.x += roll;
+        }
+        gearRetract += ((airborne ? 1 : 0) - gearRetract) * Math.min(1, dt * 1.5);
+        for (const g of glbParts.gears) g.rotation.x = gearRetract * Math.PI / 2;
+      } else if (propGroup) {
+        propGroup.rotation.z += propSpeed * dt;
+      }
 
       // Round 5 sounds: engine pitch follows throttle, prop buzz,
       // wind follows airspeed. Silent no-op with no AudioContext.
@@ -1270,6 +1384,11 @@ export function createPlane(THREE, scene, opts = {}) {
 
 let activePlane = null;
 let activePlayer = null;
+// ROUND 14 (W17): the bounds of the last plane created (world.js
+// passes the real ±430 BOUNDS). exitPlane() clamps the pilot to
+// these — the old hardcoded ±195 teleported a pilot who landed at
+// a corner destination (e.g. New York, x 382) back to the boundary.
+let planeBounds = { minX: -430, maxX: 430, minZ: -430, maxZ: 430 };
 
 /**
  * Put the player in the pilot's seat (within PLANE_ENTER_DISTANCE,
@@ -1305,12 +1424,15 @@ export function exitPlane() {
   // Step out on the left side (-2.2 m, as with the cars). Plain trig —
   // this file imports nothing, so no THREE here: offset (-2.2, 0, 0)
   // rotated by the plane's heading is (-2.2 cos h, 0, +2.2 sin h).
+  // Clamped to the plane's bounds (ROUND 14 W17: was hardcoded
+  // ±195, which teleported a pilot out at a corner destination
+  // back to the edge).
   const st = plane.getPosition();
   player.position.x = st.x - 2.2 * Math.cos(st.rotY);
   player.position.y = 0;
   player.position.z = st.z + 2.2 * Math.sin(st.rotY);
-  player.position.x = Math.max(-195, Math.min(195, player.position.x));
-  player.position.z = Math.max(-195, Math.min(195, player.position.z));
+  player.position.x = Math.max(planeBounds.minX, Math.min(planeBounds.maxX, player.position.x));
+  player.position.z = Math.max(planeBounds.minZ, Math.min(planeBounds.maxZ, player.position.z));
   player.visible = true;
   return player;
 }

@@ -141,6 +141,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { prayerBowK, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing (stand folded -> bow -> stand)
 
 // Local clip folder (offline game — never a remote URL at runtime).
 export const ANIMATIONS_DIR = 'assets/animations/';
@@ -861,7 +862,8 @@ export class MixamoClipPlayer {
     // these to 'idle', so the procedural poses were overwritten by
     // the mixer every frame.)
     if (name === 'punch' || name === 'push' || name === 'crouch' ||
-        name === 'aim' || name === 'eat' || name === 'drink' || name === 'change') {
+        name === 'aim' || name === 'eat' || name === 'drink' || name === 'change' ||
+        name === 'pray') { // ROUND 14 (W14): prayer has no clip — hand the pivots to the procedural 'pray' pose in characters.js
       this.stop({ fadeDuration: 0 });
       return true;
     }
@@ -1305,6 +1307,8 @@ export class SkinnedClipPlayer {
     this.phoneHeld = false; // ROUND 12 (W1): held-phone overlay (see setPhoneHeld)
     this.changeT = null; // seconds since changing clothes started (null = none)
     this.heldPose = null; // 'crouch' | 'aim' while that action lasts
+    this.praying = false; // ROUND 14 (W14): prayer overlay held while the player prays
+    this.prayStart = 0; // elapsed time when the current prayer began
     // Round 8 life overlay (see header above). idleLife off only when
     // a caller explicitly passes idleLife: false.
     this.idleLife = options.idleLife !== false;
@@ -1475,9 +1479,19 @@ export class SkinnedClipPlayer {
       if (this.changeT === null) this.changeT = 0;
       return true;
     }
+    // ROUND 14 (W14): prayer — no Mixamo clip exists, so this is a
+    // held procedural overlay (folded hands + bow cycle) on top of
+    // the idle clip, like the 'crouch'/'aim' held poses. Idempotent:
+    // play() runs every frame while the action lasts, and the overlay
+    // clock (prayStart) is set only on the transition into prayer.
+    if (name === 'pray') {
+      if (!this.praying) { this.praying = true; this.prayStart = this.elapsed; }
+      return true;
+    }
     const clip = this.clips.get(name);
     if (!clip) return false;
     this.heldPose = null; // a locomotion clip ends any held pose
+    this.praying = false; // ... and ends the prayer overlay too
     if (this.current && this.current.name === name && this.current.action.isRunning()) return true;
     const next = this.mixer.clipAction(clip);
     next.reset();
@@ -1520,6 +1534,7 @@ export class SkinnedClipPlayer {
       this.current = null;
     }
     this.procedural = true;
+    this.praying = false; // ROUND 14 (W14): stopping the player ends any prayer overlay
     this._resetFace(); // ROUND 9: never keep a half-blink / open mouth
     return true;
   }
@@ -1774,6 +1789,19 @@ export class SkinnedClipPlayer {
       if (foreL) { _ovE.set(-0.7, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
       if (spine) { _ovE.set(0, -0.15, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
       if (head) { _ovE.set(0, 0.1, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+    }
+    if (this.praying) {
+      // ROUND 14 (W14): prayer — standing with hands folded (qiyam),
+      // then a bow (ruku), on the shared 6 s cycle. Same numbers as
+      // the procedural 'pray' pose in characters.js. Held every frame
+      // while praying, on top of the idle clip underneath.
+      const bowK = prayerBowK(this.elapsed - this.prayStart);
+      if (armL) { _ovE.set(-0.55, 0, 0.32); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armR) { _ovE.set(-0.55, 0, -0.32); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-0.15, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.15, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(PRAYER_BOW_RAD * bowK, 0, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(0.25 * bowK, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
     }
   }
 

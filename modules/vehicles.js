@@ -376,7 +376,87 @@ export const VEHICLE_STATS = {
   // ROUND 13 (W20): tractor + crane truck — free, at the farm.
   tractor: { ...TRACTOR_STATS },
   craneTruck: { ...CRANE_TRUCK_STATS },
+  // ROUND 14 (W9): transport gap — 6 new free public vehicles (owner
+  // order 3 Dec ~12:12 PKT). All GLB-backed (FLEET_GLB_MAP); price 0 so
+  // they spawn free at R14_W9_SPAWN_SPOTS like the PK roster, and
+  // PUBLIC_VEHICLES keeps them out of the car shop.
+  suv: {
+    name: 'City SUV', model: 'suv',
+    color: 0x2f6fd0, // blue SUV (Vinish GLB body colour is baked in)
+    topSpeed: 140, accel: 10, handling: 0.55, price: 0,
+  },
+  hatchback: {
+    name: 'City Hatchback', model: 'hatchback',
+    color: 0xc40000, // red hatchback
+    topSpeed: 150, accel: 11, handling: 0.65, price: 0,
+  },
+  schoolBus: {
+    name: 'School Bus', model: 'schoolBus',
+    color: 0xffc400, // yellow school bus (Mint GLB is yellow)
+    topSpeed: 75, accel: 4.5, handling: 0.3, price: 0,
+  },
+  busDD: {
+    name: 'Double-Decker Bus', model: 'busDD',
+    color: 0x1e5fd6, // city blue double-decker
+    topSpeed: 70, accel: 4.2, handling: 0.28, price: 0,
+  },
+  policeCar: {
+    name: 'Police Car', model: 'policeCar',
+    color: 0xf2f2ee, // white police car (Vinish GLB livery is baked in)
+    topSpeed: 180, accel: 15, handling: 0.8, price: 0,
+  },
+  heliAirAmb: {
+    name: 'Air Ambulance', model: 'heliAirAmb',
+    color: 0xf2f2ee, // white + red air ambulance
+    topSpeed: 95, accel: 6, handling: 0.8, price: 0,
+  },
 };
+
+/* ================= ROUND 14 (W9) — helicopter models ====================
+   Two drivable helicopters share ONE flight model (update()'s heli
+   branch, the exit gate, the climb input, the heli panel): the base
+   'helicopter' (vinish-heli.glb) and 'heliAirAmb' (vinish-heli-airamb.glb).
+   Every `model === 'helicopter'` check in this file goes through
+   isHeliModel() so the second heli flies exactly like the first. */
+export const HELI_MODELS = new Set(['helicopter', 'heliAirAmb']);
+export function isHeliModel(model) { return HELI_MODELS.has(model); }
+
+/* ROUND 14 (W9) — fuel tank minutes for the new ground vehicles
+   (city-fuel.js reads vehicle.fuelTankMinutes; same class values as
+   the PK table: cars/vans 10 min, buses 12 min). */
+export const R14_W9_FUEL_TANK_MINUTES = {
+  suv: 10, hatchback: 10, policeCar: 10, schoolBus: 12, busDD: 12,
+};
+
+/* ================= ROUND 14 (W9) — new-vehicle spawn spots ==============
+   Free public spawns (same pattern as HELI_PAD / PK_SPAWN_SPOTS).
+   Spots were checked against the real world colliders + parked cars +
+   each other by the R14-W9 harness (check-r14-w9-transport.mjs):
+   - suv (120,20): mall lot, between the wagon (100,20) and hi-roof
+     (160,20) PK spots, clear of the parked-car rows at z 28/38.
+   - hatchback (130,44): mall lot south row, between the parked cars
+     at (122,48) and (138,48) and 6 m south of the parked row at z 38
+     (first choice (140,44) sat on the parked car at (138,48) — the
+     R14-W9 harness caught it, moved 10 m west).
+   - schoolBus (-20,8): EW avenue south shoulder, nose west, clear of
+     the parked cars at (-42,10) / (42,10) and the bus-stop tree (60,8).
+   - busDD (150,8): EW avenue south shoulder, nose west, 11.14 m long
+     — the clear gap between the avenue tree trunks at x 140 and x 160
+     (first choice (-120,8) sat on the 3.4 m blocks at (-132,10) /
+     (-118,10); second choice (110,8) clipped a 0.5 m post at
+     (107.5,7.5) — both caught by the R14-W9 harness).
+   - policeCar (-80,45): police-station forecourt, nose east toward the
+     station at (-65,55).
+   - heliAirAmb (96,-136): second airport helipad, 22 m west of HELI_PAD
+     (118,-136), clear of the windsock pole (140,-138). */
+export const R14_W9_SPAWN_SPOTS = [
+  { model: 'suv', x: 120, z: 20, rotY: 0 },
+  { model: 'hatchback', x: 130, z: 44, rotY: 0 },
+  { model: 'schoolBus', x: -20, z: 8, rotY: -Math.PI / 2 },
+  { model: 'busDD', x: 150, z: 8, rotY: -Math.PI / 2 },
+  { model: 'policeCar', x: -80, z: 45, rotY: Math.PI / 2 },
+  { model: 'heliAirAmb', x: 96, z: -136, rotY: 0 },
+];
 
 /* ================= Manual gears (ROUND 9, Worker W) =================
    INPUT CONTRACT (for the touch-UI worker + any caller of
@@ -439,6 +519,13 @@ export const VEHICLE_HANDLING = {
   garbagetruck: { turnScale: 0.65, capScale: 0.7, steerEase: 4.0, suspension: 0.045, steerWheelMax: 1.2 },
   tractor: { ...TRACTOR_HANDLING },
   craneTruck: { ...CRANE_TRUCK_HANDLING },
+  // ROUND 14 (W9): bus-heavy / car-nimble, same feel as their class.
+  suv:        { turnScale: 1.00, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
+  hatchback:  { turnScale: 1.05, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
+  schoolBus:  { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
+  busDD:      { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
+  policeCar:  { turnScale: 1.15, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
+  heliAirAmb: { turnScale: 1.00, capScale: 1.00, steerEase: 5.0, suspension: 0.010, steerWheelMax: 0 },
 };
 // ROUND 13 (W16 P1): merge the 11 Pakistani-roster entries into the live tables.
 registerPKVehicles(VEHICLE_STATS, VEHICLE_HANDLING, VEHICLE_GEARS);
@@ -559,7 +646,7 @@ export function wireVehicleGLBNodes(model, root, nodeSpec = {}) {
     wheels: [], frontPivots: [], wheelRadius: 0.35,
     glbMissing: [],
   };
-  if (model === 'helicopter') {
+  if (isHeliModel(model)) {
     // Main rotor: exact name, else any 'rotor' node with the LONGEST span
     // (the main rotor dwarfs the tail rotor); tail rotor: exact, else a
     // 'rotor' node whose name also contains 'tail', else the other rotor.
@@ -1923,10 +2010,13 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
     return { group, wheels, frontPivots, wheelRadius: 0.36, beam: addHeadlightBeam(1.0), leanGroup: lean, rider };
   }
 
-  if (model === 'helicopter') {
+  if (isHeliModel(model)) {
     // ROUND 13 (W1): flyable helicopter — procedural placeholder
     // (city-helicopter.js); the GLB swap in createVehicle replaces this
     // whole branch when W0 registers a real GLB (see buildVehicleFromGLB).
+    // ROUND 14 (W9): also the fallback for heliAirAmb when its GLB
+    // fails to load — a helicopter is never missing, and it never falls
+    // through to the sports-car build below.
     return buildHelicopter({ bodyMat, glassMat, darkMat });
   }
 
@@ -1989,6 +2079,39 @@ function buildCarMeshes(model, bodyMat, glassMat, darkMat, characterGLBs) {
   return { group, wheels, frontPivots, wheelRadius, beam: addHeadlightBeam(2.2) };
 }
 
+/* ================= ROUND 14 (W9) — procedural wheels for a wheel-less GLB ==
+   Some real GLBs ship as ONE mesh with no wheel nodes (the Mint school
+   bus: textured single mesh, 19,632 tris). A vehicle with no wheels
+   cannot read as drivable, so this bolts on four REAL wheels — black
+   tyre + metal rim, same construction as the PK builders' addWheel —
+   at the body's corners, sized from the fleet-map size [w, h, l].
+   Returns { wheels, frontPivots, wheelRadius } in the same shape the
+   fleet wirer returns, so the caller just swaps it in. The pivots are
+   direct children of the group, so createVehicle's bodyGroup move
+   leaves them planted (like every other wheel pivot). */
+function addProceduralWheelsForGLB(group, size) {
+  const wheelR = size[2] > 6 ? 0.45 : 0.35; // bus-size vs car-size
+  const x = Math.max(0.3, size[0] / 2 - 0.12);
+  const fz = size[2] * 0.36, rz = -size[2] * 0.36;
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.85 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x9a9aa2, roughness: 0.35, metalness: 0.8 });
+  const wheels = [], frontPivots = [];
+  for (const [sx, sz, front] of [[-1, fz, true], [1, fz, true], [-1, rz, false], [1, rz, false]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sx * x, wheelR, sz);
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, 0.28, 18), tyreMat);
+    tyre.rotation.z = Math.PI / 2; // axle across the vehicle (update spins rotation.x)
+    tyre.castShadow = true;
+    pivot.add(tyre);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.58, wheelR * 0.58, 0.30, 8), rimMat);
+    tyre.add(rim); // child of the tyre, no own rotation: its axis is the tyre's local Y (= the axle)
+    group.add(pivot);
+    wheels.push(tyre);
+    if (front) frontPivots.push(pivot);
+  }
+  return { wheels, frontPivots, wheelRadius: wheelR, glbMissing: [] };
+}
+
 /* ================= ROUND 13 (W1) — GLB vehicle build =================
    Clone a registered/preloaded GLB scene into a drivable vehicle, in the
    same return shape as buildCarMeshes (so createVehicle treats it
@@ -2012,7 +2135,7 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
   // ROUND 13 (W27 P-CAR): cars/bikes wire with the fleet wirer (the W1
   // wirer only knows helicopter/bicycle); the car branch below re-wires.
   const isBikeModel = model === 'bike' || model === 'bike70' || model === 'bike125' || model === 'superbike';
-  const refs = (model === 'helicopter' || model === 'bicycle')
+  const refs = (isHeliModel(model) || model === 'bicycle')
     ? wireVehicleGLBNodes(model, group, entry.nodes || {})
     : isBikeModel
       ? wireFleetGLBNodes(group, entry.nodes || {})
@@ -2025,7 +2148,7 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
   // along local Z instead — the manifest sets opts.wheelAxis ('x' | 'z')
   // and update() spins the wheels about that axis. Default 'x'.
   const wheelAxis = entry.wheelAxis === 'z' ? 'z' : 'x';
-  if (model === 'helicopter') {
+  if (isHeliModel(model)) {
     const beam = new THREE.SpotLight(0xfff2c0, 0, 32, 0.55, 0.4, 1.2);
     beam.position.set(0, 1.0, 1.8);
     beam.target.position.set(0, 0, 13.8);
@@ -2042,9 +2165,18 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
   // bike rider, no bike lean, headlight beam at the nose. (Helicopter
   // returns earlier; bicycle + PK bikes keep the rider branch below.)
   if (model !== 'bicycle' && model !== 'bike70' && model !== 'bike125' && model !== 'superbike' && model !== 'bike') {
-    const carRefs = PK_VEHICLE_TYPES.includes(model)
+    let carRefs = PK_VEHICLE_TYPES.includes(model)
       ? wirePKVehicleGLBNodes(model, group, entry.nodes || {})
       : wireFleetGLBNodes(group, entry.nodes || {});
+    // ROUND 14 (W9): a GLB with no wheel nodes at all (Mint school bus:
+    // textured single mesh) gets four procedural wheels bolted on, so
+    // it still drives with spinning, steering wheels. The 'wheels'
+    // entry is dropped from glbMissing — the wheels now exist.
+    if ((!carRefs.wheels || carRefs.wheels.length === 0) && FLEET_GLB_MAP[model] && FLEET_GLB_MAP[model].size) {
+      const prevMissing = (carRefs.glbMissing || []).filter((m) => m !== 'wheels');
+      carRefs = addProceduralWheelsForGLB(group, FLEET_GLB_MAP[model].size);
+      carRefs.glbMissing = prevMissing; // 'wheels' now exists; keep the rest (e.g. steering)
+    }
     // W13: keep the wheel pivots out of bodyGroup (createVehicle moves
     // non-pivot children into the suspension group) so wheels stay planted.
     group.userData.wheelPivots = carRefs.frontPivots || [];
@@ -2123,7 +2255,7 @@ export function createVehicle(scene, options = {}) {
   // the 11 PK models and every glb-ready fleet model (sedan/taxi/sports/
   // coupe/truck/bike/bus). A model with no GLB still builds procedurally.
   const fleetEntry = FLEET_GLB_MAP[model];
-  const glbEntry = (model === 'helicopter' || model === 'bicycle' || PK_VEHICLE_TYPES.includes(model) || (fleetEntry && fleetEntry.status === 'glb-ready'))
+  const glbEntry = (isHeliModel(model) || model === 'bicycle' || PK_VEHICLE_TYPES.includes(model) || (fleetEntry && fleetEntry.status === 'glb-ready'))
     ? (options.vehicleGLB
       ? { scene: options.vehicleGLB, scale: options.glbScale || 1, nodes: options.glbNodes || {}, forwardAxis: options.glbForwardAxis || '+z' }
       : getRegisteredVehicleGLB(model))
@@ -2136,8 +2268,20 @@ export function createVehicle(scene, options = {}) {
   // ROUND 13 (W48 P-DOORS-1): a GLB bus has no door nodes — attach framed
   // sliding doors so the auto-door update() keeps working after the swap.
   // The procedural bus already builds its own busDoor; this is GLB-only.
-  if (built && built.group && model === 'bus' && !built.group.userData.busDoor) {
-    try { attachBusDoors(built.group, { ...BUS_DOOR_PRESETS.drivable }); } catch (e) { /* doors are cosmetic — never break the vehicle */ }
+  // ROUND 14 (W9): same for the double-decker + school bus. The
+  // double-decker's GLB door nodes sit on the OUTER (+x) side for the
+  // traffic ring route (W5) — for the drivable bus they are hidden and
+  // procedural kerb doors take their place at the front door (z 3.0);
+  // the school bus has no door nodes at all (single mesh).
+  if (built && built.group && (model === 'bus' || model === 'busDD' || model === 'schoolBus') && !built.group.userData.busDoor) {
+    try {
+      if (model === 'busDD') {
+        built.group.traverse((o) => { if (o.name === 'door-1' || o.name === 'door-2') o.visible = false; });
+        attachBusDoors(built.group, { ...BUS_DOOR_PRESETS.drivable, x: 1.29, doorZ0: 2.625, doorZ1: 3.375 });
+      } else if (model === 'schoolBus') {
+        attachBusDoors(built.group, { ...BUS_DOOR_PRESETS.drivable, x: 1.21, doorZ0: 2.625, doorZ1: 3.375 });
+      } else attachBusDoors(built.group, { ...BUS_DOOR_PRESETS.drivable });
+    } catch (e) { /* doors are cosmetic — never break the vehicle */ }
   }
   const { group, wheels, frontPivots, wheelRadius, beam, leanGroup, rider } = built;
   const mainRotor = built.mainRotor || null;   // ROUND 13 (W1): helicopter
@@ -2172,11 +2316,13 @@ export function createVehicle(scene, options = {}) {
 
   // HD: blob contact shadow under the car/bike (grounds it off the map).
   // ROUND 13 (W16 P3 / W27 d / W20 g): per-model blob sizes (PK table first).
-  const blobSize = PK_BLOB_SIZE[model] || (model === 'helicopter' ? [1.8, 4.2]
+  const blobSize = PK_BLOB_SIZE[model] || (isHeliModel(model) ? [1.8, 4.2]
     : model === 'bicycle' ? [0.5, 1.1]
     : model === 'bike' ? [0.5, 1.1]
     : model === 'truck' ? [1.2, 2.8]
     : model === 'bus' ? [1.5, 6.2] // ROUND 13 (W44-2): 3DAssets bus is 12.14 m long (was 10 m procedural)
+    : model === 'busDD' ? [1.5, 5.8] // ROUND 14 (W9): double-decker is 11.14 m long
+    : model === 'schoolBus' ? [1.4, 4.2] // ROUND 14 (W9): school bus is 8.0 m long
     : model === 'rickshaw' ? [0.8, 1.4]
     : model === 'tractor' ? [1.2, 2.3]
     : model === 'craneTruck' ? [1.2, 3.8]
@@ -2240,9 +2386,9 @@ export function createVehicle(scene, options = {}) {
     get doorsOpen() { return busDoor ? busDoor.open : -1; },
     // ROUND 13 (W1): helicopter flight state (0 / null on ground vehicles)
     // + bicycle crank angle. The coordinator gates heli exit on altitude.
-    get altitude() { return model === 'helicopter' ? altitude : 0; },
-    get rotorSpeed() { return model === 'helicopter' ? rotorSpeed : 0; },
-    get airborne() { return model === 'helicopter' ? altitude > 0.05 : false; },
+    get altitude() { return isHeliModel(model) ? altitude : 0; },
+    get rotorSpeed() { return isHeliModel(model) ? rotorSpeed : 0; },
+    get airborne() { return isHeliModel(model) ? altitude > 0.05 : false; },
     get crankAngle() { return model === 'bicycle' ? crankAngle : 0; },
     get mainRotor() { return mainRotor; },
     get tailRotor() { return tailRotor; },
@@ -2389,7 +2535,7 @@ export function createVehicle(scene, options = {}) {
       // Keyboard (index.html patch P2): W/S = accel/brake, A/D = steer,
       // Shift = climb up, Ctrl/C = climb down. Touch: joystick + UP/DOWN
       // heli buttons (patch P3). Max alt 60 m (same ceiling as the plane).
-      if (model === 'helicopter') {
+      if (isHeliModel(model)) {
         const accelIn = THREE.MathUtils.clamp(
           typeof input.throttle === 'number' ? input.throttle
           : (typeof input.accel === 'number' ? input.accel : (input.accel ? 1 : 0)), 0, 1);
@@ -2728,6 +2874,10 @@ export function createVehicle(scene, options = {}) {
 
   // ROUND 13 (W16 P7): per-model fuel tank minutes (city-fuel.js reads this).
   if (PK_FUEL_TANK_MINUTES[model]) vehicle.fuelTankMinutes = PK_FUEL_TANK_MINUTES[model];
+  // ROUND 14 (W9): same for the new ground vehicles (10 min cars, 12 min
+  // buses — same as their class in the PK table). Helicopters carry no
+  // fuel state, exactly like the base helicopter.
+  if (R14_W9_FUEL_TANK_MINUTES[model]) vehicle.fuelTankMinutes = R14_W9_FUEL_TANK_MINUTES[model];
   // ROUND 12 (W10): lights start OFF — lenses dim, beam 0. (The lens
   // materials are built bright; without this the car reads as
   // headlights-on while parked.)
@@ -2793,7 +2943,8 @@ export function exitVehicle() {
   // ROUND 13 (W1): no mid-air exits from the helicopter — the player
   // would drop out of the sky. Land first (altitude ~0), like the
   // plane's landing rule in index.html. Returns null = blocked.
-  if (vehicle.model === 'helicopter' && vehicle.altitude > 0.5) return null;
+  // ROUND 14 (W9): applies to BOTH helicopters (isHeliModel).
+  if (isHeliModel(vehicle.model) && vehicle.altitude > 0.5) return null;
   const player = activePlayer;
   activeVehicle = null;
   activePlayer = null;

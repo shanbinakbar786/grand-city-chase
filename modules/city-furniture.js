@@ -18,13 +18,28 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const _loader = new GLTFLoader();
 const _cache = new Map(); // file -> Promise<scene|null>
+const _resolved = new Map(); // file -> scene (only once its load promise resolved)
 let _base = ''; // node tests set this to the game folder (browser: '' = page-relative)
 export function setFurnitureBase(base) { _base = base || ''; }
+
+// Synchronous getter for a GLB that has ALREADY loaded (via
+// loadFurnitureGLB, e.g. preloaded at boot in index.html): returns the
+// scene, or null when it has not loaded (yet) or failed. Used by
+// modules that must build synchronously — city-roads.js (traffic
+// lights) and city-nature.js (avenue trees) bucket-merge the GLB
+// geometry at build time when it is cached, and fall back to the
+// procedural model when it is not. Never throws, never waits.
+export function getCachedFurnitureGLB(file) {
+  return _resolved.get(file) || null;
+}
 
 // Load one furniture GLB (cached). Returns the scene or null on failure.
 export function loadFurnitureGLB(file) {
   if (!_cache.has(file)) {
-    _cache.set(file, _loader.loadAsync(_base + file).then((g) => g.scene).catch((e) => {
+    _cache.set(file, _loader.loadAsync(_base + file).then((g) => {
+      if (g && g.scene) _resolved.set(file, g.scene);
+      return g ? g.scene : null;
+    }).catch((e) => {
       console.warn('[furniture] failed to load', file, e);
       return null;
     }));

@@ -92,6 +92,20 @@ import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W29 Phase 1):
 export function buildTerrain(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform, boxGeo, group } = ctx;
+  // ROUND 14 (W6): place() is new here (lounger local parts) — the live
+  // world ctx provides it, but older stub ctxes (W30/W12 harnesses) do
+  // not, so fall back to the same math world.js uses instead of throwing.
+  const place = ctx.place || function (gx, gz, gry, gs, lx, ly, lz, lry = 0, sx = 1, sy = 1, sz = 1, lrx = 0, lrz = 0) {
+    const g = new T.Matrix4().compose(
+      new T.Vector3(gx, 0, gz),
+      new T.Quaternion().setFromEuler(new T.Euler(0, gry, 0)),
+      new T.Vector3(gs, gs, gs));
+    const l = new T.Matrix4().compose(
+      new T.Vector3(lx, ly, lz),
+      new T.Quaternion().setFromEuler(new T.Euler(lrx, lry, lrz)),
+      new T.Vector3(sx, sy, sz));
+    return g.multiply(l);
+  };
   const M = ctx.mats;
 
   const colliders = [];
@@ -279,16 +293,55 @@ export function buildTerrain(ctx) {
   sign('GRAND BEACH', '#00e5ff', 0, 4.55, 111.75, Math.PI, 9, 'SEA • SAND • SUN');
 
   /* ----- Beach props on the new sand ----- */
+  // ROUND 14 (W6): W30 real-world flag — the R12 beach props were bare
+  // primitives (cone+pole umbrellas, 2-box loungers, box lifeguard
+  // tower, cone sandcastles). Rebuilt here to the same pattern W30
+  // used for the promenade (striped canvas + valance + finial,
+  // slatted lounger + pillow, real tower/castle shapes). No positions
+  // or colliders changed — only the shapes.
+  const umbrellaWhiteMat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
   const poleGeo = new T.CylinderGeometry(0.05, 0.05, 2.2, 6);
-  const umbrellaGeo = new T.ConeGeometry(1.4, 0.6, 8);
+  const finialGeo = new T.SphereGeometry(0.07, 6, 5);
+  // Striped canopy: 8 wedge panels alternating colour/white (each a
+  // 45° open cylinder segment — a real striped beach umbrella, not a
+  // single flat cone) + a matching scalloped valance ring.
+  const canopyWedges = [], valanceWedges = [];
+  for (let i = 0; i < 8; i++) {
+    canopyWedges.push(new T.CylinderGeometry(0.06, 1.5, 0.55, 1, 1, true, (i * Math.PI) / 4, Math.PI / 4));
+    valanceWedges.push(new T.CylinderGeometry(1.5, 1.42, 0.18, 1, 1, true, (i * Math.PI) / 4, Math.PI / 4));
+  }
   function addBeachUmbrella(x, z, mat) {
     add(M.poleMat, poleGeo, xform(x, SAND_Y + 1.1, z), { castShadow: true });
-    add(mat, umbrellaGeo, xform(x, SAND_Y + 2.3, z), { castShadow: true });
+    for (let i = 0; i < 8; i++) {
+      const m = i % 2 === 0 ? mat : umbrellaWhiteMat;
+      add(m, canopyWedges[i], xform(x, SAND_Y + 2.5, z), { castShadow: true });
+      add(m, valanceWedges[i], xform(x, SAND_Y + 2.28, z), { castShadow: true });
+    }
+    add(M.poleMat, finialGeo, xform(x, SAND_Y + 2.82, z), { castShadow: true });
     addCol(x - 0.15, x + 0.15, z - 0.15, z + 0.15);
   }
+  // Slatted sun lounger: cylinder side rails + legs, fabric slats,
+  // tilted backrest + pillow — reads as a real lounger, not 2 boxes.
+  const loungerRailGeo = new T.CylinderGeometry(0.04, 0.04, 1.9, 6);
+  const loungerLegGeo = new T.CylinderGeometry(0.035, 0.035, 0.28, 6);
+  const loungerBackRailGeo = new T.CylinderGeometry(0.04, 0.04, 0.9, 6);
+  const pillowGeo = new T.SphereGeometry(0.25, 8, 6);
   function addLounger(x, z, rotY) {
-    add(M.poleMat, boxGeo, xform(x, SAND_Y + 0.25, z, rotY, 0.7, 0.15, 1.8), { castShadow: true });
-    add(M.poleMat, boxGeo, xform(x, SAND_Y + 0.5, z - 0.95, rotY, 0.7, 0.12, 0.8, -0.6, 0), { castShadow: true });
+    const fabric = towelMats[Math.abs(Math.round(x)) % 3];
+    for (const s of [-1, 1]) {
+      add(woodMat, loungerRailGeo, place(x, z, rotY, 1, s * 0.32, 0.28, 0, 0, 1, 1, 1, Math.PI / 2, 0), { castShadow: true });
+      for (const lz of [-0.8, 0.8]) {
+        add(woodMat, loungerLegGeo, place(x, z, rotY, 1, s * 0.32, 0.14, lz), { castShadow: true });
+      }
+      add(woodMat, loungerBackRailGeo, place(x, z, rotY, 1, s * 0.32, 0.55, -1.05, 0, 1, 1, 1, -0.6, 0), { castShadow: true });
+    }
+    for (const sz of [-0.6, 0, 0.6]) {
+      add(fabric, boxGeo, place(x, z, rotY, 1, 0, 0.32, sz, 0, 0.6, 0.04, 0.55), { castShadow: true });
+    }
+    for (const [sy, sz] of [[0.55, -1.05], [0.72, -1.18]]) {
+      add(fabric, boxGeo, place(x, z, rotY, 1, 0, sy, sz, 0, 0.6, 0.04, 0.4, -0.6, 0), { castShadow: true });
+    }
+    add(foamMat, pillowGeo, place(x, z, rotY, 1, 0, 0.62, -1.12, 0, 1, 0.35, 0.7, -0.6, 0), { castShadow: true });
     addCol(x - 0.4, x + 0.4, z - 0.9, z + 0.9);
   }
   const towelGeo = new T.PlaneGeometry(0.9, 1.9);
@@ -317,13 +370,47 @@ export function buildTerrain(ctx) {
     ballGeo, xform(190, SAND_Y + 0.35, 145, 0));
   add(new T.MeshStandardMaterial({ color: 0xff7a00, roughness: 0.5 }),
     ballGeo, xform(-200, SAND_Y + 0.35, 140, 0));
-  // Lifeguard tower (-170,150): legs + platform + chair + roof + sign.
+  // Lifeguard tower (-170,150) — rebuilt (W30 flag): tapered cylinder
+  // legs + side rails, octagonal deck, railed platform, disc chair
+  // with slatted backrest, pyramid roof + finial, ladder with rungs.
+  // (Was: 4 box legs + box platform + box chair + box roof.)
+  const towerLegGeo = new T.CylinderGeometry(0.09, 0.13, 2.2, 6);
+  const towerRailGeo = new T.CylinderGeometry(0.05, 0.05, 2.4, 6);
+  const towerDeckGeo = new T.CylinderGeometry(1.7, 1.7, 0.15, 8);
+  const towerPostGeo = new T.CylinderGeometry(0.04, 0.04, 0.9, 6);
+  const towerTopRailGeo = new T.CylinderGeometry(0.035, 0.035, 2.9, 6);
+  const towerSeatGeo = new T.CylinderGeometry(0.55, 0.55, 0.08, 8);
+  const towerRoofGeo = new T.ConeGeometry(2.1, 0.7, 4);
+  const towerLadderGeo = new T.CylinderGeometry(0.035, 0.035, 2.2, 6);
+  const towerRungGeo = new T.CylinderGeometry(0.025, 0.025, 0.6, 6);
   for (const [lx, lz] of [[-171.2, 148.8], [-168.8, 148.8], [-171.2, 151.2], [-168.8, 151.2]]) {
-    add(woodMat, boxGeo, xform(lx, SAND_Y + 1.1, lz, 0, 0.18, 2.2, 0.18), { castShadow: true });
+    add(woodMat, towerLegGeo, xform(lx, SAND_Y + 1.1, lz), { castShadow: true });
   }
-  add(woodMat, boxGeo, xform(-170, SAND_Y + 2.3, 150, 0, 3, 0.2, 3), { castShadow: true });
-  add(umbrellaRedMat, boxGeo, xform(-170, SAND_Y + 2.9, 150, 0, 1, 0.7, 1), { castShadow: true });
-  add(umbrellaRedMat, boxGeo, xform(-170, SAND_Y + 4.4, 150, 0, 3.4, 0.15, 3.4), { castShadow: true });
+  for (const rz of [148.8, 151.2]) {
+    add(woodMat, towerRailGeo, xform(-170, SAND_Y + 1.6, rz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+  }
+  add(woodMat, towerDeckGeo, xform(-170, SAND_Y + 2.3, 150), { castShadow: true });
+  for (const [px, pz] of [[-171.45, 148.55], [-168.55, 148.55], [-171.45, 151.45], [-168.55, 151.45]]) {
+    add(woodMat, towerPostGeo, xform(px, SAND_Y + 2.8, pz), { castShadow: true });
+  }
+  for (const rz of [148.55, 151.45]) {
+    add(woodMat, towerTopRailGeo, xform(-170, SAND_Y + 3.25, rz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+  }
+  for (const rx of [-171.45, -168.55]) {
+    add(woodMat, towerTopRailGeo, xform(rx, SAND_Y + 3.25, 150, 0, 1, 1, 1, Math.PI / 2, 0), { castShadow: true });
+  }
+  add(umbrellaRedMat, towerSeatGeo, xform(-170, SAND_Y + 2.75, 150), { castShadow: true });
+  for (const [sy, sz] of [[3.05, 149.5], [3.25, 149.45]]) {
+    add(umbrellaRedMat, boxGeo, xform(-170, SAND_Y + sy, sz, 0, 0.9, 0.06, 0.25, -0.25, 0), { castShadow: true });
+  }
+  add(umbrellaRedMat, towerRoofGeo, xform(-170, SAND_Y + 4.3, 150, Math.PI / 4), { castShadow: true });
+  add(M.poleMat, finialGeo, xform(-170, SAND_Y + 4.7, 150), { castShadow: true });
+  for (const s of [-0.3, 0.3]) {
+    add(woodMat, towerLadderGeo, xform(-170 + s, SAND_Y + 1.1, 151.35), { castShadow: true });
+  }
+  for (const ry of [0.5, 1.0, 1.5, 2.0]) {
+    add(woodMat, towerRungGeo, xform(-170, SAND_Y + ry, 151.35, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+  }
   addCol(-171.4, -168.6, 148.6, 151.4); // tower legs
   sign('LIFEGUARD', '#ff2d95', -170, SAND_Y + 3.6, 148.4, Math.PI, 3);
   // Surfboards + sandcastles.
@@ -331,9 +418,31 @@ export function buildTerrain(ctx) {
     add(tankBlueMat, boxGeo, xform(sx, SAND_Y + 0.9, sz, ry, 0.5, 2.2, 0.08, 0.35, 0), { castShadow: true });
   }
   add(tankBlueMat, boxGeo, xform(-125, SAND_Y + 0.15, 156, 0.3, 0.5, 0.12, 2.2), { castShadow: true });
-  const castleGeo = new T.ConeGeometry(0.9, 1.0, 8);
-  add(sandMat, castleGeo, xform(140, SAND_Y + 0.5, 160, 0));
-  add(sandMat, castleGeo, xform(-140, SAND_Y + 0.5, 158, 0));
+  // Sandcastles — rebuilt (W30 flag): three stacked tiers + 4 turrets
+  // with cone roofs + flag pole/flag + bucket. (Was: a single cone.)
+  const castleFlagMat = new T.MeshStandardMaterial({ color: 0xff2d55, roughness: 0.8, side: T.DoubleSide });
+  const castleTier1Geo = new T.CylinderGeometry(0.9, 1.0, 0.5, 10);
+  const castleTier2Geo = new T.CylinderGeometry(0.6, 0.7, 0.45, 10);
+  const castleTier3Geo = new T.CylinderGeometry(0.35, 0.45, 0.4, 10);
+  const castleTurretGeo = new T.CylinderGeometry(0.16, 0.18, 0.5, 6);
+  const castleRoofGeo = new T.ConeGeometry(0.2, 0.25, 6);
+  const castlePoleGeo = new T.CylinderGeometry(0.02, 0.02, 0.7, 6);
+  const castleFlagGeo = new T.PlaneGeometry(0.35, 0.22);
+  const castleBucketGeo = new T.CylinderGeometry(0.22, 0.16, 0.3, 8);
+  function addSandcastle(x, z) {
+    add(sandMat, castleTier1Geo, xform(x, SAND_Y + 0.3, z), { castShadow: true });
+    add(sandMat, castleTier2Geo, xform(x, SAND_Y + 0.75, z), { castShadow: true });
+    add(sandMat, castleTier3Geo, xform(x, SAND_Y + 1.15, z), { castShadow: true });
+    for (const [tx, tz] of [[-0.55, -0.55], [0.55, -0.55], [-0.55, 0.55], [0.55, 0.55]]) {
+      add(sandMat, castleTurretGeo, xform(x + tx, SAND_Y + 1.2, z + tz), { castShadow: true });
+      add(sandMat, castleRoofGeo, xform(x + tx, SAND_Y + 1.58, z + tz), { castShadow: true });
+    }
+    add(M.poleMat, castlePoleGeo, xform(x, SAND_Y + 1.6, z), { castShadow: true });
+    add(castleFlagMat, castleFlagGeo, xform(x + 0.19, SAND_Y + 1.85, z), { castShadow: true });
+    add(umbrellaRedMat, castleBucketGeo, xform(x + 1.15, SAND_Y + 0.2, z + 0.5), { castShadow: true });
+  }
+  addSandcastle(140, 160);
+  addSandcastle(-140, 158);
   // ROUND 13 (W29 Phase 1): addSwayPalm retired — the beach palms are
   // real Mint GLBs now (see below). swayPalms stays as an empty list so
   // the update loop below is a no-op.
@@ -524,6 +633,18 @@ export function buildTerrain(ctx) {
   const teaFacadeMat = new T.MeshStandardMaterial({ color: 0xa87848, roughness: 0.95 });
   const groceryFacadeMat = new T.MeshStandardMaterial({ color: 0x7aa85a, roughness: 0.95 });
   const breadMat = new T.MeshStandardMaterial({ color: 0xd8a85e, roughness: 0.9 });
+  // ROUND 14 (W5, W28 SPEC C): ellipsoid-loaf crust + jerry-can red.
+  // The spec gives the crust colour; the can colour is mine (the spec
+  // is silent) — classic jerry-can red, so the cans read against the
+  // water shop's blue tanks instead of blending into them.
+  const crustMat = new T.MeshStandardMaterial({ color: 0xc98d4a, roughness: 0.9 });
+  const jerryMat = new T.MeshStandardMaterial({ color: 0xc03028, roughness: 0.6, metalness: 0.2 });
+  // ROUND 14 (W11): warm-plaster ceiling slab (slight emissive lift —
+  // the dark roofMat underside, lit from above only, read as a black
+  // ceiling from inside every shop) + bakery-oven steel/glow mats.
+  const ceilingMat = new T.MeshStandardMaterial({ color: 0xe6d9bd, roughness: 0.95, emissive: 0x8a6f3f, emissiveIntensity: 0.3 });
+  const ovenMat = new T.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.5, metalness: 0.35 });
+  const ovenGlowMat = new T.MeshBasicMaterial({ color: 0xff7a1a });
 
   // Generic fronted shop: front wall (z=frontZ) with a 4 m door gap,
   // back + side walls, floor, roof + parapet, sign facing the avenue
@@ -546,6 +667,10 @@ export function buildTerrain(ctx) {
     addCol(x1 - 0.3, x1 + 0.3, frontZ, backZ);
     add(concreteMat, boxGeo, xform(cx, 0.05, frontZ + d / 2, 0, w, 0.1, d), { receiveShadow: true }); // floor
     add(roofMat, boxGeo, xform(cx, h + 0.2, frontZ + d / 2, 0, w + 0.6, 0.4, d + 0.6), { castShadow: true });
+    // ROUND 14 (W11): ceiling slab just under the roof (3 cm gap, no
+    // coplanar contact) — warm plaster, never black. One shared bucket
+    // for all 4 shops; the chimney/tank pass through it like a real flue.
+    add(ceilingMat, boxGeo, xform(cx, h - 0.08, frontZ + d / 2, 0, w, 0.1, d));
     add(roofMat, boxGeo, xform(cx, h + 0.9, frontZ, 0, w + 0.6, 1.0, 0.6), { castShadow: true }); // parapet
     for (const jx of [g0 - 0.1, g1 + 0.1]) {
       add(darkMat, boxGeo, xform(jx, 1.75, frontZ, 0, 0.25, 3.5, 0.7), { castShadow: true });
@@ -581,13 +706,18 @@ export function buildTerrain(ctx) {
     interior(cx, frontZ, backZ) {
       addCounter(cx, 21);
       // Bread shelves along the west wall (loaves facing east).
+      // ROUND 14 (W5, W28 SPEC C): box loaves -> ellipsoid loaves
+      // (SphereGeometry(1,10,6) scaled (0.30,0.22,0.55), crust
+      // 0xc98d4a), same positions. The loaves are 1.1 m long in z on a
+      // 1 m spacing, so neighbours touch by 0.1 m — packed tight, as
+      // loaves sit on a real bakery shelf. No collider change.
       for (const sz of [16, 20, 24]) {
         add(woodMat, boxGeo, xform(177.2, 1.2, sz, 0, 1, 2.4, 3), { castShadow: true });
         addCol(176.7, 177.7, sz - 1.5, sz + 1.5);
         for (let lvl = 0; lvl < 2; lvl++) {
           for (let k = 0; k < 3; k++) {
-            add(breadMat, boxGeo,
-              xform(177.9, 0.8 + lvl * 0.8, sz - 1 + k, 0, 0.5, 0.25, 0.4));
+            add(crustMat, new T.SphereGeometry(1, 10, 6),
+              xform(177.9, 0.8 + lvl * 0.8, sz - 1 + k, 0, 0.30, 0.22, 0.55));
           }
         }
       }
@@ -600,8 +730,14 @@ export function buildTerrain(ctx) {
           xform(189.2 + k * 0.8, 1.05, 24, 0, 1, 1, 1));
       }
       // Oven at the back + chimney through the roof + smoke.
-      add(darkMat, boxGeo, xform(185, 1.0, 26.8, 0, 3, 2, 1.2), { castShadow: true });
-      addCol(183.5, 186.5, 26.2, 27.4);
+      // ROUND 14 (W11): the oven was one plain black box (darkMat).
+      // Steel body + dark door on the shop-facing side + a warm glowing
+      // mouth slit, so it reads as a working bakery oven. The collider
+      // moves 0.2 m forward to cover the proud door.
+      add(ovenMat, boxGeo, xform(185, 1.0, 26.8, 0, 3, 2, 1.2), { castShadow: true });
+      add(darkMat, boxGeo, xform(185, 1.0, 26.14, 0, 2.2, 1.4, 0.12), { castShadow: true });
+      add(ovenGlowMat, boxGeo, xform(185, 1.45, 26.07, 0, 1.6, 0.18, 0.06));
+      addCol(183.5, 186.5, 26.0, 27.4);
       add(concreteMat, new T.CylinderGeometry(0.35, 0.35, 2.5, 8),
         xform(188, 8.25, 26, 0, 1, 1, 1), { castShadow: true });
       addSmoke(188, 9.6, 26, 4, 0.3, smokeMat);
@@ -630,8 +766,14 @@ export function buildTerrain(ctx) {
         add(tankBlueMat, boxGeo, xform(bx, 0.4, bz, 0, 0.9, 0.8, 0.9), { castShadow: true });
         addCol(bx - 0.45, bx + 0.45, bz - 0.45, bz + 0.45);
       }
+      // ROUND 14 (W5, W28 SPEC C): box cans -> real jerry cans (box
+      // body 0.4x0.6x0.4 + torus handle on top + short spout cylinder),
+      // same positions, no collider change. All three parts are indexed
+      // and share jerryMat, so they merge into one bucket cleanly.
       for (const [jx, jz] of [[203, 16.5], [203.8, 16.5]]) {
-        add(towelMats[0], boxGeo, xform(jx, 0.3, jz, 0, 0.4, 0.6, 0.4));
+        add(jerryMat, boxGeo, xform(jx, 0.3, jz, 0, 0.4, 0.6, 0.4));
+        add(jerryMat, new T.TorusGeometry(0.12, 0.035, 6, 12), xform(jx, 0.62, jz, 0, 1, 1, 1));
+        add(jerryMat, new T.CylinderGeometry(0.05, 0.05, 0.2, 8), xform(jx + 0.13, 0.68, jz, 0, 1, 1, 1));
       }
     },
   });
@@ -767,6 +909,10 @@ export function buildTerrain(ctx) {
     facadeMats, // [] — shop walls are plain plaster, nothing to day/night-sync
     terrain,
     terrainHeight, // analytic ground height for PATCH SPEC 3
+    mountain: { // ROUND 14 (W1 Murree): the displaced peak mesh + its OWN materials
+      mesh: mountainMesh, // slopeMat belongs to this mesh alone — vertex snow is safe
+      mats: { pine: pineMat, rock: rockMat, boulder: boulderMat, trail: trailMat },
+    },
     update(dt, elapsed) {
       for (const f of animFns) f(dt, elapsed);
     },

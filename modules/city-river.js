@@ -373,10 +373,17 @@ export function buildRiver(ctx) {
   }
   // Riverside trees: trunk + two canopy tiers (same species language as
   // the decor trees). Trunk colliders only.
+  // ROUND 14 (W11 — mergeGeometries bucket fix): the two canopy cones
+  // are INDEXED, but leafMat is the shared M.treeLeafMat bucket, which
+  // holds NON-indexed icosahedrons only — mixing the indexed cones in
+  // made mergeGeometries() fail and the WHOLE treeLeafMat bucket
+  // (274–290 shrubs/canopies city-wide) silently vanish on every world
+  // build. De-indexing the cones keeps the exact same shape/positions
+  // (same vertices, same triangles) and the bucket merges again.
   {
     const trunkGeo = new T.CylinderGeometry(0.18, 0.26, 2.2, 6);
-    const canopyLowGeo = new T.ConeGeometry(1.6, 2.2, 8);
-    const canopyHighGeo = new T.ConeGeometry(1.1, 1.8, 8);
+    const canopyLowGeo = new T.ConeGeometry(1.6, 2.2, 8).toNonIndexed();
+    const canopyHighGeo = new T.ConeGeometry(1.1, 1.8, 8).toNonIndexed();
     const leafMat = M.treeLeafMat;
     for (const [tx, tz] of [
       [-221.5, -260], [-221.5, -180], [-221.5, -80], [-221.5, 40], [-221.5, 90],
@@ -511,6 +518,7 @@ export function buildRiver(ctx) {
   for (const a of WATER_AABBS) addCol(a.minX, a.maxX, a.minZ, a.maxZ);
 
   const river = {
+    waterMat, // ROUND 14 (W8): returned so world.js P-M2(a) can register it for the night moon-gloss lerp
     name: 'GRAND RIVER',
     nameUr: 'گرینڈ دریا',
     source: { ...RIVER_SOURCE, center: [RIVER_SOURCE.x, RIVER_SOURCE.z] },

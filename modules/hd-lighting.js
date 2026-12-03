@@ -141,17 +141,22 @@ export const RECOMMENDED_SHADOW = Object.freeze({
 // VISIBILITY, owner direction 2 Dec ~22:54 PKT "a building must be
 // CLEARLY visible even from far away… distant clarity wins"): day
 // thinned 0.0038 -> 0.0030 (the R12 proposal, now the DECISION), so the
-// sunlit skyline reads from across the city (400+ m). Golden hour
+// sunlit skyline reads from across the city (400+ m). ROUND 14 (W6,
+// owner order 3 Dec 2026 — distant clarity wins, 600 m skyline): day
+// 0.0030 -> 0.0025. Transmittance T = exp(-(d*density)^2): at 0.0025,
+// 300 m = 57%, 400 m = 37%, 500 m = 21%, 600 m = 10.5% (was 24% / 11% /
+// 4% at 0.0030 for 400/500/600 m). Golden hour
 // 0.0046 -> 0.0042: thinned too, but kept ABOVE the day->night lerp in
 // the golden band (darkness 0.25-0.4) so the sunset haze bump in
 // fogDensityFor() still fires and the horizon keeps its bright haze.
-// Transmittance at 400 m: day 0.0038 = 10% -> 0.0030 = 24%; at 300 m:
-// 27% -> 44%.
+// (At day 0.0025 the bump still fires: at darkness 0.3 the lerp is
+// 0.00355 < goldenHour 0.0042.)
+// Transmittance at 400 m: day 0.0038 = 10% -> 0.0030 = 24% -> 0.0025 = 37%.
 // Night is UNCHANGED (0.0060 — M7 night gate still pending, untouched).
 // Rain is UNCHANGED (0.011). fogDensityFor() below is UNCHANGED in shape
 // (weather + darkness -> density); only the table moved.
 export const RECOMMENDED_FOG = Object.freeze({
-  day: 0.0030, // ROUND 13 (W23) — was 0.0038 (R9), 0.0042 (R8)
+  day: 0.0025, // ROUND 14 (W6) — was 0.0030 (R13/W23), 0.0038 (R9), 0.0042 (R8)
   goldenHour: 0.0042, // ROUND 13 (W23) — was 0.0046 (R9), 0.0050 (R8); still > the day->night lerp at darkness 0.25-0.4, so the golden-hour haze bump still fires
   night: 0.0060, // ROUND 8 — unchanged (M7 night gate pending)
   rain: 0.011, // unchanged

@@ -118,6 +118,8 @@
 // barkTrunkTextures() are singletons with a painted-canvas fallback,
 // so offline / headless the game keeps the old look.
 import { leavesPBR, barkTrunkTextures } from './city-shared.js';
+import { getCachedFurnitureGLB, placeFurniture } from './city-furniture.js'; // ROUND 14 (W5, W29 Phase 2): avenue-tree GLB cache; ROUND 14 (W11): bus-shelter GLB
+import { toFloatGeometry } from './city-glb-bake.js'; // ROUND 14 (W5): de-quantize GLB geometry before bucketing (defensive — the dec2500 trees are Float32, but a future tree file may not be)
 
 export function buildNature(ctx) {
   const { THREE, group, rand, pick, bucketAdd, xform, place, boxGeo } = ctx;
@@ -256,11 +258,15 @@ export function buildNature(ctx) {
   const shelterMat = new THREE.MeshStandardMaterial({ color: 0x2e2e38, roughness: 0.8 });
   const cartBodyMat = new THREE.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.9 });
   const loungerMat = new THREE.MeshStandardMaterial({ color: 0x2e6f8e, roughness: 0.8 });
-  // Umbrellas — CONES ONLY. (ROUND 3: the cart umbrella was an exact
-  // duplicate of umbrellaMatA — same colour, same roughness — so the
-  // carts now use umbrellaMatA directly; one less bucket / draw call.)
+  // Umbrellas — striped wedge panels (ROUND 14 W6: the beach umbrellas
+  // were single flat cones on poles — W30 flag). The fruit-cart
+  // umbrella below stays a cone (small cart canopy, not a beach prop).
+  // (ROUND 3: the cart umbrella was an exact duplicate of
+  // umbrellaMatA — same colour, same roughness — so the carts now use
+  // umbrellaMatA directly; one less bucket / draw call.)
   const umbrellaMatA = new THREE.MeshStandardMaterial({ color: 0xff5b6e, roughness: 0.8 });
   const umbrellaMatB = new THREE.MeshStandardMaterial({ color: 0x00b8d9, roughness: 0.8 });
+  const umbrellaWhiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
   // Fruit piles — BOXES ONLY.
   const cartFruitMats = [0xff5b6e, 0x7dff5e, 0xffa94d].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 }));
@@ -280,13 +286,54 @@ export function buildNature(ctx) {
   const shrubGeo = new THREE.IcosahedronGeometry(0.9, 0); // non-indexed!
   const bushGeo = new THREE.IcosahedronGeometry(0.7, 0); // non-indexed!
   const palmTrunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 4.5, 8);
-  const palmFrondGeo = new THREE.ConeGeometry(0.4, 2.6, 4);
+  // ROUND 14 (W6): W29 Vinish low-poly palm disposition — the Vinish
+  // low-poly palm GLB (540 tris, flat blade fronds) was DROPPED by W29
+  // and never shipped, so there is no such file in the game; the palm
+  // still in the game is this procedural one (8 straight cones). The
+  // 19k-tri Mint palms are already used for the 4 terrain palms and
+  // are too heavy x16 here, so the procedural palm is IMPROVED instead:
+  // each frond is a tapered, curved blade (bent cylinder, drooping tip)
+  // with a coconut cluster under the crown — no more straight cones.
+  function makeCurvedFrondGeo() {
+    const g = new THREE.CylinderGeometry(0.03, 0.34, 2.6, 4, 6);
+    g.translate(0, 1.3, 0); // base at origin, tip at y 2.6
+    g.rotateX(Math.PI / 2); // extends +Z now
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const t = pos.getZ(i) / 2.6; // 0 at base, 1 at tip
+      pos.setY(i, pos.getY(i) - 1.05 * t * t); // drooping tip
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+  const palmFrondBaseGeo = makeCurvedFrondGeo();
+  // 8 fronds, direction baked in (rotY i*45°) — bucketAdd only translates.
+  const palmFrondGeos = [];
+  for (let i = 0; i < 8; i++) {
+    // Direction must match the base offset in addPalm (cos a, sin a):
+    // rotY θ maps +Z to (sin θ, cos θ), so θ = π/2 − a.
+    const g = palmFrondBaseGeo.clone();
+    g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI / 2 - (i * Math.PI) / 4));
+    palmFrondGeos.push(g);
+  }
+  const palmCoconutGeo = new THREE.SphereGeometry(0.13, 6, 4);
   const cartWheelGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.1, 6);
   const cartPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 6);
   const cartUmbrellaGeo = new THREE.ConeGeometry(1.3, 0.7, 8);
   const beachPoleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.2, 6);
-  const beachUmbrellaGeo = new THREE.ConeGeometry(1.4, 0.6, 8);
-  const busPostGeo = new THREE.CylinderGeometry(0.07, 0.07, 2.5, 6);
+  // ROUND 14 (W6): W30 flag — beach umbrellas were a single flat cone
+  // on a pole. Striped wedge-panel canopy + valance + finial (same
+  // pattern as city-terrain.js). Slatted lounger parts below.
+  const beachFinialGeo = new THREE.SphereGeometry(0.07, 6, 5);
+  const beachCanopyWedges = [], beachValanceWedges = [];
+  for (let i = 0; i < 8; i++) {
+    beachCanopyWedges.push(new THREE.CylinderGeometry(0.06, 1.4, 0.55, 1, 1, true, (i * Math.PI) / 4, Math.PI / 4));
+    beachValanceWedges.push(new THREE.CylinderGeometry(1.4, 1.33, 0.18, 1, 1, true, (i * Math.PI) / 4, Math.PI / 4));
+  }
+  const loungerRailGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.9, 6);
+  const loungerLegGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.28, 6);
+  const loungerBackRailGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6);
+  const loungerPillowGeo = new THREE.SphereGeometry(0.25, 8, 6);
   const signPostGeo = new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6);
 
   /* ---------- Street trees (two-part canopies, distinct shapes) ----------
@@ -294,6 +341,49 @@ export function buildNature(ctx) {
      (r 1.7) never reaches the downtown building faces at |x| = 10.2:
      8.2 + 1.7 = 9.9 max. The small second canopy is offset toward the
      road, never toward a building. */
+  // ROUND 14 (W5, W29 Phase 2): real dec2500 trees for the avenue rows.
+  // Per-species scale, measured from each file's canopy bbox so the
+  // canopy radius stays ≤1.85 m (the W29 fit rule: 8.2 + 1.85 = 10.05 <
+  // building face 10.2): beech 9.4 m -> 0.39, lime 11.2 m -> 0.33,
+  // maple 10.3 m -> 0.36, planetree 8.7 m -> 0.40, willow 5.4 m -> 0.55
+  // (small canopy, scaled up for presence). OAK IS OUT: its canopy is
+  // 14.5 m wide — at any scale that keeps it a credible street tree it
+  // breaks the fit rule (at 0.26 it is a 2.9 m sapling). Poplar
+  // (16,224 tris) and cypress (18,498 tris) have no dec2500 version
+  // and are far too heavy for a 58-tree row, so they stay out too.
+  // Species cycle round-robin (deterministic, no random): the row reads
+  // as mixed woodland, not a monoculture. A tree falls back to the
+  // procedural model when its file is not cached (cold start, failed
+  // preload, offline) — the collider and the position never change.
+  const AVENUE_TREE_FILES = [
+    { file: 'assets/trees/vinish-beech-dec2500.glb', scale: 0.39 },
+    { file: 'assets/trees/vinish-lime-dec2500.glb', scale: 0.33 },
+    { file: 'assets/trees/vinish-maple-dec2500.glb', scale: 0.36 },
+    { file: 'assets/trees/vinish-planetree-dec2500.glb', scale: 0.40 },
+    { file: 'assets/trees/vinish-willow-dec2500.glb', scale: 0.55 },
+  ];
+  let _streetTreeIdx = 0;
+  const _windSwayedMats = new Set();
+  function addStreetTreeGLB(scene, x, z, baseScale, gs, gry, leanRx, leanRz) {
+    scene.updateMatrixWorld(true);
+    const m = place(x, z, gry, baseScale * gs, 0, 0, 0, 0, 1, 1, 1, leanRx, leanRz);
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const g = toFloatGeometry(THREE, o.geometry.clone());
+      g.applyMatrix4(o.matrixWorld); // the GLB's own node transforms
+      const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      const isLeaf = /leaf|leaves|shoot|foliage|canopy/i.test(o.name || '')
+        || /leaf/i.test((mat && mat.name) || '');
+      // Same wind as the procedural canopies (leaves 0.08, trunk 0.025),
+      // applied once per material — the leaf texture (alpha MASK) stays
+      // on the GLB's own material, so the canopy keeps its leaf detail.
+      if (!_windSwayedMats.has(mat)) {
+        addWindSway(mat, isLeaf ? 0.08 : 0.025);
+        _windSwayedMats.add(mat);
+      }
+      bucketAdd(mat, g, m, { castShadow: true });
+    });
+  }
   function addStreetTree(x, z) {
     const gs = rand(0.85, 1.0);
     const gry = rand(0, Math.PI * 2);
@@ -305,6 +395,15 @@ export function buildNature(ctx) {
     // max 8.2 + 1.7 + lean 0.17 = 10.07 < building face 10.2; the trunk
     // base never moves, so the trunk collider stays exact).
     const leanRx = rand(-0.05, 0.05), leanRz = rand(-0.05, 0.05);
+    // ROUND 14 (W5, W29 Phase 2): real tree when cached.
+    const sp = AVENUE_TREE_FILES[_streetTreeIdx % AVENUE_TREE_FILES.length];
+    _streetTreeIdx++;
+    const treeScene = (ctx.cachedGLBs && ctx.cachedGLBs[sp.file]) || getCachedFurnitureGLB(sp.file);
+    if (treeScene) {
+      addStreetTreeGLB(treeScene, x, z, sp.scale, gs, gry, leanRx, leanRz);
+      addCollider(x, z, 0.4, 0.4); // trunk — bike stops at the tree
+      return;
+    }
     const cSx = rand(0.85, 1.0), cSz = rand(0.85, 1.0);
     const c2s = rand(0.5, 0.72);
     const c2d = rand(0.45, 0.7); // second-canopy offset toward the road
@@ -467,16 +566,18 @@ export function buildNature(ctx) {
       { castShadow: true });
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      // ROUND 3 — no two fronds alike: own length + droop per frond.
-      // ROUND 9 (W): 8 fronds (was 6), longer and droopier — a real
-      // palm crown is a full ring of long arching fronds, not 6 short
-      // cones. Palms stay beach-only (this function is only called
-      // for the beach clusters + the boardwalk pair).
+      // ROUND 14 (W6): curved drooping fronds (see palmFrondGeos) —
+      // a real palm crown is a full ring of long arching fronds, not
+      // 8 straight cones. Base sits at the crown, frond arches out.
       const fs = rand(0.95, 1.3);
-      const tilt = rand(1.0, 1.45);
-      bucketAdd(M.palmLeafMat, palmFrondGeo,
-        xform(x + Math.cos(a) * 0.9 * s, 4.6 * s, z + Math.sin(a) * 0.9 * s,
-          0, fs, fs, fs, Math.sin(a) * tilt, -Math.cos(a) * tilt),
+      bucketAdd(M.palmLeafMat, palmFrondGeos[i],
+        xform(x + Math.cos(a) * 0.15 * s, 4.6 * s, z + Math.sin(a) * 0.15 * s,
+          0, fs, fs, fs),
+        { castShadow: true });
+    }
+    // Coconut cluster under the crown (3 nuts — reads as a real palm).
+    for (const [cx, cz] of [[0.2, 0.12], [-0.18, 0.15], [0.02, -0.2]]) {
+      bucketAdd(treeTrunkMat, palmCoconutGeo, xform(x + cx * s, 4.35 * s, z + cz * s),
         { castShadow: true });
     }
     addCollider(x, z, 0.4, 0.4); // palm trunk
@@ -613,24 +714,41 @@ export function buildNature(ctx) {
   }
   for (let i = 0; i < 14; i++) {
     const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
-    const r = rand(475, 500);
+    let r = rand(475, 500);
     const h = i % 5 === 0 ? rand(55, 68) : rand(30, 60);
     const w = rand(18, 30);
     const ry = rand(0, Math.PI);
-    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    bucketAdd(skyMat, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
+    let cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    // ROUND 14 (W11 — W22): a tower near a cardinal axis can land on a
+    // stub road (the east stub, x 430..466, z -5..5, caught one tower at
+    // 20.8 m²). Push it radially out to r 510 — still in front of the
+    // 520–600 far ring — so its footprint clears every stub road.
+    const stubHit = (Math.abs(cz) <= he + 5 && cx + he > 430 && cx - he < 466) ||
+      (Math.abs(cz) <= he + 5 && cx + he > -466 && cx - he < -430) ||
+      (Math.abs(cx) <= he + 5 && cz + he > 430 && cz - he < 466) ||
+      (Math.abs(cx) <= he + 5 && cz + he > -466 && cz - he < -430);
+    if (stubHit) { r = 510; cx = Math.cos(a) * r; cz = Math.sin(a) * r; }
+    bucketAdd(skyMat, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
     addSkyCollider(cx, cz, he, he, h - 2); // box top is h-2 (sunk 2 m)
   }
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
-    const r = rand(470, 488);
+    let r = rand(470, 488);
     const h = rand(15, 30);
     const w = rand(12, 22);
     const ry = rand(0, Math.PI);
-    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    bucketAdd(skyMat2, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
+    let cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    // ROUND 14 (W11 — W22): same stub-road guard as the tall ring above
+    // (this ring's 0.4 rad offset keeps it clear today, but the guard
+    // makes that true for every draw, not just this seed).
+    const stubHit = (Math.abs(cz) <= he + 5 && cx + he > 430 && cx - he < 466) ||
+      (Math.abs(cz) <= he + 5 && cx + he > -466 && cx - he < -430) ||
+      (Math.abs(cx) <= he + 5 && cz + he > 430 && cz - he < 466) ||
+      (Math.abs(cx) <= he + 5 && cz + he > -466 && cz - he < -430);
+    if (stubHit) { r = 510; cx = Math.cos(a) * r; cz = Math.sin(a) * r; }
+    bucketAdd(skyMat2, boxGeo, xform(cx, h / 2 - 2, cz, ry, w, h, w));
     addSkyCollider(cx, cz, he, he, h - 2);
   }
 
@@ -741,16 +859,39 @@ export function buildNature(ctx) {
   addBoat(75, 218, -0.3);
 
   /* ---------- Beach umbrellas + sun loungers (on the sand) ---------- */
+  // ROUND 14 (W6): W30 flag — rebuilt (striped wedge canopy + valance
+  // + finial; slatted lounger with backrest + pillow). Was: cone+pole
+  // umbrellas, 2-box loungers. Positions / colliders unchanged.
   function addBeachUmbrella(x, z, mat) {
     bucketAdd(M.poleMat, beachPoleGeo, xform(x, 1.1, z), { castShadow: true });
-    bucketAdd(mat, beachUmbrellaGeo, xform(x, 2.3, z), { castShadow: true });
+    for (let i = 0; i < 8; i++) {
+      const m = i % 2 === 0 ? mat : umbrellaWhiteMat;
+      bucketAdd(m, beachCanopyWedges[i], xform(x, 2.5, z), { castShadow: true });
+      bucketAdd(m, beachValanceWedges[i], xform(x, 2.28, z), { castShadow: true });
+    }
+    bucketAdd(M.poleMat, beachFinialGeo, xform(x, 2.82, z), { castShadow: true });
   }
   function addLounger(x, z, rotY) {
     // Low frame + tilted backrest, facing the sea (+z).
-    bucketAdd(loungerMat, boxGeo, place(x, z, rotY, 1, 0, 0.25, 0, 0, 0.7, 0.15, 1.8),
-      { castShadow: true });
-    bucketAdd(loungerMat, boxGeo,
-      place(x, z, rotY, 1, 0, 0.5, -0.95, 0, 0.7, 0.12, 0.8, -0.6, 0),
+    for (const s of [-1, 1]) {
+      bucketAdd(benchWoodMat, loungerRailGeo, place(x, z, rotY, 1, s * 0.32, 0.28, 0, 0, 1, 1, 1, Math.PI / 2, 0),
+        { castShadow: true });
+      for (const lz of [-0.8, 0.8]) {
+        bucketAdd(benchWoodMat, loungerLegGeo, place(x, z, rotY, 1, s * 0.32, 0.14, lz),
+          { castShadow: true });
+      }
+      bucketAdd(benchWoodMat, loungerBackRailGeo, place(x, z, rotY, 1, s * 0.32, 0.55, -1.05, 0, 1, 1, 1, -0.6, 0),
+        { castShadow: true });
+    }
+    for (const sz of [-0.6, 0, 0.6]) {
+      bucketAdd(loungerMat, boxGeo, place(x, z, rotY, 1, 0, 0.32, sz, 0, 0.6, 0.04, 0.55),
+        { castShadow: true });
+    }
+    for (const [sy, sz] of [[0.55, -1.05], [0.72, -1.18]]) {
+      bucketAdd(loungerMat, boxGeo, place(x, z, rotY, 1, 0, sy, sz, 0, 0.6, 0.04, 0.4, -0.6, 0),
+        { castShadow: true });
+    }
+    bucketAdd(foamMat, loungerPillowGeo, place(x, z, rotY, 1, 0, 0.62, -1.12, 0, 1, 0.35, 0.7, -0.6, 0),
       { castShadow: true });
   }
   addBeachUmbrella(-35, 155, umbrellaMatA);
@@ -786,16 +927,16 @@ export function buildNature(ctx) {
   addBench(110, -8, Math.PI / 2);   // mall forecourt
 
   /* ---------- Bus stop (EW avenue near Downtown) ---------- */
+  // ROUND 14 (W11): the shelter is the real 3DAssets bus-shelter GLB
+  // (assets/ets2/3dassets-34221.glb, glass made see-through by R14 W6)
+  // at the same spot — open front facing +z (south, toward the avenue),
+  // same as the old procedural shelter. The GLB carries its own seat
+  // bar, so the procedural bench is dropped (it would double up). The
+  // BUS STOP sign stays. Collider = GLB footprint (half 2.0 x 0.8).
   (function addBusStop() {
-    bucketAdd(shelterMat, boxGeo, xform(20, 2.5, -9.5, 0, 3.4, 0.15, 1.4),
-      { castShadow: true });
-    bucketAdd(shelterMat, boxGeo, xform(20, 1.4, -10.1, 0, 3.4, 1.2, 0.1));
-    for (const s of [-1, 1]) {
-      bucketAdd(M.poleMat, busPostGeo, xform(20 + s * 1.5, 1.25, -9));
-    }
-    bucketAdd(benchWoodMat, boxGeo, xform(20, 0.5, -9.4, 0, 3, 0.12, 0.5));
+    placeFurniture(group, 'assets/ets2/3dassets-34221.glb', 20, 0, -9.5, 0);
     ctx.addSign('BUS STOP', '#00e5ff', 20, 3.1, -9.5, 0, 3.4, '');
-    addCollider(20, -9.5, 1.7, 0.7); // whole shelter: roof + back wall + bench
+    addCollider(20, -9.5, 2.0, 0.8); // whole GLB shelter
   })();
 
   /* ---------- Fruit carts (Bazaar, 2) ---------- */

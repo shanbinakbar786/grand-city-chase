@@ -51,6 +51,8 @@
 // Tri counts: box 12, plane 2, cylinder(n) 4n, sphere(w,h) ~2wh,
 // cone(n) 2n, ring(n) 2n.
 
+import { placeFurniture } from './city-furniture.js'; // ROUND 14 (W11): bus-shelter GLB (3dassets-34221) at the 4 ring/cricket stops
+
 function makeBillboardTexture(THREE, line1, line2, bg, fg, accent) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 256;
@@ -117,7 +119,6 @@ export function buildDecor(ctx) {
   const binMat = new THREE.MeshStandardMaterial({ color: 0x2e4a3a, roughness: 0.7, metalness: 0.2 });
   const planterMat = new THREE.MeshStandardMaterial({ color: 0x9a938a, roughness: 0.95 });
   const shrubMat = new THREE.MeshStandardMaterial({ color: 0x2a5a2a, roughness: 1 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.6, metalness: 0.5 });
   const boardBackMat = new THREE.MeshStandardMaterial({ color: 0x1a1a20, roughness: 0.8 });
   const coneMat = new THREE.MeshStandardMaterial({ color: 0xff6a00, roughness: 0.7 });
   const coneBandMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.7 });
@@ -297,14 +298,18 @@ export function buildDecor(ctx) {
   const busStopMat = new THREE.MeshBasicMaterial({ map: busStopTex, side: THREE.DoubleSide });
   const busStopGeo = new THREE.PlaneGeometry(1.6, 0.8);
   function addBusStop(x, z, rotY) {
-    // Shelter: back panel (local -z), roof, 2 posts, bench inside.
-    // Local +z faces the road (rotY orients it).
-    add(steelMat, boxGeo, place(x, z, rotY, 1, 0, 1.2, -0.6, 0, 3, 1.4, 0.1), { castShadow: true });
-    add(steelMat, boxGeo, place(x, z, rotY, 1, 0, 2.6, 0, 0, 3.2, 0.12, 1.4), { castShadow: true });
-    for (const s of [-1, 1]) {
-      add(M.poleMat, boxGeo, place(x, z, rotY, 1, s * 1.45, 1.3, 0.55, 0, 0.12, 2.6, 0.12), { castShadow: true });
-    }
-    addBench(x, z, rotY, false); // bench inside the shelter — the shelter collider below covers it
+    // ROUND 14 (W11): the shelter is the real 3DAssets bus-shelter GLB
+    // (assets/ets2/3dassets-34221.glb — glass back wall made see-through
+    // by R14 W6), placed at the same spot/rotation as the old procedural
+    // shelter. The GLB is 4.0 m wide x 1.6 m deep x 2.53 m tall, grounded
+    // (minY 0), open front facing local +Z — the same convention as the
+    // old shelter ("local +z faces the road"), so rotY is unchanged.
+    // The GLB carries its own seat bar, so the procedural bench inside
+    // is dropped too (it would double up with the GLB seat). The BUS
+    // STOP board + pole stay (the GLB has no sign). If the GLB fails to
+    // load (offline, not precached) the stop keeps its bench-less spot
+    // + sign, solid via the collider below — same pattern as PS-10.
+    placeFurniture(group, 'assets/ets2/3dassets-34221.glb', x, 0, z, rotY);
     // BUS STOP board on a pole at the shelter's road-side end (2.1 m out
     // so its collider clears the shelter collider).
     const sx = x + Math.sin(rotY) * 0 + Math.cos(rotY) * 2.1;
@@ -312,9 +317,11 @@ export function buildDecor(ctx) {
     add(M.poleMat, boxGeo, xform(sx, 1.3, sz, 0, 0.12, 2.6, 0.12), { castShadow: true });
     add(busStopMat, busStopGeo, place(sx, sz, rotY, 1, 0, 2.9, 0));
     addCol(sx - 0.25, sx + 0.25, sz - 0.25, sz + 0.25);
+    // Shelter collider = GLB footprint (half 2.0 x 0.8, rotated), not
+    // the old 1.6 x 0.7 — the GLB is wider than the procedural shelter.
     const c = Math.abs(Math.cos(rotY)), s = Math.abs(Math.sin(rotY));
-    addCol(x - (1.6 * c + 0.7 * s), x + (1.6 * c + 0.7 * s),
-      z - (1.6 * s + 0.7 * c), z + (1.6 * s + 0.7 * c));
+    addCol(x - (2.0 * c + 0.8 * s), x + (2.0 * c + 0.8 * s),
+      z - (2.0 * s + 0.8 * c), z + (2.0 * s + 0.8 * c));
     counts.busStops++;
   }
   addBusStop(-20, -293.5, Math.PI);      // north ring (road to the north)

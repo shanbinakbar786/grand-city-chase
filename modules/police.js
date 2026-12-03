@@ -1243,6 +1243,7 @@ export class AudioSystem {
     this._musicChord = 0;
     this._musicOn = false;
     this._rainOn = false;
+    this._rainLevel = 0.6; // ROUND 14 (W2): rain sound level 0..1 — 0.6 reproduces today's 0.05 gain
     this._noiseBuffer = null;
   }
 
@@ -1457,7 +1458,7 @@ export class AudioSystem {
       filter.frequency.value = 1100;
       const gain = this.ctx.createGain();
       gain.gain.value = 0;
-      gain.gain.setTargetAtTime(0.05, this.ctx.currentTime, 0.5);
+      gain.gain.setTargetAtTime(0.02 + 0.05 * (typeof this._rainLevel === 'number' ? this._rainLevel : 0.6), this.ctx.currentTime, 0.5); // ROUND 14 (W2): level-aware (0.6 = today's 0.05)
       src.connect(filter);
       filter.connect(gain);
       gain.connect(this.sfxBus);
@@ -1472,6 +1473,20 @@ export class AudioSystem {
       this._rainSource = null;
       this._rainGain = null;
     }
+  }
+
+  /* ---- Rain level (ROUND 14 W2): Light rain is quieter than Heavy. ----
+     Silent-safe like setRain: no AudioContext yet (no user gesture) means
+     no gain node exists, so this stores the level and returns. The stored
+     level is applied the next time setRain(true) creates the source. */
+  setRainLevel(v) {
+    const level = Math.max(0, Math.min(1, typeof v === 'number' && isFinite(v) ? v : 1));
+    if (this._rainLevel === level) return level; // no-op on repeat calls (index.html calls this every frame while raining)
+    this._rainLevel = level;
+    if (this._rainGain && this.ctx) {
+      try { this._rainGain.gain.setTargetAtTime(0.02 + 0.05 * level, this.ctx.currentTime, 0.5); } catch (e) { /* audio not ready */ }
+    }
+    return level;
   }
 
   /* ---- Background music: quiet generated chord-pad loop ---- */
