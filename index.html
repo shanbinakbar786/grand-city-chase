@@ -385,10 +385,15 @@
     /* ROUND 14 (W24 — F7): the bar used to animate 12% -> 88% once
        (forwards) and then STOP — on a stalled boot that reads exactly as
        "stuck on loading". It now loops back and forth forever, so a stall
-       never LOOKS frozen. setBootProgress() still kills the animation on
-       the first real update and drives the bar from real stages. */
+       never LOOKS frozen. ROUND 15 (W1): setBootProgress() switches it
+       to the brightness-only bootshimmer on the first real update and
+       drives the width from real stages — the old code killed the
+       animation there, so the bar sat dead at one width while the %
+       stalled for seconds on a slow phone (exactly the "Play is dead"
+       read). Width follows the build, shimmer proves it is alive. */
     animation:bootfill 9s ease-in-out infinite alternate; }
   @keyframes bootfill { from { width:12%; } to { width:88%; } }
+  @keyframes bootshimmer { from { filter:brightness(1); } to { filter:brightness(1.45); } }
   #bootLoader .bootTip { margin-top:16px; font-size:clamp(13px,2vw,16px); color:#cdd6e4; max-width:92vw; }
   #bootLoader .bootLoading { margin-top:12px; font-size:14px; letter-spacing:3px; color:#ffd27a; }
 
@@ -715,7 +720,7 @@
 <!-- ROUND 14 (W24 — F2 module-alive watchdog): a plain (non-module)
   script, so it runs even if the module script never executes (CDN/import
   stall) or dies before the splash. If the module has not signalled it is
-  alive within 20 s, the loader stops saying LOADING... and shows a real
+  alive within 60 s (R15 W14 P-7 — was 20 s; a merely-slow phone needs more), the loader stops saying LOADING... and shows a real
   error + RETRY button instead of a frozen 88% bar forever. The module
   sets window.__gccModuleAlive = 1 when it reaches the splash; the boot
   error screen (showBootError) sets window.__gccBootError = 1, which also
@@ -723,7 +728,13 @@
   by this timer. -->
 <script>
 (function () {
-  var TIMEOUT_MS = 20000;
+  // ROUND 15 (W14 — P-7): was 20 s — a merely-slow phone can take longer
+  // than 20 s for the module to signal alive (SwiftShader sandbox boots
+  // take far longer), so the loader showed "LOADING STALLED" + RETRY on a
+  // phone that was still loading fine. Raised to 60 s, consistent with the
+  // 180 s world-build cap (D6); the loader already ticks progress every
+  // second, so a genuine stall still gets caught — just not a slow boot.
+  var TIMEOUT_MS = 60000;
   setTimeout(function () {
     try {
       if (window.__gccModuleAlive || window.__gccBootError) return;
@@ -958,6 +969,14 @@
     <div style="font-size:12px;color:#9fb3c8;line-height:1.4">Winter: short day, long night. Summer: long day, short night. Spring / Autumn: balanced.</div>
   </div>
   <div class="setSec">
+    <div class="setH">🕌 Azan — call to prayer</div>
+    <div class="setRow">
+      <button class="setBtn" data-azan="on">🔊 Azan ON</button>
+      <button class="setBtn" data-azan="off">🔇 Azan OFF</button>
+    </div>
+    <div style="font-size:12px;color:#9fb3c8;line-height:1.4">The azan sounds from the mosque at the five prayer times (Fajr, Dhuhr, Asr, Maghrib, Isha). Turn it off here any time — it stays off until you turn it back on.</div>
+  </div>
+  <div class="setSec">
     <div class="setH">Level select — story missions</div>
     <div class="setLevels" id="setLevels"></div>
   </div>
@@ -1119,13 +1138,12 @@ import * as THREE from 'three';
 import { createWorldAsync } from './modules/world.js';
 import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY, setCharacterPortraits } from './modules/characters.js';
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, HELI_PAD, BICYCLE_SPOTS, R14_W9_SPAWN_SPOTS, isHeliModel, screenSteerToPlaneSteer, registerVehicleGLB, setHornSound } from './modules/vehicles.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PK_SPAWN_SPOTS } from './modules/city-pkvehicles.js';
 import { loadAndRegisterFleetGLB, loadFleetGLB, buildSkinnedGuard, buildSkinnedFootPolice, npcUpgradeWatchdog } from './modules/city-glb-fleet.js';
 import { loadFurnitureGLB } from './modules/city-furniture.js'; // ROUND 14 (W5): traffic-light + parked-car GLB preload (below)
 import { FIRE_TRUCK_SPOT, GARBAGE_DEPOT_SPOT } from './modules/city-utility.js';
 import { TRACTOR_SPOT, CRANE_TRUCK_SPOT } from './modules/city-special.js';
-import { ENTER_BOAT_DISTANCE } from './modules/city-boat.js';
+import { ENTER_BOAT_DISTANCE, preloadBoatGLBs } from './modules/city-boat.js'; // ROUND 13 (W2) + ROUND 15 (W12 J-19: merged duplicate import)
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
 import { enterPlane, exitPlane } from './modules/city-plane.js';
 // ROUND 13 (W8 — photo mode + first-person camera): camera rig (free orbit
@@ -1140,7 +1158,7 @@ import { createMiniGames } from './modules/city-minigames.js';
 // state machine; the world provides the water-AABB exemption).
 import { createSwimController, SWIM_Y } from './modules/city-swim.js';
 // ROUND 14 (W14 — mosque + prayer): hall test + player cap/tasbih.
-import { isInsideMosqueHall, createPrayerCap, createTasbih } from './modules/city-mosque.js';
+import { isInsideMosqueHall, createPrayerCap, createTasbih, PRAYER_TIMES, AZAN_AUDIO, prayerDueCrossed, nextPrayerAfter } from './modules/city-mosque.js';
 // CAR_SHOP is an ARRAY of {id, name, model, price, topSpeed, accel, handling}.
 const CAR_BY_ID = Object.fromEntries(CAR_SHOP.map((c) => [c.id, c]));
 import {
@@ -1204,7 +1222,6 @@ import { attachNPCClips, updateNPCClips } from './modules/city-people.js';
 import { createAchievements } from './modules/city-achievements.js'; // ROUND 13 (W7)
 import { applyNewCharacterLook, isNewCharacter } from './modules/city-newchars.js'; // ROUND 13 (W40)
 import { preloadBeachGLBs, swapPropModel, attachBeachgoerClips } from './modules/city-beachlife.js'; // ROUND 13 (W30)
-import { preloadBoatGLBs } from './modules/city-boat.js'; // ROUND 13 (W2)
 import { preloadLandmarkGLBs } from './modules/city-airdestinations.js'; // ROUND 14 (W17): Statue / Big Ben / Tower Bridge / skyscraper GLBs stream in
 import { preloadShipGLBs } from './modules/city-ships.js'; // ROUND 14 (W10): ferry + container ship GLBs
 import { buildCockpit } from './modules/city-cockpit.js'; // ROUND 13 (W44): in-cab dashboard
@@ -1352,7 +1369,10 @@ camera.add(cockpit.group);
 function setBootProgress(pct, tip) {
   try {
     const bar = document.querySelector('#bootLoader .bootBar>div');
-    if (bar) { bar.style.animation = 'none'; bar.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+    // ROUND 15 (W1): NEVER kill the bar animation — switch it to the
+    // brightness-only shimmer so the width follows real progress AND the
+    // bar keeps visibly pulsing while the % stalls between build chunks.
+    if (bar) { bar.style.animation = 'bootshimmer 1.6s ease-in-out infinite alternate'; bar.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
     if (tip) { const tipEl = document.querySelector('#bootLoader .bootTip'); if (tipEl) tipEl.textContent = tip; }
   } catch (e) {}
 }
@@ -1377,17 +1397,37 @@ function faststartTimeout(ms, value = null) {
 // ROUND 14 (W16): the Play-wait loader reuses the boot loader overlay
 // (logo + progress bar + one tip line, no HUD — the R13 loading-screen
 // rule). Shown only when the player taps Play before the city is ready.
+// ROUND 15 (W1 — Play must never sit silent): while the world loader is
+// up, its tip repaints every second with the elapsed wait + live %, so the
+// player SEES the loader is alive even when the build's real progress
+// stalls for seconds between chunks on a slow phone.
+let worldLoaderTicker = null;
+let worldLoaderShownAt = 0;
 function showWorldLoader() {
   try {
     const bl = document.getElementById('bootLoader');
     if (!bl) return;
     bl.style.display = 'block';
+    worldLoaderShownAt = performance.now();
     setBootProgress(Math.round(45 + 35 * (worldBuildProgress || 0)),
       worldBuildState === 'failed' ? 'City failed to load — retrying…' : 'Building the city — ' + (worldBuildLabel || '…'));
+    if (!worldLoaderTicker) {
+      worldLoaderTicker = setInterval(() => {
+        try {
+          const tipEl = document.querySelector('#bootLoader .bootTip');
+          const bl2 = document.getElementById('bootLoader');
+          if (!tipEl || !bl2 || bl2.style.display === 'none') return;
+          const secs = Math.max(0, Math.round((performance.now() - worldLoaderShownAt) / 1000));
+          const pct = Math.round(45 + 35 * (worldBuildProgress || 0));
+          tipEl.textContent = 'Loading world… ' + secs + 's — Building the city — ' + (worldBuildLabel || '…') + ' (' + pct + '%)';
+        } catch (e) {}
+      }, 1000);
+    }
   } catch (e) {}
 }
 function hideWorldLoader() {
   try { const bl = document.getElementById('bootLoader'); if (bl) bl.style.display = 'none'; } catch (e) {}
+  if (worldLoaderTicker) { clearInterval(worldLoaderTicker); worldLoaderTicker = null; }
 }
 // ROUND 11 (W1 — split preload): await ONLY the 4 player GLBs before
 // the world builds (~15 MB); the 4 NPC GLBs (~10 MB) load in the
@@ -1540,10 +1580,10 @@ setBootProgress(45, 'Starting…');
 // the (deferred) helicopter spawn uses it; a slow load leaves the
 // procedural placeholder. NOTE: no pedal-bicycle GLB exists (fleet map:
 // W0 delivered motorcycles only), so the bicycle stays procedural.
-const heliLoad = new GLTFLoader().loadAsync('assets/vehicles/vinish-heli.glb')
-  .then((_heli) => {
-    if (_heli) registerVehicleGLB('helicopter', _heli.scene, { scale: 1.0, nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' } });
-    return _heli;
+const heliLoad = loadFleetGLB('helicopter')
+  .then((scene) => {
+    if (scene) registerVehicleGLB('helicopter', scene, { scale: 1.0, nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' } });
+    return scene;
   })
   .catch((e) => { console.log('[w1] heli GLB load failed — procedural placeholder', e); return null; });
 // ROUND 14 (W5): traffic-light + parked-car GLBs — see below (R14 W16:
@@ -1660,6 +1700,13 @@ async function renderCharacterHeadshots() {
       hsRenderer.render(hsScene, hsCam);
       out[name] = hsRenderer.domElement.toDataURL('image/png');
       hsScene.remove(clone.group);
+      // ROUND 15 (W14 — P-1, W3 patch spec): yield between headshot renders —
+      // the whole 8-headshot render used to run synchronously, blocking the
+      // main thread for minutes under SwiftShader (and a long jank on a slow
+      // phone) whenever the select opened. One macrotask breath per render
+      // lets input / the loader paint between portraits; the drawn-portrait
+      // fallback still covers any failure.
+      await new Promise((r) => setTimeout(r, 0));
     }
   } catch (e) { console.log('[headshot] render failed, drawn portraits stay', e); }
   finally { try { if (hsRenderer) hsRenderer.dispose(); } catch (e) {} }
@@ -1807,17 +1854,21 @@ function finishWorldBuild(built) {
   window.__gccBoot.state = 'world-ready';
   console.log('[faststart] world ready in ' + (ms / 1000).toFixed(1) + ' s');
 }
-// ROUND 14 (W24 — F4): the world build has a hard 60 s cap. A stalled
+// ROUND 14 (W24 — F4): the world build has a hard cap. A stalled
 // mid-build fetch used to leave worldBuildState='building' forever and
 // whenPlayReady() never resolved — tapping PLAY showed the loader
 // forever (reload was the only recovery). The race below resolves the
-// build as FAILED at 60 s, so the Play gate's existing toast + menu
+// build as FAILED at the cap, so the Play gate's existing toast + menu
 // path runs. The underlying createWorldAsync keeps running in the
 // background if it later finishes, but its result is discarded and
 // finishWorldBuild never runs for it — NO in-page retry (a second build
 // would stack a duplicate partial city on the scene). A failed build is
 // fixed by reloading the page; the menu stays fully usable meanwhile.
-const WORLD_BUILD_TIMEOUT_MS = 60000;
+// ROUND 15 (W14 — D6, coordinator decision): the cap was 60 s; SwiftShader
+// builds take 80 s+ and ANY slow phone can exceed 60 s, so a slow phone
+// must not be declared failed at 60 s. Raised to 180 s — the persistent
+// city-failed notice (R15 W1) still protects genuine failures.
+const WORLD_BUILD_TIMEOUT_MS = 180000;
 const WORLD_BUILD_TIMEOUT = Symbol('world-build-timeout');
 // R14 W27 (saturation — the owner R13 "game NEVER OPENED" fix): the heavy
 // world build must NOT run while the splash / character select is showing.
@@ -1853,7 +1904,7 @@ function startWorldBuild() {
         createWorldAsync(scene, worldBuildOpts()),
         new Promise((resolve) => setTimeout(() => resolve(WORLD_BUILD_TIMEOUT), WORLD_BUILD_TIMEOUT_MS)),
       ]);
-      if (built === WORLD_BUILD_TIMEOUT) throw new Error('World build timed out after 60 s');
+      if (built === WORLD_BUILD_TIMEOUT) throw new Error('World build timed out after 180 s');
       finishWorldBuild(built);
       return built;
     } catch (e) {
@@ -1988,6 +2039,14 @@ const MISSION_MARKERS = {
   'm20-fly': new THREE.Vector3(382, 0, 370), // M20 fly: Toronto strip centre
   'm20-land': new THREE.Vector3(382, 0, 370),
   'm20-deliver': new THREE.Vector3(400, 0, 370), // M20 deliver: Toronto terminal
+  // ROUND 15 (W8): M23 Spain / Barcelona airplane cargo — pin the exact
+  // baked targets so no phase falls through to a district centre (the
+  // west-edge-centre airfield has no district at all without the pin).
+  'm23-depot': new THREE.Vector3(145, 0, -185),
+  'm23-load': new THREE.Vector3(182, 0, -150),
+  'm23-fly': new THREE.Vector3(-382, 0, 0), // M23 fly: Barcelona strip centre
+  'm23-land': new THREE.Vector3(-382, 0, 0), // M23 land: Barcelona strip centre
+  'm23-deliver': new THREE.Vector3(-364, 0, 0), // M23 deliver: Barcelona terminal
   // ROUND 14 (W29): M21–M22 bank missions — pin the exact baked targets
   // so no phase falls through to a district centre (the bank counter /
   // vault / manager-room targets are INSIDE the banks, metres from the
@@ -2071,6 +2130,8 @@ const missionWorld = {
     'uk-london': { position: new THREE.Vector3(-382, 0, -360), name: 'London, UK' },
     'saudi-riyadh': { position: new THREE.Vector3(-382, 0, 370), name: 'Riyadh, Saudi Arabia' },
     'canada-toronto': { position: new THREE.Vector3(382, 0, 370), name: 'Toronto, Canada' },
+    // ROUND 15 (W8): Spain / Barcelona — west-edge-centre strip centre.
+    'spain-barcelona': { position: new THREE.Vector3(-382, 0, 0), name: 'Barcelona, Spain' },
   },
   markers: MISSION_MARKERS,
   showMarker(pos /*, opts */) {
@@ -2110,28 +2171,27 @@ try {
 // ROUND 14 (W21 — living city energy + eating, W25 §7): one meter,
 // 0–100, starts at 100; eating refills it, sprinting drains 2/s, at 0
 // the player walks only. No hunger, no death, no passive regen.
-// SAVE ADAPTATION (missions.js is off-limits to W21, so the W25 spec's
-// `energy: 100` defaultSave/normalizeSave lines are NOT in missions.js):
-// energy persists in its own localStorage key (gcc-energy-v1) and is
-// mirrored to missionSystem.saveData.energy in memory, so any reader of
-// saveData.energy sees the live value. A 2-line missions.js follow-up
-// (defaultSave + normalizeSave) can move it into the main save later;
-// until then a reload restores from this key, never from a stale 100.
+// ROUND 15 (W12 J-11, Option 2 — coordinator decision): energy has ONE
+// owner — its own localStorage key (gcc-energy-v1). The main save
+// (gcc_save_v1) does NOT carry energy: missions.js defaultSave +
+// normalizeSave have no energy field, and saveGame() normalizes through
+// them, so no stale copy can ever be written or restored. A reload with
+// no side key starts at 100 (a regenerating consumable, not progress).
 const ENERGY_SAVE_KEY = 'gcc-energy-v1';
 function loadSavedEnergy() {
   try {
     const v = JSON.parse(localStorage.getItem(ENERGY_SAVE_KEY) || 'null');
     if (typeof v === 'number' && isFinite(v)) return Math.max(0, Math.min(100, v));
   } catch (e) {}
-  const sd = missionSystem.saveData && missionSystem.saveData.energy;
-  return (typeof sd === 'number' && isFinite(sd)) ? Math.max(0, Math.min(100, sd)) : 100;
+  return 100;
 }
 const energyController = createEnergyController(loadSavedEnergy());
 const eatController = createEatController();
 let eatPropMesh = null;
 function persistEnergy() {
   try { localStorage.setItem(ENERGY_SAVE_KEY, JSON.stringify(energyController.getEnergy())); } catch (e) {}
-  try { missionSystem.saveData.energy = energyController.getEnergy(); } catch (e) {}
+  // ROUND 15 (W12 J-11, Option 2): NO mirror to saveData.energy — the
+  // side key is the single owner, so the main save never carries energy.
 }
 persistEnergy();
 function updateEnergyHud() {
@@ -2521,7 +2581,9 @@ window.__gcc = {
   get screenPhase() { return screenPhase; },
   get mode() { return mode; },
   // ROUND 8 (Worker E): settings + combo for the harness / live checks.
-  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1, dayNight: currentSettings.dayNight || 'auto', weatherMode: currentSettings.weatherMode || 'auto', season: currentSettings.season || 'spring' }; },
+  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1, dayNight: currentSettings.dayNight || 'auto', weatherMode: currentSettings.weatherMode || 'auto', season: currentSettings.season || 'spring', azanOn: currentSettings.azanOn !== false }; },
+  // ROUND 15 (W6): azan probe handle — enabled flag, live playback, last prayer.
+  get azan() { return { enabled: currentSettings.azanOn !== false, playing: (typeof audio !== 'undefined' && audio.isAzanPlaying) ? audio.isAzanPlaying() : false, lastPrayer: lastAzanPrayer, lastAzanAt, prevPrayerT: _prevPrayerT, timeOfDay: world ? world.getTimeOfDay() : null, nextPrayer: (typeof nextPrayerAfter === 'function' && world) ? nextPrayerAfter(world.getTimeOfDay()) : null }; },
   // ROUND 9 (Worker Q): auto-quality + resolution probe handles — the
   // boot device tier, the live mode, and the renderer's real pixel ratio.
   get qualityMode() { return qualityMode; },
@@ -2963,8 +3025,7 @@ footPoliceMeshes.forEach((m) => { m.visible = false; scene.add(m); });
 // light-bar refs and the sync loop keep working unchanged.
 (async () => {
   try {
-    const gltf = await new GLTFLoader().loadAsync('assets/vehicles/vinish-police.glb');
-    const scene0 = gltf.scene;
+    const scene0 = await loadFleetGLB('policeCar');
     if (!scene0) return;
     const bb = new THREE.Box3().setFromObject(scene0);
     const size = new THREE.Vector3(); bb.getSize(size);
@@ -3103,7 +3164,7 @@ function applyMinimapSize(size) {
 }
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
-let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium', resolution: 'fhd', closeUp: false, autoLevel: null, driveControl: 'auto', tiltSensitivity: 1 };
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, azanOn: true, showFps: true, minimapSize: 'medium', resolution: 'fhd', closeUp: false, autoLevel: null, driveControl: 'auto', tiltSensitivity: 1 };
 // ROUND 8 (Worker E — start flow + settings + online + UI wiring).
 // NEW settings keys (not in missions.js — its normalizeSave() drops
 // unknown keys, so these live in their own localStorage key and are
@@ -3166,6 +3227,7 @@ function loadR8Settings() {
     if (raw.weatherMode === 'auto' || raw.weatherMode === 'clear' || raw.weatherMode === 'rain' || raw.weatherMode === 'snow' || raw.weatherMode === 'sunshine') currentSettings.weatherMode = raw.weatherMode; // ROUND 13 (W41) + ROUND 14 (W2): Sunshine added
     if (raw.season === 'winter' || raw.season === 'spring' || raw.season === 'summer' || raw.season === 'autumn') currentSettings.season = raw.season; // ROUND 14 (W7)
     if (raw.rainIntensity === 'light' || raw.rainIntensity === 'heavy') currentSettings.rainIntensity = raw.rainIntensity; // ROUND 14 (W2)
+    if (typeof raw.azanOn === 'boolean') currentSettings.azanOn = raw.azanOn; // ROUND 15 (W6): azan on/off — default ON
   } catch (e) { /* keep defaults */ }
 }
 function saveR8Settings() {
@@ -3184,6 +3246,7 @@ function saveR8Settings() {
       weatherMode: currentSettings.weatherMode || 'auto', // ROUND 13 (W41)
       season: currentSettings.season || 'spring', // ROUND 14 (W7)
       rainIntensity: currentSettings.rainIntensity || 'heavy', // ROUND 14 (W2)
+      azanOn: currentSettings.azanOn !== false, // ROUND 15 (W6)
     }));
   } catch (e) {}
 }
@@ -3371,9 +3434,11 @@ function applyEnvScale() {
 // textures (~152 MB) at once.
 let anisotropyQueue = [];
 function applyAnisotropy() {
-  const maxAniso = (renderer.capabilities && renderer.capabilities.getMaxAnisotropy) ? renderer.capabilities.getMaxAnisotropy() : 4;
+  // R15 W2 (F5): Medium 8 -> 4, High/Ultra device-max -> 8. Anisotropic
+  // filtering costs real bandwidth on a mobile GPU; 4x/8x keeps glancing
+  // angles sharp enough at street level.
   const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
-  const target = level === 0 ? 4 : level === 1 ? 8 : maxAniso;
+  const target = level === 0 ? 4 : level === 1 ? 4 : 8;
   anisotropyQueue = [];
   scene.traverse((obj) => {
     if (!obj.material) return;
@@ -3460,6 +3525,7 @@ function applyR8SettingPatch(patch) {
     try { audio.setSfxVolume(currentSettings.sfxOn === false ? 0 : currentSettings.sfxVol); } catch (e) {}
   }
   if (patch.muted !== undefined) { try { audio.setMuted(!!currentSettings.muted); } catch (e) {} }
+  if (patch.azanOn !== undefined) { try { audio.setAzanEnabled(!!currentSettings.azanOn); } catch (e) {} } // ROUND 15 (W6)
   saveR8Settings();
   try {
     missionSystem.saveData.settings = {
@@ -3470,6 +3536,7 @@ function applyR8SettingPatch(patch) {
       sensitivity: currentSettings.sensitivity, steerSensitivity: currentSettings.steerSensitivity,
       cameraDistance: currentSettings.cameraDistance, vibration: currentSettings.vibration,
       musicOn: currentSettings.musicOn, sfxOn: currentSettings.sfxOn,
+      azanOn: currentSettings.azanOn, // ROUND 15 (W6)
       showFps: currentSettings.showFps, minimapSize: currentSettings.minimapSize,
     };
     missionSystem.save();
@@ -3498,8 +3565,17 @@ if (isTouch) document.body.classList.add('touch');
 const rotateOverlay = document.getElementById('rotateOverlay');
 function checkOrientation() {
   if (!isTouch) { rotateOverlay.style.display = 'none'; return; }
+  // ROUND 15 (W14 — option c, coordinator decision D5): the overlay used
+  // to block EVERY portrait screen on a touch phone, so the owner only
+  // ever reached the menu in landscape 844x390 — where it overflows by
+  // 735 px (desktop sizing). The portrait menu now fits (0 px overflow,
+  // R15 W1), so the overlay is relaxed for MENU screens (splash / select
+  // / story / menu) and shows only for actual gameplay (screenPhase
+  // 'play'). Rotate for gameplay only; the menu is fully usable in
+  // portrait. Every screenPhase change re-runs this (call sites below),
+  // so entering play in portrait brings the overlay back at once.
   const portrait = window.innerHeight > window.innerWidth;
-  rotateOverlay.style.display = portrait ? 'flex' : 'none';
+  rotateOverlay.style.display = (portrait && screenPhase === 'play') ? 'flex' : 'none';
 }
 let orientationLocked = false;
 function tryLockLandscape() {
@@ -3511,8 +3587,11 @@ function tryLockLandscape() {
     if (p && p.catch) p.catch(() => {});
   } catch (e) { /* not supported — the overlay is the fallback */ }
 }
-window.addEventListener('pointerdown', tryLockLandscape, { once: true });
-window.addEventListener('touchstart', tryLockLandscape, { once: true });
+// ROUND 15 (W14 — option c): the landscape lock is a GAMEPLAY lock, not a
+// boot lock — it used to fire on the first pointerdown anywhere (even on
+// the menu), which on a device where the lock succeeds would force the
+// owner into landscape before he ever saw the portrait menu. It is now
+// attempted from enterPlay() only; the overlay above is the fallback.
 window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 120));
 checkOrientation();
 
@@ -5092,6 +5171,11 @@ let prayerCapMesh = null; // white prayer cap (topi) on the player's head
 let prayerTasbihMesh = null; // tasbih (prayer beads) in the right hand
 const _prayerHeadV = new THREE.Vector3();
 const PRAYER_DURATION = 12; // two full stand/bow cycles, then complete
+// ROUND 15 (W6): azan state — the game clock at the last animate frame
+// (null until the first frame), and the last prayer whose azan sounded.
+let _prevPrayerT = null;
+let lastAzanPrayer = null;
+let lastAzanAt = -1;
 function startPrayer() {
   if (praying || mode !== 'walk' || swimming) return false;
   const p = player.getPosition();
@@ -5384,17 +5468,17 @@ let pendingMissionStart = null; // ROUND 13 (W25): token for the deferred start 
 function startMission(id) {
   // ROUND 14 (W16 — FAST START): a mission needs the built world. If it
   // is still building, wait for it (loader shows) instead of running on
-  // a null world; a failed build returns to the menu with a toast.
+  // a null world; a failed build shows the persistent city-failed notice
+  // (R15 W1 — never a silent return, never a 5 s toast the player misses).
   if (worldBuildState !== 'ready') {
     if (worldBuildState === 'failed') {
-      showToast('City failed to load — reload the game to retry / شہر لوڈ نہیں ہوا — گیم دوبارہ کھولیں', 5000);
-      showMenu();
+      showCityFailedNotice();
       return false;
     }
     showWorldLoader();
     whenWorldReady().then((w) => {
       hideWorldLoader();
-      if (w) startMission(id); else showMenu();
+      if (w) startMission(id); else showCityFailedNotice();
     });
     return false;
   }
@@ -5487,14 +5571,13 @@ function startSideTask(id, options) {
   // R14 W16: same world gate as startMission (side tasks resolve targets through the world).
   if (worldBuildState !== 'ready') {
     if (worldBuildState === 'failed') {
-      showToast('City failed to load — reload the game to retry / شہر لوڈ نہیں ہوا — گیم دوبارہ کھولیں', 5000);
-      showMenu();
+      showCityFailedNotice();
       return false;
     }
     showWorldLoader();
     whenWorldReady().then((w) => {
       hideWorldLoader();
-      if (w) startSideTask(id, options); else showMenu();
+      if (w) startSideTask(id, options); else showCityFailedNotice();
     });
     return false;
   }
@@ -5997,6 +6080,7 @@ function syncSettingsPanel() {
   settingsPanel.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-season') === (currentSettings.season || 'spring'))); // ROUND 14 (W7)
   settingsPanel.querySelectorAll('[data-weather]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-weather') === (currentSettings.weatherMode || 'auto'))); // ROUND 13 (W41)
   settingsPanel.querySelectorAll('[data-rain]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-rain') === (currentSettings.rainIntensity || 'heavy'))); // ROUND 14 (W2)
+  settingsPanel.querySelectorAll('[data-azan]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-azan') === 'on') === (currentSettings.azanOn !== false))); // ROUND 15 (W6)
   // Level list, rebuilt on every open so locks / done / stars are fresh.
   const list = document.getElementById('setLevels');
   list.innerHTML = '';
@@ -6079,6 +6163,7 @@ settingsPanel.querySelectorAll('[data-daynight]').forEach((b) => b.addEventListe
 settingsPanel.querySelectorAll('[data-season]').forEach((b) => b.addEventListener('click', () => { applySeasonMode(b.getAttribute('data-season')); syncSettingsPanel(); })); // ROUND 14 (W7)
 settingsPanel.querySelectorAll('[data-weather]').forEach((b) => b.addEventListener('click', () => { applyWeatherMode(b.getAttribute('data-weather')); syncSettingsPanel(); })); // ROUND 13 (W41)
 settingsPanel.querySelectorAll('[data-rain]').forEach((b) => b.addEventListener('click', () => { applyRainIntensity(b.getAttribute('data-rain')); syncSettingsPanel(); })); // ROUND 14 (W2)
+settingsPanel.querySelectorAll('[data-azan]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ azanOn: b.getAttribute('data-azan') === 'on' }); syncSettingsPanel(); })); // ROUND 15 (W6)
 document.getElementById('setOpenMap').addEventListener('click', () => { closeSettings(); openMap(); });
 // ROUND 12 (W13 — S1b): re-open the first-play How to Play card from Settings.
 document.getElementById('howtoBtn').addEventListener('click', () => { closeSettings(); showFirstPlayCard(true); });
@@ -6331,6 +6416,8 @@ const MAP_FULL_DISTRICTS = [
   { key: 'uk-london', x: -382, z: -360, r: 55, name: 'London, UK' },
   { key: 'saudi-riyadh', x: -382, z: 370, r: 55, name: 'Riyadh, Saudi Arabia' },
   { key: 'canada-toronto', x: 382, z: 370, r: 55, name: 'Toronto, Canada' },
+  // ROUND 15 (W8): Spain / Barcelona — west-edge centre, not a corner.
+  { key: 'spain-barcelona', x: -382, z: 0, r: 55, name: 'Barcelona, Spain' },
 ];
 function openMap() {
   if (screenPhase !== 'play' || shopOpen || mapOpen) return;
@@ -6784,7 +6871,13 @@ function drawStarPath(ctx, cx, cy, rOuter, rInner) {
   }
   ctx.closePath();
 }
+// R15 W2 (F7): the minimap is a 140 px canvas — redrawing it 60x/s is pure
+// waste. 4 Hz is plenty for a position dot.
+let lastMinimapDraw = 0;
 function drawMinimap() {
+  const _mmNow = performance.now();
+  if (_mmNow - lastMinimapDraw < 250) return;
+  lastMinimapDraw = _mmNow;
   const S = 140, k = S / 860; // world ±430 -> map (ROUND 8)
   const mx = (x) => S / 2 + x * k;
   const mz = (z) => S / 2 + z * k;
@@ -6899,31 +6992,66 @@ function clearScreens() {
   if (destroyScreen) { try { destroyScreen(); } catch (e) {} destroyScreen = null; }
   screensEl.innerHTML = '';
 }
+// ROUND 15 (W1 — a failed city build must NEVER look like a dead Play):
+// when the world build FAILS (180 s cap tripped on a slow device — R15 W14
+// D6 raised it from 60 s), Play
+// used to show only a 5 s toast and drop back to the menu — miss the
+// toast (or hit the SILENT menu return in the startMission/startSideTask
+// .then branches, which showed nothing at all) and Play looks dead,
+// exactly the owner's complaint. Now every failed-build path shows this
+// PERSISTENT notice instead: it stays until the player acts. RELOAD
+// retries the build (a failed build never retries in-page —
+// startWorldBuild runs once at boot, so reload is the only recovery);
+// BACK returns to the menu. EN + UR, same wording as the old toast.
+function showCityFailedNotice() {
+  try {
+    hideWorldLoader();
+    if (document.getElementById('gccCityFailed')) return; // already showing
+    const el = document.createElement('div');
+    el.id = 'gccCityFailed';
+    el.style.cssText = 'position:fixed;inset:0;z-index:110;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 30%,#141a33 0%,#05060f 70%);color:#fff;padding:16px;box-sizing:border-box;font-family:Arial,Helvetica,sans-serif;';
+    el.innerHTML =
+      '<div style="font-size:44px">🏙️</div>' +
+      '<div style="font-size:20px;font-weight:bold;color:#ffd27a;margin-top:10px">City failed to load — شہر لوڈ نہیں ہوا</div>' +
+      '<div style="font-size:15px;color:#d8e2ee;margin-top:8px;line-height:1.5;max-width:420px">The city took too long to build on this phone. Reload the game to try again — closing other apps first helps it load faster.<br>گیم دوبارہ کھولیں — دوسری ایپس بند کر دیں تو جلدی لوڈ ہوگا۔</div>' +
+      '<button id="gccCityFailedReload" class="gcc-btn gold big" style="margin-top:18px">↻ RELOAD GAME — دوبارہ کھولیں</button>' +
+      '<button id="gccCityFailedBack" class="gcc-btn" style="margin-top:10px">BACK TO MENU — مینیو پر واپس</button>';
+    document.body.appendChild(el);
+    const reloadBtn = document.getElementById('gccCityFailedReload');
+    if (reloadBtn) reloadBtn.addEventListener('click', () => { try { location.reload(); } catch (e) {} });
+    const backBtn = document.getElementById('gccCityFailedBack');
+    if (backBtn) backBtn.addEventListener('click', () => { try { el.remove(); } catch (e) {} try { showMenu(); } catch (e) {} });
+  } catch (e) { /* notice is best-effort — never break the menu */ }
+}
 function enterPlay(fromSave, afterReady) {
   // ROUND 14 (W16 — FAST START): Play waits for the background build.
   // The menu is fully usable meanwhile; the wait shows the loader
   // (logo + progress + tip, no HUD) and NEVER hangs — a failed build
-  // returns to the menu with a toast, and the next Play retries it.
+  // shows the persistent city-failed notice (R15 W1) with RELOAD / BACK
+  // buttons. (A failed build never retries in-page — startWorldBuild
+  // runs once at boot — so RELOAD is the only recovery; the old 5 s
+  // toast + silent menu return made Play look dead.)
   if (worldBuildState !== 'ready' || !vehicleSpawnsDone) {
     if (worldBuildState === 'failed') {
-      showToast('City failed to load — reload the game to retry / شہر لوڈ نہیں ہوا — گیم دوبارہ کھولیں', 5000);
-      showMenu();
+      showCityFailedNotice();
       return;
     }
     showWorldLoader();
     whenPlayReady().then((w) => {
       hideWorldLoader();
       if (!w) {
-        showToast('City failed to load — reload the game to retry / شہر لوڈ نہیں ہوا — گیم دوبارہ کھولیں', 5000);
-        showMenu();
+        showCityFailedNotice();
         return;
       }
       enterPlay(fromSave, afterReady);
     });
     return;
   }
+  hideWorldLoader(); // ROUND 15 (W1): the loader shown on the SELECT tap must not survive into play
   closeAllGamePanels(); // ROUND 13 (W26): no stale panel may survive into play (menu round-trip)
   screenPhase = 'play';
+  checkOrientation(); // ROUND 15 (W14 — option c): gameplay is landscape-only — entering play in portrait brings the rotate overlay back at once (and attempts the landscape lock below)
+  tryLockLandscape();
   // ROUND 12 (W1): retry the NPC upgrade on entering play — covers a
   // GLB that landed before worldBuilt and a clip load that failed
   // after boot; also catches any upgrade that failed transiently.
@@ -7009,7 +7137,7 @@ function ensureDailyRewardButton() {
     const btn = document.createElement('button');
     btn.id = 'gccDailyBtn';
     btn.className = 'gcc-daily';
-    btn.textContent = '🎁 DAILY REWARD  +100 COINS — TAP TO CLAIM';
+    btn.textContent = '🎁 DAILY REWARD +100';
     btn.style.cssText = 'position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:70;padding:12px 22px;border-radius:14px;border:2px solid rgba(255,210,122,.9);background:rgba(8,8,16,.88);color:#ffd27a;font:700 18px Arial,sans-serif;letter-spacing:2px;box-shadow:0 0 24px rgba(255,210,122,.45);text-align:center;white-space:nowrap;cursor:pointer';
     btn.addEventListener('click', () => {
       if (grantDailyReward()) {
@@ -7024,8 +7152,29 @@ function ensureDailyRewardButton() {
     screensEl.appendChild(btn);
   } catch (e) { /* daily button is optional — never break the menu */ }
 }
+// ROUND 15 (W1 — owner boot flow): PLAY's mission-select step — opens the
+// menu's missions view (the same view the MISSIONS button opens, with the
+// NEXT mission auto-selected from the save). Tapping a mission starts it
+// via onSelectMission; FREE ROAM drives without a mission.
+function showMenuMissions() {
+  showMenu();
+  try {
+    const b = screensEl.querySelector('[data-act="missions"]');
+    if (b) b.click();
+  } catch (e) {}
+}
 function showMenu() {
   screenPhase = 'menu';
+  // ROUND 15 (W1 — the SELECT-tap loader must never cover the menu):
+  // the loader shown on SELECT (Play must never sit silent) is only
+  // feedback for that tap — once the menu renders, the loader has no
+  // business being up. Without this, on a FAILED build the loader stayed
+  // up over the missions view and swallowed the START tap, so the player
+  // could never reach the mission start (and never saw the city-failed
+  // notice) — Play looked dead. The loader's real job is in the
+  // startMission/enterPlay waits, which never call showMenu() mid-wait.
+  try { hideWorldLoader(); } catch (e) {}
+  checkOrientation(); // ROUND 15 (W14 — option c): menu screens never show the rotate overlay — the portrait menu fits, so hide it at once on every return to the menu (incl. the pause menu)
   // R14 W16: first menu appearance = boot-to-menu time (CDP probe reads it).
   if (window.__gccBoot && !window.__gccBoot.menuAt) { window.__gccBoot.menuAt = performance.now(); window.__gccBoot.state = 'menu'; }
   // ROUND 11 (W6): back to the menu — hide the HUD again until the
@@ -7038,6 +7187,7 @@ function showMenu() {
   destroyScreen = createMainMenu(screensEl, {
     save: missionSystem.toSaveState({ playerPos: player.getPosition() }),
     onPlay: () => { clearScreens(); enterPlay(false); },
+    onFreeRoam: () => { clearScreens(); enterPlay(false); },
     onContinue: () => { clearScreens(); enterPlay(true); },
     onSettings: (s) => {
       // MOBILE FIRST (item 14): one settings object — apply + remember it.
@@ -7049,6 +7199,7 @@ function showMenu() {
       if (s.muted !== undefined) { try { audio.setMuted(st.muted); } catch (e) {} }
       if (s.musicVol !== undefined || s.musicOn !== undefined) { try { audio.setMusicVolume(st.musicOn === false ? 0 : st.musicVol); } catch (e) {} }
       if (s.sfxVol !== undefined || s.sfxOn !== undefined) { try { audio.setSfxVolume(st.sfxOn === false ? 0 : st.sfxVol); } catch (e) {} }
+      if (s.azanOn !== undefined) { try { audio.setAzanEnabled(!!st.azanOn); } catch (e) {} } // ROUND 15 (W6)
       if (s.aimAssist !== undefined) aimAssist = st.aimAssist;
       if (s.autoAccel !== undefined) autoAccel = st.autoAccel;
       if (s.sensitivity !== undefined) lookSensitivity = st.sensitivity;
@@ -7062,6 +7213,7 @@ function showMenu() {
         aimAssist: st.aimAssist, autoAccel: st.autoAccel, sensitivity: st.sensitivity,
         steerSensitivity: st.steerSensitivity, cameraDistance: st.cameraDistance,
         vibration: st.vibration, musicOn: st.musicOn, sfxOn: st.sfxOn,
+        azanOn: st.azanOn, // ROUND 15 (W6)
         showFps: st.showFps, minimapSize: st.minimapSize,
       };
       missionSystem.save();
@@ -7094,7 +7246,11 @@ function showMenu() {
      HOW TO PLAY). (ROUND 11, W6 — coordinator decision: the 🌐 ONLINE
      button injection after PLAY is REMOVED — v1 is offline, no
      MultiPlayer button, never fake online features. openOnline() /
-     createOnlineLobby stay as dead code to keep the diff small.)
+     createOnlineLobby stay as dead code to keep the diff small.
+     ROUND 15, W4 — owner order 3 Dec ~21:52 PKT: the choice is back
+     as an OFFLINE vs ONLINE panel after PLAY; ONLINE opens a plain
+     "multiplayer is coming" notice (showOnlineNotice), never the
+     lobby — nothing faked, no server call.)
    - settings view: the Round 8 rows (view mode 2D/3D, close-up camera,
      drive controls, time of day) — the ONE Graphics row (AUTO + Low +
      HD + Full HD) is missions.js's own row at the top of the screen
@@ -7127,16 +7283,51 @@ function injectR8MenuUI() {
       img.onerror = () => { img.style.display = 'none'; };
       panel.insertBefore(img, panel.firstChild);
     }
-    // ROUND 11 (W6 — coordinator decision): NO ONLINE button here.
-    // v1 is offline; the 🌐 ONLINE injection after PLAY is removed.
-    // openOnline() / createOnlineLobby remain as dead code (v2).
+    // ROUND 15 (W4 — offline mode, owner order 3 Dec ~21:52 PKT):
+    // the menu shows a CLEAR choice — OFFLINE vs ONLINE — in EN + UR,
+    // right after PLAY. OFFLINE starts the normal game (character
+    // select -> play). ONLINE does NOT open the lobby and does NOT
+    // pretend friends play works: it shows a plain notice that
+    // multiplayer is coming in v2 (showOnlineNotice, below). The
+    // Friends panel below (R14 W21) stays the offline roster; this
+    // panel is the choice, not a second friends list.
+    if (!screensEl.querySelector('#gccPlayModePanel')) {
+      const modeBox = document.createElement('div');
+      modeBox.id = 'gccPlayModePanel';
+      modeBox.innerHTML =
+        '<div class="gcc-h" style="margin-top:10px">How do you want to play? / آپ کیسے کھیلنا چاہتے ہیں؟</div>' +
+        '<div class="gcc-row">' +
+        '<button class="gcc-btn gold" data-playmode="offline" style="flex:1;text-align:left;line-height:1.35">📶 OFFLINE — Play alone<br><span style="font-size:12px;font-weight:normal;color:#d8e2ee">Missions, driving, everything — no internet needed<br>مشن، ڈرائیونگ، سب کچھ — انٹرنیٹ کی ضرورت نہیں</span></button>' +
+        '<button class="gcc-btn" data-playmode="online" style="flex:1;text-align:left;line-height:1.35">🌐 ONLINE — Play with friends<br><span style="font-size:12px;font-weight:normal;color:#d8e2ee">Needs internet — coming with multiplayer<br>انٹرنیٹ چاہیے — ملٹی پلیئر کے ساتھ آئے گا</span></button>' +
+        '</div>';
+      playBtn.insertAdjacentElement('afterend', modeBox);
+      modeBox.querySelector('[data-playmode="offline"]').addEventListener('click', () => {
+        // Same as PLAY (R15 W1 boot flow): character select -> mission
+        // select (next auto-selected) -> tap -> game starts at once.
+        showCharacterSelect(() => { showMenuMissions(); });
+      });
+      modeBox.querySelector('[data-playmode="online"]').addEventListener('click', () => {
+        showOnlineNotice();
+      });
+    }
     const howtoBtn = screensEl.querySelector('[data-act="howto"]');
-    // ROUND 14 (W21 — friends list, owner approval 3 Dec ~16:23 PKT):
-    // small friends panel in the main menu. OFFLINE placeholder only:
-    // the roster lives in localStorage; Add Friend / Invite are local
-    // only — real friends + invites need the Photon Realtime server and
-    // live in multiplayer v2. The heading says so plainly; no server
-    // call is ever made, so the panel works offline without errors.
+    // ROUND 15 (W9 — friends list UI polish, owner order 3 Dec ~22:09 PKT):
+    // the menu friends roster, polished but still OFFLINE-only. The roster
+    // lives in localStorage (gcc-friends-v1); Add / Invite / Join / Remove
+    // are local only — real friends + invites + joining need the Photon
+    // Realtime server and live in multiplayer v2. HONESTY RULES (this
+    // block must never break them): no friend is ever shown "online" —
+    // there is no presence data in R15, so every row reads "Offline —
+    // saved on this phone" with a GREY dot; Invite only QUEUES the invite
+    // (it is sent when multiplayer arrives); Join answers plainly that
+    // playing together needs multiplayer (v2) — it never pretends to join.
+    // No server call is ever made, so the panel works offline. FIT: the
+    // roster list is capped at 132 px with its OWN scroll, so even 20
+    // friends can never push the menu off the phone screen (W1 owns
+    // menu-fit; this panel stays inside its budget at any roster size).
+    // W4's play-mode panel (above) owns the Offline/Online CHOICE — this
+    // panel does NOT duplicate it; it reads consistently with it (offline
+    // = your saved local list; online play with friends = v2).
     if (!screensEl.querySelector('#gccFriendsPanel')) {
       const FRIENDS_KEY = 'gcc-friends-v1';
       const loadFriends = () => {
@@ -7152,49 +7343,98 @@ function injectR8MenuUI() {
       const friendsBox = document.createElement('div');
       friendsBox.id = 'gccFriendsPanel';
       friendsBox.innerHTML =
-        '<div class="gcc-h">👥 Friends (online — coming with multiplayer)</div>' +
-        '<div style="font-size:12px;color:#9fb3c8;line-height:1.4">Add friends now — play together when multiplayer arrives.<br>دوست شامل کریں — ملٹی پلیئر آنے پر ساتھ کھیلیں گے۔</div>' +
-        '<div data-friends-list style="margin:6px 0"></div>' +
-        '<div class="gcc-row">' +
-        '<input type="text" maxlength="24" placeholder="Friend\'s name" data-friends-name style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#fff">' +
+        '<div style="display:flex;align-items:center;gap:8px">' +
+        '<div class="gcc-h" style="margin:0;flex:1">👥 Friends</div>' +
+        '<span data-friends-count style="font-size:12px;font-weight:bold;color:#ffd27a;border:1px solid rgba(255,210,122,.5);border-radius:999px;padding:2px 9px;white-space:nowrap">0 / 20</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:#9fb3c8;line-height:1.4;margin-top:3px">Your list is saved on this phone only. Online status comes with multiplayer (v2).<br>آپ کی فہرست صرف اس فون پر محفوظ ہے۔ آن لائن حالت ملٹی پلیئر (v2) کے ساتھ آئے گی۔</div>' +
+        '<div data-friends-list style="margin:6px 0;max-height:132px;overflow-y:auto;padding-right:2px"></div>' +
+        '<div class="gcc-row" style="margin-top:2px">' +
+        '<input type="text" maxlength="24" placeholder="Friend\'s name / دوست کا نام" data-friends-name style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#fff">' +
         '<button class="gcc-btn small" data-friends-add>Add Friend</button>' +
         '</div>' +
-        '<div style="font-size:12px;color:#ffd27a;line-height:1.4" data-friends-status></div>';
-      const anchor = screensEl.querySelector('[data-act="changechar-r8"]') || howtoBtn;
+        '<div style="font-size:12px;color:#ffd27a;line-height:1.4;min-height:17px" data-friends-status></div>';
+      // ROUND 15 (W1 — menu fit, 3 Dec): the friends panel sits AFTER the
+      // .gcc-menubtns block (a sibling in .gcc-menu), NOT inside the
+      // buttons row — inside the row it broke the button flow into 3
+      // rows with a half-empty first row and cost ~60 px of menu height.
+      // Same panel, same content, same place in the menu order (directly
+      // below the buttons); only its DOM parent changes so the 6 buttons
+      // pack into 2 rows and the menu fits the phone screen.
+      const menubtnsEl = screensEl.querySelector('.gcc-menubtns');
+      const anchor = menubtnsEl || screensEl.querySelector('[data-act="changechar-r8"]') || howtoBtn;
       if (anchor) anchor.insertAdjacentElement('afterend', friendsBox);
       else if (panel) panel.appendChild(friendsBox);
       const listEl = friendsBox.querySelector('[data-friends-list]');
       const statusEl = friendsBox.querySelector('[data-friends-status]');
       const nameInput = friendsBox.querySelector('[data-friends-name]');
+      const countEl = friendsBox.querySelector('[data-friends-count]');
+      // Premium avatar: first-letter initial on a muted tone picked
+      // deterministically from the name (no image, no download, no
+      // brand). Five muted tones only — gold-led, matching the menu.
+      const AVATAR_COLORS = ['#b98a2f', '#5f7f9e', '#7d8f6a', '#a8765e', '#7d7ba8'];
+      const avatarColorFor = (name) => {
+        let h = 0;
+        for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+        return AVATAR_COLORS[h % AVATAR_COLORS.length];
+      };
       const renderFriends = () => {
         const list = loadFriends();
+        if (countEl) countEl.textContent = list.length + ' / 20';
         if (!list.length) {
-          listEl.innerHTML = '<div style="font-size:13px;color:#ccc">No friends yet — add one below.</div>';
+          listEl.innerHTML = '<div style="font-size:13px;color:#ccc;border:1px dashed #555;border-radius:10px;padding:10px;text-align:center">No friends yet — add your first friend below.<br><span style="color:#9fb3c8;font-size:12px">Your list stays on this phone.</span></div>';
           return;
         }
         listEl.innerHTML = '';
         list.forEach((f, i) => {
           const row = document.createElement('div');
-          row.className = 'gcc-row';
-          row.style.alignItems = 'center';
-          const name = document.createElement('span');
-          name.style.cssText = 'flex:1;font-size:14px;color:#fff';
-          name.textContent = f.name;
-          row.appendChild(name);
+          row.style.cssText = 'display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.05);border:1px solid rgba(255,210,122,.25);border-radius:10px;padding:6px 8px;margin-bottom:6px';
+          const av = document.createElement('span');
+          av.style.cssText = 'flex:0 0 32px;width:32px;height:32px;line-height:32px;text-align:center;border-radius:50%;background:' + avatarColorFor(f.name) + ';color:#fff;font-size:15px;font-weight:bold';
+          av.textContent = (f.name.trim()[0] || '?').toUpperCase();
+          row.appendChild(av);
+          const who = document.createElement('span');
+          who.style.cssText = 'flex:1;min-width:0';
+          const nm = document.createElement('div');
+          nm.style.cssText = 'font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+          nm.textContent = f.name;
+          who.appendChild(nm);
+          const st = document.createElement('div');
+          st.style.cssText = 'font-size:11px;color:#9fb3c8;line-height:1.3';
+          // HONEST STATE: grey dot, "Offline" = saved locally, NOT live
+          // presence (we have no presence data in R15 — nothing here may
+          // ever claim a friend is online). Invite state appends in gold.
+          st.textContent = '● Offline — saved on this phone' + (f.invited ? ' · Invite queued ✓' : '');
+          who.appendChild(st);
+          row.appendChild(who);
           const invBtn = document.createElement('button');
           invBtn.className = 'gcc-btn small';
-          invBtn.textContent = f.invited ? 'Invited ✓' : 'Invite';
+          invBtn.style.cssText = 'margin:0;padding:6px 10px;font-size:12px';
+          invBtn.textContent = f.invited ? 'Queued ✓' : 'Invite';
           invBtn.disabled = !!f.invited;
           invBtn.addEventListener('click', () => {
             const cur = loadFriends();
             if (cur[i]) { cur[i].invited = true; saveFriends(cur); }
-            statusEl.textContent = 'Invite saved — it will be sent when multiplayer arrives.';
+            statusEl.textContent = 'Invite queued — it will be sent when multiplayer arrives.';
             renderFriends();
           });
           row.appendChild(invBtn);
+          // Join is shown honestly: it answers that playing together
+          // needs multiplayer (v2) instead of pretending to join.
+          const joinBtn = document.createElement('button');
+          joinBtn.className = 'gcc-btn small';
+          joinBtn.style.cssText = 'margin:0;padding:6px 10px;font-size:12px';
+          joinBtn.textContent = '▶ Join';
+          joinBtn.title = 'Playing together needs multiplayer (v2)';
+          joinBtn.addEventListener('click', () => {
+            statusEl.textContent = 'You can\'t join ' + f.name + ' yet — playing together needs multiplayer (v2).';
+          });
+          row.appendChild(joinBtn);
           const delBtn = document.createElement('button');
           delBtn.className = 'gcc-btn small';
+          delBtn.style.cssText = 'margin:0;padding:6px 9px;font-size:12px';
           delBtn.textContent = '✕';
+          delBtn.title = 'Remove friend';
           delBtn.addEventListener('click', () => {
             const cur = loadFriends();
             cur.splice(i, 1);
@@ -7401,10 +7641,12 @@ screensEl.addEventListener('click', (e) => {
   if (!btn) return;
   const act = btn.getAttribute('data-act');
   if (act === 'play') {
-    // NEW GAME → character select (all 4, no lock) → play.
+    // ROUND 15 (W1 — owner boot flow 3 Dec): NEW GAME → character select →
+    // MISSION select (next mission auto-selected from the save) → tap → the
+    // game starts at once. Free roam stays one tap away on that screen.
     e.stopPropagation();
     e.preventDefault();
-    showCharacterSelect(() => { clearScreens(); enterPlay(false); });
+    showCharacterSelect(() => { showMenuMissions(); });
   } else if (act === 'online') {
     e.stopPropagation();
     e.preventDefault();
@@ -7413,6 +7655,7 @@ screensEl.addEventListener('click', (e) => {
     e.stopPropagation();
     e.preventDefault();
     screenPhase = 'story';
+    checkOrientation(); // ROUND 15 (W14 — option c): story is a menu screen — no rotate overlay
     clearScreens();
     destroyScreen = createStoryIntro(screensEl, () => { clearScreens(); showMenu(); });
   } else if (act === 'changechar-r8') {
@@ -7440,10 +7683,39 @@ screensEl.addEventListener('click', (e) => {
   }
 }, true);
 
+// ROUND 15 (W4 — offline mode): the ONLINE choice. NOT the lobby:
+// the lobby (openOnline/createOnlineLobby above) stays dead code for
+// v2. This is a plain notice — multiplayer is coming, nothing is
+// faked, no server call is made — with a way back to offline play.
+function showOnlineNotice() {
+  screenPhase = 'menu';
+  checkOrientation(); // ROUND 15 (W14 — option c): menu screen — no rotate overlay
+  clearScreens();
+  const el = document.createElement('div');
+  el.className = 'gcc-screen';
+  el.id = 'gccOnlineNotice';
+  el.innerHTML =
+    '<div class="gcc-logo" style="font-size:28px">🌐 ONLINE</div>' +
+    '<div class="gcc-tag">Play with friends / دوستوں کے ساتھ کھیلیں</div>' +
+    '<div class="gcc-panel" style="margin-top:14px">' +
+    '<div style="font-size:15px;color:#fff;line-height:1.6">Playing with friends needs the internet and multiplayer, which is coming in a later update.<br>دوستوں کے ساتھ کھیلنے کے لیے انٹرنیٹ اور ملٹی پلیئر چاہیے، جو اگلی اپ ڈیٹ میں آئے گا۔</div>' +
+    '<div style="font-size:15px;color:#7dff5e;line-height:1.6;margin-top:10px">Right now, play OFFLINE — missions, driving, everything works without internet.<br>ابھی آفلائن کھیلیں — مشن، ڈرائیونگ، سب کچھ بغیر انٹرنیٹ کے چلتا ہے۔</div>' +
+    '<div class="gcc-row" style="margin-top:16px">' +
+    '<button class="gcc-btn gold" data-online-notice="offline">▶ PLAY OFFLINE<br><span style="font-size:12px;font-weight:normal">آفلائن کھیلیں</span></button>' +
+    '<button class="gcc-btn" data-online-notice="back">← BACK TO MENU<br><span style="font-size:12px;font-weight:normal">واپس مینیو پر</span></button>' +
+    '</div></div>';
+  screensEl.appendChild(el);
+  el.querySelector('[data-online-notice="offline"]').addEventListener('click', () => {
+    // Same as PLAY (R15 W1 boot flow): character select -> mission select.
+    showCharacterSelect(() => { showMenuMissions(); });
+  });
+  el.querySelector('[data-online-notice="back"]').addEventListener('click', () => { showMenu(); });
+}
 // ROUND 8 (Worker E — online): the lobby screen (modules/online.js).
 // screenPhase stays 'menu' so the ambient city keeps orbiting behind it.
 function openOnline() {
   screenPhase = 'menu';
+  checkOrientation(); // ROUND 15 (W14 — option c): menu screen — no rotate overlay
   clearScreens();
   createOnlineLobby(screensEl, { onBack: () => showMenu() });
 }
@@ -7525,11 +7797,15 @@ function autoStartLevel(persistedAutoLevel, nav) {
 // HD = 720p-class render (DPR capped ~1.5); Full HD = up to the device
 // (Medium 2, High/Ultra 3). Low always renders at DPR 1. Pure —
 // unit-tested in check-r9-quality.mjs.
+// R15 W2 (F1 — DPR caps): Medium FHD 2 -> 1.5, High/Ultra FHD 3 -> 2.
+// The owner's phone panel is HD+ 720x1600: DPR 2 renders 1440x3200 =
+// 4.6M px/frame (4x the panel) on an entry-level GPU — fill-rate bound
+// before a single draw call is counted. Manual Ultra keeps DPR 2 max.
 function resolutionPixelRatioCap(level, resolution, dpr) {
   const res = resolution === 'hd' ? 'hd' : 'fhd';
   const cap = level <= 0 ? 1
-    : level === 1 ? (res === 'hd' ? 1.5 : 2)
-    : (res === 'hd' ? 1.5 : 3);
+    : level === 1 ? (res === 'hd' ? 1.5 : 1.5)
+    : (res === 'hd' ? 1.5 : 2);
   return Math.min(dpr || 1, cap);
 }
 // ROUND 11 (W2 — ONE graphics row): the tier table for AUTO + Low +
@@ -7621,7 +7897,7 @@ function applyQualityLevel(level) {
   // ROUND 13 (W43 Q1a): redundant setSize REMOVED — setPixelRatio already
   // resizes internally (one clear instead of two).
   // ROUND 13 (W28 G1, lands WITH W43 Q2): Ultra shadow map 2048 -> 4096.
-  if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 1024 : qualityLevel === 2 ? 2048 : 4096);
+  if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 1024 : 2048); // R15 W2 (F2): Ultra 4096 -> 2048 — a 4096 shadow map is 64 MB + a full re-render per refresh, far past what a phone GPU needs for a 120 m frustum
   // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
   // the biggest single GPU saving on a cheap phone.
   if (world && world.setShadowsEnabled) world.setShadowsEnabled(qualityLevel > 0);
@@ -7705,31 +7981,48 @@ function bootApplyGraphics() {
   resetAutoScaler();
   applyDisplaySettings();
 }
-/* ROUND 8 (Worker D — characters): character select — ALL FOUR, no
-   mission lock. showCharacterSelect(container, onPick) renders D's
-   4-card select (Arslan / Sara / Danish / Ayesha) and returns
-   { show, hide }; onPick gives one of the 4 ids. onDone defaults to
-   showStoryThenMenu (first-run flow); NEW GAME passes "go straight to
-   play", the pause menu passes "back to the menu". */
+/* ROUND 8 (Worker D — characters): character select — ALL EIGHT, no
+   mission lock. showCharacterSelectUI(screensEl, onPick, onBack) renders
+   the 8-card select and returns { show, hide }; onPick gives one of the
+   8 ids. onDone defaults to showStoryThenMenu; NEW GAME (PLAY) passes
+   "mission select" (R15 W1 boot flow), the pause menu passes "back to
+   play / menu". */
 function showCharacterSelect(onDone) {
   screenPhase = 'select';
+  checkOrientation(); // ROUND 15 (W14 — option c): character select is a menu screen — no rotate overlay, so it opens in portrait too
   clearScreens();
   kickHeadshots(); // ROUND 11 (W1): portraits must be rendering by select time (boot only kicks them after the world builds)
   const sel = showCharacterSelectUI(screensEl, (name) => {
     sel.hide();
-    if (!['arslan', 'sara', 'danish', 'ayesha'].includes(name)) name = 'arslan';
+    // ROUND 15 (W1 — Play must never sit silent): the SELECT tap shows
+    // the world loader AT ONCE when the city is not ready yet, so the
+    // player sees "Loading world…" through the (possibly slow)
+    // buildPlayer/save work below instead of a bare screen; enterPlay
+    // hides it again on the ready path.
+    try { if (worldBuildState !== 'ready' || !vehicleSpawnsDone) showWorldLoader(); } catch (e) {}
+    // ROUND 15 (W1): the old 4-name allow-list silently forced Bilal /
+    // Kamran / Usman / Hina picks back to Arslan (R13 W40 added them to
+    // the select + the boot stored-char check, but not here). All 8 now.
+    if (!['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina'].includes(name)) name = 'arslan';
     characterName = name;
-    police.setCharacter(characterName);
-    missionSystem.saveData.character = characterName;
-    buildPlayer(characterName);
     try {
-      const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
-      if (gg && gg.outfit) { outfitOwned = true; currentOutfitId = gg.outfitId || 'new-outfit'; const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); player.setOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
-    } catch (e) {}
-    // ROUND 8 (Worker G — handheld): the held weapon re-attaches to the
-    // new character's hand (getHandAnchor, Worker D).
-    try { attachWeapon(player, currentWeapon); } catch (e) {}
-    missionSystem.save();
+      police.setCharacter(characterName);
+      missionSystem.saveData.character = characterName;
+      buildPlayer(characterName);
+      try {
+        const gg = JSON.parse(localStorage.getItem(GEAR_KEY) || 'null');
+        if (gg && gg.outfit) { outfitOwned = true; currentOutfitId = gg.outfitId || 'new-outfit'; const oc = SHOP_ITEMS.find((s) => s.id === currentOutfitId); player.setOutfit(oc && oc.outfitColor ? oc.outfitColor : 0xffd27a); }
+      } catch (e) {}
+      // ROUND 8 (Worker G — handheld): the held weapon re-attaches to the
+      // new character's hand (getHandAnchor, Worker D).
+      try { attachWeapon(player, currentWeapon); } catch (e) {}
+      missionSystem.save();
+    } catch (e) {
+      // A failed character apply must NEVER swallow the Play tap: log it
+      // (and record it on __gccBoot) and keep going to enterPlay.
+      console.log('[charselect] character apply failed, continuing to play', e);
+      try { window.__gccBoot.lastSelectError = String((e && e.message) || e); } catch (e2) {}
+    }
     if (typeof onDone === 'function') onDone();
     else showStoryThenMenu();
     // ROUND 12 (W13 — S6a): BACK returns to the menu (the characters.js
@@ -7744,6 +8037,7 @@ function showStoryThenMenu() {
   try { seen = localStorage.getItem(STORY_SEEN_KEY) === '1'; } catch (e) {}
   if (seen) { showMenu(); return; }
   screenPhase = 'story';
+  checkOrientation(); // ROUND 15 (W14 — option c): story is a menu screen — no rotate overlay
   clearScreens();
   destroyScreen = createStoryIntro(screensEl, () => {
     try { localStorage.setItem(STORY_SEEN_KEY, '1'); } catch (e) {}
@@ -7753,12 +8047,11 @@ function showStoryThenMenu() {
 }
 function afterSplash() {
   releaseWorldBuild(); // R14 W27: first interactive screen is up — the world build may start now
-  let hadCharacter = !!(save && save.character);
-  if (!hadCharacter) {
-    try { hadCharacter = !!localStorage.getItem(CHAR_KEY); } catch (e) {}
-  }
-  if (!hadCharacter) showCharacterSelect();
-  else showStoryThenMenu();
+  // ROUND 15 (W1 — owner boot flow 3 Dec): the MENU opens right after the
+  // logo, first run or not — no select / story screen in between. Character
+  // select happens from PLAY, mission select after that; the first-run story
+  // intro stays reachable from the menu's 📖 STORY button.
+  showMenu();
 }
 
 /* ================= Game loop ================= */
@@ -7806,6 +8099,18 @@ function inputVector() {
   return { x, y };
 }
 
+// R15 W2 (F7): fuel-gauge DOM nodes cached once — the old code ran
+// getElementById('fuelGauge'/'fuelBar'/'fuelPct'/'refuelBtn') EVERY frame
+// while driving. Lazily resolved (elements exist by the time animate runs).
+let _fuelEls = null;
+function fuelEls() {
+  if (!_fuelEls) _fuelEls = {
+    fg: document.getElementById('fuelGauge'), fb: document.getElementById('fuelBar'),
+    fp: document.getElementById('fuelPct'), rb: document.getElementById('refuelBtn'),
+  };
+  return _fuelEls;
+}
+let lastSpeedShown = -1; // R15 W2 (F7): speedo text written only when it changes
 function animate() {
   requestAnimationFrame(animate);
   drainAnisotropyQueue(); // ROUND 13 (W43): spread anisotropy re-uploads over frames
@@ -7911,7 +8216,7 @@ function animate() {
   // frame from the active vehicle — bike/car/bus/rickshaw via
   // activeCar.speedKmh, the plane via plane.getState().speedKmh, and 0
   // on foot (the dial is hidden on foot anyway; 0 is the safe value).
-  if (speedNum) speedNum.textContent = String(Math.round(speedKmh));
+  if (speedNum) { const _sp = Math.round(speedKmh); if (_sp !== lastSpeedShown) { lastSpeedShown = _sp; speedNum.textContent = String(_sp); } }
   // ROUND 13 (W7): achievements odometer — cheap accumulate only, no scan.
   if ((driving || flying) && speedKmh > 0) {
     achievements.recordDriveKm((speedKmh * dt) / 3600, world.getDarkness() >= 0.5);
@@ -7926,12 +8231,12 @@ function animate() {
     const fv = driving ? activeCar : (flying ? plane : null);
     world.fuel.update(gdt, fv);
     const hs = world.fuel.hudState(fv);
-    const fg = document.getElementById('fuelGauge'), fb = document.getElementById('fuelBar'), fp = document.getElementById('fuelPct'), rb = document.getElementById('refuelBtn');
+    const { fg, fb, fp, rb } = fuelEls();
     if (fg) { fg.style.display = 'flex'; if (fb) { fb.style.width = Math.round(hs.level) + '%'; fb.style.background = hs.level > 50 ? '#21e04c' : hs.level >= 20 ? '#ffb400' : '#ff4040'; } if (fp) fp.textContent = Math.round(hs.level) + '%'; }
     if (rb) { rb.style.display = hs.canRefuel ? 'block' : 'none'; if (hs.canRefuel) rb.textContent = '⛽ REFUEL — ' + hs.cost + ' coins'; }
     if (world.fuel.system.isRefuelling()) { accel = 0; brake = 0; steerIn = 0; }
   } else {
-    const fg2 = document.getElementById('fuelGauge'), rb2 = document.getElementById('refuelBtn');
+    const { fg: fg2, rb: rb2 } = fuelEls();
     if (fg2) fg2.style.display = 'none'; if (rb2) rb2.style.display = 'none';
   }
 
@@ -8939,6 +9244,33 @@ function animate() {
       if (rainingNow) { try { if (audio.setRainLevel) audio.setRainLevel(world.getRainIntensity && world.getRainIntensity() === 'light' ? 0.35 : 1); } catch (err) {} }
     } catch (err) { /* audio not ready */ }
   }
+  // ROUND 15 (W6): AZAN at prayer times. The game clock crossing a
+  // prayer time plays the real adhan recording once (prayerDueCrossed
+  // is the trigger — a moderate forward jump still crosses, a backward
+  // jump never fires, a frozen clock never fires). audioReady gates the
+  // first gesture — autoplay policy), but _prevPrayerT advances every
+  // frame so a prayer that passed before the first gesture is simply
+  // missed, never fired late. Near the mosque it sounds full; far away
+  // it is quieter (0.55) — the call carries across the city, respectfully.
+  if (world && typeof world.getTimeOfDay === 'function') {
+    const _tNow = world.getTimeOfDay();
+    if (typeof _prevPrayerT === 'number' && audioReady
+        && currentSettings.azanOn !== false && !currentSettings.muted) {
+      const _due = prayerDueCrossed(_prevPrayerT, _tNow);
+      if (_due) {
+        try {
+          const _pp = player ? player.getPosition() : null;
+          const _dMosque = _pp ? Math.hypot(_pp.x - 65, _pp.z + 60) : 999;
+          if (audio.playAzan(AZAN_AUDIO, _dMosque < 60 ? 1 : 0.55)) {
+            lastAzanPrayer = _due.id;
+            lastAzanAt = simNow;
+            showToast(getLanguage() === 'ur' ? '🕌 اذان — ' + _due.nameUr + ' کی نماز کا وقت' : '🕌 Azan — ' + _due.name + ' prayer time', 4000);
+          }
+        } catch (e) {}
+      }
+    }
+    _prevPrayerT = _tNow;
+  }
 
   // ---- HUD ----
   // ROUND 11 (W5 — timer rule, owner order 2 Dec): the HUD clock/timer
@@ -9178,6 +9510,7 @@ if (save && save.settings) {
   try { audio.setMuted(!!st.muted); } catch (e) {}
   try { audio.setMusicVolume(st.musicOn === false ? 0 : st.musicVol); } catch (e) {}
   try { audio.setSfxVolume(st.sfxOn === false ? 0 : st.sfxVol); } catch (e) {}
+  try { audio.setAzanEnabled(st.azanOn !== false); } catch (e) {} // ROUND 15 (W6)
   try { fpsEl.style.display = st.showFps === false ? 'none' : 'block'; } catch (e) {}
   applyMinimapSize(st.minimapSize || 'medium');
 }

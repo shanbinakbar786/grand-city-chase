@@ -83,6 +83,31 @@ respected; CC BY 4.0 models are attributed below by author + source.
   interior, cap + tasbih are procedural, built in code) by Mint
   (https://mint.gg/free-3d-models/domed-stone-mosque), CC0 1.0
   (no attribution required)
+- R15 W6 grand redesign (6 minarets, 5 domes, entrance gate, wudu taps,
+  chandelier, ring roads): NO third-party model — built procedurally in
+  code (`modules/city-mosque.js`). The design is INSPIRED by the beauty
+  and grandeur of Masjid Nabawi and Masjid Qiblatain; NO replica of the
+  Kaaba is built anywhere in the game.
+
+## Azan — call to prayer (R15 W6)
+- "The Adhan - Muslim Call to Prayer - Aaqib Azeez"
+  (`assets/mosque/adhan-aqib-azeez.mp3`, 1,448,294 B, SHA-256
+  `0faa59e2028bbb2f60a670b53ec89ffcf628f3c195b43fb41d9bdbc99000c1b3`,
+  86.5 s, MP3 128 kbps 44.1 kHz stereo) — recitation by Aaqib Azeez,
+  uploaded to Wikimedia Commons by user Atcovi (own work, 23 Dec 2020;
+  current version 11 Dec 2025), file page
+  https://commons.wikimedia.org/wiki/File:The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3
+  — licensed **CC BY-SA 4.0** (https://creativecommons.org/licenses/by-sa/4.0;
+  attribution required — this entry is the attribution; share-alike
+  applies to adaptations, and the file is used UNMODIFIED). Direct
+  download (no sign-in):
+  https://upload.wikimedia.org/wikipedia/commons/7/7d/The_Adhan_-_Muslim_Call_to_Prayer_-_Aaqib_Azeez.mp3
+  — the same recording used on the Wikipedia "Adhan" article. It is a
+  freely-licensed human recitation, NOT a commercial music track and NOT
+  BombinSound "Happy Kids Background Music" (never used); no Content ID
+  claim is expected from it. It plays in-game only, at the five prayer
+  times, with a Settings on/off switch (default ON). No synth imitation
+  of the adhan is used anywhere.
 
 ## Minar-e-Pakistan + Greater Iqbal Park (R14 W28)
 - Minar-e-Pakistan + Greater Iqbal Park: NO third-party model — built
@@ -135,6 +160,35 @@ respected; CC BY 4.0 models are attributed below by author + source.
   Canada / Toronto): NO usable free download exists — both built
   procedurally in code to W18's specs (notes §3.1/§3.2); no generic
   tower is labelled with these names.
+- Sagrada Familia (M23 Spain / Barcelona — R15 W8): NO third-party
+  model — built procedurally in code (`modules/city-airdestinations.js`,
+  `sagrada-familia` kind, ~1.2k tris) from the real basilica: Latin-cross
+  plan, 12 apostle spires + 4 Evangelist towers + Virgin Mary tower
+  (gold star) + central Jesus Christ tower (172.5 m real, 60 m display)
+  with a gold cross, sandstone nave + transept + rounded apse, rose
+  window. Free-model search re-checked 3 Dec 2026 — no usable free
+  no-sign-in download exists: Mint's full Buildings catalogue lists no
+  Sagrada Familia; Vinish lists no landmark churches; Sketchfab /
+  Brian Trepanier "Templo Expiatório da Sagrada Família" (CC-BY) needs
+  a sign-in to download (never attempted); MiniWorld3D on Printables is
+  CC BY-NC-ND 4.0 (no commercial use, no derivatives); Mini Skyline
+  offers no separate download and warns the design may still be
+  copyright-protected; Cults3D's 1:800 model is €2 paid, personal use
+  only. The Gaudi-style townhouse beside it is generic Barcelona
+  dressing, built procedurally in code, and is NEVER labelled with a
+  real building's name.
+
+## Murree snow village (R15 W5)
+- Murree snow village (12 pitched-roof houses, 4 paved roads + snow
+  berms, 2 procedural snowplows, snow pines, lamps, drifts, village
+  sign — `modules/city-murree.js`, `createSnowVillage`): NO
+  third-party model — built procedurally in code. No model was
+  downloaded, no sign-in was attempted; the plows are procedural
+  (no free snowplow-truck GLB was needed). The houses follow the
+  real snowy-house form the owner asked for (pitched V-shaped roofs
+  so snow slides off, as in China/Japan) with snow-covered roofs and
+  warm lit windows; no real brand, logo or place name beyond the
+  generic "MURREE VILLAGE" sign is used.
 
 ## ETS2 look (W44, R14 W5)
 - 3DAssets models (assets/ets2/) by 3DAssets, CC0 — R14 W5: box truck

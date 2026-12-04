@@ -33,6 +33,7 @@ const CORE = [
   './modules/city-nature.js',
   './modules/city-parked.js',
   './modules/city-people.js',
+  './modules/city-merge.js', // ROUND 15 (W7): deep geometry merge — statically imported by world.js, must be in CORE for offline first load (coordinator, W10 nit #4)
   './modules/city-traffic.js',
   './modules/city-hills.js',
   './modules/city-plane.js', // ROUND 3: flyable plane (offline/APK)
@@ -44,6 +45,7 @@ const CORE = [
   './modules/city-mosque.js', // ROUND 14 (W14): Jamia Masjid Grand City + prayer (cache stays gcc-v17)
   './modules/city-minar.js', // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan + Pakistani flag (cache stays gcc-v17)
   './assets/mosque/mint-domed-stone-mosque.glb', // ROUND 14 (W14): Mint mosque dome crown (cache stays gcc-v17)
+  './assets/mosque/adhan-aqib-azeez.mp3', // ROUND 15 (W6): azan recording, Wikimedia Commons CC BY-SA 4.0 (cache stays gcc-v17)
   './modules/city-airdestinations.js', // ROUND 14 (W17): airplane cargo destinations M17–M20 (cache stays gcc-v17)
   './assets/vehicles/vinish-airliner.glb', // ROUND 14 (W17): cargo plane (cache stays gcc-v17)
   './assets/landmarks/statue-of-liberty.glb', // ROUND 14 (W17/W18): New York (cache stays gcc-v17)
@@ -96,7 +98,6 @@ const CORE = [
   './modules/city-trafficlights.js', // W47: traffic-light driver
   './modules/city-utility.js', // W19: fire truck + garbage truck
   './modules/city-weaponshop.js', // W4: weapon shop
-  './modules/missions-r13b.js', // W35: M12-M15 (merged into missions.js at build; kept for reference)
   './modules/handheld.js', // ROUND 8 (G): weapons/tools held + used in hand
   './modules/online.js', // ROUND 8 (E): online lobby + leaderboards (local + shared)
   './assets/logo.webp',
