@@ -285,7 +285,7 @@ export const STAR_MAX = 900;
 export const MOON_SHADOW_TIERS = Object.freeze([
   Object.freeze({ level: 0, name: 'low', shadows: false, shadowEvery: 0 }),
   Object.freeze({ level: 1, name: 'medium', shadows: true, shadowEvery: 2 }),
-  Object.freeze({ level: 2, name: 'high', shadows: true, shadowEvery: 1 }),
+  Object.freeze({ level: 2, name: 'high', shadows: true, shadowEvery: 2 }), // R15 W2 (F3): High refreshes every 2nd frame like Medium — the sun/moon barely move in 2 frames; halves the shadow-pass cost at High
   Object.freeze({ level: 3, name: 'ultra', shadows: true, shadowEvery: 1 }),
 ]);
 

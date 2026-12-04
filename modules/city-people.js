@@ -936,6 +936,25 @@ function updateHomeNPC(n, step) {
   return false;
 }
 
+// ROUND 15 (W7 — NO ROBOTS): blink driver for a PROCEDURAL NPC.
+// Called once per frame from world.js (procedural branch only —
+// skinned NPCs have no eyelids). blink.next counts down to the next
+// blink; a blink lasts 0.14 s (lids shut ~0.07 s in the middle).
+// Eyelid scaleY: 0.12 at rest -> 1.0 shut -> 0.12. Never throws.
+export function updateNpcBlink(n, step) {
+  if (!n || !n.eyelids || !n.blink) return;
+  const b = n.blink;
+  if (b.t > 0) {
+    b.t -= step;
+    const k = 1 - Math.abs(b.t - 0.07) / 0.07; // 0..1..0 over the blink
+    n.eyelids.scale.y = 0.12 + 0.88 * Math.max(0, Math.min(1, k));
+    if (b.t <= 0) { n.eyelids.scale.y = 0.12; b.next = 2 + Math.random() * 5; }
+  } else {
+    b.next -= step;
+    if (b.next <= 0) b.t = 0.14;
+  }
+}
+
 export function poseSkinnedNPC(n, step, elapsed) {
   if (!n || !n.skinned) return;
   const clipActive = !!(n._clipPlayer && !n._clipPlayer.procedural);
@@ -947,15 +966,21 @@ export function poseSkinnedNPC(n, step, elapsed) {
   // animate them; sleep breathing runs in updateNPCClips).
   if (n.mode === 'sleep' || n.mode === 'browse' || n.mode === 'shopkeep' || n.mode === 'injured') return; // ROUND 13 (W15): injured NPCs stay lying
   if (n.mode === 'sit') {
-    // Sitting on a bench: legs folded, gentle idle sway.
+    // Sitting on a bench: legs folded, gentle idle sway. ROUND 15
+    // (W7): thighs folded AND shins dropped (knee bent ~72°), so the
+    // sitter's lower legs hang vertical instead of jutting straight.
     const sway = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
-    pose({ legL: -1.35, legR: -1.35, armL: sway, armR: -sway });
+    pose({ legL: -1.35, legR: -1.35, legLShin: 1.25, legRShin: 1.25,
+           armL: sway, armR: -sway, armLFore: -0.2, armRFore: -0.2 });
     return;
   }
   if (n.mode === 'chat') {
     // Standing face-to-face, chatting: small arm gestures + head nods.
+    // ROUND 15 (W7): elbows bent while gesturing (arms never hang
+    // straight like a mannequin's).
     const ch = Math.sin(elapsed * 1.5 + n.phase);
     pose({ armL: -0.3 + ch * 0.25, armR: -0.3 - ch * 0.25,
+           armLFore: -0.4, armRFore: -0.4,
            headY: Math.sin(elapsed * 0.7 + n.phase) * 0.2 });
     return;
   }
@@ -979,12 +1004,24 @@ export function poseSkinnedNPC(n, step, elapsed) {
     n.group.position.set(n.pos, 0, n.fixed);
     n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
   }
-  n.phase += step * n.speed * 4.2;
+  n.phase += step * n.speed * 4.2 / (n.swingAmp || 1); // ROUND 15 (W7): stride length scales with swingAmp, so the phase rate must divide by it or feet slide
   // ROUND 9: this NPC's own swing amplitude (0.9-1.35) scales the
   // fallback walk swing, so the crowd does not march in lockstep.
+  // ROUND 15 (W7 — NO ROBOTS, finding b): the fallback walk is a
+  // full gait now — knees flex as each leg swings through
+  // (peak mid-swing, extended at foot strike), elbows carry a rest
+  // bend, the spine counter-twists against the legs and leans
+  // slightly forward. Same formulas as the procedural path in
+  // world.js — one gait, two rigs.
   const sw = n.swingAmp || 1;
   const swing = Math.sin(n.phase) * 0.55 * sw;
-  pose({ legL: swing, legR: -swing, armL: -swing * 0.8, armR: swing * 0.8,
+  const kneeL = Math.max(0, -Math.cos(n.phase)) * (n.kneeBend || 0.45);
+  const kneeR = Math.max(0, Math.cos(n.phase)) * (n.kneeBend || 0.45);
+  const armSw = n.armSwing || 0.8;
+  pose({ legL: swing, legR: -swing, armL: -swing * armSw, armR: swing * armSw,
+         legLShin: kneeL, legRShin: kneeR,
+         armLFore: -(n.elbowBend || 0.3), armRFore: -(n.elbowBend || 0.3),
+         spineY: -swing * (n.torsoTwist || 0.22), spineX: 0.05,
          headY: Math.sin(n.phase * 0.5) * 0.12 });
   if (!clipActive) n.group.position.y = Math.abs(Math.sin(n.phase)) * 0.03;
 }
@@ -1004,12 +1041,18 @@ function paintNpcFace(THREE, variant, skinHex) {
   c.width = 128; c.height = 128;
   const g = c.getContext('2d');
   const skin = '#' + skinHex.toString(16).padStart(6, '0');
-  const female = variant === 'female';
+  // ROUND 15 (W7 — NO ROBOTS, findings c+d): 10 variants (was 6) —
+  // 'young' (bigger eyes, no facial hair), 'fullbeard' (beard +
+  // moustache), 'male-glasses' / 'female-glasses'. female covers
+  // 'female' + 'female-glasses'; glasses is a flag, not a sex.
+  const female = variant === 'female' || variant === 'female-glasses';
   const elder = variant === 'elder';
-  const beard = variant === 'beard';
-  const moustache = variant === 'moustache' || elder;
+  const young = variant === 'young';
+  const beard = variant === 'beard' || variant === 'fullbeard';
+  const moustache = variant === 'moustache' || elder || variant === 'fullbeard';
+  const glasses = variant === 'male-glasses' || variant === 'female-glasses';
   const hairCol = elder ? '#dddddd' : '#1a1a1a';
-  const eyeR = 7.5 + Math.random() * 2;      // eye-size jitter
+  const eyeR = (young ? 8.5 : 7.5) + Math.random() * 2; // eye-size jitter (young: bigger eyes)
   const browTilt = (Math.random() - 0.5) * 4; // brow-angle jitter
   g.fillStyle = skin;
   g.fillRect(0, 0, 128, 128);
@@ -1128,8 +1171,8 @@ function paintNpcFace(THREE, variant, skinHex) {
       }
     }
   }
-  // Glasses (about half of elders).
-  if (elder && Math.random() < 0.5) {
+  // Glasses (about half of elders; always on the glasses variants).
+  if (glasses || (elder && Math.random() < 0.5)) {
     g.strokeStyle = '#222222'; g.lineWidth = 2.5;
     for (const s of [-1, 1]) {
       g.beginPath(); g.arc(64 + s * 23, 54, 11, 0, Math.PI * 2); g.stroke();
@@ -1213,7 +1256,8 @@ export function buildPeople(ctx) {
   // ROUND 14 (W23): the outfit palettes moved to the module-level
   // NPC_OUTFIT_PALETTES (real-world muted colours — the old bright
   // shirt palette is gone); only skin + hair stay local, unchanged.
-  const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b, 0xe8b48a, 0x6b4226];
+  // ROUND 15 (W7 — NO ROBOTS, finding d): 7 skin tones (was 5).
+  const npcSkinColors = [0xc98d64, 0xd9a077, 0x8a5a3b, 0xe8b48a, 0x6b4226, 0xa06b42, 0xf0c39a];
   const npcHairHex = [0x1a1a1a, 0x1a1a1a, 0x3a2418, 0x5a3a22, 0xc9a227];
   // ROUND 14 (W23): outfit decks — one shuffled deck per sex, dealt
   // without replacement (see buildNpcOutfitDecks). The deal pointer
@@ -1248,6 +1292,10 @@ export function buildPeople(ctx) {
   // NPC distance, and it keeps the split-sleeve tri cost down).
   const npcLimbLowGeo = new THREE.CapsuleGeometry(1, 1, 2, 4);
   const npcDiscGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
+  // ROUND 15 (W7 — NO ROBOTS): shoe box, shared by every procedural
+  // NPC foot (R4 dropped shoes; feet in trouser bottoms read as
+  // stumps at close range — the owner judges by close-up).
+  const npcShoeGeo = new THREE.BoxGeometry(1, 1, 1);
   const npcFaceGeo = new THREE.SphereGeometry(
     0.147, 4, 3, Math.PI / 2 - 0.95, 1.9, Math.PI * 0.18, Math.PI * 0.62);
   const npcHairCapGeo = new THREE.SphereGeometry(0.15, 5, 2, 0, Math.PI * 2, 0, Math.PI * 0.30);
@@ -1335,8 +1383,10 @@ export function buildPeople(ctx) {
   // into the part matrices, and the head pivot sits at y 1.51 so the
   // head-look rotation in world.js turns about the head centre.
   function makeNPC(opts = {}) {
-    const variant = opts.variant || pick(['male', 'male', 'beard', 'female', 'female', 'elder', 'moustache']);
-    const female = variant === 'female';
+    const variant = opts.variant || pick(['male', 'male', 'beard', 'fullbeard', 'young', 'female', 'female', 'female-glasses', 'elder', 'moustache', 'male-glasses']);
+    // ROUND 15 (W7): 'female-glasses' is a female variant (face
+    // painter + outfit deck + rig all key off this flag).
+    const female = variant === 'female' || variant === 'female-glasses';
     // ROUND 14 (W23): deal this NPC's outfit card FIRST — the card is
     // the outfit for the procedural build below, and the recorded
     // intent (`outfitCard`) for a skinned NPC, whose visible clothes
@@ -1475,7 +1525,19 @@ export function buildPeople(ctx) {
       torsoParts.push(paintPart(npcPlaneGeo, o.accent,
         mat4r(0.02, 1.12, 0.16, 0.14, 0.42, 1, 0, 0, 0.45)));
     }
-    npc.add(mergedMesh(torsoParts, true));
+    // ROUND 15 (W7 — NO ROBOTS, findings a+f): the torso lives in
+    // its OWN pivot (hip height, y 0.75) so the walk can twist it
+    // against the legs and the Mixamo Spine track has a pivot to
+    // land on. The merged torso geometry keeps its absolute y
+    // positions, so the mesh sits at -0.75 inside the pivot. The
+    // pivot is also what city-mosque.js rotates for the prayer bow.
+    const torsoPivot = new THREE.Group();
+    torsoPivot.name = 'Spine'; // Mixamo bone name — see modules/mixamo.js
+    torsoPivot.position.y = 0.75;
+    const torsoMesh = mergedMesh(torsoParts, true);
+    torsoMesh.position.y = -0.75;
+    torsoPivot.add(torsoMesh);
+    npc.add(torsoPivot);
     // Head pivot (n.head): ONE multi-material mesh. Group 0 is the
     // vertex-coloured head sphere + hair; group 1 is the painted face
     // plate with its per-NPC face material. The face painter, the
@@ -1487,6 +1549,15 @@ export function buildPeople(ctx) {
     let hairStyle = pick(['short', 'short', 'cap', 'long', 'bun', 'sidepart', 'curly', 'bald']);
     if (hairStyle === 'bald' && variant === 'female') hairStyle = 'bun';
     const headVcParts = [paintPart(npcHeadGeo, skinHex, mat4(0, 0, 0, 0.78, 0.86, 0.78))];
+    // ROUND 15 (W7 — NO ROBOTS, finding c): a REAL nose and ears —
+    // the face is no longer a flat painting on a ball. Nose: a small
+    // skin sphere proud of the face plate (tip ~2.5 cm out); ears:
+    // small skin spheres at the sides. Same vertex-colour material,
+    // 0 extra meshes.
+    headVcParts.push(paintPart(npcHeadGeo, skinHex, mat4(0, -0.015, 0.095, 0.16, 0.22, 0.28)));
+    for (const s of [-1, 1]) {
+      headVcParts.push(paintPart(npcHeadGeo, skinHex, mat4(s * 0.105, 0, 0, 0.12, 0.2, 0.14)));
+    }
     if (hairStyle !== 'bald') {
       headVcParts.push(paintPart(npcHairCapGeo, hairMatHex, mat4(0, 0, 0, 0.78, 0.86, 0.78)));
     }
@@ -1516,35 +1587,76 @@ export function buildPeople(ctx) {
     const headMesh = new THREE.Mesh(headGeo, [npcVcMat, faceMat]);
     headMesh.castShadow = true;
     headPivot.add(headMesh);
+    // ROUND 15 (W7 — NO ROBOTS, finding c): blinking eyelids — ONE
+    // merged mesh holding both lids (0 extra draw calls beyond the
+    // one mesh), skin-coloured, sitting just proud of the painted
+    // eyes. The lids are built centred on y 0 in mesh-local space
+    // and the mesh sits at eye height, so scaling mesh.scale.y
+    // grows them over the eyes in place: rest 0.12 (a thin strip
+    // above the eye, nearly invisible), blink 1.0 for ~0.12 s.
+    // world.js drives n.eyelids.scale.y from n.blink; skinned GLB
+    // faces are real geometry and carry no eyelids.
+    const eyelidParts = [];
+    for (const s of [-1, 1]) {
+      eyelidParts.push(paintPart(npcShoeGeo, skinHex, mat4(s * 0.038, 0, 0, 0.042, 0.024, 0.006)));
+    }
+    const eyelids = mergedMesh(eyelidParts, false);
+    eyelids.position.set(0, 0.025, 0.102);
+    eyelids.scale.y = 0.12;
+    eyelids.name = 'Eyelids';
+    headPivot.add(eyelids);
     npc.add(headPivot);
-    // Limbs: one vertex-coloured mesh per pivot (leg = trouser capsule;
-    // arm = shirt capsule — ROUND 14 (W6): capsules, not boxes; the
+    // Limbs: one vertex-coloured mesh per SEGMENT (thigh/shin,
+    // upper-arm/forearm — ROUND 14 (W6): capsules, not boxes; the
     // capsule is unit radius/length 1+2, so scale y by h/3 for total
     // height h and x/z by w/2, d/2 for the limb's width/depth).
-    // ROUND 4: the shoe boxes are dropped, see header). The pivots
-    // keep their round-3 positions, so swing/fold rotations are
-    // unchanged.
-    // ROUND 14 (W23): `splitHex` builds a SHORT sleeve — the arm is
-    // two capsules in one merged mesh (shirt upper arm + bare forearm,
-    // same radius, so the joint reads continuous). Legs stay one
-    // capsule each.
-    function limb(w, h, d, hex, px, py, name = '', splitHex = null) {
+    // ROUND 15 (W7 — NO ROBOTS, findings a+b+f): TWO-SEGMENT limbs
+    // with real joints. A leg is a hip pivot (thigh capsule) + a
+    // KNEE pivot (shin capsule + shoe); an arm is a shoulder pivot
+    // (upper-arm capsule) + an ELBOW pivot (forearm capsule + hand).
+    // Knee/elbow pivots are named Mixamo bones (LeftLeg /
+    // LeftForeArm ...) so retargetClip keeps those clip tracks
+    // instead of dropping them (mixamo.js JOINT_MAP already maps
+    // them; the old rig simply had no pivot to land on). Segment
+    // lengths keep the old totals — leg 0.75 (thigh 0.38 + shin
+    // 0.37), arm 0.58 (upper 0.30 + forearm 0.28) — so feet still
+    // reach the ground, hands still reach the hip, and the walk /
+    // sit fold angles are unchanged. Short sleeves still show a
+    // bare forearm (splitHex on the forearm). Shoes are BACK (R4
+    // dropped them; feet in trouser bottoms read as stumps in
+    // close-up) — a small dark box at each shin bottom, toe forward.
+    // The pivots keep their round-3 positions, so swing/fold
+    // rotations are unchanged.
+    function limb(w, h, d, hex, px, py, name = '', splitHex = null, jointName = '', isLeg = false) {
       const pivot = new THREE.Group();
       if (name) pivot.name = name; // Mixamo bone name — see modules/mixamo.js
       pivot.position.set(px, py, 0);
-      let parts;
-      if (splitHex === null) {
-        parts = [paintPart(npcLimbGeo, hex, mat4(0, -h / 2, 0, w / 2, h / 3, d / 2))];
+      const uh = isLeg ? h * 0.51 : h * 0.52; // thigh / upper arm
+      const lh = h - uh;                       // shin / forearm
+      const upperParts = [paintPart(npcLimbGeo, hex, mat4(0, -uh / 2, 0, w / 2, uh / 3, d / 2))];
+      pivot.add(mergedMesh(upperParts, true));
+      const joint = new THREE.Group();
+      if (jointName) joint.name = jointName; // Mixamo bone name
+      joint.position.set(0, -uh, 0);
+      const lowerHex = (splitHex !== null && !isLeg) ? splitHex : hex;
+      // ROUND 15 (W7): lower segments use the 4-segment capsule
+      // (npcLimbLowGeo) — ~1/3 fewer tris than the 6-segment upper,
+      // identical at NPC distance. A shin/forearm is 4-5 cm across;
+      // nobody sees the 5th and 6th facet.
+      const lowerGeo = npcLimbLowGeo;
+      const lowerParts = [paintPart(lowerGeo, lowerHex, mat4(0, -lh / 2, 0, w / 2, lh / 3, d / 2))];
+      if (isLeg) {
+        // Shoe: dark box at the shin bottom, toe forward (+z).
+        lowerParts.push(paintPart(npcShoeGeo, 0x1f1f1f, mat4(0, -lh + 0.02, 0.03, w * 0.75, 0.07, 0.3)));
       } else {
-        const uh = h * 0.58, lh = h * 0.42;
-        parts = [
-          paintPart(npcLimbGeo, hex, mat4(0, -uh / 2, 0, w / 2, uh / 3, d / 2)),
-          paintPart(npcLimbLowGeo, splitHex, mat4(0, -uh - lh / 2, 0, w / 2, lh / 3, d / 2)),
-        ];
+        // Hand: small skin box at the forearm bottom (12 tris — a
+        // sphere hand costs 3x and reads the same at NPC distance).
+        lowerParts.push(paintPart(npcShoeGeo, skinHex, mat4(0, -lh - 0.01, 0, 0.09, 0.11, 0.05)));
       }
-      pivot.add(mergedMesh(parts, true));
+      joint.add(mergedMesh(lowerParts, true));
+      pivot.add(joint);
       npc.add(pivot);
-      return pivot;
+      return { pivot, joint };
     }
     // ROUND 14 (W23): shalwar legs are looser (wider capsules) than
     // trousers; the frock's leggings and the kurta's trousers keep the
@@ -1553,12 +1665,16 @@ export function buildPeople(ctx) {
     // styles only) show the forearm skin.
     const legW = (o.style === 'shalwar-kameez' || o.style === 'shalwar-kameez-dupatta'
       || o.style === 'kurta-waistcoat') ? 0.22 : 0.18;
-    const legL = limb(legW, 0.75, 0.2, o.bottom, -0.13, 0.75, 'LeftUpLeg');
-    const legR = limb(legW, 0.75, 0.2, o.bottom, 0.13, 0.75, 'RightUpLeg');
+    const legLBuilt = limb(legW, 0.75, 0.2, o.bottom, -0.13, 0.75, 'LeftUpLeg', null, 'LeftLeg', true);
+    const legRBuilt = limb(legW, 0.75, 0.2, o.bottom, 0.13, 0.75, 'RightUpLeg', null, 'RightLeg', true);
+    const legL = legLBuilt.pivot, legR = legRBuilt.pivot;
+    const legLShin = legLBuilt.joint, legRShin = legRBuilt.joint;
     const armHex = o.style === 'jacket' ? o.accent : o.top;
     const armSplit = o.sleeve === 'short' ? skinHex : null;
-    const armL = limb(0.13, 0.58, 0.15, armHex, -0.32, 1.32, 'LeftArm', armSplit);
-    const armR = limb(0.13, 0.58, 0.15, armHex, 0.32, 1.32, 'RightArm', armSplit);
+    const armLBuilt = limb(0.13, 0.58, 0.15, armHex, -0.32, 1.32, 'LeftArm', armSplit, 'LeftForeArm', false);
+    const armRBuilt = limb(0.13, 0.58, 0.15, armHex, 0.32, 1.32, 'RightArm', armSplit, 'RightForeArm', false);
+    const armL = armLBuilt.pivot, armR = armRBuilt.pivot;
+    const armLFore = armLBuilt.joint, armRFore = armRBuilt.joint;
     // Blob contact shadow grounds the NPC even off the shadow map.
     npc.add(makeBlobShadow(0.45, 0.45, 0.9));
     // Heights: real crowds are not all the same height — 0.93..1.07 in
@@ -1568,15 +1684,33 @@ export function buildPeople(ctx) {
     // skinned branch above, so it is not re-declared here.)
     const heightScale = rand(0.93, 1.07);
     npc.scale.set(rand(0.96, 1.04) * childScale, heightScale * childScale, rand(0.96, 1.04) * childScale);
-    // Mixamo rig map (modules/mixamo.js): NPCs have head + shoulders +
-    // hips only — no torso, elbow or knee pivots, so those clip tracks
-    // are dropped for NPCs. Additive only.
+    // Mixamo rig map (modules/mixamo.js): ROUND 15 (W7) — the
+    // procedural rig NOW has torso, elbow and knee pivots (Spine /
+    // LeftForeArm / LeftLeg ...), so those clip tracks SURVIVE
+    // retarget instead of dropping. The old "head + shoulders + hips
+    // only" rig is gone.
     const rig = {
-      root: npc, Head: headPivot,
+      root: npc, Head: headPivot, Spine: torsoPivot,
       LeftUpLeg: legL, RightUpLeg: legR, LeftArm: armL, RightArm: armR,
+      LeftLeg: legLShin, RightLeg: legRShin,
+      LeftForeArm: armLFore, RightForeArm: armRFore,
     };
     const rec = { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
              variant, hairStyle, skinHex, heightScale, childScale, rig, pendingRig,
+             legLShin, legRShin, armLFore, armRFore, torso: torsoPivot, eyelids,
+             // ROUND 15 (W7 — NO ROBOTS, finding b): per-NPC gait —
+             // no two walkers share a stride. hipSway = side-to-side
+             // weight shift (roll), torsoTwist = shoulder counter-
+             // rotation, armSwing = arm amplitude, elbowBend = rest
+             // forearm bend, kneeBend = peak knee flex. world.js and
+             // poseSkinnedNPC read these; the skinned clip path uses
+             // swingAmp only (the clip owns the rest).
+             hipSway: rand(0.02, 0.05), torsoTwist: rand(0.15, 0.3),
+             armSwing: rand(0.6, 1.0), elbowBend: rand(0.2, 0.45),
+             kneeBend: rand(0.35, 0.6),
+             // Blink state: next = seconds until the next blink,
+             // t = 0 at rest, > 0 while a blink is in progress.
+             blink: { next: rand(2, 6), t: 0 },
              // ROUND 14 (W23): the full outfit key — the harness census
              // counts distinct keys (style + top + bottom + accent +
              // sleeve); the deck deal guarantees no two share one.

@@ -1015,6 +1015,12 @@ export function createSpecialVehicle(scene, options = {}) {
 
 /* ================= PATCH SPECS (coordinator applies — W20 must NOT ======
    edit vehicles.js / world.js / index.html / sw.js directly) ==============
+   STATUS — ALL APPLIED (ROUND 15 W12, 3 Dec 2026): P1 is live in
+   vehicles.js (tractor/craneTruck in VEHICLE_STATS L376-378, HANDLING
+   L520-521, buildCarMeshes L2032-2037, blob sizes L2327-2328); P2 is live
+   in world.js (buildFarm import L121); P3 is live in index.html
+   (TRACTOR_SPOT import L1140). Do NOT re-apply — the specs below are a
+   historical record only.
 
 P1 — vehicles.js (W1 owns the file; apply against the post-W1 file):
   (a) Import (top, next to the city-helicopter.js / city-bicycle.js imports):

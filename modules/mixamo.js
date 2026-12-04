@@ -52,13 +52,14 @@
 //   RightArm             player/NPC shoulder pivot     clavicle) is dropped —
 //   LeftShoulder /       — (dropped)                   our shoulder pivot IS
 //   RightShoulder                                  the upper arm.
-//   LeftForeArm          player elbow pivot            NPCs have NO elbow
-//   RightForeArm         player elbow pivot            pivot (single-segment
-//                                                      arms) — dropped for NPCs.
+//   LeftForeArm          player elbow pivot            NPC elbow pivot (R15
+//   RightForeArm         player elbow pivot            W7: two-segment arms
+//                                                      — kept for NPCs).
 //   LeftUpLeg            player/NPC hip pivot
 //   RightUpLeg           player/NPC hip pivot
-//   LeftLeg              player knee pivot             NPCs have NO knee
-//   RightLeg             player knee pivot             pivot — dropped for NPCs.
+//   LeftLeg              player knee pivot             NPC knee pivot (R15
+//   RightLeg             player knee pivot             W7: two-segment legs
+//                                                      — kept for NPCs).
 //   LeftFoot / RightFoot — (dropped)                   No foot pivot; the shoe
 //   LeftToeBase /        — (dropped)                   rides with the shin.
 //   RightToeBase
@@ -66,8 +67,9 @@
 //                                                      forearm.
 //
 //   In short, the PLAYER gets the full map (torso, head, shoulders,
-//   elbows, hips, knees); an NPC gets head + shoulders + hips only —
-//   its walk still reads, because the swing IS the shoulder/hip swing.
+//   elbows, hips, knees); an NPC gets the same joint map (head,
+//   shoulders, ELBOWS, hips, KNEES, spine — R15 W7: the procedural rig
+//   is two-segment now, so no joint track is dropped for NPCs).
 //
 // HOW RETARGETING WORKS (retargetClip)
 //   1. Every track in the clip is parsed (THREE.PropertyBinding).
@@ -154,8 +156,10 @@ export const ANIMATIONS_DIR = 'assets/animations/';
 //     LeftArm?: Object3D, LeftForeArm?: Object3D, RightArm?: ...,
 //     LeftUpLeg?: Object3D, LeftLeg?: Object3D, ... }
 // characters.js exposes it as player.rig; city-people.js as npc.rig.
-// Keys not present on a rig (NPC elbows/knees/torso) simply drop
-// those tracks in retargetClip().
+// Keys not present on a rig simply drop those tracks in
+// retargetClip(). ROUND 15 (W7): the procedural NPC rig now HAS
+// Spine / LeftLeg / RightLeg / LeftForeArm / RightForeArm (knee,
+// elbow, torso pivots), so those tracks survive on the fallback too.
 export const JOINT_MAP = Object.freeze({
   Spine: 'Spine',
   Head: 'Head',
@@ -215,15 +219,25 @@ export function buildRigMapFromParts(parts, root) {
 
 // Build a rig map from an NPC record (buildPeople() — it carries .rig
 // since this round, and .legL/.legR/.armL/.armR/.head as fallback).
+// ROUND 15 (W7 — NO ROBOTS, finding f): the fallback branch maps the
+// knee / elbow / torso pivots too (LeftLeg / LeftForeArm / Spine) —
+// the procedural rig HAS them now, so a clip retargeted onto a
+// procedural NPC keeps its knee/elbow/torso tracks instead of
+// dropping them and reading stiff.
 export function buildRigMapFromNPC(npc) {
   if (!npc) return null;
   if (npc.rig) return npc.rig;
   const rig = { root: npc.group || null };
   if (npc.head) rig.Head = npc.head;
+  if (npc.torso) rig.Spine = npc.torso;
   if (npc.legL) rig.LeftUpLeg = npc.legL;
   if (npc.legR) rig.RightUpLeg = npc.legR;
   if (npc.armL) rig.LeftArm = npc.armL;
   if (npc.armR) rig.RightArm = npc.armR;
+  if (npc.legLShin) rig.LeftLeg = npc.legLShin;
+  if (npc.legRShin) rig.RightLeg = npc.legRShin;
+  if (npc.armLFore) rig.LeftForeArm = npc.armLFore;
+  if (npc.armRFore) rig.RightForeArm = npc.armRFore;
   return rig;
 }
 

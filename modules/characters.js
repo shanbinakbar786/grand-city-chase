@@ -1549,12 +1549,14 @@ export function createCharacterSelect(container, onSelect, onBack) {
       const saved = raw ? JSON.parse(raw) : null;
       done = Array.isArray(saved && saved.missionsDone) ? saved.missionsDone.length : 0;
     } catch (e) { /* private mode / no save — treat as 0 done */ }
-    if (isAbilityUnlocked(def.name, done)) return base;
-    // ROUND 14 (W11): non-breaking space between "Mission" and its
-    // number — the line wrapped with a lone "2" on Arslan's card
-    // ("...Mission / 2"). The wording is unchanged; "Mission 2" now
-    // wraps as one unit, never orphaning the digit.
-    return base + ' • Unlocks after Mission ' + def.ability.unlockAfterMission;
+    // ROUND 15 (W1 — owner playtest 3 Dec: he read "Unlocks after
+    // Mission 2" as the CHARACTER being locked and Play looked dead).
+    // The character is ready NOW — only the special power unlocks
+    // later. The wording says so in English AND Urdu on every card
+    // (and in the close-up, which reuses this line); ability name and
+    // unlock mission number are kept. NBSP kept (R14 W11).
+    if (isAbilityUnlocked(def.name, done)) return base + ' • Ready now — تیار ہے';
+    return base + ' • Special power unlocks after Mission ' + def.ability.unlockAfterMission + ' • Character ready now — کردار تیار ہے';
   }
   overlay.setAttribute('style', [
     'position:fixed', 'inset:0', 'z-index:200', 'display:none',
@@ -1599,8 +1601,8 @@ export function createCharacterSelect(container, onSelect, onBack) {
     <button data-char-x style="position:absolute;top:10px;right:10px;min-width:44px;min-height:44px;border-radius:50%;border:1px solid rgba(255,210,122,.7);background:rgba(8,8,16,.85);color:#ffd27a;font-size:20px;font-weight:bold;cursor:pointer" aria-label="Close">✕</button>
     <div style="margin:auto;width:100%;max-width:860px;padding:6px 10px;box-sizing:border-box">
       <div style="font-size:clamp(16px,4.5vh,24px);font-weight:bold;letter-spacing:2px;color:#ffd27a;line-height:1.15">Characters &nbsp;•&nbsp; کریکٹر</div>
-      <div style="font-size:clamp(11px,3vh,14px);color:#cdd6e4;margin-top:4px">Pick your hero — tap a card to see them, tap SELECT to play</div>
-      <div style="font-size:clamp(11px,3vh,14px);color:#9fb3c8;margin-top:2px">اپنا ہیرو چنیں — دیکھنے کے لیے کارڈ پر ٹیپ کریں، کھیلنے کے لیے SELECT دبائیں</div>
+      <div style="font-size:clamp(11px,3vh,14px);color:#cdd6e4;margin-top:4px">Pick your hero — every character is ready to play NOW. Only the ⭐ special power unlocks later.</div>
+      <div style="font-size:clamp(11px,3vh,14px);color:#9fb3c8;margin-top:2px">اپنا ہیرو چنیں — ہر کردار ابھی کھیلنے کے لیے تیار ہے۔ صرف ⭐ خاص طاقت بعد میں ملے گی۔</div>
       <div style="margin-top:clamp(4px,1.4vh,8px)"><button data-char-back style="${btnStyle};background:#2a2a33;color:#fff">← BACK</button></div>
       <div style="display:flex;gap:clamp(6px,1.5vw,12px);justify-content:center;flex-wrap:wrap;margin-top:clamp(5px,1.4vh,10px)">
         ${cardHTML(CHARACTER_DEFS.arslan, '#00e5ff')}

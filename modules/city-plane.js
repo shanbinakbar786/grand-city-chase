@@ -445,6 +445,10 @@ function wrapAngle(a) {
 // heights in buildBuildings/world colliders and this picks them up
 // with no code change); otherwise the conservative tier default.
 function airTopFor(c) {
+  // ROUND 15 (W12 — R14 §4-18): water is flat. A sea/lake AABB tagged
+  // water:true has top 0, never the 34 m tower tier. Before this, every
+  // big flat water rect read as a 34 m invisible wall for low flight.
+  if (c.water) return 0;
   if (typeof c.maxY === 'number' && c.maxY > 0) return c.maxY;
   if (typeof c.height === 'number' && c.height > 0) return c.height;
   const w = c.maxX - c.minX, d = c.maxZ - c.minZ;

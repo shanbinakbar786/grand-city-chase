@@ -2131,7 +2131,15 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
     const corr = { '+x': -Math.PI / 2, '-x': Math.PI / 2, '-z': Math.PI };
     group.rotation.y = corr[entry.forwardAxis] || 0;
   }
-  group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  // R15 W2 (F4 — same small-caster rule as world.js): GLB vehicles arrive
+  // after the world build, so the build-time cut can't see them. Tiny parts
+  // (< 50 tris: mirrors, handles, trim) don't cast — the body still does.
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry;
+    const idx = g && g.index ? g.index.count : (g && g.attributes.position ? g.attributes.position.count : 0);
+    o.castShadow = Math.floor(idx / 3) >= 50;
+  });
   // ROUND 13 (W27 P-CAR): cars/bikes wire with the fleet wirer (the W1
   // wirer only knows helicopter/bicycle); the car branch below re-wires.
   const isBikeModel = model === 'bike' || model === 'bike70' || model === 'bike125' || model === 'superbike';

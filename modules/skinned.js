@@ -337,12 +337,23 @@ export function varyNPCAppearance(instance, rand) {
     tintMaterials(instance.materials, ['Hairmat', 'Hair'],
       r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e);
   } else {
-    // Sara / Ayesha: brightness jitter only (±10%) — never a hue shift, the
+    // Sara / Ayesha: brightness jitter (±10%) — never a hue shift, the
     // atlas holds skin + dress + hair together.
-    const b = 0.9 + r() * 0.2;
+    // ROUND 15 (W7 — NO ROBOTS, finding d): the atlas still limits
+    // variety, but a whisper of hue/saturation jitter (±0.02 hue,
+    // ±0.06 saturation — skin stays plausible, dresses stop reading
+    // as one flat colour) plus a wider brightness range (0.85–1.15)
+    // separates two Sara walkers at a glance. Never more: a bigger
+    // shift would tint the skin itself.
+    const b = 0.85 + r() * 0.3;
+    const dh = (r() - 0.5) * 0.04;
+    const ds = (r() - 0.5) * 0.12;
     for (const list of instance.materials.values()) {
       for (const m of list) {
-        if (m && m.color) m.color.multiplyScalar(b);
+        if (m && m.color) {
+          m.color.multiplyScalar(b);
+          if (m.color.offsetHSL) m.color.offsetHSL(dh, ds, 0);
+        }
       }
     }
   }
@@ -354,6 +365,12 @@ export function varyNPCAppearance(instance, rand) {
 // restQuaternion x RotX(angle), exactly like the retargeter's
 // rest-relative handling. spec: { legL, legR, armL, armR, headY,
 // headX, spineX } in radians.
+// ROUND 15 (W7 — NO ROBOTS): knee / elbow / torso-twist keys —
+// legLShin -> LeftLeg, legRShin -> RightLeg, armLFore ->
+// LeftForeArm, armRFore -> RightForeArm, spineY -> Spine twist.
+// The procedural fallback walk (city-people.js / world.js) and the
+// skinned fallback pose both drive them, so a clip-less NPC still
+// bends knees and elbows instead of swinging stiff limbs.
 export function applySkinnedProceduralPose(rig, restPose, spec = {}) {
   if (!rig || !restPose) return;
   const setX = (key, angle) => {
@@ -377,6 +394,11 @@ export function applySkinnedProceduralPose(rig, restPose, spec = {}) {
   setX('Spine', spec.spineX);
   setX('Head', spec.headX);
   setY('Head', spec.headY);
+  setX('LeftLeg', spec.legLShin);
+  setX('RightLeg', spec.legRShin);
+  setX('LeftForeArm', spec.armLFore);
+  setX('RightForeArm', spec.armRFore);
+  setY('Spine', spec.spineY);
 }
 
 // Build a SkinnedClipPlayer for an instance (player or NPC). The

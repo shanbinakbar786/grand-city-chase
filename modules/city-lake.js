@@ -48,10 +48,11 @@ export function buildLake(ctx) {
   function triOf(g) {
     return (g.index ? g.index.count : g.attributes.position.count) / 3;
   }
-  function addCol(minX, maxX, minZ, maxZ) {
+  function addCol(minX, maxX, minZ, maxZ, extra) {
     colliders.push({
       minX: Math.round(minX * 100) / 100, maxX: Math.round(maxX * 100) / 100,
       minZ: Math.round(minZ * 100) / 100, maxZ: Math.round(maxZ * 100) / 100,
+      ...(extra || {}),
     });
   }
   function sign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
@@ -118,9 +119,9 @@ export function buildLake(ctx) {
   tris += triOf(waterGeo); separateMeshes++;
 
   /* ---------- Water blocking (jetty corridor left open) ---------- */
-  addCol(LAKE.x0, -121.5, LAKE.z0, LAKE.z1); // west of the jetty
-  addCol(-118.5, LAKE.x1, LAKE.z0, LAKE.z1); // east of the jetty
-  addCol(-121.5, -118.5, 258, LAKE.z1);      // south of the jetty end
+  addCol(LAKE.x0, -121.5, LAKE.z0, LAKE.z1, { water: true }); // west of the jetty — ROUND 15 (W12 — R14 §4-18): flat water, never a 34 m air wall
+  addCol(-118.5, LAKE.x1, LAKE.z0, LAKE.z1, { water: true }); // east of the jetty
+  addCol(-121.5, -118.5, 258, LAKE.z1, { water: true });      // south of the jetty end
 
   /* ---------- Reeds (4 clusters on the banks, swaying) ---------- */
   const reeds = [];

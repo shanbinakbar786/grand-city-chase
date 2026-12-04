@@ -33,11 +33,57 @@ export function getCachedFurnitureGLB(file) {
   return _resolved.get(file) || null;
 }
 
+// R15 W2 (F8 — GLB texture cap): GLB textures upload to the GPU uncompressed
+// (RGBA8: one 2048x2048 image = 16 MB, +33% mipmaps). Asset survey: 1,894
+// embedded images / ~3.2 GB RGBA8 across all GLBs, 220 at >= 1 MP — animal
+// GLBs carry three 2048^2 JPEGs each for a cat/dog centimetres tall on screen.
+// Cap every loaded GLB texture at 1024 px on its longest side (2048^2 -> 4 MB,
+// 4x less GPU memory); 1024 and below pass through untouched, so hero
+// characters (already <= 1024) are unaffected. Canvas downscale only, guarded
+// so a failure never breaks a load; no-op headlessly (no real 2D canvas there
+// — and GLB loads fail in Node anyway). Applied once to the CACHED scene, so
+// every clone benefits. Returns the number of textures capped.
+export const GLB_TEXTURE_MAX = 1024;
+export function capGLBTextures(scene, maxSide = GLB_TEXTURE_MAX) {
+  if (!scene || typeof document === 'undefined' || !document.createElement) return 0;
+  let capped = 0;
+  const seen = new Set();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) {
+        const tex = m[k];
+        if (!tex || !tex.image || seen.has(tex)) continue;
+        seen.add(tex);
+        const img = tex.image;
+        if (typeof img.naturalWidth !== 'number' || typeof img.naturalHeight !== 'number') continue;
+        const w = img.naturalWidth, h = img.naturalHeight;
+        if (Math.max(w, h) <= maxSide) continue;
+        try {
+          const s = maxSide / Math.max(w, h);
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * s));
+          c.height = Math.max(1, Math.round(h * s));
+          const g = c.getContext('2d');
+          if (!g || typeof g.drawImage !== 'function') continue;
+          g.drawImage(img, 0, 0, c.width, c.height);
+          tex.image = c; // three r160: image setter updates the texture source
+          tex.needsUpdate = true;
+          capped++;
+        } catch (e) { /* one texture never breaks a load */ }
+      }
+    }
+  });
+  return capped;
+}
+
 // Load one furniture GLB (cached). Returns the scene or null on failure.
 export function loadFurnitureGLB(file) {
   if (!_cache.has(file)) {
     _cache.set(file, _loader.loadAsync(_base + file).then((g) => {
-      if (g && g.scene) _resolved.set(file, g.scene);
+      if (g && g.scene) { capGLBTextures(g.scene); _resolved.set(file, g.scene); }
       return g ? g.scene : null;
     }).catch((e) => {
       console.warn('[furniture] failed to load', file, e);

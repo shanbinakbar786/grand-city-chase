@@ -351,6 +351,7 @@ export const STRINGS = {
     buyPrompt: 'Press E — Buy {item} ({price} coins)',
     buyPromptTouch: 'TAP — Buy {item} ({price} coins)',
     chooseCharacter: 'Choose your character',
+    chooseHero: 'Choose your hero', // ROUND 15 (W14 — D3): menu profile label until a hero is picked
     arslan: 'Arslan',
     sara: 'Sara',
     storyTitle: 'THE STORY',
@@ -470,6 +471,7 @@ export const STRINGS = {
     buyPrompt: '{item} خریدنے کے لیے E دبائیں — {price} سکے',
     buyPromptTouch: '{item} خریدنے کے لیے ٹیپ کریں — {price} سکے',
     chooseCharacter: 'اپنا کردار چنیں',
+    chooseHero: 'اپنا ہیرو چنیں', // ROUND 15 (W14 — D3): menu profile label until a hero is picked
     arslan: 'ارسلان',
     sara: 'سارہ',
     storyTitle: 'کہانی',
@@ -536,6 +538,9 @@ export const LOCATIONS = [
   { id: 'uk-london', name: 'London, UK', nameUr: 'لندن، برطانیہ', unlockAfter: 'mission-18' },
   { id: 'saudi-riyadh', name: 'Riyadh, Saudi Arabia', nameUr: 'ریاض، سعودی عرب', unlockAfter: 'mission-19' },
   { id: 'canada-toronto', name: 'Toronto, Canada', nameUr: 'ٹورنٹو، کینیڈا', unlockAfter: 'mission-20' },
+  // ROUND 15 (W8): Spain / Barcelona — the 5th airplane cargo
+  // destination (west-edge centre airfield, not a corner).
+  { id: 'spain-barcelona', name: 'Barcelona, Spain', nameUr: 'بارسلونا، سپین', unlockAfter: 'mission-23' },
 ];
 
 export function getUnlockedLocations(missionsDone) {
@@ -560,11 +565,12 @@ export function getUnlockedAbilities(missionsDone, character) {
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — 22 missions, unlock one by one (plan §6 + ROUND 8; +2 in
+// MISSIONS — 23 missions, unlock one by one (plan §6 + ROUND 8; +2 in
 // ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest;
 // +1 in ROUND 13 W9: mission-11 Grand Peak Summit, the real-trail climb;
 // +1 in ROUND 14 W10: mission-16 Sea Rescue; +4 in ROUND 14 W17:
-// mission-17..20 airplane cargo; +2 in ROUND 14 W29: mission-21..22 bank).
+// mission-17..20 airplane cargo; +2 in ROUND 14 W29: mission-21..22 bank;
+// +1 in ROUND 15 W8: mission-23 Spain / Barcelona airplane cargo).
 // ROUND 13 (W35): mission timers are sized per mission: small 5 min, big
 // 10–15 min (see MISSION_TIMER_TABLE in missions-r13b.js). Finish before
 // the timer runs out = WIN;
@@ -799,7 +805,7 @@ function missionUpdate(mission, dt, gameState, runtime) {
     }
   } else if (mission.id === 'mission-2' || mission.id === 'mission-4' || mission.id === 'mission-5' ||
     mission.id === 'mission-6' || mission.id === 'mission-7' || mission.id === 'mission-8' ||
-    mission.id === 'mission-9' || mission.id === 'mission-10' || mission.id === 'mission-11' || mission.id === 'mission-12' || mission.id === 'mission-13' || mission.id === 'mission-14' || mission.id === 'mission-15' || mission.id === 'mission-16' || mission.id === 'mission-17' || mission.id === 'mission-18' || mission.id === 'mission-19' || mission.id === 'mission-20' || mission.id === 'mission-21' || mission.id === 'mission-22') {
+    mission.id === 'mission-9' || mission.id === 'mission-10' || mission.id === 'mission-11' || mission.id === 'mission-12' || mission.id === 'mission-13' || mission.id === 'mission-14' || mission.id === 'mission-15' || mission.id === 'mission-16' || mission.id === 'mission-17' || mission.id === 'mission-18' || mission.id === 'mission-19' || mission.id === 'mission-20' || mission.id === 'mission-21' || mission.id === 'mission-22' || mission.id === 'mission-23') {
     // Driving legs: the target only counts while in a car (or, when a
     // phase names one, in that exact vehicle). Phases without
     // requiresCar (pickups, plan/meet) also count on foot.
@@ -1570,8 +1576,8 @@ export const MISSIONS = [
     location: 'canada-toronto',
     unlockAfter: 'mission-19',
     unlocks: { locations: ['canada-toronto'], bonusCoins: 200 },
-    description: 'Toronto is waiting for Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to Toronto — past the mighty CN Tower — land gently on the runway and deliver the cargo at the terminal. The final flight!',
-    descriptionUr: 'ٹورنٹو کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، ٹورنٹو کی طرف پرواز کریں — زبردست سی این ٹاور کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔ آخری پرواز!',
+    description: 'Toronto is waiting for Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to Toronto — past the mighty CN Tower — land gently on the runway and deliver the cargo at the terminal.',
+    descriptionUr: 'ٹورنٹو کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، ٹورنٹو کی طرف پرواز کریں — زبردست سی این ٹاور کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔',
     objective: 'Pick up cargo → load the plane → fly to Toronto → land → deliver.',
     objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← ٹورنٹو پرواز کریں ← اتریں ← پہنچائیں۔',
     phases: [
@@ -1635,8 +1641,8 @@ export const MISSIONS = [
     // escape the police through the Village to the safehouse (the
     // same safehouse as M5, (-9,72)). 5 phases, timer 'medium' 600 s,
     // 3-star threshold 240 s. Reward 2000, 3-star bonus 1000, stage
-    // sum 1250 -> 3-star total 4250. Unlock chain M21 -> M22; M22 is
-    // the LAST mission: 22 of 22.
+    // sum 1250 -> 3-star total 4250. Unlock chain M21 -> M22; M22 was
+    // the LAST mission until R15 W8 added M23 (Spain / Barcelona).
     id: 'mission-22',
     name: 'Bank Robbery: Awam Bank',
     nameUr: 'بینک ڈکیتی: عوام بینک',
@@ -1656,6 +1662,44 @@ export const MISSIONS = [
       { id: 'rob-vault', label: 'Rob the vault — grab the cash!', labelUr: 'والٹ لوٹیں — نقد رقم اٹھائیں!', location: 'bazaar', markerKey: 'm22-vault', target: new Vector3(-133, 0, -64), radius: 3, requiresWanted: true, stageCoins: 300, anim: 'run' },
       { id: 'escape-village', label: 'Escape the police — through the Village', labelUr: 'پولیس سے بچیں — گاؤں سے ہوتے ہوئے', location: 'village', markerKey: 'm22-escape', target: new Vector3(0, 0, -110), radius: 5, requiresCar: true, stageCoins: 250, anim: 'run' },
       { id: 'safehouse', label: 'Escape: reach the safehouse', labelUr: 'فرار: محفوظ گھر پہنچیں', location: 'village', markerKey: 'm5-safehouse', target: new Vector3(-9, 0, 72), radius: 6, requiresCar: true, stageCoins: 250 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    // ROUND 15 (W8) — AIRPLANE CARGO, M23 Spain / Barcelona. The 5th
+    // airplane cargo mission (owner order 3 Dec ~18:19 PKT, deferred
+    // from R14). Same shape as M18–M20 (5 phases, ~1070 m, BIG,
+    // 600 s, 3-star total 4250): drive to the depot, load the plane,
+    // fly to Barcelona, land, deliver. The airfield is the WEST-EDGE
+    // CENTRE (-382,0) — all four corners are taken — N–S strip,
+    // approached from the south heading north along x=-382 (0
+    // colliders within 20 m of the approach, probe r15-w8-notes.md
+    // §2). The Sagrada Familia (~60 m, spire forest + gold cross)
+    // stands east of the strip, 37 m off the approach line — the
+    // plane flies around it, never over. M23 is the LAST mission:
+    // 23 of 23. Unlock chain M22 -> M23.
+    id: 'mission-23',
+    name: 'Cargo Flight: Barcelona',
+    nameUr: 'کارگو پرواز: بارسلونا',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'spain-barcelona',
+    unlockAfter: 'mission-22',
+    unlocks: { locations: ['spain-barcelona'], bonusCoins: 200 },
+    description: 'Barcelona is waiting for Grand City goods! Pick up the cargo at the Airport depot, load it on the big cargo plane, fly to Barcelona — past the soaring spires of the Sagrada Familia — land gently on the runway and deliver the cargo at the terminal. The final flight!',
+    descriptionUr: 'بارسلونا کو گرینڈ سٹی کا سامان چاہیے! ایئرپورٹ ڈپو سے کارگو اٹھائیں، بڑے کارگو جہاز پر لادیں، بارسلونا کی طرف پرواز کریں — ساگراڈا فیمیلیا کے اونچے میناروں کے پاس سے — رن وے پر آہستہ سے اتریں اور ٹرمینل پر کارگو پہنچائیں۔ آخری پرواز!',
+    objective: 'Pick up cargo → load the plane → fly to Barcelona → land → deliver.',
+    objectiveUr: 'کارگو اٹھائیں ← جہاز پر لادیں ← بارسلونا پرواز کریں ← اتریں ← پہنچائیں۔',
+    phases: [
+      { id: 'drive-airport', label: 'Drive to the Airport cargo depot', labelUr: 'ایئرپورٹ کارگو ڈپو تک گاڑی چلائیں', location: 'airport', markerKey: 'm23-depot', target: new Vector3(145, 0, -185), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'load-plane', label: 'Load the cargo on the plane', labelUr: 'کارگو جہاز پر لادیں', location: 'airport', markerKey: 'm23-load', target: new Vector3(182, 0, -150), radius: 6, stageCoins: 200, anim: 'talk' },
+      { id: 'fly-spain', label: 'Fly to Barcelona — Spain', labelUr: 'بارسلونا کی طرف پرواز کریں — سپین', location: 'spain-barcelona', markerKey: 'm23-fly', target: new Vector3(-382, 0, 0), radius: 6, requiresCar: true, requiresVehicle: 'plane', stageCoins: 250 },
+      { id: 'land-spain', label: 'Land on the Barcelona runway', labelUr: 'بارسلونا رن وے پر اتریں', location: 'spain-barcelona', markerKey: 'm23-land', target: new Vector3(-382, 0, 0), radius: 6, requiresCar: true, requiresVehicle: 'plane', requiresLanded: true, stageCoins: 300 },
+      { id: 'deliver-spain', label: 'Deliver the cargo — Barcelona terminal', labelUr: 'کارگو پہنچائیں — بارسلونا ٹرمینل', location: 'spain-barcelona', markerKey: 'm23-deliver', target: new Vector3(-364, 0, 0), radius: 6, stageCoins: 300, anim: 'talk' },
     ],
     start(runtime) { return missionStart(this, runtime); },
     update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
@@ -2287,7 +2331,6 @@ export function defaultSave(character) {
     language: currentLanguage,
     settings: { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 1, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, showFps: true, minimapSize: 'medium' },
     health: 100,
-    energy: 100, // ROUND 14 (W21/W25): Living City energy meter 0–100, default 100
     achievements: [], // ROUND 13 (W7)
     achievementStats: defaultAchievementStats(), // ROUND 13 (W7)
     phoneCredit: 0, // ROUND 5: mobile-shop top-ups (fun only, no gameplay power)
@@ -2377,7 +2420,6 @@ function normalizeSave(raw) {
       minimapSize: ['small', 'medium', 'large'].includes(raw.settings.minimapSize) ? raw.settings.minimapSize : 'medium',
     } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
-    energy: typeof raw.energy === 'number' ? clamp(raw.energy, 0, 100) : 100, // ROUND 14 (W21/W25): Living City energy meter
     phoneCredit: typeof raw.phoneCredit === 'number' ? Math.max(0, Math.floor(raw.phoneCredit)) : 0,
     savedAt: raw.savedAt || new Date().toISOString(),
   };
@@ -2414,6 +2456,23 @@ export function loadGame() {
   try {
     return normalizeSave(JSON.parse(raw));
   } catch (e) {
+    // ROUND 15 (W11 — save recovery): the main save is corrupt (torn /
+    // interrupted write). saveGame() keeps the previous good save in
+    // gcc_save_v1_backup on EVERY save — recover from it instead of
+    // wiping the player back to zero. Restoring it to the main key
+    // means the NEXT saveGame() rotates a GOOD backup (not the corrupt
+    // bytes). Both keys corrupt / no backup -> null as before (fresh
+    // start, never a crash).
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage) {
+        const backup = localStorage.getItem(SAVE_KEY + '_backup');
+        if (backup) {
+          const recovered = normalizeSave(JSON.parse(backup));
+          try { localStorage.setItem(SAVE_KEY, backup); } catch (e2) {}
+          return recovered;
+        }
+      }
+    } catch (e2) { /* backup unusable too */ }
     return null; // corrupt save — do not crash the game
   }
 }
@@ -2553,6 +2612,8 @@ function ensureScreenStyle() {
     '.gcc-mission{display:flex;justify-content:space-between;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(255,255,255,.12);font-size:15px}',
     '.gcc-mission .lock{color:#9fb3c8}',
     '.gcc-mission .stars{color:#ffd27a;letter-spacing:2px}',
+    '.gcc-mission.gcc-next{border:2px solid #ffd27a;border-radius:10px;background:rgba(255,210,122,.12);box-shadow:0 0 18px rgba(255,210,122,.35);padding-left:8px;padding-right:8px}',
+    '.gcc-next-badge{display:inline-block;color:#201400;background:#ffd27a;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:bold;letter-spacing:1px;margin-right:6px}',
     '.gcc-sub{font-size:13px;color:#9fb3c8;margin-top:4px}',
     '.gcc-h{font-size:15px;font-weight:bold;letter-spacing:2px;color:#ffd27a;margin:14px 0 6px}',
     '.gcc-close{position:absolute;top:14px;right:16px}',
@@ -2574,7 +2635,7 @@ function ensureScreenStyle() {
     '.gcc-profile{display:flex;align-items:center;gap:10px;text-align:left;min-width:0}',
     '.gcc-avatar{width:44px;height:44px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd27a,#b97f10);color:#201400;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;border:2px solid rgba(255,255,255,.55);flex:0 0 auto}',
     '.gcc-pname{font-weight:bold;font-size:16px;letter-spacing:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.gcc-psub{font-size:12px;color:#9fb3c8;white-space:nowrap}',
+    '.gcc-psub{font-size:12px;color:#9fb3c8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.gcc-topbtns{display:flex;gap:8px;align-items:center;flex:0 0 auto}',
     '.gcc-topbar .gcc-btn{width:auto;margin:0;padding:9px 12px;font-size:14px}',
     '.gcc-mid{display:flex;flex-direction:column;gap:12px}',
@@ -2599,6 +2660,14 @@ function ensureScreenStyle() {
     '.gcc-menubtns{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}',
     '.gcc-menubtns .gcc-btn{width:auto;margin:0;padding:11px 16px;font-size:15px}',
     '@media (min-width:900px){.gcc-mid{display:grid;grid-template-columns:280px 1fr;align-items:stretch}.gcc-stage img{height:100%;min-height:340px}}',
+    // ROUND 15 (W1 — menu must FIT the phone, owner 3 Dec 22:09 PKT): the menu
+    // was ~300 px taller than a normal phone screen (52vh stage image +
+    // leaderboard + friends + play-mode panels), so the owner had to scroll
+    // to see it all. Phone rules shrink the DECORATIVE stage (the one big
+    // shrinkable block) and tighten paddings/gaps/fonts — no menu item or
+    // button is hidden. Verified by cdp-r15-w1-menufit.mjs at 390x844 +
+    // 360x740 (fresh + 5 leaderboard rows, daily button visible).
+    '@media (max-width:640px){.gcc-menu{gap:6px;padding:6px 10px calc(56px + env(safe-area-inset-bottom,0px))}.gcc-topbar{padding:5px 10px}.gcc-avatar{width:32px;height:32px;font-size:16px}.gcc-pname{font-size:14px}.gcc-topbar .gcc-topbtn-label{display:none}.gcc-topbar .gcc-btn{padding:9px 8px}.gcc-stage img{height:clamp(60px,7.5vh,96px)}.gcc-lb{padding:8px 12px;max-height:100px;overflow-y:auto}.gcc-lb-title{margin-bottom:3px;font-size:13px}.gcc-lb-row{padding:3px 0;font-size:13px}.gcc-stats{padding:5px 12px;gap:8px}.gcc-stat b{font-size:14px}.gcc-playrow .gcc-btn.big{padding:12px 26px;font-size:20px}.gcc-menubtns{gap:4px}.gcc-menubtns .gcc-btn{padding:6px 6px;font-size:11px}.gcc-h{margin:8px 0 4px}#gccFriendsPanel{max-height:84px;overflow-y:auto}#gccFriendsPanel .gcc-h{margin:3px 0 2px}#gccFriendsPanel input{padding:6px 8px !important}#gccDailyBtn{font-size:14px !important;padding:9px 14px !important;letter-spacing:1px !important;bottom:calc(10px + env(safe-area-inset-bottom,0px)) !important;max-width:calc(100vw - 20px) !important}#gccPlayModePanel .gcc-h{font-size:13px !important;margin:6px 0 3px !important}#gccPlayModePanel .gcc-btn{font-size:13px !important;padding:8px 10px !important}#gccPlayModePanel .gcc-btn span{font-size:11px !important;line-height:1.25 !important}#gccPlayModePanel .gcc-row{gap:6px}@media (max-width:380px){.gcc-menubtns .gcc-btn{font-size:10px;padding:5px 5px}.gcc-pname{font-size:12px;letter-spacing:0}.gcc-stage img{height:clamp(40px,5vh,64px)}.gcc-lb{max-height:84px}#gccPlayModePanel .gcc-h{font-size:12px !important}#gccPlayModePanel .gcc-btn{font-size:12px !important;padding:6px 8px !important}#gccPlayModePanel .gcc-btn span{font-size:10px !important}}}',
     '.gcc-story{font-size:clamp(15px,2.4vw,19px);line-height:1.9;color:#e8ecf4;text-align:left;margin:16px 0 6px}',
     '.gcc-story p{margin-bottom:10px}',
     '.gcc-story-ur{direction:rtl;font-size:clamp(15px,2.4vw,19px);line-height:2;color:#cdd6e4;text-align:right}',
@@ -2900,9 +2969,17 @@ export function createMainMenu(container, callbacks) {
     const el = document.createElement('div');
     el.className = 'gcc-screen';
     if (view === 'missions') {
+      // ROUND 15 (W1 — owner boot flow 3 Dec): the NEXT mission is AUTO-SELECTED
+      // from the save — the first mission not yet completed. Unlock is sequential,
+      // so it is always unlocked. Its row is highlighted + badged and scrolled
+      // into view; tapping its START / REPLAY starts it at once (onSelectMission).
+      // All missions done → no next row (every row offers REPLAY).
+      const nextIdx = MISSIONS.findIndex((m) => !doneSet.has(m.id));
+      const nextId = nextIdx >= 0 ? MISSIONS[nextIdx].id : null;
       const rows = MISSIONS.map((m, i) => {
         const unlocked = i === 0 || doneSet.has(MISSIONS[i - 1].id);
         const isDone = doneSet.has(m.id);
+        const isNext = m.id === nextId;
         const stars = (save && save.stars && save.stars[m.id]) || 0;
         const starStr = isDone ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
         const label = currentLanguage === 'ur' ? m.nameUr : m.name;
@@ -2913,7 +2990,7 @@ export function createMainMenu(container, callbacks) {
         // name, so the player knows the job before starting; a finished
         // mission offers REPLAY instead of COMPLETE.
         const objective = currentLanguage === 'ur' ? m.objectiveUr : m.objective;
-        return '<div class="gcc-mission"><span>' + (i + 1) + '. ' + label +
+        return '<div class="gcc-mission' + (isNext ? ' gcc-next' : '') + '"' + (isNext ? ' data-next-mission="1"' : '') + '><span>' + (isNext ? '<span class="gcc-next-badge">▶ ' + t('nextMission') + '</span>' : '') + (i + 1) + '. ' + label +
           ' <span class="gcc-sub">— ' + m.reward + ' ' + t('coins') + ' • ⏱ ' + mins + ' min</span>' +
           (m.requiresNight ? ' <span class="gcc-sub">• 🌙 ' + t('nightOnlyShort') + '</span>' : '') +
           '<br><span class="gcc-sub">' + t('objective') + ': ' + objective + '</span></span>' +
@@ -2929,6 +3006,7 @@ export function createMainMenu(container, callbacks) {
         '<div class="gcc-h">' + t('missionBrief') + '</div>' +
         '<div class="gcc-sub">' + t('yourCoins') + ': ◉ $' + coins.toLocaleString('en-US') + '</div>' +
         '<div style="margin-top:10px">' + rows + '</div>' +
+        '<button class="gcc-btn gold" data-act="freeroam">🚗 ' + t('freeRoam') + '</button>' +
         '<button class="gcc-btn" data-act="back">' + t('back') + '</button></div>';
     } else if (view === 'settings') {
       const st = readSettings();
@@ -3017,8 +3095,20 @@ export function createMainMenu(container, callbacks) {
       // passes toSaveState()), so gate CONTINUE on real progress: a
       // stored save, a finished mission, or earned coins.
       const hasSave = loadGame() !== null || missionsDone.length > 0 || coins > 0;
-      const charName = (save && save.character ? String(save.character) : 'arslan');
-      const charLabel = charName.charAt(0).toUpperCase() + charName.slice(1);
+      // ROUND 15 (W14 — D3): the profile must NOT show a default "Arslan"
+      // before the player has ever picked a hero. save.character cannot
+      // tell "picked Arslan" from "never picked" (defaultSave fills
+      // 'arslan' in), so the picked signal is localStorage 'gcc_character'
+      // — written ONLY by the character-select pick handler
+      // (modules/characters.js:1690). No key yet → "Choose your hero"
+      // (EN + UR, t('chooseHero')); avatar shows '?' until picked.
+      let pickedChar = null;
+      try {
+        const stored = localStorage.getItem('gcc_character');
+        if (['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina'].includes(stored)) pickedChar = stored;
+      } catch (e) { /* storage unavailable — treat as not picked */ }
+      const charLabel = pickedChar ? pickedChar.charAt(0).toUpperCase() + pickedChar.slice(1) : t('chooseHero');
+      const charInitial = pickedChar ? charLabel.charAt(0) : '?';
       const totalStars = Object.values((save && save.stars) || {}).reduce((a, s) => a + (Number(s) || 0), 0);
       const level = 1 + missionsDone.length; // honest level: 1 + missions finished
       const carsUnlocked = ((save && save.unlockedVehicles) || []).length;
@@ -3041,13 +3131,13 @@ export function createMainMenu(container, callbacks) {
       el.innerHTML =
         '<div class="gcc-menu">' +
         '<div class="gcc-topbar">' +
-        '<div class="gcc-profile"><div class="gcc-avatar">' + charLabel.charAt(0) + '</div>' +
-        '<div><div class="gcc-pname">' + charLabel + '</div>' +
-        '<div class="gcc-psub">Lvl. ' + level + ' &nbsp;•&nbsp; ' + missionsDone.length + '/' + MISSIONS.length + ' ' + t('missions') + ' &nbsp;•&nbsp; ' + totalStars + '★</div></div></div>' +
+        '<div class="gcc-profile"><div class="gcc-avatar">' + charInitial + '</div>' +
+        '<div style="min-width:0"><div class="gcc-pname">' + charLabel + '</div>' +
+        '<div class="gcc-psub">Lvl. ' + level + ' &nbsp;•&nbsp; ' + missionsDone.length + '/' + MISSIONS.length + ' &nbsp;•&nbsp; ' + totalStars + '★</div></div></div>' +
         '<div class="gcc-topbtns">' +
         '<button class="gcc-btn small' + (currentLanguage === 'en' ? ' on' : '') + '" data-lang-menu="en">EN</button>' +
         '<button class="gcc-btn small' + (currentLanguage === 'ur' ? ' on' : '') + '" data-lang-menu="ur">اردو</button>' +
-        '<button class="gcc-btn small" data-act="settings">⚙️ ' + t('settings') + '</button>' +
+        '<button class="gcc-btn small" data-act="settings">⚙️ <span class="gcc-topbtn-label">' + t('settings') + '</span></button>' +
         '</div></div>' +
         '<div class="gcc-mid">' +
         '<div class="gcc-lb"><div class="gcc-lb-title">' + (currentLanguage === 'ur' ? 'میرے ریکارڈ' : 'MY RECORDS') + '</div>' + lbHtml + '</div>' +
@@ -3068,12 +3158,20 @@ export function createMainMenu(container, callbacks) {
         '<div class="gcc-menubtns">' +
         '<button class="gcc-btn" data-act="missions">' + t('missions') + '</button>' +
         '<button class="gcc-btn" data-act="howto">' + t('howToPlay') + '</button>' +
+        '<button class="gcc-btn" data-act="story-r8">📖 ' + (currentLanguage === 'ur' ? 'کہانی' : 'STORY') + '</button>' +
+        '<button class="gcc-btn" data-act="changechar-r8">👤 ' + (currentLanguage === 'ur' ? 'کردار بدلیں' : 'CHANGE CHARACTER') + '</button>' +
         '<button class="gcc-btn" data-act="coinrush">🪙 ' + (currentLanguage === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
         '<button class="gcc-btn" data-act="parking">🅿️ ' + (currentLanguage === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button>' +
         '</div>' +
         '</div>';
     }
     container.appendChild(el);
+    // ROUND 15 (W1): the auto-selected NEXT mission scrolls into view when
+    // the missions view opens, so the player sees it without hunting.
+    if (view === 'missions') {
+      const nr = container.querySelector('[data-next-mission]');
+      if (nr) { try { nr.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    }
 
     el.querySelectorAll('[data-act]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3093,6 +3191,10 @@ export function createMainMenu(container, callbacks) {
           if (typeof cb.onCoinRush === 'function') cb.onCoinRush();
         } else if (act === 'parking') {
           if (typeof cb.onParking === 'function') cb.onParking();
+        } else if (act === 'freeroam') {
+          // ROUND 15 (W1): drive without a mission — PLAY's old free-roam
+          // path, now an explicit choice on the mission screen.
+          if (typeof cb.onFreeRoam === 'function') cb.onFreeRoam();
         } else if (act === 'reset') {
           if (typeof window !== 'undefined' && window.confirm && window.confirm(t('resetConfirm'))) {
             try {

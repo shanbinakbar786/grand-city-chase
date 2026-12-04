@@ -234,6 +234,7 @@ function makeLayer(THREE, count, size, opacity, texture) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.attributes.position.setUsage(THREE.DynamicDrawUsage); // R15 W2 (F6): snow positions are rewritten + re-uploaded every frame — DynamicDrawUsage, not static
   const mat = new THREE.PointsMaterial({
     size, map: texture, color: 0xffffff,
     transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true,

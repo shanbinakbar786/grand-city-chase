@@ -30,12 +30,31 @@
 //   so the enterable prayer hall is built procedurally underneath it:
 //   cream walls, arched entrance, pointed-arch frame + gold crescent,
 //   arched windows (warm-lit at night), 2 more procedural stone
-//   minarets framing the entrance (4 minarets total), courtyard with
-//   ablution fountain, cypress trees, lamps, and the EN+UR sign.
+//   minarets framing the entrance (6 minarets total since R15 W6 —
+//   2 more at the back corners), courtyard with ablution fountain,
+//   wudu taps, cypress trees, lamps, and the EN+UR sign.
 //   If the GLB is not preloaded (browser preload missed / harness
 //   without cachedGLBs), a PROCEDURAL dome + 2 roof minarets are built
 //   instead and swapped for the GLB the moment it loads in the
 //   background — the mosque is never domeless.
+//
+// ROUND 15 (W6 — grand redesign + roads + azan, owner order 3 Dec 2026
+// ~20:33 PKT): the R14 mosque was "no real design, no roads around it".
+// Now GRAND: 6 minarets (2 new rear ones), 5 domes (4 new white corner
+// domes with gold crescent finials around the Mint crown), a grand
+// entrance gate (stone pillars + pointed arch + gold crescent + swaying
+// green banners, the name sign hanging on it), a wudu taps row, 4
+// cypress trees, flower beds, and inside a swaying brass chandelier,
+// a gold dome medallion, 2 rehal (Quran stands) + 2 calligraphy
+// plaques. The RING ROADS (MOSQUE_ROADS, 234.5 m) circle the plot and
+// join the EW avenue (south spur through the shop gap at x=68) and the
+// northern ring road (north spur at x=65). The AZAN sounds at the five
+// prayer times from the real Wikimedia Commons recording (CC BY-SA 4.0,
+// `assets/mosque/adhan-aqib-azeez.mp3`) — PRAYER_TIMES /
+// prayerDueCrossed() is the trigger, AudioSystem.playAzan() the player,
+// and the Settings panel has an Azan ON/OFF switch (default ON).
+// The Kaaba / Masjid Nabawi are the standard of beauty only — NO
+// replica of the Kaaba is built anywhere in the game.
 //
 // INTERIOR (enterable, walk in like the houses): prayer hall with 5
 //   carpet rows (red + gold edge), mihrab (arched niche, teal + gold)
@@ -117,6 +136,93 @@ export const MOSQUE_ZONE = {
   action: 'mosque', door: MOSQUE_DOOR,
 };
 
+// ---------------------------------------------------------------------------
+// AZAN (ROUND 15, W6) — the call to prayer sounds at the five prayer
+// times, from the real recording below (Wikimedia Commons, CC BY-SA 4.0
+// — see CREDITS.md; NOT a synth, NOT BombinSound). The game clock is
+// timeOfDay in [0, 1): t = hour / 24 (0.00 midnight, 0.25 sunrise,
+// 0.50 noon). The full day is ~25 min of play (1500 s), so each prayer
+// comes round about every 5 min of play — the azan is heard in a
+// normal session without waiting a real day. prayerDueCrossed() is the
+// single trigger: index.html calls it every frame with the previous
+// and current clock and plays the azan once per crossing (a moderate
+// forward jump still crosses; a backward jump — e.g. the day/night lock
+// resetting the clock — never fires, and a frozen clock never fires).
+// A locked Day/Night clock never crosses a prayer time, so no azan
+// sounds while the clock is locked (Auto is the default).
+// ---------------------------------------------------------------------------
+export const AZAN_AUDIO = 'assets/mosque/adhan-aqib-azeez.mp3';
+export const AZAN_DURATION_S = 87; // ffprobe: 86.5 s
+export const PRAYER_TIMES = [
+  { id: 'fajr', name: 'Fajr', nameUr: 'فجر', hour: 5.0 },
+  { id: 'dhuhr', name: 'Dhuhr', nameUr: 'ظہر', hour: 13.0 },
+  { id: 'asr', name: 'Asr', nameUr: 'عصر', hour: 16.5 },
+  { id: 'maghrib', name: 'Maghrib', nameUr: 'مغرب', hour: 18.5 },
+  { id: 'isha', name: 'Isha', nameUr: 'عشاء', hour: 20.0 },
+];
+export function timeOfDayToHours(t) {
+  return ((((t % 1) + 1) % 1) * 24);
+}
+function prayerT(p) { return p.hour / 24; }
+// Next prayer after clock t (wraps past midnight to Fajr).
+export function nextPrayerAfter(t) {
+  const now = ((t % 1) + 1) % 1;
+  for (const p of PRAYER_TIMES) {
+    if (prayerT(p) > now) {
+      return { prayer: p, t: prayerT(p), hoursUntil: (prayerT(p) - now) * 24 };
+    }
+  }
+  const p = PRAYER_TIMES[0];
+  return { prayer: p, t: prayerT(p), hoursUntil: (prayerT(p) + 1 - now) * 24 };
+}
+// The prayer whose time was crossed going forward from prevT to nextT
+// (handles the midnight wrap); null when none was crossed — including
+// a frozen clock (prevT === nextT) and a BACKWARD jump (forward distance
+// >= half a day, e.g. the day/night lock resetting the clock to noon —
+// that is not the prayer time passing, so no azan). When a moderate
+// forward jump crosses several, the MOST RECENT one is returned (one
+// azan per jump, never a queue).
+export function prayerDueCrossed(prevT, nextT) {
+  const prev = ((prevT % 1) + 1) % 1;
+  const next = ((nextT % 1) + 1) % 1;
+  if (prev === next) return null;
+  const forward = ((next - prev) % 1 + 1) % 1;
+  if (forward >= 0.5) return null; // backward jump, not forward motion
+  const crossed = (p) => {
+    const pt = prayerT(p);
+    if (next > prev) return pt > prev && pt <= next;
+    return pt > prev || pt <= next; // wrapped past midnight
+  };
+  let due = null;
+  for (const p of PRAYER_TIMES) if (crossed(p)) due = p;
+  return due;
+}
+
+// ---------------------------------------------------------------------------
+// MOSQUE ROADS (ROUND 15, W6) — a paved ring around the mosque plot,
+// surveyed 3 Dec 2026 (headless world build, 2,075 colliders): every
+// corridor below is collider-free. The ring joins the existing network
+// at both ends: the SOUTH SPUR runs through the 5 m gap between the
+// EW-frontage shops (x 65.5..70.5 — the shop at 54.5..65.5, z -19.2..-10.2
+// blocks a straight x=65 spur, so the spur sits at x=68) down to the EW
+// avenue; the NORTH SPUR joins the northern ring road (z=-100).
+//   S road  (65,-30) 45x7   N road  (65,-78) 45x7
+//   W road  (46,-54)  7x48   E road  (84,-54)  7x48
+//   S spur  (68,-13.25) 5x26.5 (z -26.5..0)   N spur (65,-89) 7x22 (z -100..-78)
+// Roads are walkable/drivable surfaces (NO colliders — same as the
+// avenues); only the road lamps, gate pillars and courtyard furniture
+// collide. Total new paved road: 234.5 m.
+// ---------------------------------------------------------------------------
+export const MOSQUE_ROADS = [
+  { id: 'mosque-s', cx: 65, cz: -30, w: 45, d: 7, vertical: false },
+  { id: 'mosque-n', cx: 65, cz: -78, w: 45, d: 7, vertical: false },
+  { id: 'mosque-w', cx: 46, cz: -54, w: 7, d: 48, vertical: true },
+  { id: 'mosque-e', cx: 84, cz: -54, w: 7, d: 48, vertical: true },
+  { id: 'mosque-spur-s', cx: 68, cz: -13.25, w: 5, d: 26.5, vertical: true },
+  { id: 'mosque-spur-n', cx: 65, cz: -89, w: 7, d: 22, vertical: true },
+];
+export const MOSQUE_ROAD_LENGTH_M = 234.5;
+
 // Prayer cycle (seconds) — ONE cycle, shared by the NPCs here, the
 // player pose in characters.js, and the skinned overlay in mixamo.js:
 //   0.0–2.5  standing, hands folded
@@ -189,6 +295,12 @@ export function buildMosque(ctx) {
   const T = ctx.THREE;
   const { bucketAdd, xform } = ctx;
   const group = ctx.group;
+  // ROUND 15 (W7): snapshot the meshes already in the shared world
+  // group — the end-of-build pass tags exactly the meshes THIS builder
+  // creates (see before the return). The mosque builds into the shared
+  // group, so there is no mosque subtree to exclude by root.
+  const preExistingMeshes = new Set();
+  if (group) group.traverse((o) => { if (o.isMesh) preExistingMeshes.add(o); });
   const boxGeo = ctx.boxGeo;
   const addSign = typeof ctx.addSign === 'function' ? ctx.addSign : null;
 
@@ -218,6 +330,13 @@ export function buildMosque(ctx) {
     roughness: 0.4,
   });
   const brassMat = new T.MeshStandardMaterial({ color: 0xb08d3e, roughness: 0.35, metalness: 0.75 });
+  // ROUND 15 (W6): mosque ring roads — dark asphalt (own material, so the
+  // avenue road-texture repeat is never touched) + green gate banners.
+  const asphaltMat = new T.MeshStandardMaterial({ color: 0x232329, roughness: 0.95 });
+  const bannerMat = new T.MeshStandardMaterial({ color: 0x0f6a3a, roughness: 0.9 });
+  const flowerRedMat = new T.MeshStandardMaterial({ color: 0xd23c4e, roughness: 0.8 });
+  const flowerYellowMat = new T.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8 });
+  const leafMat = new T.MeshStandardMaterial({ color: 0x2e6b34, roughness: 1 });
 
   function addBox(mat, x, y, z, sx, sy, sz, ry = 0) {
     bucketAdd(mat, boxGeo, xform(x, y, z, ry, sx, sy, sz));
@@ -232,8 +351,15 @@ export function buildMosque(ctx) {
   }
   // Separate (non-bucket) mesh helper — for cylinders/cones/spheres
   // that must stay individual (animated lamps) or non-indexed shapes.
+  // ROUND 15 (W7): every mesh built here is tagged noMerge — the W6
+  // mosque is DONE and its harness counts these meshes individually
+  // (domes, flowers, taps, lamp glows, windows, rehal...). The deep
+  // geometry merge must not fold them into merged-static meshes, or
+  // the W6 checks go blind. The addBox path is already bucket-merged
+  // by world.js (flushMerges) and is untouched by this tag.
   function part(parent, geo, mat, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0) {
     const m = new T.Mesh(geo, mat);
+    m.userData.noMerge = true; // ROUND 15 (W7): W6 mosque stays individual
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
     m.castShadow = true;
@@ -246,6 +372,35 @@ export function buildMosque(ctx) {
     addSign(text, color, x, y, z, rotY, w, subText || '');
     signs += 1;
     tris += 2;
+  }
+  // ROUND 15 (W6): dashed white centre line along one road, breaking at
+  // junctions (3 m dash / 5 m gap, same as the other side roads).
+  // vertical = road runs along Z (NS); from/to are along-axis coords.
+  let dashes = 0;
+  function dashedCentre(fixed, vertical, from, to, junctions = []) {
+    let start = from;
+    for (const j of [...junctions, to].sort((a, b) => a - b)) {
+      const end = j === to ? to : j - 3.5;
+      if (end > start) {
+        for (let d = start; d + 1.5 <= end; d += 8) {
+          const dEnd = Math.min(d + 3, end);
+          if (dEnd - d < 1.5) break;
+          const len = dEnd - d, mid = (d + dEnd) / 2;
+          if (vertical) addBox(whiteMat, fixed, 0.035, mid, 0.42, 0.01, len);
+          else addBox(whiteMat, mid, 0.035, fixed, len, 0.01, 0.42);
+          dashes += 1;
+        }
+      }
+      start = j === to ? to : j + 3.5;
+    }
+  }
+  // ROUND 15 (W6): zebra crossing bars across a spur (bars run along the
+  // road, spanning the crossing — 5 bars, 0.5 m wide, 3 m long).
+  function zebra(cx, cz, vertical) {
+    for (let i = -2; i <= 2; i++) {
+      if (vertical) addBox(whiteMat, cx + i * 1.0, 0.035, cz, 0.5, 0.01, 3.0);
+      else addBox(whiteMat, cx, 0.035, cz + i * 1.0, 3.0, 0.01, 0.5);
+    }
   }
 
   const { cx, cz, w, d, h, wallT } = MOSQUE;
@@ -399,6 +554,32 @@ export function buildMosque(ctx) {
   addCol(53.9, 55.3, -50.3, -48.9);
   makeMinaret(75.4, -49.6, 0, 13.5);
   addCol(74.7, 76.1, -50.3, -48.9);
+  // ROUND 15 (W6): 2 REAR minarets at the back corners (53.0,-70.4) +
+  // (77.0,-70.4) — 6 minarets total, the grand-mosque silhouette. They
+  // stand just OUTSIDE the hall corners so their bases never overlap a
+  // wall collider (the R14 front pair astride the south wall is the
+  // only intentional collider overlap in the mosque; see the notes).
+  makeMinaret(53.0, -70.4, 0, 13.5);
+  addCol(52.3, 53.7, -71.1, -69.7);
+  makeMinaret(77.0, -70.4, 0, 13.5);
+  addCol(76.3, 77.7, -71.1, -69.7);
+  // ROUND 15 (W6): 4 CORNER DOMES on the roof corners — white drum +
+  // hemisphere + gold crescent finial each. 5 domes total with the Mint
+  // crown (4 in the procedural fallback too). They sit clear of the
+  // GLB footprint (x 57.8..72.2, z -67.2..-52.8) and of the fallback
+  // roof minarets (58.7/71.3, -60).
+  function makeCornerDome(dx, dz) {
+    const drum = part(group, new T.CylinderGeometry(1.3, 1.4, 0.8, 14), wallMat, dx, MOSQUE.roofY + 0.4, dz);
+    drum.receiveShadow = true;
+    part(group, new T.SphereGeometry(1.6, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), whiteMat, dx, MOSQUE.roofY + 0.8, dz);
+    part(group, new T.CylinderGeometry(0.06, 0.06, 1.0, 6), goldMat, dx, MOSQUE.roofY + 0.8 + 1.6 + 0.5, dz);
+    const fin = part(group, crescentGeometry(T), goldMat, dx, MOSQUE.roofY + 0.8 + 1.6 + 1.15, dz);
+    fin.scale.setScalar(0.6);
+  }
+  makeCornerDome(56, -69);
+  makeCornerDome(74, -69);
+  makeCornerDome(56, -51);
+  makeCornerDome(74, -51);
   function buildProceduralDome() {
     const g = new T.Group();
     group.add(g);
@@ -456,11 +637,12 @@ export function buildMosque(ctx) {
   part(group, new T.CylinderGeometry(0.22, 0.3, 1.1, 8), stoneMat, cx, 1.0, -42);
   part(group, new T.SphereGeometry(0.3, 10, 8), goldMat, cx, 1.65, -42);
   addCol(cx - 2.2, cx + 2.2, -44.2, -39.8);
-  // Cypress trees (cone + trunk) at the courtyard corners.
-  for (const tx of [52, 78]) {
-    part(group, new T.CylinderGeometry(0.14, 0.18, 0.9, 6), woodMat, tx, 0.45, -38.5);
-    part(group, new T.ConeGeometry(0.9, 3.2, 8), darkGreenMat, tx, 2.4, -38.5);
-    addCol(tx - 0.4, tx + 0.4, -38.9, -38.1);
+  // Cypress trees (cone + trunk) at the courtyard corners — ROUND 15
+  // (W6): 4 now (was 2), one at each corner of the courtyard.
+  for (const [tx, tz] of [[52, -38.5], [78, -38.5], [52, -47.5], [78, -47.5]]) {
+    part(group, new T.CylinderGeometry(0.14, 0.18, 0.9, 6), woodMat, tx, 0.45, tz);
+    part(group, new T.ConeGeometry(0.9, 3.2, 8), darkGreenMat, tx, 2.4, tz);
+    addCol(tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4);
   }
   // Courtyard lamps (pole + warm glow head, no PointLight).
   for (const lx of [56, 74]) {
@@ -468,14 +650,100 @@ export function buildMosque(ctx) {
     part(group, new T.SphereGeometry(0.22, 10, 8), lampGlowMat, lx, 3.15, -38);
     addCol(lx - 0.15, lx + 0.15, -38.15, -37.85);
   }
-  // Freestanding sign at the courtyard entrance (posts collide).
-  for (const px of [62.4, 67.6]) {
-    addBox(woodMat, px, 1.3, -36.8, 0.16, 2.6, 0.16);
-    addCol(px - 0.15, px + 0.15, -36.95, -36.65);
+  // ROUND 15 (W6): GRAND ENTRANCE GATE across the courtyard mouth
+  // (z=-36.8) — two stone pillars + a pointed-arch top + gold crescent,
+  // the way into the mosque from the new south road. The opening
+  // x 62.1..67.9 stays walkable (NO collider across it — the gate is a
+  // welcome, not a wall); only the pillars collide. The name sign now
+  // hangs on the gate (its R14 wooden posts are gone).
+  const banners = [];
+  addBox(stoneMat, 61.5, 2.25, -36.8, 1.2, 4.5, 1.2);
+  addCol(60.9, 62.1, -37.4, -36.2);
+  addBox(stoneMat, 68.5, 2.25, -36.8, 1.2, 4.5, 1.2);
+  addCol(67.9, 69.1, -37.4, -36.2);
+  addBox(goldMat, 61.5, 4.6, -36.8, 1.4, 0.25, 1.4);
+  addBox(goldMat, 68.5, 4.6, -36.8, 1.4, 0.25, 1.4);
+  const gateArch = part(group,
+    new T.ExtrudeGeometry(pointedArchShape(T, 8.4, 3.0), { depth: 0.3, bevelEnabled: false }),
+    whiteMat, cx, 4.5, -36.95);
+  gateArch.castShadow = true;
+  const gateCrescent = part(group, crescentGeometry(T), goldMat, cx, 8.2, -36.8);
+  gateCrescent.scale.setScalar(1.2);
+  // Green banners hanging from the gate pillars (they sway gently).
+  for (const bx of [62.3, 67.7]) {
+    const ban = part(group, new T.BoxGeometry(0.7, 1.8, 0.06), bannerMat, bx, 3.4, -36.5);
+    banners.push(ban);
   }
-  sign('JAMIA MASJID GRAND CITY', '#ffd27a', 65, 2.9, -36.8, 0, 6, 'جامع مسجد گرینڈ سٹی');
+  sign('JAMIA MASJID GRAND CITY', '#ffd27a', 65, 2.9, -36.8, 0, 5, 'جامع مسجد گرینڈ سٹی');
   // (No wall sign above the arch — it would overlap the arch frame +
   // gold crescent. The courtyard sign + the map POI carry the name.)
+
+  // ROUND 15 (W6): WUDU (ablution) taps — a stone bench with a water
+  // trough + 6 brass taps along the west side of the courtyard, beside
+  // the fountain. (The fountain stays the centrepiece.)
+  addBox(stoneMat, 51.3, 0.45, -44.5, 1.2, 0.9, 5.0);
+  addBox(waterMat, 51.3, 0.92, -44.5, 0.9, 0.06, 4.6);
+  for (let i = 0; i < 6; i++) {
+    part(group, new T.CylinderGeometry(0.06, 0.08, 0.3, 6), brassMat, 51.9, 1.05, -46.5 + i * 0.8);
+  }
+  addCol(50.7, 51.9, -47, -42);
+  // ROUND 15 (W6): flower beds flanking the path from the gate to the
+  // door — green beds with red + yellow flowers.
+  for (const fx of [58, 72]) {
+    addBox(leafMat, fx, 0.22, -42, 3.0, 0.45, 1.2);
+    for (let i = 0; i < 6; i++) {
+      part(group, new T.SphereGeometry(0.14, 8, 6),
+        i % 2 === 0 ? flowerRedMat : flowerYellowMat,
+        fx - 1.2 + i * 0.48, 0.55, -42 + (i % 2 === 0 ? -0.3 : 0.3));
+    }
+    addCol(fx - 1.5, fx + 1.5, -42.6, -41.4);
+  }
+
+  /* ---------- ROUND 15 (W6): ring roads around the mosque ---------- */
+  // Surfaces are flat asphalt boxes (top y 0.03 — just above the avenue
+  // planes at 0.02, so no z-fight at the junctions); sidewalks are
+  // 0.12-high pavement boxes (same height as the courtyard slab, and
+  // trimmed so no two sidewalk tops ever overlap). Markings sit at
+  // y 0.035. NO road colliders — roads are driven/walked on, like the
+  // avenues; only the road lamps collide.
+  const sidewalkMat = ctx.mats.sidewalkMat;
+  for (const r of MOSQUE_ROADS) {
+    addBox(asphaltMat, r.cx, 0.015, r.cz, r.w, 0.03, r.d);
+  }
+  // Sidewalks: S road both sides, N road both sides, W/E inner (split
+  // around the courtyard slab) + outer, N spur both sides. The S spur
+  // fills the 5 m shop gap exactly — no sidewalks there.
+  addBox(sidewalkMat, 65, 0.06, -34.75, 22, 0.12, 2.5); // S road, mosque side (trimmed x 54..76)
+  addBox(sidewalkMat, 65, 0.06, -25.25, 45, 0.12, 2.5); // S road, south side
+  addBox(sidewalkMat, 65, 0.06, -73.25, 22, 0.12, 2.5); // N road, hall side (trimmed x 54..76)
+  addBox(sidewalkMat, 65, 0.06, -82.75, 45, 0.12, 2.5); // N road, north side
+  addBox(sidewalkMat, 51.75, 0.06, -63.5, 4.5, 0.12, 29); // W road, mosque side (z -78..-49)
+  addBox(sidewalkMat, 51.75, 0.06, -33, 4.5, 0.12, 6); // W road, mosque side (z -36..-30)
+  addBox(sidewalkMat, 41.25, 0.06, -54, 2.5, 0.12, 48); // W road, west side
+  addBox(sidewalkMat, 78.25, 0.06, -63.5, 4.5, 0.12, 29); // E road, mosque side (z -78..-49)
+  addBox(sidewalkMat, 78.25, 0.06, -33, 4.5, 0.12, 6); // E road, mosque side (z -36..-30)
+  addBox(sidewalkMat, 88.75, 0.06, -54, 2.5, 0.12, 48); // E road, east side
+  addBox(sidewalkMat, 60.25, 0.06, -92, 2.5, 0.12, 16); // N spur, west side (z -100..-84)
+  addBox(sidewalkMat, 69.75, 0.06, -92, 2.5, 0.12, 16); // N spur, east side (z -100..-84)
+  // Dashed centre lines (breaks at the junctions; the spur dashes stop
+  // short of the zebra crossings so no two white boxes share a face).
+  dashedCentre(-30, false, 45, 85, [68]); // S road (EW), break at the S spur
+  dashedCentre(-78, false, 45, 85, [65]); // N road (EW), break at the N spur
+  dashedCentre(46, true, -74, -34); // W road (NS)
+  dashedCentre(84, true, -74, -34); // E road (NS)
+  dashedCentre(68, true, -24, -8); // S spur (NS)
+  dashedCentre(65, true, -93, -82); // N spur (NS)
+  // Zebra crossings where the spurs meet the avenues.
+  zebra(68, -5, true); // S spur -> EW avenue
+  zebra(65, -97, true); // N spur -> northern ring road
+  // Road lamps on the outer sidewalks (pole + warm glow, no PointLight).
+  const roadLamps = [];
+  for (const [lx, lz] of [[41.2, -54], [88.8, -54], [52, -25.25], [78, -82.75]]) {
+    part(group, new T.CylinderGeometry(0.09, 0.12, 3.2, 6), stoneMat, lx, 1.6, lz);
+    part(group, new T.SphereGeometry(0.22, 10, 8), lampGlowMat, lx, 3.35, lz);
+    addCol(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+    roadLamps.push({ x: lx, z: lz });
+  }
 
   /* ---------- Interior: carpet rows, mihrab, minbar, lamps, shoe rack ---------- */
   const carpetRows = [-67, -64.8, -62.6, -60.4, -58.2];
@@ -530,6 +798,52 @@ export function buildMosque(ctx) {
     tris += geoTris(rod.geometry) + geoTris(shade.geometry) + geoTris(glow.geometry) + geoTris(fin.geometry);
     lamps.push({ group: g, phase: ph });
   }
+
+  // ROUND 15 (W6): central CHANDELIER — a brass ring with 9 warm glows
+  // hanging from the roof centre, swaying gently with the lamps.
+  let chandelier = null;
+  {
+    const g = new T.Group();
+    g.position.set(cx, h, -60);
+    const chain = new T.Mesh(new T.CylinderGeometry(0.04, 0.04, 1.0, 6), brassMat);
+    chain.position.y = -0.5;
+    g.add(chain);
+    const ring = new T.Mesh(new T.TorusGeometry(1.1, 0.07, 8, 24), brassMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -1.1;
+    ring.castShadow = true;
+    g.add(ring);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const glow = new T.Mesh(new T.SphereGeometry(0.16, 10, 8), lampGlowMat);
+      glow.position.set(Math.cos(a) * 1.1, -1.1, Math.sin(a) * 1.1);
+      g.add(glow);
+    }
+    const centreGlow = new T.Mesh(new T.SphereGeometry(0.22, 10, 8), lampGlowMat);
+    centreGlow.position.y = -1.35;
+    g.add(centreGlow);
+    group.add(g);
+    tris += geoTris(chain.geometry) + geoTris(ring.geometry) + 9 * geoTris(centreGlow.geometry);
+    chandelier = g;
+  }
+  // ROUND 15 (W6): gold dome medallion on the hall ceiling, under the
+  // main dome — the inside of the crown.
+  const medallion = part(group, new T.TorusGeometry(2.0, 0.12, 8, 24), goldMat, cx, h - 0.15, -60, 0, Math.PI / 2);
+  medallion.castShadow = false;
+  // ROUND 15 (W6): 2 rehal (Quran stands) by the mihrab + 2 gold-framed
+  // teal calligraphy plaques on the east/west walls (geometric panels —
+  // no script text, so no font risk).
+  for (const rx of [62, 68]) {
+    // Crossed planks (an X from the side) + a green book on top.
+    part(group, new T.BoxGeometry(0.9, 0.06, 0.8), woodMat, rx, 0.4, -68.8, 0, 0.6, 0);
+    part(group, new T.BoxGeometry(0.9, 0.06, 0.8), woodMat, rx, 0.4, -68.8, 0, -0.6, 0);
+    part(group, new T.BoxGeometry(0.7, 0.12, 0.5), new T.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.7 }), rx, 0.78, -68.8);
+    addCol(rx - 0.4, rx + 0.4, -69.1, -68.5);
+  }
+  addBox(goldMat, 75.75, 3.5, -60, 0.1, 3.2, 2.2);
+  addBox(trimMat, 75.68, 3.5, -60, 0.08, 2.8, 1.8);
+  addBox(goldMat, 54.25, 3.5, -60, 0.1, 3.2, 2.2);
+  addBox(trimMat, 54.32, 3.5, -60, 0.08, 2.8, 1.8);
 
   /* ---------- Praying NPCs (procedural figures, cap + tasbih) ---------- */
   const skinMat = new T.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
@@ -663,6 +977,15 @@ export function buildMosque(ctx) {
       l.group.rotation.z = 0.03 * Math.sin(elapsed * 0.7 + l.phase);
       l.group.rotation.x = 0.02 * Math.sin(elapsed * 0.55 + l.phase * 1.3);
     }
+    // ROUND 15 (W6): the chandelier sways with the lamps, the gate
+    // banners ripple in the breeze.
+    if (chandelier) {
+      chandelier.rotation.z = 0.02 * Math.sin(elapsed * 0.6 + 1.1);
+      chandelier.rotation.x = 0.015 * Math.sin(elapsed * 0.5 + 2.4);
+    }
+    for (let i = 0; i < banners.length; i++) {
+      banners[i].rotation.z = 0.05 * Math.sin(elapsed * 1.1 + i * 1.7);
+    }
     // Praying NPCs: one shared 6 s cycle (staggered phases) — hands
     // folded, then a bow (ruku), then upright again.
     for (const n of prayingNPCs) {
@@ -699,16 +1022,41 @@ export function buildMosque(ctx) {
         const sw = Math.sin(elapsed * 6 + n.phase) * 0.5;
         n.legL.rotation.x = sw;
         n.legR.rotation.x = -sw;
+        // ROUND 15 (W7 — NO ROBOTS): knees + elbows on the mosque
+        // walkers too (same gait formulas as world.js / city-people.js).
+        const kph = elapsed * 6 + n.phase;
+        if (n.legLShin) n.legLShin.rotation.x = Math.max(0, -Math.cos(kph)) * 0.45;
+        if (n.legRShin) n.legRShin.rotation.x = Math.max(0, Math.cos(kph)) * 0.45;
         n.armL.rotation.x = -sw * 0.7;
+        if (n.armLFore) n.armLFore.rotation.x = -0.3;
+        if (n.armRFore) n.armRFore.rotation.x = -0.3;
         n.group.position.y = Math.abs(Math.sin(elapsed * 6 + n.phase)) * 0.02;
       } else {
         n.legL.rotation.x = 0;
         n.legR.rotation.x = 0;
+        if (n.legLShin) n.legLShin.rotation.x = 0;
+        if (n.legRShin) n.legRShin.rotation.x = 0;
         n.armL.rotation.x = 0;
+        if (n.armLFore) n.armLFore.rotation.x = 0;
+        if (n.armRFore) n.armRFore.rotation.x = 0;
         n.group.position.y = 0;
       }
     }
   }
+
+  // ROUND 15 (W7): tag every mesh this builder created noMerge — the
+  // W6 mosque is DONE and its harness counts these meshes individually
+  // (corner domes, gate crescent, wudu taps, flowers, medallion, lamp
+  // glows, lit windows, rehal planks...). The deep geometry merge must
+  // not fold them into merged-static meshes, or the W6 checks go blind.
+  // (The part() helper tags its meshes too; this pass covers the direct
+  // `new T.Mesh` sites — windows, chandelier glows, main dome, minaret
+  // parts — and any future W6 addition, with no per-site edits.)
+  // Bucket-merged boxes are untouched: they become merged meshes only
+  // in world.js flushMerges, after this builder returns.
+  if (group) group.traverse((o) => {
+    if (o.isMesh && !preExistingMeshes.has(o)) o.userData.noMerge = true;
+  });
 
   return {
     colliders,
@@ -717,12 +1065,20 @@ export function buildMosque(ctx) {
     pois: [MOSQUE_POI],
     counts: {
       boxes, tris: Math.round(tris), signs, colliders: colliders.length,
-      minarets: 4, domes: 1, carpetRows: carpetRows.length,
-      lamps: lamps.length, prayingNPCs: prayingNPCs.length,
+      minarets: 6, domes: 5, carpetRows: carpetRows.length,
+      lamps: lamps.length, chandelier: chandelier ? 1 : 0,
+      prayingNPCs: prayingNPCs.length,
       walkingNPCs: walkingNPCs.length,
+      // ROUND 15 (W6): the ring roads + the grand courtyard.
+      roads: MOSQUE_ROADS.length, roadLengthM: MOSQUE_ROAD_LENGTH_M,
+      roadLamps: roadLamps.length, dashes,
+      gate: 1, wuduTaps: 6, flowerBeds: 2, trees: 4, rehal: 2, plaques: 2,
     },
     facadeMats: [litWindowMat, lampGlowMat],
     mosque: MOSQUE,
+    roads: MOSQUE_ROADS,
+    prayerTimes: PRAYER_TIMES,
+    azanAudio: AZAN_AUDIO,
     domeSource: () => domeSource,
     glbPlaced: () => domeSource === 'glb',
     npcs: [...prayingNPCs, ...walkingNPCs],

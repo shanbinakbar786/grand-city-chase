@@ -389,6 +389,7 @@ export function buildBeachLife(ctx, opts = {}) {
     for (const [mat, geos] of byMat) {
       const merged = mergeGeometries(geos, false);
       for (const g of geos) g.dispose();
+      if (!merged) continue; // ROUND 15 (W12 — R14 §4-11): mergeGeometries can return null — never build a Mesh on it
       const m = new T.Mesh(merged, mat);
       m.castShadow = true;
       m.receiveShadow = true;

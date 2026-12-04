@@ -223,10 +223,11 @@ export const PK_NODE_NAMES = {
    in metres, three.js coords, as reported by W0's optimize job. */
 export const PK_GLB_MAP = {
   busAC: {
-    file: 'assets/vehicles/vinish-bus.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 3093, size: [2.8, 3.37, 11.124], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
-    status: 'glb-ready',
+    file: null, source: null, licence: null,
+    tris: null, size: null, minY: null, scale: 1, forwardAxis: '+z',
+    nodes: {},
+    status: 'procedural',
+    note: 'ROUND 15 (W7 — PREMIUM BUS): the Vinish bus GLB (vinish-bus.glb, 3,093 tris — flat panels, no interior, no passengers) is RETIRED for busAC: the premium procedural rebuild (curved roof rails, clear side glass, full interior — 12 seats, driver + 6 seated passengers, handrails, ceiling light) is the bus now, same as busNonAC. The GLB file stays on disk (harmless; sw.js CORE is coordinator-owned).',
   },
   busNonAC: {
     file: null, source: null, licence: null,
@@ -595,6 +596,119 @@ function makeBuilder(group, bodyMat, glassMat, darkMat) {
   };
 }
 
+/* ================= BUS INTERIOR (ROUND 15 W7 — PREMIUM BUS) ==============
+   Shared by busAC + busNonAC (both are 10 m on the same chassis).
+   12 seats (6 rows x 2 sides) + driver seat, handrails, ceiling
+   light, driver + 6 seated passengers — all visible through the
+   clear side glass (buildBusBase returns sideGlass for the band /
+   panes). Seats + rails are each ONE merged mesh; each person is ONE
+   vertex-coloured merged mesh (torso + head + hair + seated legs +
+   arms). The lower body box's top (y 1.4) is the floor; the window
+   band (y 1.5..2.4) is glass, so the cabin reads from outside. */
+const busVcMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const _busBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+const _busHeadGeo = new THREE.SphereGeometry(0.11, 8, 5);
+// parts: [geo, hex, x, y, z, sx, sy, sz] -> one vertex-coloured mesh.
+function busColoredMesh(parts) {
+  const geos = parts.map(([geo, hex, x, y, z, sx, sy, sz]) => {
+    const g = geo.clone();
+    g.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion(),
+      new THREE.Vector3(sx, sy, sz)));
+    const col = new THREE.Color(hex);
+    const n = g.attributes.position.count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { arr[i * 3] = col.r; arr[i * 3 + 1] = col.g; arr[i * 3 + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return g;
+  });
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  const mesh = new THREE.Mesh(merged, busVcMat);
+  mesh.castShadow = false;
+  return mesh;
+}
+const BUS_SEAT_ROWS = [-3.6, -2.5, -1.4, -0.3, 0.8, 1.9];
+const BUS_PASSENGERS = [
+  // x, z, shirt, skin, hair (longHair = female, hair down the back)
+  { x: -0.72, z: -3.6, shirt: 0x8c2f2f, skin: 0xc98d64, hair: 0x1a1a1a },
+  { x: 0.72, z: -2.5, shirt: 0x2c4a6b, skin: 0xd9a077, hair: 0x3a2418 },
+  { x: -0.72, z: -1.4, shirt: 0x3a7d44, skin: 0x8a5a3b, hair: 0x1a1a1a, longHair: true },
+  { x: 0.72, z: -0.3, shirt: 0xd9c9a8, skin: 0xe8b48a, hair: 0x5a3a22 },
+  { x: -0.72, z: 0.8, shirt: 0x6b4fa3, skin: 0xc98d64, hair: 0x1a1a1a },
+  { x: 0.72, z: 1.9, shirt: 0x1f1f1f, skin: 0xa06b42, hair: 0xdddddd, longHair: true },
+];
+function busSeatedPerson(x, z, shirt, skin, hair, longHair) {
+  const parts = [
+    [_busBoxGeo, shirt, x, 1.78, z, 0.36, 0.5, 0.22], // torso
+    [_busBoxGeo, shirt, x - 0.22, 1.75, z, 0.08, 0.4, 0.1], // arm L
+    [_busBoxGeo, shirt, x + 0.22, 1.75, z, 0.08, 0.4, 0.1], // arm R
+    [_busHeadGeo, skin, x, 2.14, z, 1, 1, 1], // head
+    [_busHeadGeo, hair, x, 2.18, z - 0.02, 1.05, 0.75, 1.05], // hair cap
+    [_busBoxGeo, 0x2a2a30, x, 1.52, z + 0.18, 0.36, 0.12, 0.42], // seated legs (thighs forward)
+  ];
+  if (longHair) parts.push([_busBoxGeo, hair, x, 1.95, z - 0.12, 0.2, 0.35, 0.08]); // hair down the back
+  const mesh = busColoredMesh(parts);
+  mesh.name = 'bus-passenger';
+  return mesh;
+}
+function addBusInterior(group, chromeMat) {
+  // Seats: 12 (6 rows x 2 sides) + driver seat — ONE merged mesh.
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x2c4a6b, roughness: 0.9 });
+  const seatGeos = [];
+  const seatBox = (x, y, z, w, h, d) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    g.translate(x, y, z);
+    seatGeos.push(g);
+  };
+  for (const z of BUS_SEAT_ROWS) {
+    for (const s of [-1, 1]) {
+      seatBox(s * 0.72, 1.45, z, 0.55, 0.1, 0.5); // base
+      seatBox(s * 0.72, 1.75, z - 0.24, 0.55, 0.55, 0.08); // backrest
+    }
+  }
+  seatBox(-0.72, 1.45, 3.85, 0.55, 0.1, 0.5); // driver seat base
+  seatBox(-0.72, 1.75, 3.61, 0.55, 0.55, 0.08); // driver seat back
+  const seats = new THREE.Mesh(mergeGeometries(seatGeos, false), seatMat);
+  for (const g of seatGeos) g.dispose();
+  seats.name = 'bus-seats';
+  seats.castShadow = false;
+  group.add(seats);
+  // Handrails: 4 upright poles + 1 centre ceiling rail — ONE merged mesh.
+  const railGeos = [];
+  for (const [x, z] of [[-1.15, -2.0], [1.15, -2.0], [1.15, 2.6], [1.15, 4.2]]) {
+    const g = new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6);
+    g.translate(x, 1.95, z);
+    railGeos.push(g);
+  }
+  const railBar = new THREE.CylinderGeometry(0.025, 0.025, 7.5, 6);
+  railBar.rotateX(Math.PI / 2);
+  railBar.translate(0, 2.38, -0.6);
+  railGeos.push(railBar);
+  const rails = new THREE.Mesh(mergeGeometries(railGeos, false), chromeMat);
+  for (const g of railGeos) g.dispose();
+  rails.name = 'bus-handrails';
+  rails.castShadow = false;
+  group.add(rails);
+  // Ceiling light strip (warm, glows through the glass at night).
+  // ROUND 15 (W7 fix): y 2.39 — the first version sat at 2.44, inside
+  // the roof slab (2.41..2.59), so the strip was invisible from the
+  // cabin. It hangs just below the roof underside now.
+  const light = new THREE.Mesh(
+    new THREE.BoxGeometry(1.6, 0.03, 7.5),
+    new THREE.MeshBasicMaterial({ color: 0xfff2cc }));
+  light.position.set(0, 2.39, -0.5);
+  light.name = 'bus-ceiling-light';
+  group.add(light);
+  // Driver (blue shirt, behind the steering wheel at z 4.2) + 6 passengers.
+  const driver = busSeatedPerson(-0.72, 3.85, 0x2c5fa3, 0xc98d64, 0x1a1a1a, false);
+  driver.name = 'bus-driver';
+  group.add(driver);
+  for (const p of BUS_PASSENGERS) {
+    group.add(busSeatedPerson(p.x, p.z, p.shirt, p.skin, p.hair, !!p.longHair));
+  }
+}
+
 /* ================= BUSES ==================================================
    Both are 10 m city buses on the same chassis (wheels r 0.45 at ±3.2,
    sliding kerb-side doors, steering wheel) but read instantly apart:
@@ -608,10 +722,19 @@ function buildBusBase(mats, signText, plateText) {
   const group = new THREE.Group();
   const b = makeBuilder(group, bodyMat, glassMat, darkMat);
   const { whiteMat } = b;
+  // ROUND 15 (W7 — PREMIUM BUS): clear side glass. Vehicle glass is
+  // opaque dark by default (cars) — a bus with opaque sides can never
+  // show its cabin, so the two PK buses get their own clear glass
+  // (windshield + rear + side band/panes). The driver reads from the
+  // front, first-person sees out, and the interior shows through.
+  const sideGlass = new THREE.MeshStandardMaterial({
+    color: 0xbfd9e8, roughness: 0.06, metalness: 0.1,
+    transparent: true, opacity: 0.32, envMapIntensity: 1.0,
+  });
   b.addBox(2.5, 1.1, 10, bodyMat, 0, 0.85, 0);                 // lower body
   b.addBox(2.5, 0.18, 10, whiteMat, 0, 2.5, 0);                // white roof
-  b.addBox(2.2, 1.0, 0.08, glassMat, 0, 1.95, 4.96, true, -0.12); // windshield
-  b.addBox(2.2, 0.9, 0.08, glassMat, 0, 1.95, -4.96);          // rear window
+  b.addBox(2.2, 1.0, 0.08, sideGlass, 0, 1.95, 4.96, true, -0.12); // windshield
+  b.addBox(2.2, 0.9, 0.08, sideGlass, 0, 1.95, -4.96);          // rear window
   // Split windshield: centre pillar down the front glass.
   const wp = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 1.0), bodyMat);
   wp.position.set(0, 1.95, 5.01);
@@ -640,14 +763,36 @@ function buildBusBase(mats, signText, plateText) {
   b.addBumpers(5.02, -5.02, 0.55, 2.4);
   b.addExhaust(-5.02, 0.8, 0.35);
   b.addPlate(plateText, -5.02);
-  return { group, b };
+  // ROUND 15 (W7 — PREMIUM BUS): waist rail closes the 1.4..1.5 slit
+  // between the lower body and the window band; slim rails along
+  // both top side edges read as the curved roofline of a real bus
+  // (the roof slab itself is flat). Then the full interior.
+  b.addBox(2.52, 0.12, 9.9, bodyMat, 0, 1.46, 0, false);
+  {
+    const railGeos = [];
+    for (const s of [-1, 1]) {
+      const g = new THREE.CylinderGeometry(0.07, 0.07, 9.8, 8);
+      g.rotateX(Math.PI / 2);
+      g.translate(s * 1.22, 2.56, 0);
+      railGeos.push(g);
+    }
+    const merged = mergeGeometries(railGeos, false);
+    for (const g of railGeos) g.dispose();
+    const roofRails = new THREE.Mesh(merged, whiteMat);
+    roofRails.name = 'roof-rails';
+    group.add(roofRails);
+  }
+  addBusInterior(group, b.chromeMat);
+  return { group, b, sideGlass };
 }
 
 export function buildBusAC(mats) {
-  const { group, b } = buildBusBase(mats, 'AC BUS', 'GCC 801');
-  const { bodyMat, glassMat } = mats;
-  // SEALED windows: one continuous tinted band + pillar strips (no gaps).
-  b.addBox(2.52, 0.9, 8.8, glassMat, 0, 1.95, -0.3, true, 0, 'sealed-window-band');
+  const { group, b, sideGlass } = buildBusBase(mats, 'AC BUS', 'GCC 801');
+  const { bodyMat } = mats;
+  // SEALED windows: one continuous CLEAR band + pillar strips (no
+  // gaps) — ROUND 15 (W7): clear, not tinted dark, so the interior
+  // (seats + passengers, buildBusBase) shows through.
+  b.addBox(2.52, 0.9, 8.8, sideGlass, 0, 1.95, -0.3, true, 0, 'sealed-window-band');
   b.addBusPillars([-3.9, -2.8, -1.7, -0.6, 0.5, 1.6, 2.7, 3.8], -1);
   b.addBusPillars([-3.9, -2.8, -1.7, -0.6, 0.5, 1.6], 1);
   // BIG roof AC unit: pod + grille slats + two fan circles + side vents.
@@ -672,11 +817,14 @@ export function buildBusAC(mats) {
 }
 
 export function buildBusNonAC(mats) {
-  const { group, b } = buildBusBase(mats, 'NON-AC BUS', 'GCC 802');
-  const { bodyMat, glassMat, darkMat } = mats;
+  const { group, b, sideGlass } = buildBusBase(mats, 'NON-AC BUS', 'GCC 802');
+  const { bodyMat, darkMat } = mats;
   // OPENABLE windows: the band is separate sliding panes; two panes are
-  // slid OPEN (offset along z, leaving a dark interior gap between them)
-  // and the rest sit shut — the classic non-AC bus look.
+  // slid OPEN (offset along z, leaving a real opening onto the
+  // interior — ROUND 15 (W7): the old black gap planes are GONE, the
+  // opening now shows the actual cabin, seats and passengers) and the
+  // rest sit shut — the classic non-AC bus look. Panes are clear
+  // glass, so the interior shows through the shut ones too.
   const paneGeo = new THREE.BoxGeometry(0.04, 0.9, 1.0);
   const openIdx = new Set([2, 5]); // panes slid open (per side)
   for (const s of [-1, 1]) {
@@ -685,20 +833,11 @@ export function buildBusNonAC(mats) {
       // Kerb side (+x): the sliding door spans z 2.65..4.15 — no window
       // panes or frame strips there, or they would sit ON the door.
       if (s > 0 && z > 2.6 && z < 4.2) continue;
-      const pane = new THREE.Mesh(paneGeo, glassMat);
+      const pane = new THREE.Mesh(paneGeo, sideGlass);
       pane.position.set(s * 1.26, 1.95, z);
       pane.name = openIdx.has(i) ? 'window-open' : 'window-pane';
       if (openIdx.has(i)) pane.position.z += 0.45; // slid open along the rail
       group.add(pane);
-      // Dark interior gap behind each open pane.
-      if (openIdx.has(i)) {
-        const gap = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.85),
-          new THREE.MeshBasicMaterial({ color: 0x050505 }));
-        gap.position.set(s * 1.24, 1.95, z - 0.45);
-        gap.rotation.y = s > 0 ? Math.PI / 2 : -Math.PI / 2;
-        gap.name = 'window-gap';
-        group.add(gap);
-      }
       // Frame strip between panes.
       b.addBox(0.03, 0.9, 0.08, bodyMat, s * 1.27, 1.95, z + 0.55, false);
     }

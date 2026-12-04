@@ -712,14 +712,47 @@ export function buildNature(ctx) {
       maxY: Math.round(h * 100) / 100,
     });
   }
+  // ROUND 15 (W12 — JOINT, skyline ring vs snow village, Option A):
+  // the snow village (x 300..370, z -370..-300, city-murree.js
+  // SNOW_VILLAGE_BOUNDS) sits on the -45° diagonal at r ~474 — exactly
+  // where the tall ring's i=12 tower lands (~1 in 6 loads; coordinator
+  // re-run: a 53 m tower at x 326.95..353.18, z -364.24..-338.01 over
+  // houses 1/2/8/9 + both roads). A RADIAL push can NOT clear it: the
+  // rect spans r 424..523 on the diagonal, so r 510 still lands inside
+  // it, and the r that would clear (~580) sits inside Worker A's far
+  // ring (520–600). So the guard steps the tower ANGULARLY away from
+  // the village bearing until its footprint clears the rect + 10 m
+  // margin, keeping r — the tower stays in its ring band. Clearance is
+  // monotone stepping clockwise (toward -60°, away from the i=13
+  // neighbour at -25.7°): worst case ~6 steps of 0.05 rad, cap 12.
+  const VILLAGE_EX = { minX: 290, maxX: 380, minZ: -380, maxZ: -290 };
+  function villageClear(cx, cz, he) {
+    return cx + he <= VILLAGE_EX.minX || cx - he >= VILLAGE_EX.maxX ||
+      cz + he <= VILLAGE_EX.minZ || cz - he >= VILLAGE_EX.maxZ;
+  }
+  function stepOffVillage(a, r, he) {
+    let na = a;
+    let cx = Math.cos(na) * r, cz = Math.sin(na) * r;
+    let guard = 0;
+    while (guard++ < 12 && !villageClear(cx, cz, he)) {
+      na -= 0.05;
+      cx = Math.cos(na) * r; cz = Math.sin(na) * r;
+    }
+    return { a: na, cx, cz };
+  }
   for (let i = 0; i < 14; i++) {
-    const a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
+    let a = (i / 14) * Math.PI * 2 + rand(-0.1, 0.1);
     let r = rand(475, 500);
     const h = i % 5 === 0 ? rand(55, 68) : rand(30, 60);
     const w = rand(18, 30);
     const ry = rand(0, Math.PI);
     let cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    // ROUND 15 (W12 — JOINT): village exclusion — step off the village
+    // rect before the stub-road guard below (the stub push is radial, so
+    // it cannot re-enter the rect once the angle has stepped away).
+    const off = stepOffVillage(a, r, he);
+    a = off.a; cx = off.cx; cz = off.cz;
     // ROUND 14 (W11 — W22): a tower near a cardinal axis can land on a
     // stub road (the east stub, x 430..466, z -5..5, caught one tower at
     // 20.8 m²). Push it radially out to r 510 — still in front of the
@@ -733,13 +766,18 @@ export function buildNature(ctx) {
     addSkyCollider(cx, cz, he, he, h - 2); // box top is h-2 (sunk 2 m)
   }
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
+    let a = (i / 8) * Math.PI * 2 + 0.4 + rand(-0.15, 0.15);
     let r = rand(470, 488);
     const h = rand(15, 30);
     const w = rand(12, 22);
     const ry = rand(0, Math.PI);
     let cx = Math.cos(a) * r, cz = Math.sin(a) * r;
     const he = (w / 2) * (Math.abs(Math.cos(ry)) + Math.abs(Math.sin(ry)));
+    // ROUND 15 (W12 — JOINT): same village exclusion as the tall ring
+    // (this ring's bearings provably clear the rect today, but the guard
+    // makes that true for every draw, not just this seed).
+    const off2 = stepOffVillage(a, r, he);
+    a = off2.a; cx = off2.cx; cz = off2.cz;
     // ROUND 14 (W11 — W22): same stub-road guard as the tall ring above
     // (this ring's 0.4 rad offset keeps it clear today, but the guard
     // makes that true for every draw, not just this seed).
@@ -758,7 +796,10 @@ export function buildNature(ctx) {
      tops (a narrower box on each roof — a different silhouette per
      tower), 2 with a thin antenna, and 3 lit windows on the
      city-facing side of each tower (warm emissive planes — they read
-     as lit windows at dusk, subtle by day). */
+     as lit windows at dusk, subtle by day). Village note (ROUND 15
+     W12): these fixed angles provably clear the snow-village exclusion
+     rect (nearest bearings -61° and -21° miss it by x / z); the W5
+     harness hazard check covers them too. */
   const skyWinMat = new THREE.MeshStandardMaterial({
     color: 0x2e2620, emissive: 0xffb45e, emissiveIntensity: 0.85, roughness: 0.6,
   });
@@ -817,12 +858,15 @@ export function buildNature(ctx) {
 
   /* ---------- Beach water (returned so the coordinator shimmers it) ---------- */
   const waterTex = ctx.tex.waterTexture();
+  // ROUND 15 (W12 — R14 §4-6): keep the central-sea material so the
+  // result can expose it (seaWaterMat) for the moon's night-gloss register.
+  const seaWaterMat = new THREE.MeshStandardMaterial({
+    map: waterTex, color: 0x2f7fb8, transparent: true, opacity: 0.92,
+    roughness: 0.15, metalness: 0.35,
+  });
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(460, 60),
-    new THREE.MeshStandardMaterial({
-      map: waterTex, color: 0x2f7fb8, transparent: true, opacity: 0.92,
-      roughness: 0.15, metalness: 0.35,
-    })
+    seaWaterMat
   );
   water.rotation.x = -Math.PI / 2;
   water.position.set(0, 0.06, 195);
@@ -838,8 +882,8 @@ export function buildNature(ctx) {
   // else stops at the water's edge. The corridor matches the bridge
   // deck (city-roads.js) and the walker clamp (world.js).
   colliders.push(
-    { minX: -230, maxX: -6, minZ: 165, maxZ: 225 },
-    { minX: 6, maxX: 230, minZ: 165, maxZ: 225 },
+    { minX: -230, maxX: -6, minZ: 165, maxZ: 225, water: true }, // ROUND 15 (W12 — R14 §4-18): flat water, never a 34 m air wall
+    { minX: 6, maxX: 230, minZ: 165, maxZ: 225, water: true },
   );
 
   /* ----- Sea detail, round 2 (problem 7): foam line at the waterline
@@ -1050,7 +1094,7 @@ export function buildNature(ctx) {
   // lit at night), like the other facade materials.
   // ROUND 13 (W10): wind sway — world.js PATCH SPEC calls update() every
   // frame and setAnimationEnabled() from setWorldAnimationEnabled (Low).
-  return { waterTex, colliders, skyWinMat, update: updateNatureWind,
+  return { waterTex, seaWaterMat, colliders, skyWinMat, update: updateNatureWind,
     setAnimationEnabled: setNatureSwayEnabled,
     wind: { time: windTime, amp: windAmp, enabled: () => swayEnabled } };
 }

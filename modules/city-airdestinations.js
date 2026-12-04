@@ -1,7 +1,8 @@
-// Grand City Chase — INTERNATIONAL AIR DESTINATIONS (Round 14, W17)
-// Four compact airfields at the map corners, one per airplane cargo
-// mission (M17 USA, M18 UK, M19 Saudi Arabia, M20 Canada). Each has
-// a landing strip + a small terminal + a recognizable landmark
+// Grand City Chase — INTERNATIONAL AIR DESTINATIONS (Round 14, W17;
+// Round 15, W8 adds Spain / Barcelona as the 5th destination).
+// Five compact airfields, one per airplane cargo mission (M17 USA,
+// M18 UK, M19 Saudi Arabia, M20 Canada, M23 Spain). Each has a
+// landing strip + a small terminal + a recognizable landmark
 // cluster, so it reads as the real place from the air.
 //
 //   USA New York    (382,-365)  Statue of Liberty (real GLB) +
@@ -12,11 +13,31 @@
 //                               to W18 spec — no free download exists)
 //   Canada Toronto  (382,375)   CN Tower (procedural to W18 spec —
 //                               no free download exists)
+//   Spain Barcelona (-382,0)    Sagrada Familia (procedural to
+//                               W8 spec — no free no-sign-in download
+//                               exists; see below) + Gaudi-style
+//                               townhouse + palms
 //
-// WHY THE CORNERS: the world is ±430; the city, sea band (z 165..225),
-// Grand Peak massif (370,-195 r55 + (340,-262) r28 + (398,-258) r26),
-// rail viaducts (train x=-410, metro z=-410) and the other districts
-// leave the four corners as the only large flat free areas.
+// WHY THE CORNERS (M17–M20): the world is ±430; the city, sea band
+// (z 165..225), Grand Peak massif (370,-195 r55 + (340,-262) r28 +
+// (398,-258) r26), rail viaducts (train x=-410, metro z=-410) and the
+// other districts leave the four corners as the only large flat free
+// areas. SPAIN (R15 W8) breaks the corner pattern because all four
+// corners are taken: its airfield sits at the WEST-EDGE CENTRE
+// (-382,0), the only other large flat free area — a real-world
+// probe (r15-w8-notes.md §2) found 0 colliders in the strip rect,
+// 0 in the terminal/landmark rect, and 0 within 20 m of the
+// N–S approach line (from the south, heading north). The west ring
+// road (x=-300) stands 76 m east of the strip; the train viaduct
+// (x=-410, deck 6.4 m) runs 22 m west of the strip's west edge,
+// parallel to it, never crossing the approach. The EW avenue (z=0,
+// 10 m wide) runs UNDER the strip: its road slab (y 0.022),
+// sidewalks (y 0.015) and curbs (top 0.15) have no colliders, and
+// the runway slab (top 0.08) covers the road/sidewalks; the two
+// 0.3 m curb ridges poke 0.07 m above the runway surface — a
+// cosmetic ridge only, no gameplay effect. The terminal + Sagrada
+// Familia sit EAST of the strip (terminal x -356, Sagrada x -345),
+// on the far side from the train, clear of the ring road.
 //
 // WHY THE STRIPS RUN NORTH–SOUTH (reworked 3 Dec 2026 — the skyline
 // tower conflict): the strips were first built EAST–WEST with the
@@ -68,8 +89,19 @@
 // W18's specs (§3.1/§3.2 in r14-w18-notes.md): no free no-login
 // download exists for either (CGTrader $10 / 3dcadbrowser $49.95+,
 // Sketchfab sign-in, Mini Skyline in-browser only). Both stay ≤5k
+// tris. Sagrada Familia (~60 m display, real 172.5 m) is procedural
+// to the R15 W8 spec (§4 in r15-w8-notes.md): no free no-sign-in
+// download exists for it either — Sketchfab / Brian Trepanier
+// (CC-BY) needs sign-in (never attempted), MiniWorld3D is CC
+// BY-NC-ND (no commercial use, no derivatives), Mini Skyline offers
+// no separate download and warns the design may still be
+// copyright-protected, Cults3D is €2 paid / personal use only
+// (re-checked 3 Dec 2026; Mint full Buildings catalogue has no
+// Sagrada Familia, Vinish has no landmark churches). It stays ≤5k
 // tris. The Art Deco tower is GENERIC skyline dressing — it is
-// NEVER labelled "Empire State Building".
+// NEVER labelled "Empire State Building". The Gaudi-style townhouse
+// beside the Sagrada Familia is likewise generic Barcelona dressing
+// and is NEVER labelled with a real building's name.
 //
 // PLANE NOTES (city-plane.js): the cargo plane is the Vinish
 // airliner GLB (W18 verified flyable as-is; createPlane uses it
@@ -79,7 +111,7 @@
 // Landmark colliders carry maxY, so the plane's air collision uses
 // the real landmark height.
 //
-// Budgets: 4 strips + 4 terminals + 4 landmark clusters + the
+// Budgets: 5 strips + 5 terminals + 5 landmark clusters + the
 // SECOND AIRPORT (South Airport: runway + terminal + tower + apron
 // + link road) + 4 static parked planes (2 per airport). Strips,
 // terminals and procedural-only landmarks are bucketed (shared
@@ -165,6 +197,32 @@ export const AIR_DESTINATIONS = [
       { slot: null, kind: 'glass-tower', x: 405, z: 315, w: 8, d: 8, h: 20 },
     ],
   },
+  {
+    // ROUND 15 (W8) — SPAIN / Barcelona, mission-23. The 5th airfield
+    // is NOT a corner (all four are taken): west-edge centre
+    // (-382,0), N–S strip, approached from the south heading north
+    // along x=-382 (probe: 0 colliders within 20 m of the approach).
+    // Terminal EAST of the strip (train viaduct x=-410 forbids the
+    // west side), sign faces west; Sagrada Familia + Gaudi-style
+    // townhouse + palms all east, ≥22 m off the approach line.
+    // The EW avenue (z=0) runs under the strip — runway slab covers
+    // it (see header). The plane lands heading north and rolls
+    // toward the map's north edge; the strip centre is 48 m inside
+    // the west edge, same margin as the corner strips.
+    id: 'spain-barcelona', missionId: 'mission-23',
+    country: 'Spain', countryUr: 'سپین', city: 'Barcelona', cityUr: 'بارسلونا',
+    center: [-382, 0],
+    strip: { cx: -382, cz: 0, length: 85, width: 12, xMin: -388, xMax: -376, zMin: -42.5, zMax: 42.5 },
+    terminal: { x: -356, z: 0, w: 10, d: 16, h: 6 },
+    deliver: [-364, 0],
+    signRotY: -Math.PI / 2, // terminal EAST of the strip: sign faces west
+    landmarks: [
+      { slot: null, kind: 'sagrada-familia', x: -345, z: -30, h: 60 },
+      { slot: null, kind: 'gaudi-house', x: -350, z: 32, w: 8, d: 6, h: 8 },
+      { slot: null, kind: 'palm', x: -340, z: 14 },
+      { slot: null, kind: 'palm', x: -344, z: -48 },
+    ],
+  },
 ];
 
 export function getDestination(id) {
@@ -219,8 +277,9 @@ export const AIRPORT_1_PARKED_PLANES = [
 // file = the delivered path in assets/landmarks/. targetHeight =
 // the display height the GLB is normalized to; position = the
 // landmark's ground point; rotationY faces it at the strip.
-// Slots WITHOUT a real landmark GLB (Kingdom, CN Tower, Eye — no
-// free download exists) keep their procedural build forever.
+// Slots WITHOUT a real landmark GLB (Kingdom, CN Tower, Eye, Sagrada
+// Familia, Gaudi-house — no free download exists) keep their
+// procedural build forever.
 export const LANDMARK_GLB_SLOTS = {
   'usa-statue': { file: 'assets/landmarks/statue-of-liberty.glb', position: [415, 0, -330], targetHeight: 60, rotationY: -Math.PI / 2, fallbackKind: 'statue-liberty' },
   'usa-artdeco-a': { file: 'assets/landmarks/nyc-art-deco-skyscraper.glb', position: [415, 0, -390], targetHeight: 80, rotationY: 0, fallbackKind: 'skyscraper' },
@@ -321,6 +380,7 @@ export function buildAirDestinations(ctx) {
   const brickMat = new THREE.MeshStandardMaterial({ color: 0x9a4a3a, roughness: 0.85, metalness: 0.0 });
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.8, metalness: 0.0 });
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xd8a928, roughness: 0.35, metalness: 0.8 });
+  const mosaicGreenMat = new THREE.MeshStandardMaterial({ color: 0x2a9d8f, roughness: 0.4, metalness: 0.3 }); // R15 W8: Sagrada spire tips (Gaudi mosaic green)
   const redMat = new THREE.MeshStandardMaterial({ color: 0xc02020, roughness: 0.5, metalness: 0.2, emissive: 0x600000 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x14141a, roughness: 0.75, metalness: 0.3 });
 
@@ -647,6 +707,88 @@ export function buildAirDestinations(ctx) {
         void h;
         break;
       }
+      case 'sagrada-familia': {
+        // R15 W8 spec (§4 in r15-w8-notes.md — no free no-sign-in
+        // download exists): the real Sagrada Familia, Barcelona —
+        // Gaudi's basilica, Latin-cross plan, 18 spires: 12 apostle
+        // bell towers (4 per facade), 4 Evangelist towers, the
+        // Virgin Mary tower (star) over the apse, and the central
+        // Jesus Christ tower, 172.5 m — the world's tallest church.
+        // Display ~60 m (1:2.9 scale) so it reads beside the 60 m
+        // Statue/Big Ben: the silhouette is the spire forest — a
+        // tall central tower with a gold cross, the Mary star, and
+        // 12+4 tapering spires with coloured mosaic tips rising
+        // from a sandstone nave + transept + rounded apse. Warm
+        // sandstone + white + gold + mosaic green/blue/red tips.
+        // Built at lm.h directly (like Kingdom/CN), ~1.2k tris.
+        const h = lm.h || 60;
+        const tipMats = [goldMat, redMat, glassBlueMat, mosaicGreenMat];
+        // Plinth + nave (long axis X, Passion facade west toward
+        // the strip) + transept + rounded apse (east end).
+        A(sandMat, ctx.boxGeo, xform(x, 1, z, 0, 30, 2, 20), { castShadow: true, receiveShadow: true }, true);
+        A(sandMat, ctx.boxGeo, xform(x, 8, z, 0, 24, 12, 12), { castShadow: true, receiveShadow: true }, true);
+        A(sandMat, ctx.boxGeo, xform(x + 4, 7, z, 0, 10, 10, 20), { castShadow: true, receiveShadow: true }, true);
+        A(sandMat, new THREE.CylinderGeometry(5, 5, 10, 12), xform(x + 13, 7, z, 0, 1, 1, 1), { castShadow: true }, true);
+        A(mats.roofMat, ctx.boxGeo, xform(x, 14.5, z, 0, 25, 1, 13), { castShadow: true }, false);
+        A(mats.roofMat, ctx.boxGeo, xform(x + 4, 12.5, z, 0, 11, 1, 21), { castShadow: true }, false);
+        // Rose window on the west (Passion) facade + nave windows.
+        const roseGeo = new THREE.CylinderGeometry(2, 2, 0.12, 12);
+        roseGeo.rotateZ(Math.PI / 2);
+        A(glassBlueMat, roseGeo, xform(x - 12.05, 9, z, 0, 1, 1, 1), {}, true);
+        for (const sx of [-8, -3, 3, 8]) {
+          A(mats.darkWindowMat, ctx.boxGeo, xform(x + sx, 8, z + 6.05, 0, 1, 4, 0.1), {}, false);
+          A(mats.darkWindowMat, ctx.boxGeo, xform(x + sx, 8, z - 6.05, 0, 1, 4, 0.1), {}, false);
+        }
+        // 12 apostle spires: 4 west (Passion, h 40) + 4 east
+        // (Nativity, h 44), tapering cylinders + cone tips +
+        // coloured mosaic finials, one colour per spire.
+        let tip = 0;
+        for (const [ex, eh] of [[-12, 40], [12, 44]]) {
+          for (const ez of [-4.5, -1.5, 1.5, 4.5]) {
+            A(sandMat, new THREE.CylinderGeometry(0.7, 1.1, eh, 8), xform(x + ex, 2 + eh / 2, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+            A(whiteMat, new THREE.ConeGeometry(1.0, 6, 8), xform(x + ex, 2 + eh + 3, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+            A(tipMats[tip % 4], new THREE.ConeGeometry(0.5, 2, 6), xform(x + ex, 2 + eh + 7, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+            tip++;
+          }
+        }
+        // 4 Evangelist towers around the crossing (h 40 + tip → 48.5).
+        for (const [ex, ez] of [[-2, -6], [-2, 6], [6, -6], [6, 6]]) {
+          A(sandMat, new THREE.CylinderGeometry(1.0, 1.5, 40, 10), xform(x + ex, 22, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+          A(whiteMat, new THREE.ConeGeometry(1.4, 5, 10), xform(x + ex, 44.5, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+          A(goldMat, new THREE.ConeGeometry(0.6, 1.5, 6), xform(x + ex, 47.75, z + ez, 0, 1, 1, 1), { castShadow: true }, true);
+        }
+        // Virgin Mary tower over the apse (h 50 + star → ~54.4).
+        A(sandMat, new THREE.CylinderGeometry(1.2, 1.7, 50, 10), xform(x + 13, 27, z, 0, 1, 1, 1), { castShadow: true }, true);
+        A(goldMat, new THREE.SphereGeometry(0.9, 8, 6), xform(x + 13, 53.5, z, 0, 1, 1, 1), { castShadow: true }, true);
+        A(goldMat, ctx.boxGeo, xform(x + 13, 53.5, z, 0, 2.6, 0.25, 0.25), { castShadow: true }, true);
+        A(goldMat, ctx.boxGeo, xform(x + 13, 53.5, z, 0, 0.25, 2.6, 0.25), { castShadow: true }, true);
+        // Jesus Christ tower, centre: tapered shaft to 56 + gold
+        // 4-armed cross to exactly lm.h (60) — the tallest spire,
+        // so the silhouette peaks in the middle like the real one.
+        A(whiteMat, new THREE.CylinderGeometry(1.2, 2.0, 54, 12), xform(x, 29, z, 0, 1, 1, 1), { castShadow: true, receiveShadow: true }, true);
+        A(goldMat, ctx.boxGeo, xform(x, 58, z, 0, 0.5, 4, 0.5), { castShadow: true }, true);
+        A(goldMat, ctx.boxGeo, xform(x, 58.5, z, 0, 2.4, 0.5, 0.5), { castShadow: true }, true);
+        void h;
+        break;
+      }
+      case 'gaudi-house': {
+        // Generic Gaudi-STYLE Barcelona townhouse (dressing only —
+        // never labelled with a real building's name): warm
+        // sandstone walls, mosaic-blue roof band, wavy roof, gold
+        // finial, arched door + warm windows facing the strip.
+        const w = lm.w || 8, d = lm.d || 6, h = lm.h || 8;
+        A(sandMat, ctx.boxGeo, xform(x, h / 2, z, 0, w, h, d), { castShadow: true, receiveShadow: true }, true);
+        A(glassBlueMat, ctx.boxGeo, xform(x, h + 0.4, z, 0, w + 0.4, 0.8, d + 0.4), { castShadow: true }, true);
+        const roofGeo = new THREE.CylinderGeometry(3.6, 3.6, w + 0.6, 3, 1);
+        roofGeo.rotateZ(Math.PI / 2);
+        roofGeo.rotateX(-Math.PI / 2);
+        A(brickMat, roofGeo, xform(x, h + 1.47, z, 0, 1, 0.226, 1), { castShadow: true }, true);
+        A(goldMat, new THREE.SphereGeometry(0.5, 8, 6), xform(x, h + 2.4, z, 0, 1, 1, 1), { castShadow: true }, true);
+        A(mats.darkWindowMat, ctx.boxGeo, xform(x - w / 2 - 0.05, 1.4, z, 0, 0.1, 2.4, 1.2), {}, false);
+        A(mats.warmWindowMat, ctx.boxGeo, xform(x - w / 2 - 0.05, h * 0.62, z - d / 4, 0, 0.1, 1.2, 1.2), {}, false);
+        A(mats.warmWindowMat, ctx.boxGeo, xform(x - w / 2 - 0.05, h * 0.62, z + d / 4, 0, 0.1, 1.2, 1.2), {}, false);
+        break;
+      }
       case 'glass-tower': {
         const w = lm.w || 10, d = lm.d || 10, h = lm.h || 24;
         A(glassBlueMat, ctx.boxGeo, xform(x, h * 0.45, z, 0, w, h * 0.9, d), { castShadow: true, receiveShadow: true }, true);
@@ -704,6 +846,12 @@ export function buildAirDestinations(ctx) {
       }
       case 'townhouse': case 'sand-block':
         return { minX: lm.x - lm.w / 2, maxX: lm.x + lm.w / 2, minZ: lm.z - lm.d / 2, maxZ: lm.z + lm.d / 2, maxY: lm.h };
+      case 'sagrada-familia':
+        // Footprint covers the plinth (30×20) + the apse bulge
+        // (east to x+18); maxY = the Jesus cross tip (lm.h = 60).
+        return { minX: lm.x - 15, maxX: lm.x + 18, minZ: lm.z - 11, maxZ: lm.z + 11, maxY: lm.h || 60 };
+      case 'gaudi-house':
+        return { minX: lm.x - lm.w / 2, maxX: lm.x + lm.w / 2, minZ: lm.z - lm.d / 2, maxZ: lm.z + lm.d / 2, maxY: lm.h };
       case 'kingdom-tower':
         return { minX: lm.x - 12.5, maxX: lm.x + 12.5, minZ: lm.z - 9, maxZ: lm.z + 9, maxY: lm.h || 100 };
       case 'cn-tower':
@@ -712,7 +860,7 @@ export function buildAirDestinations(ctx) {
     }
   }
 
-  // --- Build all four destinations ---
+  // --- Build all five destinations ---
   for (const dest of AIR_DESTINATIONS) {
     const S = dest.strip;
     const T = dest.terminal;

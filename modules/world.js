@@ -95,7 +95,7 @@ import { buildNature } from './city-nature.js';
 import { buildDecor } from './city-decor.js'; // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
 import { buildStreetProps } from './city-streetprops.js'; // ROUND 14 (W5, W32 PS-10): real street/beach/village/port/sports prop GLBs
 import { buildParkedVehicles } from './city-parked.js';
-import { buildPeople, upgradeNPCToSkinned } from './city-people.js';
+import { buildPeople, upgradeNPCToSkinned, updateNpcBlink } from './city-people.js'; // ROUND 15 (W7): blink driver for the procedural NPC fallback
 import { createTraffic } from './city-traffic.js';
 import { buildHills } from './city-hills.js';
 // ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
@@ -123,6 +123,7 @@ import { buildRiver } from './city-river.js'; // ROUND 13 (W21)
 import { buildLake } from './city-lake.js'; // ROUND 14 (W10): Grand Lake (-120,268) — 70x34 m, fish, jetty
 import { buildMosque } from './city-mosque.js'; // ROUND 14 (W14): Jamia Masjid Grand City (65,-60) — mosque + prayer
 import { buildMinar } from './city-minar.js'; // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan (-150,-220) — tower + Pakistani flag
+import { collectMovingMeshes, mergeStaticGeometry } from './city-merge.js'; // ROUND 15 (W7): deep geometry merge (draw-call cut)
 import { SEA_WATER_AABBS, LAKE_WATER_AABBS } from './city-swim.js'; // ROUND 14 (W12): swimming — sea + lake water AABBs (river NEVER exempt)
 import { buildBeachLife } from './city-beachlife.js'; // ROUND 13 (W30)
 import { buildForest } from './city-forest.js'; // ROUND 13 (W31)
@@ -130,7 +131,7 @@ import { buildPedestrian } from './city-pedestrian.js'; // ROUND 13 (W33)
 import { buildAnimals } from './city-animals.js'; // ROUND 13 (W39)
 import { createSnow, createSnowCover } from './city-snow.js'; // ROUND 13 (W41)
 import { createMoon, seasonCycle, seasonSkyKeys, seasonLight, crossfade, moonlightFor, wetSheenFor, MOON_SHADOW_TIERS, shadowUpdateThisFrame, moonDiscTexture as buildMoonDiscTexture } from './city-moon.js'; // ROUND 14 (W7): moon + night sky + seasons (normalizeSeason already imported from city-weather.js — same rule, not re-imported)
-import { createMurreeSnow } from './city-murree.js'; // ROUND 14 (W1): Murree mountain snow — static wire per r14-w1-notes.md §3 (file present since 3 Dec ~10:10 PKT)
+import { createMurreeSnow, createSnowVillage } from './city-murree.js'; // ROUND 14 (W1): Murree mountain snow — static wire per r14-w1-notes.md §3 (file present since 3 Dec ~10:10 PKT); ROUND 15 (W5): snow village
 import { createRainbow, createSeasonTint,
   resolveWeatherSelectionExt, normalizeRainIntensity,
   normalizeQualityLevel, normalizeSeason, rainDrawCount, snowDrawCounts,
@@ -1021,6 +1022,18 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   const terrainResult = buildTerrain(ctx);
   allColliders.push(...terrainResult.colliders);
   yield { frac: 0.88, label: 'Beach, mountains & shops' }; // ROUND 13 (W12): chunk 13
+  // ROUND 15 (W5): Murree snow village — 12 pitched-roof houses, paved
+  // roads + berms, 2 snowplows, pines/lamps/drifts at the foot of Grand
+  // Peak (NE corner, x 300..370, z -370..-300 — surveyed clear of the
+  // cricket ground, the USA runway strip and the M11 trail). Static
+  // geometry merges into the world buckets; plows + smoke animate via
+  // villageResult.update in the update loop below.
+  const villageResult = createSnowVillage({
+    THREE, group, bucketAdd,
+    terrainHeight: terrainResult.terrainHeight, addSign,
+  });
+  allColliders.push(...villageResult.colliders);
+  yield WORLD_BUILD_SLICE; // R15 W5: slice between sub-calls, not a progress event
   // ROUND 13 (W21): Grand River + 3 bridges.
   const riverResult = buildRiver(ctx);
   allColliders.push(...riverResult.colliders);
@@ -1206,6 +1219,7 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  rainGeo.attributes.position.setUsage(THREE.DynamicDrawUsage); // R15 W2 (F6): positions are rewritten + re-uploaded every frame while raining — tell the driver, don't pretend it's static
   const rainMat = new THREE.PointsMaterial({
     size: 0.9, map: rainStreakTexture(), color: 0xb4dcff,
     transparent: true, opacity: 0, depthWrite: false, sizeAttenuation: true,
@@ -1259,11 +1273,13 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
     getWetness: () => rainAmount,
   });
   // River water goes glossier at night (moon streak on the water).
-  // The sea material is NOT exposed through terrainResult — the glint
-  // plane (P-M3) still gives the sea reflection.
+  // The sea materials ARE exposed — see below (ROUND 15 W12 J-15).
   if (riverResult && riverResult.river && riverResult.river.waterMat) moon.registerWaterMaterial(riverResult.river.waterMat);
   // ROUND 14 (W10): lake water goes glossier at night too.
   if (lakeResult && lakeResult.waterMat) moon.registerWaterMaterial(lakeResult.waterMat);
+  // ROUND 15 (W12 — R14 §4-6): the 3 sea mats go glossier at night too.
+  if (natureResult && natureResult.seaWaterMat) moon.registerWaterMaterial(natureResult.seaWaterMat);
+  if (terrainResult && terrainResult.seaWaterMats) for (const m of terrainResult.seaWaterMats) moon.registerWaterMaterial(m);
   // ROUND 14 (W2): initial drawn counts — tier 1 (Medium) x default
   // season (spring) x Heavy rain, so the first frame already respects
   // the caps (index.html re-applies the real tier at boot anyway).
@@ -1479,6 +1495,9 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     murree.setSnowfall(snowAmount);
     murree.setMountainSnow(snowAmount);
     murree.update(dt, { x: focusX, z: focusZ });
+    // ROUND 15 (W5): snow village — plows drive, beacons flash, chimney
+    // smoke rises. Runs on wall-clock elapsed, like the other updates.
+    if (villageResult.update) villageResult.update(dt, elapsed);
     // ROUND 14 (W2): season ground tint — Summer greens the far ground
     // + grass pad; snow hands the ground back to the white cover
     // (seasonTint skips its write while snowAmount > 0.02). Runs AFTER
@@ -1925,18 +1944,31 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
         }
         continue;
       }
+      // ROUND 15 (W7 — NO ROBOTS): every procedural NPC blinks,
+      // whatever it is doing (walk / sit / chat / placed). Skinned
+      // NPCs took the `continue` above and have real GLB faces.
+      updateNpcBlink(n, step);
       if (n.mode === 'sit') {
         // Sitting on a bench: legs folded, gentle idle sway.
+        // ROUND 15 (W7): thighs folded AND shins dropped (knee bent),
+        // elbows resting bent — no straight-rod limbs.
         n.legL.rotation.x = -1.35; n.legR.rotation.x = -1.35;
+        if (n.legLShin) n.legLShin.rotation.x = 1.25;
+        if (n.legRShin) n.legRShin.rotation.x = 1.25;
         n.armL.rotation.x = Math.sin(elapsed * 1.2 + n.phase) * 0.08;
         n.armR.rotation.x = -Math.sin(elapsed * 1.2 + n.phase) * 0.08;
+        if (n.armLFore) n.armLFore.rotation.x = -0.2;
+        if (n.armRFore) n.armRFore.rotation.x = -0.2;
         continue;
       }
       if (n.mode === 'chat') {
         // Standing face-to-face, chatting: small arm gestures + head nods.
+        // ROUND 15 (W7): elbows bent while gesturing.
         const ch = Math.sin(elapsed * 1.5 + n.phase);
         n.armL.rotation.x = -0.3 + ch * 0.25;
         n.armR.rotation.x = -0.3 - ch * 0.25;
+        if (n.armLFore) n.armLFore.rotation.x = -0.4;
+        if (n.armRFore) n.armRFore.rotation.x = -0.4;
         if (n.head) n.head.rotation.y = Math.sin(elapsed * 0.7 + n.phase) * 0.2;
         continue;
       }
@@ -1962,12 +1994,34 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
         n.group.position.set(n.pos, 0, n.fixed);
         n.group.rotation.y = n.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
-      n.phase += step * n.speed * 4.2;
-      const swing = Math.sin(n.phase) * 0.55;
+      n.phase += step * n.speed * 4.2 / (n.swingAmp || 1); // ROUND 15 (W7): stride length scales with swingAmp — divide the phase rate by it or the feet slide (same rule as poseSkinnedNPC)
+      // ROUND 15 (W7 — NO ROBOTS, finding b): the walk is a full gait
+      // now, not a single-axis sine. Knees flex as each leg swings
+      // through (peak mid-swing, extended at foot strike), elbows
+      // carry a rest bend, the torso counter-twists against the legs
+      // and leans slightly forward, the hips sway side to side
+      // (weight shift) — and every value is per-NPC (swingAmp /
+      // hipSway / torsoTwist / armSwing / elbowBend / kneeBend on the
+      // record), so the crowd no longer marches in lockstep.
+      const sw = n.swingAmp || 1;
+      const swing = Math.sin(n.phase) * 0.55 * sw;
       n.legL.rotation.x = swing; n.legR.rotation.x = -swing;
-      n.armL.rotation.x = -swing * 0.8; n.armR.rotation.x = swing * 0.8;
-      // HD: torso bob + head look while walking.
+      if (n.legLShin) n.legLShin.rotation.x = Math.max(0, -Math.cos(n.phase)) * (n.kneeBend || 0.45);
+      if (n.legRShin) n.legRShin.rotation.x = Math.max(0, Math.cos(n.phase)) * (n.kneeBend || 0.45);
+      const armSw = n.armSwing || 0.8;
+      n.armL.rotation.x = -swing * armSw; n.armR.rotation.x = swing * armSw;
+      if (n.armLFore) n.armLFore.rotation.x = -(n.elbowBend || 0.3);
+      if (n.armRFore) n.armRFore.rotation.x = -(n.elbowBend || 0.3);
+      if (n.torso) {
+        // Counter-twist: shoulders oppose the legs. swing peaks at
+        // ~0.55-0.74 rad, torsoTwist 0.15-0.3, so the twist peaks at
+        // ~0.1-0.2 rad (6-12°) — a real walk, not a contortion.
+        n.torso.rotation.y = -swing * (n.torsoTwist || 0.22);
+        n.torso.rotation.x = 0.05 + Math.abs(Math.cos(n.phase)) * 0.02;
+      }
+      // HD: torso bob + head look while walking + hip sway (roll).
       n.group.position.y = Math.abs(Math.sin(n.phase)) * 0.03;
+      n.group.rotation.z = Math.sin(n.phase) * (n.hipSway || 0.03);
       if (n.head) n.head.rotation.y = Math.sin(n.phase * 0.5) * 0.12;
     }
 
@@ -2135,8 +2189,73 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     }
   }
 
+  // R15 W2 (F4 — small-caster shadow cut): meshes under 50 triangles
+  // (bollards, mirrors, sign slivers, NPC limb capsules) each cost a full
+  // shadow-map draw call for a shadow nobody can see. Measured baseline:
+  // 954 of 2,336 casters (41%) were < 50 tris — only 21.8k of 338k shadow
+  // tris (6%) — so dropping them cuts ~39% of the shadow pass for ~nothing
+  // visible. Big meshes (buildings, vehicles, characters, trees) still cast.
+  // Runs here, after ALL construction (facades included), before the return.
+  // GLB arrivals AFTER the build (traffic/fleet/NPC upgrades) apply the same
+  // rule at their own swap sites (vehicles.js buildVehicleFromGLB).
+  {
+    let smallCut = 0;
+    group.traverse((o) => {
+      if (!o.isMesh || !o.castShadow || !o.geometry) return;
+      const g = o.geometry;
+      const idx = g.index ? g.index.count : (g.attributes.position ? g.attributes.position.count : 0);
+      if (Math.floor(idx / 3) < 50) { o.castShadow = false; smallCut++; }
+    });
+    if (typeof console !== 'undefined') console.log('[perf] R15-W2 small-caster cut: ' + smallCut + ' tiny casters dropped from the shadow pass');
+  }
+
+  // R15 W7 — DEEP GEOMETRY MERGE (draw-call cut). See city-merge.js.
+  // Runs after ALL construction (facades + W2 small-caster cut), before
+  // the return, synchronously — no yield, so the 21-chunk boot
+  // assertions hold. A 24-frame dynamic probe first records every mesh
+  // whose matrix moves (NPCs, vehicles, animals, fans, radar, clock
+  // hands, flags, hero trees, lamps, punching bags...) — those are never
+  // merged. Belt-and-suspenders: the known moving roots are excluded
+  // too (a dwelling train, a parked ambulance, a closed vault door, a
+  // swing door the player has not approached yet — intermittent motion
+  // the probe cannot see). Never throws: on error the world ships
+  // unmerged and the error is recorded in mergeReport.
+  let mergeReport = { enabled: false };
+  try {
+    const moving = collectMovingMeshes(group, (s) => update(s), 24);
+    const excludeRoots = [];
+    const rootOf = (r) => r && (r.group || r.mesh || (r.isObject3D ? r : null));
+    const addRoot = (r) => { const g = rootOf(r); if (g) excludeRoots.push(g); };
+    const addList = (list) => { if (Array.isArray(list)) for (const it of list) addRoot(it); };
+    addList(peopleResult && peopleResult.npcs);
+    if (animalsResult) for (const k of ['animals', 'walkers', 'hawks', 'flocks', 'flockBirds', 'flyers', 'fishes', 'seaCreatures']) addList(animalsResult[k]);
+    if (trafficResult) { addList(trafficResult.cars); addList(trafficResult.buses); addRoot(trafficResult.tram); }
+    if (boatResult) for (const k of ['boats', 'jetSkis', 'fishingBoats', 'sailboats', 'tourCraft']) addList(boatResult[k]);
+    if (shipsResult) { addRoot(shipsResult.ferry); addRoot(shipsResult.containerShip); addRoot(shipsResult.yacht); addRoot(shipsResult.tanker); addList(shipsResult.ships); }
+    addRoot(planeResult);
+    if (railResult) for (const L of [railResult.train, railResult.metro]) { if (L && L.set) { addRoot(L.set); addList(L.set.cars); } }
+    if (rescueResult) { addRoot(rescueResult.aiAmbulance); addRoot(rescueResult.playerAmbulance); addList(rescueResult.paramedics); addRoot(rescueResult.stretcher); }
+    if (utilityResult) { addRoot(utilityResult.aiTruck); addRoot(utilityResult.stationTruck); addList(utilityResult.bins); }
+    addList(beachLifeResult && beachLifeResult.npcs);
+    if (mosqueResult) { addList(mosqueResult.npcs); addList(mosqueResult.prayingNPCs); addList(mosqueResult.walkingNPCs); }
+    addList(policeTeamResult && policeTeamResult.team);
+    if (livingCityResult) { addList(livingCityResult.shopkeepers); addList(livingCityResult.eaters); addList(livingCityResult.buyers); }
+    if (banksResult) { for (const f of banksResult.figures || []) addRoot(f.fig); for (const b of banksResult.banks || []) addRoot(b.vaultDoor); }
+    addList(villageResult && villageResult.plows);
+    if (minarResult && minarResult.flag) addRoot(minarResult.flag);
+    if (decorResult) for (const f of decorResult.flags || []) addRoot(f);
+    if (interiorsResult) { for (const f of interiorsResult.fans || []) addRoot(f); for (const d of interiorsResult.swingDoors || []) for (const p of d.pivots || []) addRoot(p.pivot); }
+    mergeReport = mergeStaticGeometry(group, { excludeMeshes: moving, excludeRoots, excludeNameRe: /door|vault/i });
+    mergeReport.enabled = true;
+    if (typeof console !== 'undefined') console.log('[perf] R15-W7 merge: ' + mergeReport.drawCallsBefore + ' -> ' + mergeReport.drawCallsAfter + ' draw calls, ' + mergeReport.meshesBefore + ' -> ' + mergeReport.meshesAfter + ' meshes, shadow ' + mergeReport.shadowDrawCallsBefore + ' -> ' + mergeReport.shadowDrawCallsAfter + ' (' + mergeReport.ms + ' ms)');
+  } catch (e) {
+    mergeReport = { enabled: false, error: String((e && e.message) || e) };
+    if (typeof console !== 'undefined') console.log('[perf] R15-W7 merge SKIPPED: ' + mergeReport.error);
+  }
+
   return {
     group,
+    mergeReport, // R15 W7: merge report (harness/debug)
     districts,
     update,
     setTimeOfDay,
@@ -2239,6 +2358,8 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     murree, // ROUND 14 (W1): harness/debug — getColdFactor(), getCounts(), cover
     getMurreeColdFactor: () => murree.getColdFactor(),
     getMountainSnowAmount: () => murree.getMountainSnowAmount(),
+    village: villageResult, // ROUND 15 (W5): harness/debug — counts, colliders, getPlowPositions()
+    getSnowVillageCounts: () => villageResult.getCounts(),
     traffic: trafficResult, // ROUND 8 FIX (debug): tram/cars for the harness — proves the tram no longer dwells on the spawn crossing
   };
 }

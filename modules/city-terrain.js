@@ -122,10 +122,11 @@ export function buildTerrain(ctx) {
     bucketMats.add(mat);
     bucketAdd(mat, geo, matrix, opts);
   }
-  function addCol(minX, maxX, minZ, maxZ) {
+  function addCol(minX, maxX, minZ, maxZ, extra) {
     colliders.push({
       minX: Math.round(minX * 100) / 100, maxX: Math.round(maxX * 100) / 100,
       minZ: Math.round(minZ * 100) / 100, maxZ: Math.round(maxZ * 100) / 100,
+      ...(extra || {}),
     });
   }
   function sign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
@@ -222,15 +223,22 @@ export function buildTerrain(ctx) {
   }
   const waterGeo = new T.PlaneGeometry(60, 60);
   waterGeo.rotateX(-Math.PI / 2);
-  separate(waterGeo, waterMat(waterTexE), 260, 0.06, 195);
-  separate(waterGeo, waterMat(waterTexW), -260, 0.06, 195);
+  // ROUND 15 (W12 — R14 §4-6): keep the two sea materials so the result
+  // can expose them (seaWaterMats) for the moon's night-gloss register.
+  const seaWaterMatE = waterMat(waterTexE);
+  const seaWaterMatW = waterMat(waterTexW);
+  separate(waterGeo, seaWaterMatE, 260, 0.06, 195);
+  separate(waterGeo, seaWaterMatW, -260, 0.06, 195);
   animFns.push((dt, t) => {
     waterTexE.offset.x = (t * 0.008) % 1; waterTexE.offset.y = (t * 0.005) % 1;
     waterTexW.offset.x = (t * 0.008) % 1; waterTexW.offset.y = (t * 0.005) % 1;
   });
   // The extension sea is solid (same rule as the central sea).
-  addCol(230, 290, 165, 225);
-  addCol(-290, -230, 165, 225);
+  // ROUND 15 (W12 — R14 §4-18): water:true tags these as flat water, so
+  // the plane's air collision (city-plane.js airTopFor) reads top 0
+  // instead of the 34 m tower tier — no more invisible wall over the sea.
+  addCol(230, 290, 165, 225, { water: true });
+  addCol(-290, -230, 165, 225, { water: true });
   // Animated foam strips: shoreline + one wave line further out.
   const foamGeo = new T.PlaneGeometry(60, 1.6);
   foamGeo.rotateX(-Math.PI / 2);
@@ -909,6 +917,7 @@ export function buildTerrain(ctx) {
     facadeMats, // [] — shop walls are plain plaster, nothing to day/night-sync
     terrain,
     terrainHeight, // analytic ground height for PATCH SPEC 3
+    seaWaterMats: [seaWaterMatE, seaWaterMatW], // ROUND 15 (W12 — R14 §4-6): extension-sea materials for the moon register (world.js patch spec)
     mountain: { // ROUND 14 (W1 Murree): the displaced peak mesh + its OWN materials
       mesh: mountainMesh, // slopeMat belongs to this mesh alone — vertex snow is safe
       mats: { pine: pineMat, rock: rockMat, boulder: boulderMat, trail: trailMat },

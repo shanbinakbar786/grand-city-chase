@@ -307,10 +307,26 @@ export function createTraffic(ctx, opts = {}) {
     return new THREE.Matrix4().makeTranslation(x, y, z)
       .multiply(new THREE.Matrix4().makeRotationX(angle));
   }
+  // ROUND 15 (W7): translate + scale (for the bus interior's scaled
+  // head/hair spheres — xlate cannot scale).
+  function xform(x, y, z, sx, sy, sz) {
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion(),
+      new THREE.Vector3(sx, sy, sz));
+  }
 
   // --- one shared paint material (vertex colours carry the per-car paint)
   const trafficMat = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.35, metalness: 0.6,
+  });
+
+  // ROUND 15 (W7 — PREMIUM BUS): clear bus glass. The merged body used
+  // opaque dark GLASS for the whole window band — a bus with opaque
+  // sides can never show its cabin. The band is separate clear meshes
+  // now (see buildBusMesh); cars keep their dark GLASS.
+  const BUS_GLASS = new THREE.MeshStandardMaterial({
+    color: 0xbfd9e8, roughness: 0.06, metalness: 0.1,
+    transparent: true, opacity: 0.32, side: THREE.DoubleSide,
   });
 
   const TYRE = 0x0c0c10;   // parked palette: tyre black
@@ -680,22 +696,125 @@ export function createTraffic(ctx, opts = {}) {
   // Bus mesh: merged body (same pattern as the cars) + 4 SEPARATE wheel
   // pivots (they spin) + 2 sliding door panels on the kerb (right)
   // side, local -x. Local forward is +z (nose south), like the cars.
-  function buildBusMesh(paintHex, kind, doorPreset) { // ROUND 13 (W16 P6): kind 'ac' (default) / 'nonac'; ROUND 14 (W5): doorPreset overrides the doorway centres for GLB buses
+  // ROUND 15 (W7 — PREMIUM BUS, traffic fleet): the ring-road buses are
+  // the ones the player actually sees all the time, so they get the same
+  // premium treatment as the PK buses (city-pkvehicles.js): CLEAR side
+  // glass (separate meshes, NOT part of the merged body), waist rail +
+  // curved roof rails, and — for the 4 procedural buses — the full
+  // interior (12 seats, handrails, ceiling light, driver + 6 seated
+  // passengers). Non-AC buses get REAL open panes (gaps at z ±1.5)
+  // instead of the old black gap boxes. GLB ring buses (busDD/busMini)
+  // keep their baked bodies and get no procedural interior (wrong
+  // size/decks for a 10 m single-deck cabin).
+  const TRAFFIC_BUS_SEAT_ROWS = [-3.6, -2.5, -1.4, -0.3, 0.8, 1.9];
+  const TRAFFIC_BUS_PASSENGERS = [
+    { x: -0.72, z: -3.6, shirt: 0x8c2f2f, skin: 0xc98d64, hair: 0x1a1a1a },
+    { x: 0.72, z: -2.5, shirt: 0x2c4a6b, skin: 0xd9a077, hair: 0x3a2418 },
+    { x: -0.72, z: -1.4, shirt: 0x3a7d44, skin: 0x8a5a3b, hair: 0x1a1a1a, longHair: true },
+    { x: 0.72, z: -0.3, shirt: 0xd9c9a8, skin: 0xe8b48a, hair: 0x5a3a22 },
+    { x: -0.72, z: 0.8, shirt: 0x6b4fa3, skin: 0xc98d64, hair: 0x1a1a1a },
+    { x: 0.72, z: 1.9, shirt: 0x1f1f1f, skin: 0xa06b42, hair: 0xdddddd, longHair: true },
+  ];
+  function trafficColoredMesh(list) { // [geo, hex, matrix][] -> one mesh
+    const geos = list.map(([geo, hex, matrix]) => part(geo, hex, matrix));
+    const merged = mergeGeometries(geos);
+    for (const g of geos) g.dispose();
+    const mesh = new THREE.Mesh(merged, trafficMat);
+    mesh.castShadow = false;
+    return mesh;
+  }
+  function trafficBusPerson(x, z, shirt, skin, hair, longHair) {
+    const B = (sx, sy, sz) => new THREE.BoxGeometry(sx, sy, sz);
+    const H = new THREE.SphereGeometry(0.11, 8, 5);
+    const list = [
+      [B(0.36, 0.5, 0.22), shirt, xlate(x, 1.78, z)], // torso
+      [B(0.08, 0.4, 0.1), shirt, xlate(x - 0.22, 1.75, z)], // arm L
+      [B(0.08, 0.4, 0.1), shirt, xlate(x + 0.22, 1.75, z)], // arm R
+      [H, skin, xlate(x, 2.14, z)], // head
+      [H, hair, xform(x, 2.18, z - 0.02, 1.05, 0.75, 1.05)], // hair cap
+      [B(0.36, 0.12, 0.42), 0x2a2a30, xlate(x, 1.52, z + 0.18)], // seated legs
+    ];
+    if (longHair) list.push([B(0.2, 0.35, 0.08), hair, xlate(x, 1.95, z - 0.12)]); // hair down the back
+    const mesh = trafficColoredMesh(list);
+    mesh.name = 'bus-passenger';
+    return mesh;
+  }
+  function addTrafficBusInterior(busGroup) {
+    // Seats: 12 (6 rows x 2 sides) + driver seat — ONE merged mesh.
+    const seatList = [];
+    const seatBox = (x, y, z, w, h, d) => seatList.push([new THREE.BoxGeometry(w, h, d), 0x2c4a6b, xlate(x, y, z)]);
+    for (const z of TRAFFIC_BUS_SEAT_ROWS) {
+      for (const s of [-1, 1]) {
+        seatBox(s * 0.72, 1.45, z, 0.55, 0.1, 0.5); // base
+        seatBox(s * 0.72, 1.75, z - 0.24, 0.55, 0.55, 0.08); // backrest
+      }
+    }
+    seatBox(-0.72, 1.45, 3.85, 0.55, 0.1, 0.5); // driver seat base
+    seatBox(-0.72, 1.75, 3.61, 0.55, 0.55, 0.08); // driver seat back
+    const seats = trafficColoredMesh(seatList);
+    seats.name = 'bus-seats';
+    busGroup.add(seats);
+    // Handrails: 4 upright poles + 1 centre ceiling rail — ONE merged mesh.
+    const railList = [];
+    for (const [x, z] of [[-1.15, -2.0], [1.15, -2.0], [1.15, 2.6], [1.15, 4.2]]) {
+      railList.push([new THREE.CylinderGeometry(0.03, 0.03, 1.0, 6), 0x9a9aa2, xlate(x, 1.95, z)]);
+    }
+    const railBar = new THREE.CylinderGeometry(0.025, 0.025, 7.5, 6);
+    railBar.rotateX(Math.PI / 2);
+    railList.push([railBar, 0x9a9aa2, xlate(0, 2.38, -0.6)]);
+    const rails = trafficColoredMesh(railList);
+    rails.name = 'bus-handrails';
+    busGroup.add(rails);
+    // Ceiling light strip (warm) — hangs just below the roof underside
+    // (roof slab bottom is y 2.41; the first pkvehicles version sat at
+    // 2.44, inside the slab, and was invisible — fixed to 2.39 there too).
+    const light = new THREE.Mesh(
+      new THREE.BoxGeometry(1.6, 0.03, 7.5),
+      new THREE.MeshBasicMaterial({ color: 0xfff2cc }));
+    light.position.set(0, 2.39, -0.5);
+    light.name = 'bus-ceiling-light';
+    busGroup.add(light);
+    // Driver + 6 seated passengers.
+    const driver = trafficBusPerson(-0.72, 3.85, 0x2c5fa3, 0xc98d64, 0x1a1a1a, false);
+    driver.name = 'bus-driver';
+    busGroup.add(driver);
+    for (const p of TRAFFIC_BUS_PASSENGERS) {
+      busGroup.add(trafficBusPerson(p.x, p.z, p.shirt, p.skin, p.hair, !!p.longHair));
+    }
+  }
+  function busGlassMesh(w, h, d, x, y, z, tilt) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), BUS_GLASS);
+    m.position.set(x, y, z);
+    if (tilt) m.rotation.x = tilt;
+    m.name = 'bus-glass';
+    return m;
+  }
+  function buildBusMesh(paintHex, kind, doorPreset, withInterior) { // ROUND 13 (W16 P6): kind 'ac' (default) / 'nonac'; ROUND 14 (W5): doorPreset overrides the doorway centres for GLB buses
     const busGroup = new THREE.Group();
     const parts = [];
     parts.push(part(new THREE.BoxGeometry(2.5, 1.1, 10), paintHex, xlate(0, 0.85, 0)));
-    parts.push(part(new THREE.BoxGeometry(2.52, 0.9, 8.8), GLASS, xlate(0, 1.95, -0.3)));
+    // ROUND 15 (W7): the glass band / windshield / rear window are NO
+    // LONGER part of the merged body — opaque dark glass could never
+    // show the cabin. They are separate clear BUS_GLASS meshes below.
     parts.push(part(new THREE.BoxGeometry(2.5, 0.18, 10), 0xf2f2ee, xlate(0, 2.5, 0)));
-    parts.push(part(new THREE.BoxGeometry(2.2, 1.0, 0.08), GLASS, tiltX(-0.12, 0, 1.95, 4.96)));
-    parts.push(part(new THREE.BoxGeometry(2.2, 0.9, 0.08), GLASS, xlate(0, 1.95, -4.96)));
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xfff6c8, xlate(0, 0.75, 5.02)));
     parts.push(part(new THREE.BoxGeometry(1.6, 0.12, 0.06), 0xff2020, xlate(0, 0.78, -5.02)));
     parts.push(part(new THREE.BoxGeometry(1.7, 0.42, 0.06), 0xffb400, xlate(0, 2.42, 5.03)));
+    // Waist rail: closes the 1.4..1.5 slit between the lower body and
+    // the window band (same fix as the PK buses).
+    parts.push(part(new THREE.BoxGeometry(2.54, 0.1, 8.8), 0x9a9aa2, xlate(0, 1.45, -0.3)));
+    // Curved roofline: two cylinder rails along the roof's top side
+    // edges, so the flat slab reads as a curved bus roof.
+    for (const s of [-1, 1]) {
+      const rail = new THREE.CylinderGeometry(0.06, 0.06, 9.6, 8);
+      rail.rotateX(Math.PI / 2);
+      parts.push(part(rail, 0xf2f2ee, xlate(s * 1.2, 2.56, 0)));
+    }
     if (kind === 'nonac') {
-      // Non-AC bus: roof vent bumps instead of the AC pod + darker
-      // open-window gaps on the glass band.
+      // Non-AC bus: roof vent bumps instead of the AC pod. The old black
+      // gap boxes (fake open windows) are GONE — the side glass is real
+      // panes with open gaps at z ±1.5 (see below), showing the interior.
       for (const vz of [-2.5, 0, 2.5]) parts.push(part(new THREE.BoxGeometry(0.5, 0.14, 0.5), 0x8a8a8a, xlate(0, 2.62, vz)));
-      for (const vz of [-1.5, 1.5]) parts.push(part(new THREE.BoxGeometry(0.06, 0.5, 1.0), 0x1a1a1a, xlate(1.27, 1.95, vz)));
     } else {
       parts.push(part(new THREE.BoxGeometry(1.6, 0.22, 3.2), 0xf2f2ee, xlate(0, 2.68, -0.5))); // AC pod
     }
@@ -704,6 +823,21 @@ export function createTraffic(ctx, opts = {}) {
     const body = new THREE.Mesh(geo, trafficMat);
     body.castShadow = true;
     busGroup.add(body);
+    // Clear glass (separate meshes, not merged): windshield + rear +
+    // side panes. AC: one sealed band per side. Non-AC: three panes per
+    // side with real open gaps at z ±1.5 (band spans z -4.7..4.1).
+    busGroup.add(busGlassMesh(2.2, 1.0, 0.08, 0, 1.95, 4.96, -0.12)); // windshield
+    busGroup.add(busGlassMesh(2.2, 0.9, 0.08, 0, 1.95, -4.96, 0)); // rear window
+    for (const s of [-1, 1]) {
+      if (kind === 'nonac') {
+        busGroup.add(busGlassMesh(0.06, 0.9, 2.1, s * 1.26, 1.95, 3.05, 0)); // front pane
+        busGroup.add(busGlassMesh(0.06, 0.9, 2.0, s * 1.26, 1.95, 0, 0)); // middle pane
+        busGroup.add(busGlassMesh(0.06, 0.9, 2.7, s * 1.26, 1.95, -3.35, 0)); // rear pane
+      } else {
+        busGroup.add(busGlassMesh(0.06, 0.9, 8.8, s * 1.26, 1.95, -0.3, 0)); // sealed band
+      }
+    }
+    if (withInterior) addTrafficBusInterior(busGroup);
     const wheelPivots = [];
     for (const [wx, wz] of [[-1.15, 3.2], [1.15, 3.2], [-1.15, -3.2], [1.15, -3.2]]) {
       const pivot = new THREE.Group();
@@ -758,13 +892,14 @@ export function createTraffic(ctx, opts = {}) {
       ...BUS_DOOR_PRESETS.traffic,
       x: glbSpec.doorX, doorZ0: glbSpec.doorZ0, doorZ1: glbSpec.doorZ1,
     } : null;
-    const { busGroup, body, wheelPivots, doorA, doorB } = buildBusMesh(paintHex, kind, doorPreset);
+    const { busGroup, body, wheelPivots, doorA, doorB } = buildBusMesh(paintHex, kind, doorPreset, !glbSpec); // ROUND 15 (W7): procedural buses get the interior; GLB buses keep their baked bodies
     busGroup.position.set(startX, 0, startZ);
     busGroup.rotation.y = startRotY;
     group.add(busGroup);
     const idx = nearestRouteIndex(startX, startZ);
     const bus = {
       mesh: busGroup, group: busGroup, procBody: body, kind: 'bus', radius: 2.5,
+      glb: !!glbSpec, // ROUND 15 (W7): GLB ring buses (busDD/busMini) keep their baked bodies and get no procedural interior
       x: startX, z: startZ, rotY: startRotY,
       dx: Math.sin(startRotY), dz: Math.cos(startRotY),
       cruiseSpeed: BUS_CRUISE, speed: 0,

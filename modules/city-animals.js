@@ -91,6 +91,7 @@
 // game never breaks. Procedural flock birds exist from the first frame.
 // ============================================================================
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { capGLBTextures } from './city-furniture.js'; // R15 W2 (F8): animal GLBs are the worst 2048^2 offenders — cap on load
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -323,6 +324,7 @@ export async function loadAnimalGLB(model, base = 'assets/animals/') {
   const job = (async () => {
     try {
       const gltf = await _loader.loadAsync(entry.file);
+      if (gltf.scene) capGLBTextures(gltf.scene); // R15 W2 (F8): 2048^2 animal textures -> 1024 max
       const cached = { scene: gltf.scene || null, animations: gltf.animations || [] };
       _cache.set(model, cached.scene ? cached : null);
       return _cache.get(model);

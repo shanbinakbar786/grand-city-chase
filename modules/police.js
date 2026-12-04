@@ -1245,6 +1245,14 @@ export class AudioSystem {
     this._rainOn = false;
     this._rainLevel = 0.6; // ROUND 14 (W2): rain sound level 0..1 — 0.6 reproduces today's 0.05 gain
     this._noiseBuffer = null;
+    // ROUND 15 (W6): azan (call to prayer) — a real recording played
+    // through an <audio> element (NOT Web Audio synthesis: a synth
+    // azan would be disrespectful and wrong). Default ON; the Settings
+    // panel switch + setMuted() both silence it.
+    this.azanOn = true;
+    this._azanEl = null;
+    this._azanPlaying = false;
+    this._azanVolScale = 1;
   }
 
   /** Create the AudioContext. Call from a user gesture (tap / click / key). */
@@ -1291,6 +1299,10 @@ export class AudioSystem {
     if (this.master && this.ctx) {
       this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.05);
     }
+    // ROUND 15 (W6): the azan element bypasses the Web Audio master
+    // gain, so mute it directly (it keeps playing silently and sounds
+    // again on unmute, mid-azan).
+    if (this._azanEl) { try { this._azanEl.muted = this.muted; } catch (e) {} }
     return this.muted;
   }
 
@@ -1308,6 +1320,58 @@ export class AudioSystem {
     if (this.sfxBus && this.ctx) {
       this.sfxBus.gain.setTargetAtTime(this._sfxVol / 100, this.ctx.currentTime, 0.05);
     }
+    // ROUND 15 (W6): a playing azan follows the SFX slider live.
+    if (this._azanEl) { try { this._azanEl.volume = this._azanVolume(); } catch (e) {} }
+  }
+
+  /* ---- Azan (ROUND 15 W6): the real call to prayer at prayer times ----
+     The recording is a real human recitation (Wikimedia Commons, CC
+     BY-SA 4.0 — see CREDITS.md), played through one reused <audio>
+     element at a respectful volume (70% of the SFX slider). It is NEVER
+     synthesised: no oscillator may imitate the adhan. playAzan() returns
+     false (and plays nothing) when the Azan setting is OFF, when sound
+     is muted, when no Audio element exists (headless), or when an azan
+     is already playing — one azan at a time, never overlapping. */
+  _azanVolume() {
+    const sfx = (typeof this._sfxVol === 'number' ? this._sfxVol : 50) / 100;
+    return Math.max(0, Math.min(1, sfx * 0.7 * (this._azanVolScale || 1)));
+  }
+
+  /** Azan ON/OFF (Settings switch, default ON). OFF stops a playing azan. */
+  setAzanEnabled(on) {
+    this.azanOn = Boolean(on);
+    if (!this.azanOn) this.stopAzan();
+    return this.azanOn;
+  }
+
+  isAzanPlaying() { return this._azanPlaying; }
+
+  playAzan(url, volumeScale = 1) {
+    if (!this.azanOn || this.muted) return false;
+    if (typeof Audio === 'undefined') return false; // headless: no audio element
+    if (this._azanPlaying) return false;
+    if (!url) return false;
+    try {
+      this._azanVolScale = Math.max(0, Math.min(1, Number(volumeScale) || 1));
+      if (!this._azanEl) {
+        this._azanEl = new Audio();
+        this._azanEl.preload = 'auto';
+        this._azanEl.addEventListener('ended', () => { this._azanPlaying = false; });
+      }
+      this._azanEl.src = url;
+      this._azanEl.volume = this._azanVolume();
+      this._azanEl.muted = false;
+      const p = this._azanEl.play();
+      if (p && typeof p.catch === 'function') p.catch(() => { this._azanPlaying = false; });
+      this._azanPlaying = true;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** Stop a playing azan (setting OFF, or stopAll). Safe when idle. */
+  stopAzan() {
+    if (this._azanEl) { try { this._azanEl.pause(); } catch (e) {} }
+    this._azanPlaying = false;
   }
 
   /* ---- Car engine: oscillator hum, pitch follows speed (0..1) ---- */
@@ -1529,5 +1593,6 @@ export class AudioSystem {
     this.siren(false);
     this.setRain(false);
     this.setMusic(false);
+    this.stopAzan(); // ROUND 15 (W6)
   }
 }

@@ -40,6 +40,7 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadFurnitureGLB } from './city-furniture.js'; // ROUND 15 (W12 — JOINT D1/D4): the shared GLB cache is the single loader
 import { registerVehicleGLB } from './vehicles.js';
 import { cloneCharacter, applySkinnedProceduralPose, tintMaterials } from './skinned.js';
 import { PK_GLB_MAP } from './city-pkvehicles.js';
@@ -104,7 +105,7 @@ export const FLEET_GLB_MAP = Object.freeze({
     nodes: { wheels: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'], doors: ['door-1', 'door-2'] },
     status: 'glb-ready',
     trafficVariant: 'assets/vehicles/mint-bus.glb',
-    note: 'ROUND 13 (W44-2): 3DAssets City Bus is the default drivable bus — 956 tris + door/roll anims (beats Vinish 3,093, no anims). Vinish bus stays as PK busAC. Unbranded blue/yellow livery (MAN badge forbidden).',
+    note: 'ROUND 13 (W44-2): 3DAssets City Bus is the default drivable bus — 956 tris + door/roll anims (beats Vinish 3,093, no anims). ROUND 15 (W7): the Vinish bus GLB is RETIRED for PK busAC too — the premium procedural rebuild (interior + passengers) is the bus now. Unbranded blue/yellow livery (MAN badge forbidden).',
   },
   rickshaw: {
     file: null, source: null, licence: null,
@@ -355,8 +356,24 @@ export async function loadFleetGLB(model, base = '') {
   if (_fleetLoading.has(model)) return _fleetLoading.get(model);
   const job = (async () => {
     try {
-      const gltf = await _loader.loadAsync(base + entry.file);
-      _fleetCache.set(model, gltf.scene || null);
+      // ROUND 15 (W12 — JOINT D1/D4): this file used to load through its
+      // OWN GLTFLoader while index.html preloaded the SAME files through
+      // the shared furniture cache (sedan/taxi/sports/suv + traffic's
+      // boxtruck/34196) — every shared file was fetched AND parsed TWICE,
+      // two scenes in memory (8 files, 1,311,372 bytes on disk, doubled).
+      // Now the shared cache is the single loader: loadFurnitureGLB
+      // dedupes by file path (one promise per path), so the fleet scene
+      // IS the cached scene — one parse, shared clones. A non-empty base
+      // (node harnesses, e.g. check-r14-w16-faststart passes BASE) keeps
+      // the old own-loader path, so harness behaviour is unchanged.
+      let scene;
+      if (!base) {
+        scene = await loadFurnitureGLB(entry.file);
+      } else {
+        const gltf = await _loader.loadAsync(base + entry.file);
+        scene = gltf ? gltf.scene : null;
+      }
+      _fleetCache.set(model, scene || null);
       return _fleetCache.get(model);
     } catch (e) {
       console.warn('[fleet] FAILED to load', entry.file, e && e.message);
@@ -532,7 +549,15 @@ export function syncTrafficBikeRider(rider, bikeGroup) {
 // harness can prove the stop condition without a browser.
 export function npcUpgradeWatchdog(tryUpgrade, getCounts, opts = {}) {
   const intervalMs = opts.intervalMs || 5000;
-  const maxMs = opts.maxMs || 90000;
+  // ROUND 15 (W7 — NO ROBOTS, finding e): the old 90 s cap is what
+  // let a robot STICK — a GLB that landed after 90 s (slow phone,
+  // flaky network) never retried, and its NPCs stayed procedural
+  // forever. 10 minutes covers any real load (the GLBs are ~10 MB
+  // total); the timer is still a no-op once every NPC is skinned,
+  // and tryUpgradeNPCs is also re-run on entering play. The jointed
+  // procedural fallback is human-looking in the meantime, so a late
+  // upgrade is a polish step, not a rescue.
+  const maxMs = opts.maxMs || 600000;
   let elapsed = 0;
   const timer = setInterval(() => {
     elapsed += intervalMs;
