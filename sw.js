@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v17'; // ROUND 14 (W10): sea GLBs added to CORE — new install replaces the gcc-v16 cache (W9's files ride along: W9 added CORE entries without a bump)
+const CACHE = 'gcc-v19'; // R30 offline audit: bumped from gcc-v18. CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
 const CORE = [
   './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
   // depends on the jsDelivr CDN; these files MUST stay in CORE or an
@@ -30,6 +30,7 @@ const CORE = [
   './modules/city-shared.js',
   './modules/city-buildings.js',
   './modules/city-roads.js',
+  './modules/city-route.js', // R30: red route line logic (statically imported by index.html)
   './modules/city-nature.js',
   './modules/city-parked.js',
   './modules/city-people.js',
@@ -44,10 +45,27 @@ const CORE = [
   './modules/city-swim.js', // ROUND 14 (W12): swimming — sea + Grand Lake (cache stays gcc-v17)
   './modules/city-mosque.js', // ROUND 14 (W14): Jamia Masjid Grand City + prayer (cache stays gcc-v17)
   './modules/city-minar.js', // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan + Pakistani flag (cache stays gcc-v17)
+  './assets/props/playground.glb', // R27: Greater Iqbal Park children's play area
+  './assets/props/seat-canopy-swing.glb', // R27: park canopy swing
+  './assets/props/bench-park.glb', // R27: park benches
+  './assets/props/table-picnic.glb', // R27: park picnic tables
+  './assets/props/kiosk-park.glb', // R27: park kiosk
+  './assets/props/play-seesaw.glb', // R28 W28A: decimated Vinish seesaw
+  './assets/props/play-merry-go-round.glb', // R28 W28A
+  './assets/props/play-monkey-bars.glb', // R28 W28A
+  './assets/props/play-spring-rider.glb', // R28 W28A
+  './assets/props/fountain-stone.glb', // R28 W28A: park plaza fountain
+  './assets/trees/vinish-maple-dec2500.glb', // R27: park trees
+  './assets/trees/vinish-oak-dec2500.glb', // R27: park trees
+  './assets/trees/mint-palm.glb', // R27: Greater Iqbal Park palms
+  './assets/ets2/lowpoly-townhouse.glb', // R27: houses around Greater Iqbal Park
+  './assets/ets2/lowpoly-apartment-dec8000.glb', // R27: buildings around Greater Iqbal Park
+  './assets/ets2/lowpoly-villa.glb', // R27 Building Design 1: modern houses around Greater Iqbal Park
   './assets/mosque/mint-domed-stone-mosque.glb', // ROUND 14 (W14): Mint mosque dome crown (cache stays gcc-v17)
   './assets/mosque/adhan-aqib-azeez.mp3', // ROUND 15 (W6): azan recording, Wikimedia Commons CC BY-SA 4.0 (cache stays gcc-v17)
   './modules/city-airdestinations.js', // ROUND 14 (W17): airplane cargo destinations M17–M20 (cache stays gcc-v17)
   './assets/vehicles/vinish-airliner.glb', // ROUND 14 (W17): cargo plane (cache stays gcc-v17)
+  './assets/vehicles/vinish-plane-dec.glb', // R28D parked planes 3+3
   './assets/landmarks/statue-of-liberty.glb', // ROUND 14 (W17/W18): New York (cache stays gcc-v17)
   './assets/landmarks/big-ben.glb', // ROUND 14 (W17/W18): London (cache stays gcc-v17)
   './assets/landmarks/tower-bridge.glb', // ROUND 14 (W17/W18): London bonus (cache stays gcc-v17)
@@ -89,6 +107,8 @@ const CORE = [
   './modules/city-shopgoods.js', // W28: visible shop goods
   './modules/city-livingcity.js', // ROUND 14 (W25): living city — 5 new shops + hotel + showroom + eaters (cache stays gcc-v17)
   './modules/city-banks.js', // ROUND 14 (W29): banks — 4 branches + ATMs + banking + robbery + loans (cache stays gcc-v17)
+  './modules/city-infill.js', // R28B: empty-place infill (cache stays gcc-v17)
+  './modules/city-secondpark.js', // R28 W28A: Airport Family Park near South Airport
   './modules/city-snow.js', // W41: snow
   './modules/city-murree.js', // ROUND 14 (W1): Murree mountain snow — statically imported by world.js
   './modules/city-moon.js', // ROUND 14 (W7): moon + night sky + seasons — statically imported by world.js (R14 W8)
@@ -112,8 +132,9 @@ const CORE = [
   './assets/vehicles/vinish-fishingboat.glb', // ROUND 14 (W10): fishing boat GLB
   './assets/vehicles/vinish-sailboat.glb', // ROUND 14 (W10): sailboat GLB
   './assets/vehicles/vinish-containership.glb', // ROUND 14 (W10): container ship GLB
+  './assets/vehicles/mint-yacht.glb', // R28C yacht (Mint CC0)
   './assets/vehicles/vinish-heli.glb', // W1 helicopter (if present)
-  './assets/vehicles/vinish-bus.glb', // W16 busAC
+  './assets/vehicles/mint-sedan-spoiler.glb', // R26 audit: coupe fleet GLB was only one missing from CORE (offline procedural)
   './assets/vehicles/vinish-sedan.glb',
   './assets/vehicles/vinish-taxi.glb',
   './assets/vehicles/vinish-sports.glb',
@@ -137,6 +158,8 @@ const CORE = [
   './assets/vehicles/vinish-bike-70.glb', // R15F W5/W16 (decimated ~10k)
   './assets/vehicles/vinish-bike-super.glb', // R15F W5/W16 (decimated ~10k)
   './assets/props/bicycle.glb', // R15F W5: real bicycle GLB (already live, now precached)
+  './assets/vehicles/mint-rickshaw.glb', // R26: Mint Auto Rickshaw CC0, decimated 10,101 tris
+  './assets/vehicles/vinish-crane.glb', // R26: Vinish articulated crane truck, decimated 9,771 tris
   './assets/ets2/3dassets-34194.glb', // W44-2: default drivable bus
   // ROUND 14 (W5): the R14 traffic/parked/light GLBs precached so the
   // sync bakes at build time (parked cars, traffic lights) and the
@@ -164,6 +187,7 @@ const CORE = [
   './assets/animals/cat-black-sit.glb', './assets/animals/bird-pigeon.glb',
   './assets/animals/bird-gull.glb', './assets/animals/bird-crow.glb',
   './assets/animals/bird-hawk.glb',
+  './assets/animals/bird-pigeon-flock.glb', './assets/animals/bird-gull-flock.glb', // R26 flock birds (Vinish, decimated, Fly/Glide)
   './assets/animated/poly-pizza-quaternius/husky.glb',
   './assets/animated/poly-pizza-quaternius/shiba.glb',
   './assets/animated/poly-pizza-quaternius/fish.glb',
@@ -259,32 +283,370 @@ const CORE = [
   './assets/textures/bark_brown_01_rough_1k.jpg',
   './assets/textures/forest_leaves_02_diffuse_1k.jpg',
   './assets/textures/forest_leaves_02_nor_gl_1k.jpg',
+  // R30 offline audit: runtime assets that were referenced by the game
+  // but missing from CORE (21 Quaternius UAL clips, 7 Mint fleet GLBs,
+  // furniture/props/trees) — offline they fell back to procedural or
+  // vanished unless a previous online session had runtime-cached them.
+  './assets/animated/quaternius-ual/arms-folded.glb',
+  './assets/animated/quaternius-ual/carry-walk.glb',
+  './assets/animated/quaternius-ual/climb.glb',
+  './assets/animated/quaternius-ual/dance.glb',
+  './assets/animated/quaternius-ual/eat.glb',
+  './assets/animated/quaternius-ual/get-up.glb',
+  './assets/animated/quaternius-ual/interact.glb',
+  './assets/animated/quaternius-ual/jog.glb',
+  './assets/animated/quaternius-ual/knockback.glb',
+  './assets/animated/quaternius-ual/no.glb',
+  './assets/animated/quaternius-ual/pick-up.glb',
+  './assets/animated/quaternius-ual/rail-call.glb',
+  './assets/animated/quaternius-ual/rail.glb',
+  './assets/animated/quaternius-ual/sit-down.glb',
+  './assets/animated/quaternius-ual/sitting-talk.glb',
+  './assets/animated/quaternius-ual/sitting.glb',
+  './assets/animated/quaternius-ual/stand-up.glb',
+  './assets/animated/quaternius-ual/swim.glb',
+  './assets/animated/quaternius-ual/tread-water.glb',
+  './assets/animated/quaternius-ual/walk-formal.glb',
+  './assets/animated/quaternius-ual/yes.glb',
+  './assets/furniture/armchair.glb',
+  './assets/furniture/bag-grocery.glb',
+  './assets/furniture/basin-pedestal.glb',
+  './assets/furniture/basket-shopping.glb',
+  './assets/furniture/basket-stack.glb',
+  './assets/furniture/bath-laundry-basket.glb',
+  './assets/furniture/bath-scale.glb',
+  './assets/furniture/bath-soap-set.glb',
+  './assets/furniture/bay-hanging.glb',
+  './assets/furniture/bed-double.glb',
+  './assets/furniture/bookshelf.glb',
+  './assets/furniture/cafe-barista-tools.glb',
+  './assets/furniture/cafe-grinder.glb',
+  './assets/furniture/cafe-pour-over.glb',
+  './assets/furniture/cart-shopping.glb',
+  './assets/furniture/case-meat-display.glb',
+  './assets/furniture/chair-dining.glb',
+  './assets/furniture/checkout-counter.glb',
+  './assets/furniture/checkout-self.glb',
+  './assets/furniture/counter-deli.glb',
+  './assets/furniture/desk-cash.glb',
+  './assets/furniture/desk-writing.glb',
+  './assets/furniture/display-cake-case.glb',
+  './assets/furniture/display-jewellery.glb',
+  './assets/furniture/display-pallet.glb',
+  './assets/furniture/display-scarf.glb',
+  './assets/furniture/display-slatwall.glb',
+  './assets/furniture/fitting-room-row.glb',
+  './assets/furniture/form-dress.glb',
+  './assets/furniture/freezer-chest.glb',
+  './assets/furniture/fridge-drinks.glb',
+  './assets/furniture/garage-tool-chest.glb',
+  './assets/furniture/garage-workbench.glb',
+  './assets/furniture/gate-entrance.glb',
+  './assets/furniture/gate-security.glb',
+  './assets/furniture/kitchen-blender.glb',
+  './assets/furniture/kitchen-cookware.glb',
+  './assets/furniture/kitchen-cutting-board.glb',
+  './assets/furniture/kitchen-espresso.glb',
+  './assets/furniture/kitchen-fridge.glb',
+  './assets/furniture/kitchen-hood.glb',
+  './assets/furniture/kitchen-kettle.glb',
+  './assets/furniture/kitchen-toaster.glb',
+  './assets/furniture/kitchen-unit.glb',
+  './assets/furniture/kitchen-wall-cabinet.glb',
+  './assets/furniture/lamp-floor.glb',
+  './assets/furniture/menu-board.glb',
+  './assets/furniture/mirror-cabinet.glb',
+  './assets/furniture/mirror-fitting.glb',
+  './assets/furniture/rack-bread.glb',
+  './assets/furniture/rack-clothing.glb',
+  './assets/furniture/rack-garment-round.glb',
+  './assets/furniture/register-cash.glb',
+  './assets/furniture/rug-area.glb',
+  './assets/furniture/shelf-grocery.glb',
+  './assets/furniture/shelving-cubby.glb',
+  './assets/furniture/shower-enclosure.glb',
+  './assets/furniture/sign-aisle.glb',
+  './assets/furniture/sofa.glb',
+  './assets/furniture/spinner-card.glb',
+  './assets/furniture/spinner-sunglasses.glb',
+  './assets/furniture/stand-shoe-display.glb',
+  './assets/furniture/stool-bar-swivel.glb',
+  './assets/furniture/table-butcher-block.glb',
+  './assets/furniture/table-coffee.glb',
+  './assets/furniture/table-dining.glb',
+  './assets/furniture/table-folded-clothes.glb',
+  './assets/furniture/table-jeans-display.glb',
+  './assets/furniture/table-side.glb',
+  './assets/furniture/towel-rail.glb',
+  './assets/furniture/tv-console-modern.glb',
+  './assets/furniture/tv-flat.glb',
+  './assets/furniture/wall-shoe.glb',
+  './assets/furniture/wardrobe.glb',
+  './assets/props/bike-rack.glb',
+  './assets/props/birdbath.glb',
+  './assets/props/bollard.glb',
+  './assets/props/bus-stop.glb',
+  './assets/props/chair-egg-hanging.glb',
+  './assets/props/churn-milk.glb',
+  './assets/props/container-shipping.glb',
+  './assets/props/coop-chicken.glb',
+  './assets/props/crate-wooden.glb',
+  './assets/props/fence-farm.glb',
+  './assets/props/fire-hydrant.glb',
+  './assets/props/food-bread.glb',
+  './assets/props/food-cart.glb',
+  './assets/props/food-fruit-set.glb',
+  './assets/props/food-ice-cream.glb',
+  './assets/props/gate-farm.glb',
+  './assets/props/goal-soccer.glb',
+  './assets/props/hoop-basketball.glb',
+  './assets/props/kiosk-coffee.glb',
+  './assets/props/kiosk-phone-accessory.glb',
+  './assets/props/litter-bin.glb',
+  './assets/props/lounger-sun.glb',
+  './assets/props/parasol-cantilever.glb',
+  './assets/props/parking-meter.glb',
+  './assets/props/planter-box.glb',
+  './assets/props/pots-terracotta.glb',
+  './assets/props/set-patio-dining.glb',
+  './assets/props/sign-stop.glb',
+  './assets/props/street-light.glb',
+  './assets/props/thela-fruit-barrow.glb',
+  './assets/props/trough-farm.glb',
+  './assets/props/vending-machine.glb',
+  './assets/trees/vinish-beech-dec2500.glb',
+  './assets/trees/vinish-jungle-bamboo-clump.glb',
+  './assets/trees/vinish-jungle-banana-plant.glb',
+  './assets/trees/vinish-jungle-coconut-palm.glb',
+  './assets/trees/vinish-jungle-fallen-log.glb',
+  './assets/trees/vinish-jungle-monstera.glb',
+  './assets/trees/vinish-jungle-mossy-boulders.glb',
+  './assets/trees/vinish-lime-dec2500.glb',
+  './assets/trees/vinish-palms-bottle-palm.glb',
+  './assets/trees/vinish-palms-cycad.glb',
+  './assets/trees/vinish-palms-golden-cane-palm.glb',
+  './assets/trees/vinish-palms-royal-palm.glb',
+  './assets/trees/vinish-palms-screw-pine.glb',
+  './assets/trees/vinish-palms-tree-fern.glb',
+  './assets/trees/vinish-planetree-dec2500.glb',
+  './assets/trees/vinish-willow-dec2500.glb',
+  './assets/vehicles/mint-bus.glb',
+  './assets/vehicles/mint-muscle.glb',
+  './assets/vehicles/mint-police.glb',
+  './assets/vehicles/mint-sedan.glb',
+  './assets/vehicles/mint-sports.glb',
+  './assets/vehicles/mint-suv.glb',
+  './assets/vehicles/mint-taxi.glb',
 ];
 
+// R29 (owner phone verdict: slow/hanging on slow net): install precaches
+// ONLY essentials (code + vendor + logo, ~5.9 MB). The old install addAll'd
+// 238 files / 134 MB, saturating a slow connection during play, and the
+// fetch handler was network-first for EVERYTHING, so even cached assets
+// waited on the slow net every load.
+// R30 (owner 5 Dec 22:38 PKT: offline also hangs/not proper): audit fixes —
+//  * navigation network-first had NO timeout: on slow/flaky net the page
+//    waited on the network forever instead of using the cached index.
+//    Now 3.5 s timeout -> cached index, network still updates cache behind.
+//  * install swallowed failures (allSettled) and activate then DELETED the
+//    old working cache even if essentials were incomplete -> offline dead.
+//    Now any essential failure fails install; old SW + cache stay intact.
+//  * precache ran in CORE order (props/vehicles first, human characters
+//    near the END), started only ~57 s after load, once, and could never
+//    resume in the same SW lifetime -> short/slow first session = robots
+//    offline. Now priority order (humans/animations/vehicles first),
+//    resumable, page re-asks periodically; quota/offline stops cleanly.
+//  * cache-first + same cache name across deploys would serve the OLD
+//    build forever. CACHE bumped to gcc-v19 (bump EVERY deploy) AND code
+//    files revalidate in background after a fresh navigation.
+//  * caches.match() searched ALL caches (stale old-version hits during an
+//    update); now scoped to the current CACHE only.
+//  * no-store requests (online.js connectivity check) were answered from
+//    cache, reporting "online" while offline; now passed through.
+//  * Range requests (logo video / adhan audio) got a full 200 from cache;
+//    now served as a proper 206 slice. Partial 206s are never cached.
+//  * a non-ok navigation response (e.g. transient 404) was cached as the
+//    index page; now only ok responses are stored.
+const ESSENTIAL = CORE.filter((u) => u === './' || u === './index.html' ||
+  u === './manifest.json' || u === './assets/logo.webp' ||
+  u.startsWith('./modules/') || u.startsWith('./assets/vendor/') ||
+  // R30 human/perf: core human clips (~0.9 MB) install with essentials
+  // so an offline start never has stiff/robot-animated humans.
+  ['./assets/animations/walk.glb', './assets/animations/run.glb',
+   './assets/animations/idle.glb', './assets/animations/drive.glb',
+   './assets/animations/sit.glb'].includes(u));
+
+async function fetchAndPut(cache, url) {
+  // no-cache: revalidate with the server so a stale HTTP-cache copy of an
+  // old build is never baked into the new cache (304 when unchanged).
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (!res || !res.ok) throw new Error('fetch failed: ' + url);
+  await cache.put(url, res.clone());
+  return res;
+}
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())
-  );
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    const urls = ESSENTIAL.filter((u) => u !== './');
+    let i = 0;
+    // Concurrency-limited (4): the old parallel add of ~84 files saturated
+    // a slow connection. Any failure throws -> install fails -> the old
+    // service worker and its complete cache keep serving offline play.
+    async function worker() {
+      while (i < urls.length) {
+        const u = urls[i++];
+        const res = await fetchAndPut(cache, u);
+        if (u === './index.html') await cache.put('./', res.clone());
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    // R30 human/perf: cache migration must not wipe the real humans.
+    // Deleting the old cache outright meant updating then going
+    // offline left NO character GLBs cached (robot player/crowd)
+    // until a full online precache finished. Copy character +
+    // animation entries into the new cache before deleting the old.
+    try {
+      const fresh = await caches.open(CACHE);
+      for (const key of await caches.keys()) {
+        if (key === CACHE) continue;
+        const old = await caches.open(key);
+        for (const req of await old.keys()) {
+          if (!/\/assets\/(characters|animations)\//.test(req.url)) continue;
+          if (await fresh.match(req)) continue;
+          const res = await old.match(req);
+          if (res) await fresh.put(req, res);
+        }
+        await caches.delete(key);
+      }
+    } catch (err) { /* best-effort; precache/runtime refill */ }
+    await self.clients.claim();
+  })());
 });
 
+// Background precache of the full CORE list, most important first, so an
+// interrupted fill still leaves humans/animations/vehicles available
+// offline. Sequential with a pause so it does not saturate a slow link;
+// resumable — the page re-sends 'gcc-precache' periodically and already
+// cached files are skipped.
+function precacheTier(u) {
+  if (u.startsWith('./assets/characters/')) return 1;
+  if (u.startsWith('./assets/animations/') || u.startsWith('./assets/animated/quaternius-ual/')) return 2;
+  if (u.startsWith('./assets/vehicles/') || u.startsWith('./assets/ets2/')) return 3;
+  if (u.startsWith('./assets/mosque/')) return 4;
+  if (u.startsWith('./assets/textures/')) return 5;
+  if (u.startsWith('./assets/animals/') || u.startsWith('./assets/animated/')) return 6;
+  if (u.startsWith('./assets/landmarks/')) return 7;
+  if (u === './assets/logo-intro.mp4' || u === './CREDITS.md') return 9;
+  return 8; // trees / props / furniture
+}
+let precacheRunning = false;
+self.addEventListener('message', (e) => {
+  if (!e.data || e.data.type !== 'gcc-precache' || precacheRunning) return;
+  precacheRunning = true;
+  e.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE);
+      const queue = CORE.filter((u) => u !== './')
+        .sort((a, b) => precacheTier(a) - precacheTier(b));
+      let consecutiveFailures = 0;
+      for (const u of queue) {
+        if (await cache.match(u)) continue;
+        try {
+          await fetchAndPut(cache, u);
+          consecutiveFailures = 0;
+        } catch (err) {
+          if (err && err.name === 'QuotaExceededError') break; // cache full: keep what we have
+          if (++consecutiveFailures >= 20) break; // offline: stop, resume next ask
+          continue;
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    } finally {
+      precacheRunning = false;
+    }
+  })());
+});
+
+// Set when a navigation fetched a fresh index from the network: code files
+// then revalidate once each in the background (stale-while-revalidate), so
+// a deploy reaches the player on the NEXT load even if CACHE was not bumped.
+let navFresh = false;
+const revalidated = new Set();
+const CODE_RE = /\.(?:js|json|html|css)(?:\?.*)?$/;
+
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        // Cache a copy for offline use (opaque CDN responses are fine).
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  // Explicit no-store/no-cache (connectivity check, shared leaderboard)
+  // must hit the real network, never the cache.
+  if (req.cache === 'no-store' || req.cache === 'no-cache') return;
+  const url = new URL(req.url);
+  const isNav = req.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/');
+  if (isNav) {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const cached = (await cache.match(req)) || (await cache.match('./index.html'));
+      const network = fetch(req.url, { cache: 'no-cache' }).then(async (res) => {
+        if (res && res.ok) {
+          navFresh = true;
+          revalidated.clear();
+          await cache.put('./index.html', res.clone()).catch(() => {});
+          await cache.put('./', res.clone()).catch(() => {});
+        }
         return res;
-      })
-      .catch(() => caches.match(e.request))
-  );
+      });
+      e.waitUntil(network.catch(() => {}));
+      if (!cached) return network; // first load: nothing to fall back to
+      // Slow/flaky network must not hang the boot: serve the cached index
+      // after 3.5 s; the network copy still lands in cache for next load.
+      return Promise.race([
+        network.catch(() => cached),
+        new Promise((r) => setTimeout(() => r(cached), 3500)),
+      ]);
+    })());
+    return;
+  }
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(req);
+    const range = req.headers.get('range');
+    if (hit && range) {
+      const m = /bytes=(\d*)-(\d*)/.exec(range);
+      const buf = await hit.arrayBuffer();
+      const start = m && m[1] ? parseInt(m[1], 10) : 0;
+      const end = m && m[2] ? Math.min(parseInt(m[2], 10), buf.byteLength - 1) : buf.byteLength - 1;
+      if (start > end) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */' + buf.byteLength } });
+      return new Response(buf.slice(start, end + 1), {
+        status: 206,
+        headers: {
+          'Content-Type': hit.headers.get('Content-Type') || 'application/octet-stream',
+          'Content-Range': 'bytes ' + start + '-' + end + '/' + buf.byteLength,
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+    if (hit) {
+      if (navFresh && CODE_RE.test(url.pathname) && !revalidated.has(url.pathname)) {
+        revalidated.add(url.pathname);
+        e.waitUntil(fetch(req.url, { cache: 'no-cache' }).then(async (res) => {
+          if (res && res.ok) await cache.put(req, res.clone()).catch(() => {});
+        }).catch(() => {}));
+      }
+      return hit;
+    }
+    const res = await fetch(req);
+    // Never cache partial (206) or error responses.
+    if (res && (res.ok || res.type === 'opaque') && res.status !== 206) {
+      const copy = res.clone();
+      e.waitUntil(cache.put(req, copy).catch(() => {}));
+    }
+    return res;
+  })());
 });
