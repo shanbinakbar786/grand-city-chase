@@ -18,6 +18,8 @@ respected; CC BY 4.0 models are attributed below by author + source.
   by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
 - Mint models (ambulance, bus, dump truck, police car, sedan, SUV, etc.)
   by Mint (https://mint.gg/free-3d-models/), CC0 1.0 (no attribution required)
+- R26: Mint "Auto Rickshaw" (assets/vehicles/mint-rickshaw.glb, decimated)
+  by Mint (https://mint.gg/free-3d-models/auto-rickshaw), CC0 1.0
 - 3DAssets City Bus / Double Decker / Community Minibus / Pixel Bus /
   Box Truck / Traffic Light (assets/ets2/) by 3DAssets, CC0 (no attribution required)
 - R15F W5 (drivable): Vinish "Bicycle" (assets/props/bicycle.glb — not
@@ -99,6 +101,9 @@ respected; CC BY 4.0 models are attributed below by author + source.
   https://poly.pizza/m/XWl86YFtpF), CC0 1.0 (no attribution required)
 - "Pigeon" + "Herring Gull" (R14 W3, decimated) by vinish.dev
   (https://vinish.dev/free-3d-models/), CC BY 4.0
+- R26 flock birds: decimated Vinish "Pigeon" + "Herring Gull" Fly/Glide
+  models (assets/animals/bird-pigeon-flock.glb, bird-gull-flock.glb)
+  by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
 - "Whale", "Dolphin", "Shark", "Sea Turtle", "Octopus", "Glowing
   Jellyfish" (R14 W10, Sea Life — swim in the sea around the beach)
   by vinish.dev (https://vinish.dev/free-3d-models/sea-life), CC BY 4.0
@@ -140,17 +145,24 @@ respected; CC BY 4.0 models are attributed below by author + source.
   times, with a Settings on/off switch (default ON). No synth imitation
   of the adhan is used anywhere.
 
-## Minar-e-Pakistan + Greater Iqbal Park (R14 W28)
-- Minar-e-Pakistan + Greater Iqbal Park: NO third-party model — built
-  procedurally in code (`modules/city-minar.js`). Free-model search
+## Minar-e-Pakistan + Greater Iqbal Park (R14 W28, R27 rework)
+- Minar-e-Pakistan tower: NO third-party model — detailed custom 3D
+  geometry in code (`modules/city-minar.js`). Free-model search
   3 Dec 2026 found no usable free Minar GLB: Mint + Vinish list none;
   Sketchfab search returned nothing usable; CGTrader's one free
   "Menar E Pakistan" is 49,089 polys in BLEND format (not GLB) and the
   rest are paid ($25–$200). The tower follows the real monument
-  (70 m total = 8 m base + 62 m tower; 4 stone platforms; 10 flower
-  petals; tapering shaft; 5 balconies; steel dome; two crescent pools)
-  and the Pakistani flag is painted in code from the real flag design
-  (dark green field, white hoist stripe, white crescent + star).
+  (five-pointed-star base; 4 stone-to-marble platforms; 10 large
+  flower petals; plaques; fluted tapering shaft; two low balconies;
+  steel dome; red/green crescent pools) and the Pakistani flag is
+  painted in code from the real flag design (dark green field, white
+  hoist stripe, white crescent + star).
+- R27 park/surroundings use existing credited GLBs: Vinish playground,
+  canopy swing, park benches, picnic tables, kiosk and decimated trees
+  by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0;
+  lowpoly.download townhouse/apartment/villa buildings,
+  royalty-free for commercial in-game use (model files themselves are
+  not redistributed separately).
 
 ## Banks (R14 W29)
 - Banks (Grand City Bank, Awam Bank, Ittehad Bank, Aman Bank): NO
@@ -227,6 +239,18 @@ respected; CC BY 4.0 models are attributed below by author + source.
   (W44-6), double-decker 3dassets-34196.glb + minibus 3dassets-34198.glb
   (W44-5 ring buses)
 - lowpoly.download street kit, CC0
+
+## R28 overnight (second park / airports / yacht)
+- R28 Airport Family Park: "Seesaw", "Merry-Go-Round", "Monkey Bars",
+  "Spring Rider" by vinish.dev (https://vinish.dev/free-3d-models/),
+  CC BY 4.0 (decimated); playground/benches/canopy swing/picnic
+  tables/kiosk/fountain/trees are existing credited Vinish GLBs.
+- R28D parked planes: Vinish "Light Plane" CC BY 4.0, decimated copy
+  assets/vehicles/vinish-plane-dec.glb (3 parked at each airport);
+  airport houses reuse the credited R27 villa/townhouse GLBs, as do
+  the R28B empty-place infill houses/trees.
+- Yacht (mint-yacht.glb) by Mint (https://mint.gg/free-3d-models/),
+  CC0 1.0.
 
 ## Textures
 - Poly Haven photo textures (asphalt, brick, plaster, concrete, etc.) — CC0

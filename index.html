@@ -247,6 +247,20 @@
   /* Bottom-right: driving cluster */
   #driveCol { position:fixed; right:14px; bottom:14px; z-index:11; display:none;
     flex-direction:column; align-items:flex-end; gap:10px; }
+  /* R28D P5: dedicated airplane controls (fly mode only, touch).
+     Grid sits left of the speedo (right:140px) and clear of the
+     bottom-left joystick on landscape phones. */
+  #planePanel { position:fixed; right:140px; bottom:14px; z-index:11; display:none;
+    grid-template-columns:1fr 1fr; gap:8px; width:248px; touch-action:none; }
+  #planePanel .steerBtn { pointer-events:auto; min-height:42px; padding:8px 6px;
+    border-radius:12px; border:2px solid rgba(0,229,255,.65);
+    background:rgba(8,8,16,.7); color:#fff; font-size:13px; font-weight:bold;
+    letter-spacing:.5px; cursor:pointer; touch-action:none;
+    -webkit-tap-highlight-color:transparent; }
+  #planePanel .steerBtn:active { background:rgba(0,229,255,.35); }
+  #planeThrReadout { display:flex; align-items:center; justify-content:center;
+    color:#8aff9d; font-size:16px; font-weight:bold;
+    background:rgba(8,8,16,.7); border-radius:12px; border:2px solid rgba(90,255,140,.5); }
   /* ROUND 3 (driving layout): speedo is its own fixed dial above the
      driving cluster — out of the #driveCol flow, so it can never push
      BRAKE up or crowd it. */
@@ -336,6 +350,7 @@
   body:not(.in-play) #punchBtn,
   body:not(.in-play) #footCol,
   body:not(.in-play) #driveCol,
+  body:not(.in-play) #planePanel,
   body:not(.in-play) #speedo,
   body:not(.in-play) #enterBtn,
   body:not(.in-play) #driveWheelPanel,
@@ -355,6 +370,7 @@
   body.photo-mode #punchBtn,
   body.photo-mode #footCol,
   body.photo-mode #driveCol,
+  body.photo-mode #planePanel,
   body.photo-mode #speedo,
   body.photo-mode #enterBtn,
   body.photo-mode #driveWheelPanel,
@@ -1025,7 +1041,7 @@
     <button id="mapClose">✕ CLOSE</button>
   </div>
   <canvas id="bigMap" width="1100" height="760"></canvas>
-  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; <span style="color:#2060ff">●</span> Police &nbsp;&nbsp; <span style="color:#ff4040">●</span> Foot police &nbsp;&nbsp; <span style="color:#ff2020">●</span> Cars &nbsp;&nbsp; 🔒 Locked district &nbsp;&nbsp; 🏏 Cricket &nbsp;&nbsp; 🎬 Cinema &nbsp;&nbsp; 🌳 Park &nbsp;&nbsp; ✈ Airport &nbsp;&nbsp; ⚓ Port &nbsp;&nbsp; ▲ Mountains &nbsp;&nbsp; 🏥 Hospital &nbsp;&nbsp; 👮 Police Station &nbsp;&nbsp; ⛽ Fuel<br>Tap any place to set a waypoint there • Tap your waypoint again to clear it</div>
+  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; <span style="color:#2060ff">●</span> Police &nbsp;&nbsp; <span style="color:#ff4040">●</span> Foot police &nbsp;&nbsp; <span style="color:#ff2020">●</span> Cars &nbsp;&nbsp; 🔒 Locked district &nbsp;&nbsp; 🏏 Cricket &nbsp;&nbsp; 🎬 Cinema &nbsp;&nbsp; 🌳 Park &nbsp;&nbsp; ✈ Airports (2) &nbsp;&nbsp; ⚓ Port &nbsp;&nbsp; ▲ Mountains &nbsp;&nbsp; 🏥 Hospital &nbsp;&nbsp; 👮 Police Station &nbsp;&nbsp; ⛽ Fuel<br><span style="color:#e8112d">━━</span> Red route = follow to destination &nbsp;&nbsp; Tap any place to set a waypoint there • Tap your waypoint again to clear it</div>
 </div>
 
 <!-- ROUND 12 (W5b — task F): in-game settings panel, opened by the
@@ -1095,12 +1111,13 @@
   <div class="setSec">
     <div class="setH">Season</div>
     <div class="setRow">
+      <button class="setBtn" data-season="auto">🔄 Auto</button>
       <button class="setBtn" data-season="winter">❄️ Winter</button>
       <button class="setBtn" data-season="spring">🌸 Spring</button>
       <button class="setBtn" data-season="summer">☀️ Summer</button>
       <button class="setBtn" data-season="autumn">🍂 Autumn</button>
     </div>
-    <div style="font-size:12px;color:#9fb3c8;line-height:1.4">Winter: short day, long night. Summer: long day, short night. Spring / Autumn: balanced.</div>
+    <div style="font-size:12px;color:#9fb3c8;line-height:1.4">Auto: season changes every day/night cycle (summer + winter occur). Winter: short day, long night. Summer: long day. Spring / Autumn: balanced.</div>
   </div>
   <div class="setSec">
     <div class="setH">🕌 Azan — call to prayer</div>
@@ -1224,6 +1241,16 @@
   <button class="steerBtn" id="heliUpBtn" aria-label="Climb">▲ UP — اوپر</button>
   <button class="steerBtn" id="heliDownBtn" aria-label="Descend">▼ DOWN — نیچے</button>
 </div>
+<!-- R28D P5: separate airplane controls, shown only in fly mode. -->
+<div id="planePanel">
+  <button class="steerBtn" id="planeSteerL">◀ STEER</button>
+  <button class="steerBtn" id="planeClimbBtn">▲ CLIMB — اوپر</button>
+  <button class="steerBtn" id="planeDescendBtn">▼ DESCEND — نیچے</button>
+  <button class="steerBtn" id="planeSteerR">STEER ▶</button>
+  <button class="steerBtn" id="planeThrUpBtn">THROTTLE ▲</button>
+  <span id="planeThrReadout">0%</span>
+  <button class="steerBtn" id="planeThrDownBtn">THROTTLE ▼</button>
+</div>
 <!-- R13 W20 P4: crane controls (touch-only, shown while driving the crane truck). -->
 <div id="cranePanel">
   <span class="gearLabel">CRANE</span>
@@ -1283,7 +1310,7 @@ import { FIRE_TRUCK_SPOT, GARBAGE_DEPOT_SPOT } from './modules/city-utility.js';
 import { TRACTOR_SPOT, CRANE_TRUCK_SPOT } from './modules/city-special.js';
 import { ENTER_BOAT_DISTANCE, preloadBoatGLBs } from './modules/city-boat.js'; // ROUND 13 (W2) + ROUND 15 (W12 J-19: merged duplicate import)
 // ROUND 3 (owner item 6): flyable plane — enter/exit mirror the cars.
-import { enterPlane, exitPlane } from './modules/city-plane.js';
+import { enterPlane, exitPlane, planeEnterDistance } from './modules/city-plane.js'; // R28D P5: airliner boarding radius
 // ROUND 13 (W8 — photo mode + first-person camera): camera rig (free orbit
 // camera, first-person view, screenshot). Pure camera math; index.html
 // wires it into animate() / input below.
@@ -1369,6 +1396,7 @@ import { assignNPCProps, updateNPCProps, npcFreezeWatchdog } from './modules/cit
 // world.update() in both animate branches.
 import { updateNeon } from './modules/hd-lighting.js';
 import { weatherModeActionExt } from './modules/city-weather.js'; // ROUND 14 (W2): Weather option mapping incl. Sunshine + rain intensity (replaces city-snow.js weatherModeAction)
+import { planRoute, pickRouteDestinations, formatDistance } from './modules/city-route.js'; // R30: red route line (road-graph Dijkstra, pure logic)
 // ROUND 11 (W1 — Low-tier texture scaling): the photo-enhancement gate
 // (city-shared.js) must be set before createWorld runs.
 import { setPhotoEnhancementEnabled } from './modules/city-shared.js';
@@ -1428,7 +1456,7 @@ try {
 }
 // FULL HD (owner, 29 Nov 2026): High/Auto renders at the device's real
 // pixel ratio (up to 3) — a full-HD phone gets a full-HD canvas.
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, _isTouchDevice ? 1.5 : 3)); // R29: touch cap 1.5 from frame one
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1599,10 +1627,29 @@ function tryUpgradeNPCs() {
   try { if (worldBuilt && world && world.beachLife) world.beachLife.upgradeBeachgoers(characterGLBs, npcClips); } catch (e) {} // ROUND 13 (W30)
   try { if (worldBuilt && world && world.mosque && world.mosque.upgradeMosqueFigures) world.mosque.upgradeMosqueFigures(characterGLBs, npcClips); } catch (e) {} // R15F W2: mosque praying + walking figures upgrade the same way
 }
-const characterPreload = preloadPlayerCharacters();
+let _priorityChar = 'arslan';
+try { const _pc = localStorage.getItem(CHAR_KEY); if (['arslan','sara','danish','ayesha','bilal','kamran','usman','hina'].includes(_pc)) _priorityChar = _pc; } catch (e) {}
+let _resolvePriority; const _priorityLoaded = new Promise((r) => { _resolvePriority = r; });
+const characterPreload = preloadPlayerCharacters('', _priorityChar, (key, gltf) => {
+  _resolvePriority();
+  // R29: upgrade the moment the selected human lands, even mid-play.
+  try {
+    characterGLBs[key] = gltf;
+    characterGLBs.bilal = characterGLBs.arslan; characterGLBs.kamran = characterGLBs.arslan;
+    characterGLBs.usman = characterGLBs.danish; characterGLBs.hina = characterGLBs.sara;
+    maybeUpgradePlayerGLB(); tryUpgradeNPCs(); kickHeadshots(); try { ensureGuardMeshes(); } catch (e) {}
+  } catch (e) {}
+});
 // ROUND 13 (W2): real boat/jet-ski GLBs stream in like NPC GLBs; each
 // swaps in as it lands (world.boat exists by then) or registers for the
 // build if it lands first. A failed load leaves the placeholder.
+// R30 human/perf: dressing GLBs (boats/ships/beach/landmarks, each a
+// parallel batch) wait for the NPC humans too — they used to start the
+// moment the selected player landed, competing with the crowd GLBs on
+// slow net and leaving robot crowd far longer. 90 s cap so a stalled
+// NPC fetch never blocks dressing forever. (npcPreload is declared
+// below; this callback only runs after module sync execution.)
+Promise.race([_priorityLoaded.then(() => npcPreload), faststartTimeout(90000, null)]).then(() => {
 preloadBoatGLBs('', (kind, gltf) => {
   try {
     if (!world || !world.boat) return;
@@ -1623,6 +1670,7 @@ preloadShipGLBs('', (kind, gltf) => {
     if (!world || !world.ships) return;
     if (kind === 'ferry' && world.ships.ferry) world.ships.ferry.swapModel(gltf.scene);
     if (kind === 'containership' && world.ships.containerShip) world.ships.containerShip.swapModel(gltf.scene);
+    if (kind === 'yacht' && world.ships.yacht) world.ships.yacht.swapModel(gltf.scene); // R28C: Mint yacht GLB
   } catch (e) {}
 });
 // ROUND 13 (W30): beach prop GLBs (benches/lamps/café set). NO base argument —
@@ -1645,13 +1693,20 @@ preloadLandmarkGLBs((slotId, scene) => {
     world.swapLandmarkGLB(slotId, scene);
   } catch (e) {}
 });
+});
 // R13 W27 P-PRELOAD: fleet GLBs load LAZILY, one per vehicle when first
 // needed (never all at boot — ~64 MB total). Drivable heroes preload after
 // the world builds (the cars the player reaches for first); traffic/parked
 // variants load on their own first use. A load failure still falls back to
 // the procedural placeholder.
-const _fleetPreload = ['sedan', 'taxi', 'sports', 'bus', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor'] // R15F W5: firetruck + garbagetruck added (procedural versions judged toy-like live; Vinish GLBs now wired in city-glb-fleet.js). ambulance + bicycle + the 8 PK glb-ready models added (hiRoof confirmed toy-like live; the other 7 are the same box-built construction — v4 BEFORE probe running for their shots; all 8 were already glb-ready in PK_GLB_MAP and never loaded). tractor added (Vinish GLB; no live BEFORE screenshot — CDP probe environment kept freezing; swap is on the 6/6 pattern, see city-glb-fleet.js note)
-  .map((m) => loadAndRegisterFleetGLB(m));
+const _fleetModels = ['sedan', 'taxi', 'sports', 'bus', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor', 'rickshaw', 'craneTruck'];
+// R29 (owner hang on slow net): 29 fleet GLBs used to preload in parallel
+// at boot, saturating the connection and stalling parse/upload during
+// play. Now: wait for the selected human first, then load fleet models
+// ONE at a time in the background (spawn paths still lazy-load on demand).
+const _fleetPreload = [_priorityLoaded.then(async () => {
+  for (const m of _fleetModels) { try { await loadAndRegisterFleetGLB(m); } catch (e) {} }
+})];
 _fleetPreload.forEach((p) => { if (p && p.catch) p.catch(() => {}); });
 // ROUND 14 (W16 — FAST START): the player GLBs NO LONGER BLOCK THE MENU.
 // The old code awaited them with a 30 s race and then awaited the FULL
@@ -1668,11 +1723,19 @@ function maybeUpgradePlayerGLB() {
   // Swap a procedural pre-play player for the real-human GLB once it
   // lands. NEVER mid-play (buildPlayer resets position/state).
   try {
-    if (!characterPreloadDone || screenPhase === 'play' || !player) return;
+    if (!player) return;
     if (animPlayer && animPlayer.isSkinned) return; // already real
     const gltf = characterGLBs[characterName];
     if (!gltf) return;
+    // R29 (owner robot verdict): NEVER leave the procedural robot for a
+    // whole session because play started before the GLB landed on slow
+    // net. Swap mid-play too, preserving position/yaw/visibility.
+    const _pos = player.getPosition ? player.getPosition() : null;
+    const _yaw = player.group ? player.group.rotation.y : 0;
+    const _vis = player.group ? player.group.visible : true;
     buildPlayer(characterName);
+    if (_pos && player.setPosition) player.setPosition(_pos.x, _pos.z);
+    if (player.group) { player.group.rotation.y = _yaw; player.group.visible = _vis; }
     console.log('[faststart] player upgraded to real-human GLB (' + characterName + ')');
   } catch (e) {}
 }
@@ -1709,10 +1772,11 @@ Promise.race([characterPreload, faststartTimeout(FASTSTART_CHAR_TIMEOUT_MS, null
 // NPC slots start null (procedural NPCs) and fill in as the background
 // loads land — the world builds with whatever is here, and each arrival
 // upgrades its rig's walkers live (tryUpgradeNPCs, above).
-const npcPreload = preloadNPCCharacters('', (key, gltf) => {
+const npcPreload = _priorityLoaded.then(() => preloadNPCCharacters('', (key, gltf) => {
   characterGLBs[key] = gltf;
   tryUpgradeNPCs();
-});
+  try { ensureGuardMeshes(); } catch (e) {} // R30: guards can use NPC rigs too
+})); // R29: NPC humans after the selected player human, sequential
 npcPreload.catch(() => {}); // the per-file warnings already logged; never break the boot
 setBootProgress(45, 'Starting…');
 // R13 W1 P8: helicopter GLB (vinish-heli.glb, W0 manifest) — R14 W16:
@@ -1775,7 +1839,9 @@ const furnitureLoad = Promise.all([
   loadFurnitureGLB('assets/vehicles/vinish-van.glb'),
   loadFurnitureGLB('assets/vehicles/vinish-pickup.glb'),
   loadFurnitureGLB('assets/mosque/mint-domed-stone-mosque.glb'), // ROUND 14 (W14): mosque dome crown — preloaded so the world build finds it cached
+  loadFurnitureGLB('assets/vehicles/mint-rickshaw.glb'), // R26: parked rickshaw clone rides the 3 s boot gate (else procedural all session)
   loadFurnitureGLB('assets/vehicles/vinish-airliner.glb'), // ROUND 14 (W17): cargo plane — 0.5 MB, 0 textures, rides the 3 s bootGlbReady gate; the world build uses it when cached, else the light plane
+  loadFurnitureGLB('assets/vehicles/vinish-plane-dec.glb'), // R28D P3: parked planes 3+3 real GLB from first frame
 ]).catch((e) => { console.log('[w5] traffic-light/parked GLB preload failed — procedural fallback', e); return null; });
 // ROUND 14 (W16 — FAST START): ONE capped gate shared by the world build
 // (which bakes the furniture GLBs at build time) and the vehicle spawns
@@ -2245,9 +2311,204 @@ function setWaypoint(x, z, name) {
   waypointGroup.position.set(x, 0, z);
   waypointGroup.visible = true;
   const d = Math.hypot(x - player.group.position.x, z - player.group.position.z);
-  showToast('Waypoint: ' + waypoint.name + ' — ' + Math.round(d) + ' m (follow the gold beam)', 3600);
+  showToast('Waypoint: ' + waypoint.name + ' — ' + Math.round(d) + ' m (follow the RED route line)', 3600);
 }
+
 function clearWaypoint() { waypoint = null; waypointGroup.visible = false; }
+
+/* ================= R30: RED ROUTE LINE (owner 5 Dec 22:38 PKT) =================
+   Map/location was confusing: now the active mission target (primary) and
+   a player-set waypoint (secondary, dashed when both exist) each get a
+   thick RED route line on the minimap AND the large map, a red destination
+   pin with name + route distance, a red ground ribbon in the 3D world and
+   a floating name label over the destination beacon. Routing follows the
+   real road network (modules/city-route.js Dijkstra); off-road targets
+   (sea / foreign strips / peak) get a direct red line — see that module.
+   The route recomputes as the player moves (4 m cache grid) and clears /
+   retargets automatically when the mission marker moves or clears
+   (mission complete / next objective / waypoint arrival). */
+let _routeCache = { key: '', primary: null, secondary: null };
+function routeDestName() {
+  try {
+    if (typeof missionPhaseLabel === 'string' && missionPhaseLabel) return missionPhaseLabel;
+    const m = activeMissionId ? MISSIONS.find((x) => x.id === activeMissionId) : null;
+    if (m) return m.name;
+    const tk = activeTaskId ? SIDE_TASKS.find((x) => x.id === activeTaskId) : null;
+    if (tk) return tk.name || tk.objective || 'Task';
+  } catch (e) { /* mission vars not initialised yet */ }
+  return 'Mission';
+}
+function currentRoutes(track) {
+  const dests = pickRouteDestinations(
+    missionTargetPos ? { x: missionTargetPos.x, z: missionTargetPos.z, name: routeDestName() } : null,
+    waypoint);
+  if (!dests.primary || !track) return { primary: null, secondary: null };
+  const key = [Math.round(track.x / 4), Math.round(track.z / 4),
+    dests.primary.x, dests.primary.z, dests.primary.name,
+    dests.secondary ? dests.secondary.x + ',' + dests.secondary.z + ',' + dests.secondary.name : ''].join('|');
+  if (key === _routeCache.key) return _routeCache;
+  const mk = (d) => (d ? { ...d, route: planRoute(track.x, track.z, d.x, d.z) } : null);
+  _routeCache = { key, primary: mk(dests.primary), secondary: mk(dests.secondary) };
+  return _routeCache;
+}
+// Draw one route entry on a 2D map canvas. mx/mz map world -> canvas px.
+function drawRouteOnMap(ctx, mx, mz, entry, o) {
+  if (!entry || !entry.route || entry.route.points.length < 2) return;
+  const pts = entry.route.points.map((p) => [mx(p.x), mz(p.z)]);
+  const trace = () => {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+  };
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = o.width + 3; trace(); // white casing
+  ctx.strokeStyle = '#e8112d'; ctx.lineWidth = o.width;
+  if (o.dashed) ctx.setLineDash([o.width * 3, o.width * 2]);
+  trace();
+  ctx.setLineDash([]);
+  // Arrowheads along the line, pointing toward the destination.
+  ctx.fillStyle = '#e8112d';
+  let acc = o.arrowEvery * 0.6;
+  for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i - 1], [x2, y2] = pts[i];
+    const seg = Math.hypot(x2 - x1, y2 - y1);
+    if (!seg) continue;
+    const ux = (x2 - x1) / seg, uy = (y2 - y1) / seg;
+    for (let d = acc; d < seg; d += o.arrowEvery) {
+      const ax = x1 + ux * d, ay = y1 + uy * d, r = o.width * 1.9;
+      ctx.beginPath();
+      ctx.moveTo(ax + ux * r, ay + uy * r);
+      ctx.lineTo(ax - uy * r * 0.62 - ux * r * 0.5, ay + ux * r * 0.62 - uy * r * 0.5);
+      ctx.lineTo(ax + uy * r * 0.62 - ux * r * 0.5, ay - ux * r * 0.62 - uy * r * 0.5);
+      ctx.closePath(); ctx.fill();
+    }
+    acc = (acc + seg) % o.arrowEvery;
+  }
+  // Destination pin: pulsing red ring + red teardrop with white core.
+  const [dx, dy] = pts[pts.length - 1];
+  const pulse = 1 + Math.sin(performance.now() / 280) * 0.18;
+  ctx.strokeStyle = '#e8112d'; ctx.lineWidth = Math.max(2, o.width * 0.7);
+  ctx.beginPath(); ctx.arc(dx, dy, o.pinR * 1.7 * pulse, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#e8112d';
+  ctx.beginPath();
+  ctx.arc(dx, dy - o.pinR * 0.7, o.pinR, 0, Math.PI * 2);
+  ctx.moveTo(dx - o.pinR * 0.72, dy - o.pinR * 0.1);
+  ctx.lineTo(dx, dy + o.pinR * 1.25);
+  ctx.lineTo(dx + o.pinR * 0.72, dy - o.pinR * 0.1);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(dx, dy - o.pinR * 0.7, o.pinR * 0.42, 0, Math.PI * 2); ctx.fill();
+  // Name + route-distance label pill.
+  if (o.label) {
+    const name = entry.name.length > o.maxName ? entry.name.slice(0, o.maxName - 1) + '…' : entry.name;
+    const text = '📍 ' + name + ' — ' + formatDistance(entry.route.lengthM);
+    ctx.font = o.font;
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 14, ph = o.pillH;
+    let lx = o.labelMode === 'bottom' ? o.boundsW / 2 : dx;
+    let ly = o.labelMode === 'bottom' ? o.boundsH - ph / 2 - 4 : dy - o.pinR * 2.1 - ph / 2;
+    lx = Math.max(pw / 2 + 2, Math.min(o.boundsW - pw / 2 - 2, lx));
+    ly = Math.max(ph / 2 + 2, Math.min(o.boundsH - ph / 2 - 2, ly));
+    ctx.fillStyle = 'rgba(160,0,22,.92)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(lx - pw / 2, ly - ph / 2, pw, ph, ph / 2);
+    else ctx.rect(lx - pw / 2, ly - ph / 2, pw, ph);
+    ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, lx, ly + 0.5);
+  }
+}
+// 3D: red ground ribbon along the primary route + floating red pin and
+// name sprite over each destination beacon (mission + waypoint).
+const routeRibbon = new THREE.Mesh(
+  new THREE.BufferGeometry(),
+  new THREE.MeshBasicMaterial({ color: 0xe8112d, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+routeRibbon.visible = false;
+routeRibbon.renderOrder = 5;
+routeRibbon.frustumCulled = false;
+scene.add(routeRibbon);
+let _ribbonKey = '';
+function rebuildRouteRibbon(points) {
+  const half = 0.85, pos = [], idx = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    const q = points[Math.min(i + 1, points.length - 1)];
+    const r = points[Math.max(i - 1, 0)];
+    let dx = q.x - r.x, dz = q.z - r.z;
+    const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+    pos.push(p.x - dz * half, 0.09, p.z + dx * half, p.x + dz * half, 0.09, p.z - dx * half);
+    if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  routeRibbon.geometry.dispose();
+  routeRibbon.geometry = new THREE.BufferGeometry();
+  routeRibbon.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  routeRibbon.geometry.setIndex(idx);
+}
+function makeDestPin(group) {
+  const cone = new THREE.Mesh(
+    new THREE.ConeGeometry(0.95, 2.4, 18),
+    new THREE.MeshBasicMaterial({ color: 0xe8112d, depthTest: false, transparent: true, opacity: 0.95 }));
+  cone.rotation.x = Math.PI; // point down at the destination
+  cone.position.y = 12.6;
+  cone.renderOrder = 998;
+  group.add(cone);
+  const canvas = document.createElement('canvas');
+  canvas.width = 640; canvas.height = 104;
+  const tex = new THREE.CanvasTexture(canvas);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.position.y = 15.6;
+  sprite.scale.set(13, 2.1, 1);
+  sprite.renderOrder = 999;
+  group.add(sprite);
+  let shown = '';
+  return {
+    cone,
+    setText(text) {
+      if (text === shown) return;
+      shown = text;
+      const g = canvas.getContext('2d');
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.font = 'bold 44px Arial';
+      const label = text.length > 34 ? text.slice(0, 33) + '…' : text;
+      const tw = Math.min(canvas.width - 24, g.measureText(label).width + 44);
+      g.fillStyle = 'rgba(160,0,22,.92)';
+      g.beginPath();
+      if (g.roundRect) g.roundRect((canvas.width - tw) / 2, 14, tw, 76, 38);
+      else g.rect((canvas.width - tw) / 2, 14, tw, 76);
+      g.fill();
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(label, canvas.width / 2, 54, canvas.width - 40);
+      tex.needsUpdate = true;
+    },
+  };
+}
+const missionDestPin = makeDestPin(markerGroup);
+const waypointDestPin = makeDestPin(waypointGroup);
+function updateRoute3D() {
+  // playerPosVec is the mode-aware tracked position (car/plane/boat/player).
+  const routes = currentRoutes(playerPosVec);
+  const primary = routes.primary;
+  if (primary && primary.route && _ribbonKey !== _routeCache.key) {
+    _ribbonKey = _routeCache.key;
+    rebuildRouteRibbon(primary.route.points);
+  }
+  routeRibbon.visible = !!primary;
+  const bob = Math.sin(performance.now() / 320) * 0.45;
+  missionDestPin.cone.position.y = 12.6 + bob;
+  waypointDestPin.cone.position.y = 12.6 + bob;
+  if (markerGroup.visible) missionDestPin.setText('📍 ' + routeDestName());
+  if (waypointGroup.visible && waypoint) waypointDestPin.setText('📍 ' + waypoint.name);
+  try {
+    window.__gccRouteState = {
+      primary: primary ? { name: primary.name, kind: primary.kind, mode: primary.route.mode,
+        lengthM: Math.round(primary.route.lengthM), points: primary.route.points } : null,
+      secondary: routes.secondary ? { name: routes.secondary.name, kind: routes.secondary.kind,
+        mode: routes.secondary.route.mode, lengthM: Math.round(routes.secondary.route.lengthM) } : null,
+      ribbonVisible: routeRibbon.visible,
+    };
+  } catch (e) {}
+}
 
 const missionWorld = {
   districts: {
@@ -2637,7 +2898,17 @@ function buildPlayer(name) {
     const needLoad = !(prevClips && prevSkinned === isSkinned && prevName === name);
     if (needLoad) {
       const ap = animPlayer;
-      for (const entry of MIXAMO_MANIFEST) {
+      // R30 human/perf: clips load SEQUENTIALLY, core locomotion first.
+      // The old loop fired all 34 clip fetches in parallel at boot,
+      // competing with the selected character GLB on slow net (robot
+      // player longer + hang). Walk lands first, the rest stream in.
+      const _clipOrder = [...MIXAMO_MANIFEST].sort((a, b) => {
+        const rank = (n) => n === 'walk' ? 0 : n === 'idle' ? 1 : n === 'run' ? 2 : 3;
+        return rank(a.name) - rank(b.name);
+      });
+      (async () => { for (const entry of _clipOrder) {
+        if (animPlayer !== ap) return; // character switched; stop stale loads
+
         // ROUND 7: log every load (success AND failure — the round-6
         // silent .catch(()=>{}) hid whether the clips ever arrived),
         // and start the walk clip when it lands even if the mode-change
@@ -2647,13 +2918,12 @@ function buildPlayer(name) {
         // game owns the jump height and the seat — a clip rise would
         // double-count); the rest keep the vertical Hips conversion.
         const hipsMode = (entry.name === 'jump' || entry.name === 'drive') ? 'drop' : 'y';
-        ap.loadClip(entry.file, entry.name, isSkinned ? { hipsMode } : undefined)
-          .then(() => {
-            console.log('[mixamo] player clip loaded: ' + entry.name);
-            if (mode === 'walk' && animPlayer === ap) ap.play('walk');
-          })
-          .catch((err) => { console.log('[mixamo] player clip FAILED: ' + entry.name + ' — ' + (err && err.message)); });
-      }
+        try {
+          await ap.loadClip(entry.file, entry.name, isSkinned ? { hipsMode } : undefined);
+          console.log('[mixamo] player clip loaded: ' + entry.name);
+          if (mode === 'walk' && animPlayer === ap) ap.play('walk');
+        } catch (err) { console.log('[mixamo] player clip FAILED: ' + entry.name + ' — ' + (err && err.message)); }
+      } })();
     }
   } catch (e) { animPlayer = null; /* Mixamo is optional — procedural keeps working */ }
   return player;
@@ -2753,7 +3023,7 @@ window.__gcc = {
   get screenPhase() { return screenPhase; },
   get mode() { return mode; },
   // ROUND 8 (Worker E): settings + combo for the harness / live checks.
-  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1, dayNight: currentSettings.dayNight || 'auto', weatherMode: currentSettings.weatherMode || 'auto', season: currentSettings.season || 'spring', azanOn: currentSettings.azanOn !== false }; },
+  get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1, dayNight: currentSettings.dayNight || 'auto', weatherMode: currentSettings.weatherMode || 'auto', season: currentSettings.season || 'auto', azanOn: currentSettings.azanOn !== false }; },
   // ROUND 15 (W6): azan probe handle — enabled flag, live playback, last prayer.
   get azan() { return { enabled: currentSettings.azanOn !== false, playing: (typeof audio !== 'undefined' && audio.isAzanPlaying) ? audio.isAzanPlaying() : false, lastPrayer: lastAzanPrayer, lastAzanAt, prevPrayerT: _prevPrayerT, timeOfDay: world ? world.getTimeOfDay() : null, nextPrayer: (typeof nextPrayerAfter === 'function' && world) ? nextPrayerAfter(world.getTimeOfDay()) : null }; },
   // ROUND 15 FOLLOW-UP (W15): full prayer system probe handle — which
@@ -3043,7 +3313,7 @@ function spawnAllVehicles() {
 // They enter/exit exactly like the other cars (nearestCar below
 // includes them; tryToggleVehicle is unchanged).
 function spawnPublicVehicle(model, spot) {
-  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null });
+  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs }); // R29: bike70/125/superbike rider needs GLBs
   v.setPosition(spot.x, spot.z, spot.rotY || 0);
   cars[model] = v;
   return v;
@@ -3055,7 +3325,7 @@ addZoneLabel('RICKSHAW', RICKSHAW_SPOT.x, RICKSHAW_SPOT.z, '#7dff5e');
 // R13 W1 P1: helicopter + 3 bicycles (distinct cars[] keys — one key per
 // bike, or two bikes would overwrite each other under 'bicycle').
 spawnPublicVehicle('helicopter', HELI_PAD);
-BICYCLE_SPOTS.forEach((s, i) => { const v = createVehicle(scene, { model: 'bicycle', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null }); v.setPosition(s.x, s.z, s.rotY || 0); cars[i === 0 ? 'bicycle' : 'bicycle' + (i + 1)] = v; });
+BICYCLE_SPOTS.forEach((s, i) => { const v = createVehicle(scene, { model: 'bicycle', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs }); v.setPosition(s.x, s.z, s.rotY || 0); cars[i === 0 ? 'bicycle' : 'bicycle' + (i + 1)] = v; });
 addZoneLabel('HELIPAD', HELI_PAD.x, HELI_PAD.z, '#ff9a3d');
 addZoneLabel('BICYCLE', 176, -258, '#7dff5e');
 addZoneLabel('BICYCLE', 10, 122, '#7dff5e');
@@ -3195,9 +3465,24 @@ function makePoliceCarMesh() {
 const policeCarMeshes = [makePoliceCarMesh(), makePoliceCarMesh(), makePoliceCarMesh()];
 // R13 W27 P-POLICE: foot police are real humans (skinned rigs). If a GLB is
 // missing the pool is shorter (not a box man); the sync loop guards nulls.
-const footPoliceMeshes = [buildSkinnedFootPolice(characterGLBs, 'danish'),
-  buildSkinnedFootPolice(characterGLBs, 'arslan')].map((i) => i && i.group).filter(Boolean);
-footPoliceMeshes.forEach((m) => { m.visible = false; scene.add(m); });
+const footPoliceMeshes = [];
+// R29: guards/foot police were built once before GLBs landed -> empty posts
+// all session. Retry whenever a character GLB arrives.
+function ensureGuardMeshes() {
+  try {
+    for (const g of guards) {
+      if (g.mesh) continue;
+      const inst = buildSkinnedGuard(characterGLBs, 'danish');
+      if (inst) { g.mesh = inst.group; g.mesh.position.copy(g.guard.position); scene.add(g.mesh); }
+    }
+    while (footPoliceMeshes.length < 2) {
+      const inst = buildSkinnedFootPolice(characterGLBs, footPoliceMeshes.length ? 'arslan' : 'danish');
+      if (!inst) break;
+      inst.group.visible = false; scene.add(inst.group); footPoliceMeshes.push(inst.group);
+    }
+  } catch (e) {}
+}
+ensureGuardMeshes();
 // R13 W27 P-POLICE: police cars become the Vinish police GLB (background
 // swap; the procedural box car is the fallback until the GLB lands). The
 // GLB is normalised to the procedural car's footprint so the pool, the
@@ -3381,7 +3666,7 @@ currentSettings.hd = true;
 currentSettings.qualityLevel = 1;
 currentSettings.dayNight = 'auto'; // ROUND 13 (W34): 'auto' | 'day' | 'night' — Day/Night/Auto setting (world freeze, see applyDayNightMode)
 currentSettings.weatherMode = 'auto'; // ROUND 13 (W41): 'auto' | 'clear' | 'rain' | 'snow' — Weather setting (see applyWeatherMode)
-currentSettings.season = 'spring'; // ROUND 14 (W7): 'winter' | 'spring' | 'summer' | 'autumn' — Season setting (see applySeasonMode)
+currentSettings.season = 'auto'; // R28F W-1: 'auto' rotates each cycle; 'winter'|'spring'|'summer'|'autumn' lock (see applySeasonMode)
 currentSettings.rainIntensity = 'heavy'; // ROUND 14 (W2): 'light' | 'heavy' — Rain intensity (see applyRainIntensity)
 function loadR8Settings() {
   try {
@@ -3404,7 +3689,12 @@ function loadR8Settings() {
     }
     if (raw.dayNight === 'day' || raw.dayNight === 'night' || raw.dayNight === 'auto') currentSettings.dayNight = raw.dayNight; // ROUND 13 (W34)
     if (raw.weatherMode === 'auto' || raw.weatherMode === 'clear' || raw.weatherMode === 'rain' || raw.weatherMode === 'snow' || raw.weatherMode === 'sunshine') currentSettings.weatherMode = raw.weatherMode; // ROUND 13 (W41) + ROUND 14 (W2): Sunshine added
-    if (raw.season === 'winter' || raw.season === 'spring' || raw.season === 'summer' || raw.season === 'autumn') currentSettings.season = raw.season; // ROUND 14 (W7)
+    if (raw.season === 'auto' || raw.season === 'winter' || raw.season === 'spring' || raw.season === 'summer' || raw.season === 'autumn') currentSettings.season = raw.season; // ROUND 14 (W7) + R28F W-1 auto
+    // R28I F2 migration: a pre-R28 save locked a manual season forever,
+    // so summer/winter would never occur for existing players. Migrate
+    // once to Auto; seasonAutoV28 in the save marks it done, so a later
+    // manual pick persists normally.
+    if (raw.seasonAutoV28 !== true && currentSettings.season !== 'auto') currentSettings.season = 'auto';
     if (raw.rainIntensity === 'light' || raw.rainIntensity === 'heavy') currentSettings.rainIntensity = raw.rainIntensity; // ROUND 14 (W2)
     if (typeof raw.azanOn === 'boolean') currentSettings.azanOn = raw.azanOn; // ROUND 15 (W6): azan on/off — default ON
   } catch (e) { /* keep defaults */ }
@@ -3423,7 +3713,8 @@ function saveR8Settings() {
       tiltSensitivity: (typeof currentSettings.tiltSensitivity === 'number') ? currentSettings.tiltSensitivity : 1,
       dayNight: currentSettings.dayNight || 'auto', // ROUND 13 (W34)
       weatherMode: currentSettings.weatherMode || 'auto', // ROUND 13 (W41)
-      season: currentSettings.season || 'spring', // ROUND 14 (W7)
+      season: currentSettings.season || 'auto', // ROUND 14 (W7) + R28F W-1
+      seasonAutoV28: true, // R28I F2: one-time Auto-season migration done
       rainIntensity: currentSettings.rainIntensity || 'heavy', // ROUND 14 (W2)
       azanOn: currentSettings.azanOn !== false, // ROUND 15 (W6)
     }));
@@ -3510,7 +3801,10 @@ function applyWeatherMode(mode) {
   currentSettings.weatherMode = m;
   const a = weatherModeActionExt(m, currentSettings.rainIntensity || 'heavy'); // { autoWeather, weather, rainIntensity }
   try { if (world && world.setAutoWeather) world.setAutoWeather(a.autoWeather); } catch (e) {}
-  try { if (world && world.setWeather) world.setWeather(a.weather); } catch (e) {}
+  // R28F W-2 + R28I F3: Auto must not arm the 120 s manual hold (first
+  // rain 4-7 min after boot) and must sync phase/hold on manual->auto.
+  if (m === 'auto') { try { if (world && world.syncAutoWeather) world.syncAutoWeather(); } catch (e) {} }
+  else { try { if (world && world.setWeather) world.setWeather(a.weather); } catch (e) {} }
   try { if (world && world.setRainIntensity) world.setRainIntensity(a.rainIntensity); } catch (e) {}
   saveR8Settings();
 }
@@ -3535,9 +3829,12 @@ try { applyWeatherMode(currentSettings.weatherMode || 'auto'); } catch (e) {}
 // Auto lock: a locked Day/Night still freezes the clock (the season
 // only changes how long each phase LASTS when the clock runs).
 function applySeasonMode(season) {
-  const s = ['winter', 'spring', 'summer', 'autumn'].includes(season) ? season : 'spring';
+  const s = ['auto', 'winter', 'spring', 'summer', 'autumn'].includes(season) ? season : 'auto'; // R28F W-1
   currentSettings.season = s;
-  try { if (world && world.setSeason) world.setSeason(s); } catch (e) {}
+  try {
+    if (world && s === 'auto') { if (world.setSeasonAuto) world.setSeasonAuto(true); }
+    else if (world) { if (world.setSeasonAuto) world.setSeasonAuto(false); if (world.setSeason) world.setSeason(s); }
+  } catch (e) {}
   saveR8Settings();
 }
 // ROUND 14 (W7): apply the saved Season at boot — runs here because
@@ -3545,7 +3842,7 @@ function applySeasonMode(season) {
 // (The world is created WITHOUT opts.season — currentSettings is TDZ
 // at the createWorldAsync call — so this call IS the live boot path;
 // the world.js `if (opts.season)` boot line is the harness path.)
-try { applySeasonMode(currentSettings.season || 'spring'); } catch (e) {}
+try { applySeasonMode(currentSettings.season || 'auto'); } catch (e) {}
 function applyDisplaySettings() {
   showQualityVeil(); // ROUND 13 (W43): last frame stays visible through the switch
   const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
@@ -4469,6 +4766,9 @@ function doPush() {
    Test 1 street bounds (±8 / ±61) and would teleport the player
    back to Downtown when exiting anywhere else in the city. */
 const runHeld = { v: false }, accelHeld = { v: false }, brakeHeld = { v: false }, handbrakeHeld = { v: false };
+const planeThrUpHeld = { v: false }, planeThrDownHeld = { v: false }, planeClimbHeld = { v: false },
+  planeDescendHeld = { v: false }, planeSteerLHeld = { v: false }, planeSteerRHeld = { v: false }; // R28D P5
+let planeThrReadoutEl = null; // R28D P5 cached throttle % readout
 const crouchTouch = { v: false }; // CROUCH touch button held (mobile stealth)
 function nearestCar() {
   const pp = player.getPosition();
@@ -4551,7 +4851,7 @@ function nearestPlane() {
   const pp = player.getPosition();
   const gp = plane.group.position;
   const d = Math.hypot(gp.x - pp.x, gp.z - pp.z);
-  return d < ENTER_DISTANCE ? plane : null;
+  return d < planeEnterDistance(plane) ? plane : null; // R28D P5: 12 m airliner / 4.2 m light plane
 }
 // ROUND 8 (Worker G — handheld): the held weapon is visible ONLY on
 // foot — detach on entering a vehicle / busted, re-attach on exit to
@@ -4690,7 +4990,7 @@ function tryToggleVehicle() {
       try { if (police.boxing) police.boxing.resetCombo(); } catch (e) {}
       planeThrottle = 0;
       enterBtn.textContent = 'EXIT';
-      showToast(isTouch ? 'Flying! Joystick steers + climbs, hold ACCEL for throttle, land to exit' : 'Flying! GAS / W = throttle, joystick / arrows = steer + climb, land to exit', 3400);
+      showToast(isTouch ? 'Flying! THROTTLE ▲▼, CLIMB/DESCEND, STEER buttons — land to exit' : 'Flying! W/S = throttle, arrows = steer + climb, land to exit', 3400); // R28D P5
       enterCooldown = 0.4;
       return;
     }
@@ -4709,7 +5009,13 @@ function tryToggleVehicle() {
     // If the player landed far from the strip, park the plane back so
     // it is never lost in a field (city-plane.js contract).
     const pp = plane.getPosition();
-    if (Math.hypot(pp.x - 182, pp.z + 150) > 60) plane.resetToPark();
+    // R28D P2: plane stays where it landed at South Airport / any
+    // destination strip; only rescue it if far from every strip.
+    const nearStrip = Math.hypot(pp.x - 182, pp.z + 150) <= 60
+      || (pp.x >= -71 && pp.x <= -49 && pp.z >= 320 && pp.z <= 420) // South Airport
+      || [ [382,-360],[-382,-360],[-382,370],[382,370],[-382,0] ]
+           .some(([sx,sz]) => Math.hypot(pp.x-sx, pp.z-sz) <= 60);
+    if (!nearStrip) plane.resetToPark();
     player.group.visible = true;
     mode = 'walk';
     // ROUND 8 (Worker G): the held weapon comes back to the hand on foot.
@@ -4946,6 +5252,13 @@ holdButton(document.getElementById('runBtn'), () => { runHeld.v = true; }, () =>
 holdButton(document.getElementById('accelBtn'), () => { accelHeld.v = true; }, () => { accelHeld.v = false; });
 holdButton(document.getElementById('brakeBtn'), () => { brakeHeld.v = true; }, () => { brakeHeld.v = false; });
 holdButton(document.getElementById('handbrakeBtn'), () => { handbrakeHeld.v = true; }, () => { handbrakeHeld.v = false; });
+// R28D P5: dedicated airplane hold buttons.
+holdButton(document.getElementById('planeThrUpBtn'), () => { planeThrUpHeld.v = true; }, () => { planeThrUpHeld.v = false; });
+holdButton(document.getElementById('planeThrDownBtn'), () => { planeThrDownHeld.v = true; }, () => { planeThrDownHeld.v = false; });
+holdButton(document.getElementById('planeClimbBtn'), () => { planeClimbHeld.v = true; }, () => { planeClimbHeld.v = false; });
+holdButton(document.getElementById('planeDescendBtn'), () => { planeDescendHeld.v = true; }, () => { planeDescendHeld.v = false; });
+holdButton(document.getElementById('planeSteerL'), () => { planeSteerLHeld.v = true; }, () => { planeSteerLHeld.v = false; });
+holdButton(document.getElementById('planeSteerR'), () => { planeSteerRHeld.v = true; }, () => { planeSteerRHeld.v = false; });
 document.getElementById('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); jumpQueued = true; });
 holdButton(document.getElementById('crouchBtn'), () => { crouchTouch.v = true; }, () => { crouchTouch.v = false; });
 // R13 W1 P3: heli hold-to-climb / hold-to-descend.
@@ -6057,7 +6370,7 @@ function startMission(id) {
   const mins = Math.round(((m.timerSeconds || 600)) / 60);
   const isUr = getLanguage() === 'ur';
   showBig('Level ' + n + ' — ' + (isUr && m.nameUr ? m.nameUr : m.name),
-    (isUr && m.objectiveUr ? m.objectiveUr : m.objective) + ' • ⏱ ' + mins + ' min • Reward $' + m.reward + ' • Step 1 of ' + m.phases.length + ' — follow the ★ yellow marker', 4500);
+    (isUr && m.objectiveUr ? m.objectiveUr : m.objective) + ' • ⏱ ' + mins + ' min • Reward $' + m.reward + ' • Step 1 of ' + m.phases.length + ' — follow the RED route line on the map', 4500);
   try { audio.jingle(); } catch (err) {}
   // ROUND 13 (W34): M7 'Night Shift' is a night mission — if the player
   // locked Day, say so once (hint only, NEVER a block — there is no night
@@ -6624,7 +6937,7 @@ function syncSettingsPanel() {
   settingsPanel.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-view') === currentSettings.viewMode));
   settingsPanel.querySelectorAll('[data-mm]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-mm') === (currentSettings.minimapSize || 'medium')));
   settingsPanel.querySelectorAll('[data-daynight]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-daynight') === (currentSettings.dayNight || 'auto'))); // ROUND 13 (W34)
-  settingsPanel.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-season') === (currentSettings.season || 'spring'))); // ROUND 14 (W7)
+  settingsPanel.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-season') === (currentSettings.season || 'auto'))); // ROUND 14 (W7) + R28F W-1
   settingsPanel.querySelectorAll('[data-weather]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-weather') === (currentSettings.weatherMode || 'auto'))); // ROUND 13 (W41)
   settingsPanel.querySelectorAll('[data-rain]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-rain') === (currentSettings.rainIntensity || 'heavy'))); // ROUND 14 (W2)
   settingsPanel.querySelectorAll('[data-azan]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-azan') === 'on') === (currentSettings.azanOn !== false))); // ROUND 15 (W6)
@@ -7134,8 +7447,10 @@ function drawBigMap() {
 
   // ---- Base: pale land, blue sea to the south, sand beach. ----
   g.fillStyle = '#ece9dc'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#7fb6dd'; g.fillRect(0, mz(185), W, H - mz(185));
-  g.fillStyle = '#f0dc9f'; g.fillRect(0, mz(150), W, mz(185) - mz(150));
+  // R28D P4: sea is only the real band z165..225; south land (South
+  // Airport / forest / stadium) is land, not water.
+  g.fillStyle = '#7fb6dd'; g.fillRect(0, mz(165), W, mz(225) - mz(165));
+  g.fillStyle = '#f0dc9f'; g.fillRect(0, mz(150), W, mz(165) - mz(150));
   // City boundary (dashed square, ±430).
   g.strokeStyle = 'rgba(60,60,60,.55)'; g.lineWidth = 2; g.setLineDash([10, 6]);
   g.strokeRect(mx(-430), mz(-430), 860 * k, 860 * k);
@@ -7156,7 +7471,7 @@ function drawBigMap() {
   const DISTRICT_TINT = {
     downtown: 'rgba(249,199,79,.45)', bazaar: 'rgba(255,45,149,.13)',
     beach: 'rgba(240,220,159,.55)', mall: 'rgba(125,255,94,.20)',
-    village: 'rgba(255,255,255,.30)', airport: 'rgba(0,229,255,.14)',
+    village: 'rgba(255,255,255,.30)', airport: 'rgba(0,229,255,.14)', airport2: 'rgba(0,229,255,.14)', // R28D P4
     university: 'rgba(249,199,79,.30)', port: 'rgba(255,45,149,.12)',
     stadium: 'rgba(125,255,94,.22)', industrial: 'rgba(128,128,128,.18)',
   };
@@ -7171,7 +7486,7 @@ function drawBigMap() {
   }
   // ---- District features (real geometry, from the world modules). ----
   // Sea label (the Beach district name labels the sand itself).
-  labelWater('🌊 SEA', mx(0), mz(330), 'bold 20px Arial');
+  labelWater('🌊 SEA', mx(0), mz(195), 'bold 20px Arial'); // R28D P4: label inside real sea band
   // Cricket ground: green oval + pitch strip (city-cricket.js centre 246,-240).
   g.fillStyle = '#69b455';
   g.beginPath(); g.ellipse(mx(246), mz(-240), 46 * k, 38 * k, 0, 0, Math.PI * 2); g.fill();
@@ -7207,6 +7522,17 @@ function drawBigMap() {
   g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([6, 6]);
   g.beginPath(); g.moveTo(mx(104), mz(-150)); g.lineTo(mx(186), mz(-150)); g.stroke();
   g.setLineDash([]);
+  // R28D P4: South Airport drawn as an airport (apron, N-S runway,
+  // centreline, terminal) — was missing / drawn on sea.
+  g.fillStyle = '#b9c4cc'; g.fillRect(mx(-53), mz(350), 50 * k, 40 * k); // apron
+  g.fillStyle = '#5a5f66'; g.fillRect(mx(-66), mz(325), 12 * k, 90 * k); // runway N-S
+  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([6, 6]);
+  g.beginPath(); g.moveTo(mx(-60), mz(329)); g.lineTo(mx(-60), mz(411)); g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = '#b9c4cc'; g.fillRect(mx(-43), mz(365), 30 * k, 10 * k); // terminal
+  // R28 W28A: Airport Family Park green blob west of South Airport.
+  g.fillStyle = '#5da244';
+  g.beginPath(); g.ellipse(mx(-150), mz(329), 40 * k, 17 * k, 0, 0, Math.PI * 2); g.fill();
   // Shopping Mall building (city-buildings.js: hall x 102..158, z -45..-15).
   g.fillStyle = '#d9c8a8'; g.fillRect(mx(102), mz(-45), 56 * k, 30 * k);
   g.strokeStyle = 'rgba(40,50,60,.5)'; g.lineWidth = 1.5;
@@ -7225,6 +7551,7 @@ function drawBigMap() {
   roadSeg(130, -30, 130, 30, 10, '#ffffff', false);     // mall link
   roadSeg(-125, -30, -125, 30, 8, '#ffffff', false);    // bazaar side street
   roadSeg(145, -300, 145, -190, 8, '#ffffff', false);   // airport link
+  roadSeg(-28, 308, -28, 350, 8, '#ffffff', false); // South Airport link (R28D P4)
   roadSeg(-280, -300, -280, -260, 8, '#ffffff', false); // university link
   roadSeg(266, 248, 266, 300, 8, '#ffffff', false);     // stadium link
   roadSeg(-300, 280, -280, 280, 8, '#ffffff', false);   // industrial stub
@@ -7252,6 +7579,8 @@ function drawBigMap() {
   poi(213, 20, '#ff2d95', '🛍️ Shop Row', 0, -26, 'center');
   poi(145, -150, '#bfe8ff', '✈ Airstrip', 52, 0, 'left');
   poi(145, -195, '#00e5ff', '✈ Airport', 0, -22, 'center');
+  poi(-60, 370, '#00e5ff', '✈ South Airport', 0, -26, 'center'); // R28D P4
+  poi(-150, 329, '#7dff5e', '🌳 Airport Family Park', 0, -26, 'center'); // R28 W28A
   // R13 POIs: helipad + bicycles (W1 P6), farm + crane (W20 P5), boat dock + jet ski (W2 S3),
   // rail stations (W17 P3), piers + marina (W18 S3), river bridges (W21), hospitals + police (W3 S3),
   // sea viewpoint (W30), forest (W31).
@@ -7325,31 +7654,9 @@ function drawBigMap() {
     const v = cars[model];
     if (v) dot(v.group.position.x, v.group.position.z, 4, '#ff2020');
   }
-  // Mission target (pulsing yellow star).
-  if (missionTargetPos) {
-    const tx = mx(missionTargetPos.x), tz = mz(missionTargetPos.z);
-    g.fillStyle = '#ffd700';
-    g.beginPath(); g.arc(tx, tz, 7, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#ffd700'; g.lineWidth = 2;
-    g.beginPath(); g.arc(tx, tz, 11 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
-  }
-  // ROUND 3 (owner item 11): waypoint (pulsing gold star + name) + the
-  // plane (white-blue dot) so the map shows everything selectable.
-  if (waypoint) {
-    const wx = mx(waypoint.x), wz = mz(waypoint.z);
-    g.fillStyle = '#ffd700';
-    g.beginPath(); g.arc(wx, wz, 8, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#ffd700'; g.lineWidth = 2;
-    g.beginPath(); g.arc(wx, wz, 13 + Math.sin(performance.now() / 300) * 3, 0, Math.PI * 2); g.stroke();
-    label('★ ' + waypoint.name, wx, wz - 22, 'bold 15px Arial', '#1c2733');
-  }
-  if (plane && plane.group) {
-    dot(plane.group.position.x, plane.group.position.z, 5, '#bfe8ff');
-    label('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14, 'bold 13px Arial', '#1c2733');
-  }
-  // Player (white arrow, rotated by facing).
-  // ROUND 14 (W10): track the craft while boating/riding — the player
-  // group stays frozen at the boarding point in those modes.
+  // R30: RED ROUTE LINE(S) — mission destination primary (solid thick
+  // red, arrows, pin, name + route distance), waypoint secondary
+  // (dashed). Tracked position = player/craft, same chain as the arrow.
   const track = mode === 'drive' && activeCar ? activeCar.group.position
     : mode === 'fly' && plane ? plane.group.position
     : mode === 'boat' && activeBoat ? activeBoat.group.position
@@ -7366,7 +7673,19 @@ function drawBigMap() {
     : mode === 'boatride' && activeTourBoat ? activeTourBoat.group.rotation.y
     : (mode === 'ship' || mode === 'shipdrive') && activeShip ? activeShip.group.rotation.y
     : player.group.rotation.y;
-  const px = mx(track.x), pz = mz(track.z);
+  const _routes = currentRoutes(track);
+  drawRouteOnMap(g, mx, mz, _routes.secondary,
+    { width: 3.5, dashed: true, arrowEvery: 64, pinR: 8, label: true, labelMode: 'pin',
+      font: 'bold 14px Arial', pillH: 24, maxName: 30, boundsW: W, boundsH: H });
+  drawRouteOnMap(g, mx, mz, _routes.primary,
+    { width: 5.5, dashed: false, arrowEvery: 56, pinR: 10, label: true, labelMode: 'pin',
+      font: 'bold 16px Arial', pillH: 28, maxName: 34, boundsW: W, boundsH: H });
+  if (plane && plane.group) {
+    dot(plane.group.position.x, plane.group.position.z, 5, '#bfe8ff');
+    label('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14, 'bold 13px Arial', '#1c2733');
+  }
+  // Player (white arrow, rotated by facing).
+  const px = mx(track.x), pz = mz(track.z); // track/yaw hoisted above (R28D P4)
   g.save();
   g.translate(px, pz);
   g.rotate(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
@@ -7413,6 +7732,9 @@ const MAP_DISTRICTS = [
   { x: 370, z: -195, r: 20, c: 'rgba(255,210,122,.14)', l: 'G' },
   { x: 213, z: 20, r: 12, c: 'rgba(255,45,149,.14)', l: 'R' },
   { x: -300, z: 280, r: 60, c: 'rgba(255,255,255,.10)', l: 'I' },
+  { x: -60, z: 370, r: 55, c: 'rgba(0,229,255,.14)', l: 'A2' }, // R28D P4: South Airport
+  { x: 105, z: 365, r: 60, c: 'rgba(125,255,94,.14)', l: 'F' }, // R28D P4: Green Forest
+  { x: -150, z: 329, r: 30, c: 'rgba(125,255,94,.18)', l: '🌳' }, // R28 W28A: Airport Family Park
 ];
 // ROUND 12 (W13 — S18): 5-point star path on a canvas context (used by the
 // minimap: FILLED star = mission target, HOLLOW star = waypoint).
@@ -7439,9 +7761,11 @@ function drawMinimap() {
   mapCtx.clearRect(0, 0, S, S);
   // Bright like the full Grand City map (was near-black #070812 bg +
   // #1c1c28 roads — unreadable): blue sea base, green land, sand beach.
-  mapCtx.fillStyle = '#1b6ca8'; mapCtx.fillRect(0, 0, S, S);
-  mapCtx.fillStyle = '#6fbf4a'; mapCtx.fillRect(0, 0, S, mz(150));
-  mapCtx.fillStyle = '#c2a878'; mapCtx.fillRect(0, mz(150), S, mz(185) - mz(150));
+  // R28D P4: land everywhere except the real sea band z165..225
+  // (south landmass was painted as water).
+  mapCtx.fillStyle = '#6fbf4a'; mapCtx.fillRect(0, 0, S, S);
+  mapCtx.fillStyle = '#1b6ca8'; mapCtx.fillRect(0, mz(165), S, mz(225) - mz(165));
+  mapCtx.fillStyle = '#c2a878'; mapCtx.fillRect(0, mz(150), S, mz(165) - mz(150));
   for (const d of MAP_DISTRICTS) {
     mapCtx.fillStyle = d.c;
     mapCtx.beginPath(); mapCtx.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); mapCtx.fill();
@@ -7484,15 +7808,7 @@ function drawMinimap() {
     if (!fp.active) continue;
     mapCtx.beginPath(); mapCtx.arc(mx(fp.position.x), mz(fp.position.z), 2.5, 0, Math.PI * 2); mapCtx.fill();
   }
-  // Mission target (FILLED gold star — S18: filled = mission target)
-  if (missionTargetPos) {
-    const tx = mx(missionTargetPos.x), tz = mz(missionTargetPos.z);
-    mapCtx.fillStyle = '#ffd700';
-    drawStarPath(mapCtx, tx, tz, 6, 2.6);
-    mapCtx.fill();
-    mapCtx.strokeStyle = '#ffd700'; mapCtx.lineWidth = 1.5;
-    mapCtx.beginPath(); mapCtx.arc(tx, tz, 8 + Math.sin(performance.now() / 300) * 2, 0, Math.PI * 2); mapCtx.stroke();
-  }
+  // R30: mission destination is drawn as the red route + pin below.
   // Owned cars (red dots)
   mapCtx.fillStyle = '#ff2020';
   for (const model of ownedCars) {
@@ -7505,14 +7821,24 @@ function drawMinimap() {
     mapCtx.fillStyle = '#bfe8ff';
     mapCtx.beginPath(); mapCtx.arc(mx(plane.group.position.x), mz(plane.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
   }
-  if (waypoint) {
-    const wx = mx(waypoint.x), wz = mz(waypoint.z);
-    // ROUND 12 (W13 — S18): waypoint is a HOLLOW gold star (stroke only) —
-    // the mission target stays FILLED, so the two never read the same.
-    mapCtx.strokeStyle = '#ffd700'; mapCtx.lineWidth = 1.5;
-    drawStarPath(mapCtx, wx, wz, 5.5, 2.4);
-    mapCtx.stroke();
-    mapCtx.beginPath(); mapCtx.arc(wx, wz, 7 + Math.sin(performance.now() / 300) * 2, 0, Math.PI * 2); mapCtx.stroke();
+  // R30: RED ROUTE LINE(S) on the minimap — thick red with white casing
+  // and arrowheads, red destination pin, name + distance pill at the
+  // bottom. Mission primary solid; waypoint dashed when both exist.
+  {
+    const _tp = mode === 'drive' && activeCar ? activeCar.group.position
+      : mode === 'fly' && plane ? plane.group.position
+      : mode === 'boat' && activeBoat ? activeBoat.group.position
+      : mode === 'yacht' && activeYacht ? activeYacht.group.position
+      : (mode === 'ferry' || mode === 'ferrydrive') && world && world.ships && world.ships.ferry ? world.ships.ferry.group.position
+      : mode === 'boatride' && activeTourBoat ? activeTourBoat.group.position
+      : (mode === 'ship' || mode === 'shipdrive') && activeShip ? activeShip.group.position
+      : player.group.position;
+    const _routes = currentRoutes(_tp);
+    drawRouteOnMap(mapCtx, mx, mz, _routes.secondary,
+      { width: 2, dashed: true, arrowEvery: 30, pinR: 4, label: false });
+    drawRouteOnMap(mapCtx, mx, mz, _routes.primary,
+      { width: 3, dashed: false, arrowEvery: 26, pinR: 5, label: true, labelMode: 'bottom',
+        font: 'bold 9px Arial', pillH: 15, maxName: 16, boundsW: S, boundsH: S });
   }
   // Player (white dot + direction tick)
   // ROUND 14 (W10): track the craft while boating/riding (see above).
@@ -8336,6 +8662,10 @@ function detectDeviceTier(nav) {
   const mem = (n && typeof n.deviceMemory === 'number') ? n.deviceMemory : undefined;
   const cores = (n && typeof n.hardwareConcurrency === 'number') ? n.hardwareConcurrency : undefined;
   if ((mem !== undefined && mem <= 2) || (cores !== undefined && cores <= 4)) return 'weak';
+  // R29 (owner hang): touch phones start Low unless clearly high-memory;
+  // AUTO steps up once FPS proves the device can hold it.
+  const touch = n && typeof n.maxTouchPoints === 'number' && n.maxTouchPoints > 0;
+  if (touch && (mem === undefined || mem < 6)) return 'weak';
   return 'capable';
 }
 // ROUND 9 — the level auto mode starts at: a level this device already
@@ -8406,7 +8736,7 @@ function autoQualityTick(s, fps, level) {
   // is hanging, not just slow — drop a level after 1 s of it (2
   // consecutive 0.5 s samples) instead of the 5 s moderate rule. One
   // bad sample (a GC hitch) never steps: severeTime needs 2 in a row.
-  if (fps < 25) {
+  if (fps < 30) { // R29: owner hang verdict — step down sooner
     s.severeTime = (s.severeTime || 0) + 0.5;
     if (s.severeTime >= 1 && level > 0) {
       s.severeTime = 0; s.avgTime = 0; s.upTime = 0;
@@ -8418,7 +8748,7 @@ function autoQualityTick(s, fps, level) {
   }
   if (s.avg < 50) {
     s.avgTime += 0.5; s.upTime = 0;
-    if (s.avgTime >= 5 && level > 0) {
+    if (s.avgTime >= 3 && level > 0) { // R29: 5s -> 3s
       s.avgTime = 0;
       s.upCooldown = 30; // 30 s before ANY step-up (hysteresis: no flapping)
       return level - 1;
@@ -8691,7 +9021,7 @@ function animate() {
       // ROUND 6 (Worker A): NPC Mixamo clips after world.update(), so the
       // clip pose overwrites the procedural pose — NPCs animate behind
       // the menu too. Guarded: NPC animation can never break a frame.
-      try { updateNPCClips(world.npcs, dt); } catch (e) {}
+      try { updateNPCClips(world.npcs, dt, player.group.position); } catch (e) {}
       try { updateNPCProps(world.npcs, dt); } catch (e) {}
       try { npcFreezeWatchdog(world.npcs, dt, { playerPos: player.group.position }); } catch (e) {}
       updateNeon(dt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
@@ -8801,7 +9131,8 @@ function animate() {
     footCol.style.display = (mode === 'walk' && isTouch) ? 'flex' : 'none';
     // ROUND 3 (owner item 6): the driving cluster (GAS/BRAKE = throttle)
     // and the speedo also show while flying.
-    driveCol.style.display = (mode === 'drive' || mode === 'fly') ? 'flex' : 'none';
+    driveCol.style.display = (mode === 'drive') ? 'flex' : 'none'; // R28D P5: no car cluster / dead HANDBRAKE in fly mode
+    document.getElementById('planePanel').style.display = (mode === 'fly' && isTouch) ? 'grid' : 'none'; // R28D P5
     // ROUND 3: speedo is its own dial now (out of #driveCol) — show it
     // only while driving or flying, like the rest of the driving cluster.
     speedoEl.style.display = (mode === 'drive' || mode === 'fly' || mode === 'boat' || mode === 'yacht' || mode === 'ferry' || mode === 'boatride' || mode === 'ferrydrive' || mode === 'ship' || mode === 'shipdrive') ? 'flex' : 'none';
@@ -9369,19 +9700,23 @@ function animate() {
     // ArrowUp) climbs, pull back (ArrowDown) descends; joystick / A,D
     // steers (banked turns, sign verified — right = right).
     crouchHeld = false;
-    if (accelHeld.v || keys['KeyW']) planeThrottle = Math.min(1, planeThrottle + dt * 0.5);
-    if (brakeHeld.v || keys['KeyS']) planeThrottle = Math.max(0, planeThrottle - dt * 0.7);
+    if (planeThrUpHeld.v || keys['KeyW']) planeThrottle = Math.min(1, planeThrottle + dt * 0.5); // R28D P5
+    if (planeThrDownHeld.v || keys['KeyS']) planeThrottle = Math.max(0, planeThrottle - dt * 0.7);
+    if (!planeThrReadoutEl) planeThrReadoutEl = document.getElementById('planeThrReadout');
+    if (planeThrReadoutEl) planeThrReadoutEl.textContent = Math.round(planeThrottle * 100) + '%';
     const joyMagFly = Math.hypot(joyVec.x, joyVec.y);
     const joyClimb = joyMagFly >= 0.12 ? -joyVec.y : 0; // push stick up = climb
     const climb = THREE.MathUtils.clamp(
-      (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0) + joyClimb, -1, 1);
-    let flySteer = THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1);
+      (keys['ArrowUp'] ? 1 : 0) - (keys['ArrowDown'] ? 1 : 0) + joyClimb
+      + (planeClimbHeld.v ? 1 : 0) - (planeDescendHeld.v ? 1 : 0), -1, 1); // R28D P5
+    let flySteer = THREE.MathUtils.clamp(smInp.x * steerSensitivity
+      + (planeSteerRHeld.v ? 1 : 0) - (planeSteerLHeld.v ? 1 : 0), -1, 1); // R28D P5
     if (currentSettings.viewMode === '2d' && plane) flySteer = screenSteerToPlaneSteer(flySteer, plane.group.rotation.y);
     plane.update(dt, {
       throttle: planeThrottle,
       steer: flySteer,
       climb,
-      brake: !!(brakeHeld.v || keys['KeyS']),
+      brake: !!(planeThrDownHeld.v || keys['KeyS']), // R28D P5 ground brake
     });
     // Ground collision while taxiing (same push-out as the cars).
     if (world && world.resolveCollision && !plane.getState().airborne) {
@@ -9867,7 +10202,7 @@ function animate() {
   // ROUND 6 (Worker A): NPC Mixamo clips after world.update(), same dt
   // (gdt, so Driving Focus slow-mo slows NPCs consistently). Guarded:
   // NPC animation can never break a frame.
-  try { updateNPCClips(world.npcs, gdt); } catch (e) {}
+  try { updateNPCClips(world.npcs, gdt, player.group.position); } catch (e) {}
   try { updateNPCProps(world.npcs, gdt); } catch (e) {}
   try { npcFreezeWatchdog(world.npcs, gdt, { playerPos: player.group.position }); } catch (e) {}
   // R13 W15 3b + W19 3b: rescue + utility AI run on the same frame.
@@ -9953,11 +10288,19 @@ function animate() {
     markerBeam.material.opacity = 0.22 + Math.sin(performance.now() / 300) * 0.08;
   }
   // ROUND 3 (owner item 11): waypoint beacon pulses with the mission marker.
+  // R28D P4: waypoint auto-clears on arrival (within 15 m).
+  if (waypoint) {
+    const _wp = mode === 'fly' && plane ? plane.group.position : player.group.position;
+    if (Math.hypot(waypoint.x - _wp.x, waypoint.z - _wp.z) < 15) {
+      showToast('Arrived: ' + waypoint.name, 2600); clearWaypoint();
+    }
+  }
   if (waypointGroup.visible) {
     const wpulse = 1 + Math.sin(performance.now() / 300) * 0.12;
     waypointRing.scale.set(wpulse, wpulse, 1);
     waypointBeam.material.opacity = 0.18 + Math.sin(performance.now() / 300) * 0.07;
   }
+  updateRoute3D(); // R30: red ground ribbon + destination pin/name labels
   const nowSec = performance.now() / 1000;
   for (const c of collectibles) {
     if (c.mesh.visible) {
@@ -10056,7 +10399,8 @@ function animate() {
   // car/plane/player) — the same vector the loop already prefers (:5880).
   // This also fixes the distance going stale while driving (the player
   // group freezes at the car-entry point — W42's class of bug).
-  const distM = (!isRestPhase && missionTargetPos) ? Math.round(playerPosVec.distanceTo(missionTargetPos)) : null;
+  const _hudRoute = (!isRestPhase && missionTargetPos) ? currentRoutes(playerPosVec).primary : null;
+  const distM = _hudRoute ? Math.round(_hudRoute.route.lengthM) : null; // R30: distance along the red route
   let missionText;
   if (activeMissionId || activeTaskId) {
     const lvl = activeMissionId ? MISSIONS.findIndex((m) => m.id === activeMissionId) + 1 : 0;
@@ -10088,6 +10432,10 @@ function animate() {
     } else {
       missionText = isUr ? 'تمام 10 مشن مکمل! Free roam — شہر گھومیں۔' : 'All 10 missions complete! Free roam — explore the city.';
     }
+  }
+  if (waypoint && !activeMissionId && !activeTaskId) {
+    const _wpRoute = currentRoutes(playerPosVec).primary;
+    if (_wpRoute) missionText += ' • 📍 ' + waypoint.name + ' — ' + formatDistance(_wpRoute.route.lengthM) + ' (follow the RED line)';
   }
   // ROUND 12 (W13 — S14): first time the stars go up, explain how to
   // lose them (one-time flag; the HUD loop runs every frame, so the flag
@@ -10281,7 +10629,16 @@ let swRegistered = false;
 function registerServiceWorker() {
   if (swRegistered || !('serviceWorker' in navigator)) return;
   swRegistered = true;
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  // R30: updateViaCache 'none' so a redeployed sw.js is detected at once
+  // (not after the HTTP cache expires). Precache is asked for 30 s after
+  // registration and re-asked every 3 min: the fill is priority-ordered
+  // and resumable in sw.js, so a short/slow first session still makes
+  // progress toward full offline instead of starting once at ~57 s.
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const askPrecache = () => { try { const w = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing; if (w) w.postMessage({ type: 'gcc-precache' }); } catch (e) {} };
+    setTimeout(askPrecache, 30000);
+    setInterval(askPrecache, 180000);
+  }).catch(() => {});
 }
 hideCollectibles();
 // ROUND 11 (W6 — loading screen): the real load is done — the static
@@ -10290,7 +10647,7 @@ setBootProgress(100, 'Ready!');
 try { const bl = document.getElementById('bootLoader'); if (bl) bl.style.display = 'none'; } catch (e) {}
 if (window.__gccBoot) window.__gccBoot.splashAt = performance.now(); // R14 W16: splash start = fast-path done
 window.__gccModuleAlive = 1; // R14 W24 (F2): module reached the splash — the 20 s watchdog stands down
-setTimeout(registerServiceWorker, 12000); // R14 W16: SW install deferred — must not compete with the boot
+setTimeout(registerServiceWorker, 5000); // R30: 5 s after splash (was 12 s) — boot GLB gate is 3 s; earlier registration = offline cache starts sooner, install is concurrency-limited in sw.js
 destroyScreen = createSplash(screensEl, afterSplash);
 animate();
 </script>
