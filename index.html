@@ -203,6 +203,15 @@
     box-shadow:0 0 0 2px rgba(8,8,16,.9), 0 0 18px rgba(255,210,122,.35);
     cursor:pointer; -webkit-tap-highlight-color:transparent; }
   #shootBtn:active { background:rgba(255,210,122,.5); transform:scale(.94); }
+  /* R15F W18 — SWING / BOWL button: same spot as SHOOT (the two never
+     show together — the court is far from the cricket ground). */
+  #cricketBtn { position:fixed; right:14px; bottom:300px; z-index:11; width:88px; height:88px;
+    border-radius:50%; font-size:15px; font-weight:bold; line-height:1.2;
+    display:none; align-items:center; justify-content:center; text-align:center;
+    background:rgba(20,16,8,.78); color:#ffd27a; border:3px solid rgba(255,210,122,.8);
+    box-shadow:0 0 0 2px rgba(8,8,16,.9), 0 0 18px rgba(255,210,122,.35);
+    cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  #cricketBtn:active { background:rgba(255,210,122,.5); transform:scale(.94); }
 
   /* Bottom-left-centre: joystick */
   #joy { position:fixed; left:180px; bottom:26px; width:124px; height:124px; z-index:11;
@@ -484,6 +493,49 @@
     font-size:14px; font-weight:bold; cursor:pointer; }
   #bankPanel .bankBtns button:disabled { opacity:.45; cursor:default; }
   #bankLine { font-size:13px; color:#9fd8ff; font-family:Arial, Helvetica, sans-serif; }
+  /* R15F W19 — Grand Star Cinema: ticket panel mirrors #bankPanel (same
+     overlay, same gold box); the ticket badge sits under #bankLine; the
+     NOW SHOWING label shows only while seated watching the film. */
+  #cinemaTicketPanel { position:fixed; inset:0; z-index:45; display:none; align-items:center;
+    justify-content:center; background:rgba(4,5,12,.72); }
+  #cinemaTicketPanel .bankBox { background:rgba(8,8,16,.94); border:1px solid rgba(255,210,122,.5);
+    border-radius:18px; padding:20px 22px; width:min(560px,92vw); max-height:86vh;
+    overflow-y:auto; color:#fff; box-shadow:0 8px 32px rgba(0,0,0,.7); }
+  #cinemaTicketPanel h2 { color:#ffd27a; letter-spacing:3px; font-size:24px; text-align:center; }
+  #cinemaTicketPanel .bankBal { text-align:center; color:#ffd27a; font-size:17px; font-weight:bold; margin:8px 0 4px; }
+  #cinemaTicketPanel .bankOwed { text-align:center; color:#ff9d9d; font-size:15px; font-weight:bold; margin:4px 0; }
+  #cinemaTicketPanel h3 { color:#ffd27a; font-size:14px; letter-spacing:2px; margin:16px 0 6px; }
+  #cinemaTicketPanel .bankBtns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  #cinemaTicketPanel .bankBtns button { pointer-events:auto; padding:10px 14px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(255,210,122,.9); color:#201400;
+    font-size:14px; font-weight:bold; cursor:pointer; line-height:1.4; }
+  #cinemaTicketPanel .bankBtns button:disabled { opacity:.45; cursor:default; }
+  #cinemaTicketPanel .bankBtns button small { font-size:12px; font-weight:normal; }
+  #cinemaTicketBadge { font-size:13px; color:#ffd27a; font-family:Arial, Helvetica, sans-serif; font-weight:bold; }
+  /* R15F W18 — Grand City Cricket Stadium tickets + result overlay:
+     same gold-box pattern as the cinema panel (one ticket per visit;
+     Normal 50 / VIP 120 coins; win +100, tie +25). */
+  #cricketTicketPanel, #cricketResult { position:fixed; inset:0; z-index:45; display:none; align-items:center;
+    justify-content:center; background:rgba(4,5,12,.72); }
+  #cricketTicketPanel .bankBox, #cricketResult .bankBox { background:rgba(8,8,16,.94); border:1px solid rgba(255,210,122,.5);
+    border-radius:18px; padding:20px 22px; width:min(560px,92vw); max-height:86vh;
+    overflow-y:auto; color:#fff; box-shadow:0 8px 32px rgba(0,0,0,.7); }
+  #cricketTicketPanel h2, #cricketResult h2 { color:#ffd27a; letter-spacing:3px; font-size:24px; text-align:center; }
+  #cricketTicketPanel .bankBal, #cricketResult .bankBal { text-align:center; color:#ffd27a; font-size:17px; font-weight:bold; margin:8px 0 4px; }
+  #cricketTicketPanel .bankOwed, #cricketResult .bankOwed { text-align:center; color:#ff9d9d; font-size:15px; font-weight:bold; margin:4px 0; }
+  #cricketTicketPanel h3 { color:#ffd27a; font-size:14px; letter-spacing:2px; margin:16px 0 6px; }
+  #cricketTicketPanel .bankBtns, #cricketResult .bankBtns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; }
+  #cricketTicketPanel .bankBtns button, #cricketResult .bankBtns button { pointer-events:auto; padding:10px 14px; border-radius:12px;
+    border:1px solid rgba(255,210,122,.5); background:rgba(255,210,122,.9); color:#201400;
+    font-size:14px; font-weight:bold; cursor:pointer; line-height:1.4; }
+  #cricketTicketPanel .bankBtns button:disabled { opacity:.45; cursor:default; }
+  #cricketTicketPanel .bankBtns button small { font-size:12px; font-weight:normal; }
+  #cricketTicketBadge { font-size:13px; color:#ffd27a; font-family:Arial, Helvetica, sans-serif; font-weight:bold; }
+  #cricketResultScore { text-align:center; color:#fff; font-size:18px; font-weight:bold; margin:10px 0 4px; }
+  #cricketResultReward { text-align:center; color:#ffd27a; font-size:16px; font-weight:bold; margin:4px 0 12px; }
+  #cinemaNowShowing { top:8%; left:50%; transform:translateX(-50%); text-align:center;
+    color:#ffd27a; font-size:15px; font-weight:bold; background:rgba(8,8,16,.72);
+    border:1px solid rgba(255,210,122,.5); border-radius:12px; padding:6px 14px; }
   .shopRow { display:flex; justify-content:space-between; align-items:center; gap:10px;
     padding:9px 4px; border-bottom:1px solid rgba(255,255,255,.12); font-size:15px; }
   .shopRow .sName { line-height:1.3; }
@@ -644,7 +696,23 @@
     #hornLightPanel { bottom:auto; top:150px; right:120px; }
     #speedNum { font-size:28px; }
     #enterBtn { width:70px; height:70px; left:12px; font-size:13px; bottom:186px; }
-    #punchBtn.punchRound { bottom:150px; }
+    /* R15F W20b (owner no-overlap rule, live 844x390 audit): the round
+       PUNCH button at right:14px sat ON TOP of the right column
+       (SETTINGS/cam/PHOTO) and PHOTO overlapped RUN. Compact the right
+       column and park the round buttons LEFT of it, clear of footCol. */
+    #rightCol { gap:6px; }
+    #rightCol .miniBtn, #settingsBtn { padding:7px 10px; font-size:12px; }
+    #moneyPanel { font-size:22px; }
+    .btnCol { gap:7px; }
+    #punchBtn.punchRound { right:160px; bottom:118px; width:76px; height:76px; font-size:32px; }
+    #shootBtn, #cricketBtn { right:160px; bottom:202px; width:76px; height:76px; }
+    #comboHud { right:160px; bottom:198px; }
+    /* W20b driving audit: speedo covered cam/PHOTO, LIGHTS overlapped
+       SETTINGS/cam, steering wheel covered the minimap cluster. */
+    #speedo { right:160px; bottom:96px; }
+    #hornLightPanel { top:150px; right:196px; }
+    #driveWheelPanel, #steerWheel { left:158px; bottom:10px; width:120px; height:120px; }
+    #gearPanel { left:292px; }
     #toast { font-size:13px; top:56px; }
   }
   /* ROUND 8 (Worker E — boxing combo): combo counter chip above the
@@ -776,6 +844,8 @@
 <div class="hud" id="rightCol">
   <div id="moneyPanel">$0</div>
   <div id="bankLine">Bank: ◉ 0</div>
+  <div id="cinemaTicketBadge" style="display:none">🎟 TICKET</div>
+  <div id="cricketTicketBadge" style="display:none">🎟 TICKET</div>
   <button class="miniBtn" id="mapBtn">🗺 MAP</button>
   <!-- ROUND 12 (W5b): ⚙ SETTINGS opens the in-game settings panel
        (graphics / view / level / map / actions). The old ☰ OPTIONS bar
@@ -807,6 +877,8 @@
 <!-- ROUND 8 (Worker G/C — street basketball): SHOOT button, shown only
      on the Stadium court while on foot. -->
 <button id="shootBtn" title="Shoot (basketball)">🏀<br>SHOOT</button>
+<!-- R15F W18 — SWING / BOWL during a player cricket match (same spot as SHOOT). -->
+<button id="cricketBtn" title="Swing / Bowl (cricket)">🏏<br>SWING</button>
 
 <div class="hud" id="mapWrap">
   <!-- ROUND 4 (reference-game HUD): minimap + health form ONE cluster,
@@ -826,6 +898,7 @@
 </div>
 
 <div class="hud" id="prompt">TAP to enter vehicle</div>
+<div class="hud" id="cinemaNowShowing" style="display:none">🎬 NOW SHOWING — Grand City Chase (intro film)</div>
 <div class="hud" id="toast"></div>
 <div class="hud" id="miniHud"></div>
 <div class="hud" id="hint">WASD — walk &nbsp;|&nbsp; Drag mouse — look &nbsp;|&nbsp; Shift — run &nbsp;|&nbsp; Space — handbrake<br>E — enter / exit car &nbsp;•&nbsp; F — weapon &nbsp;•&nbsp; C — punch &nbsp;•&nbsp; V — push &nbsp;•&nbsp; Q — wheel &nbsp;•&nbsp; M — map &nbsp;•&nbsp; P — phone &nbsp;•&nbsp; B — camera &nbsp;•&nbsp; N — photo &nbsp;•&nbsp; Ctrl — crouch &nbsp;•&nbsp; Esc — menu</div>
@@ -880,6 +953,52 @@
   <button id="bankClose">CLOSE</button>
 </div></div>
 
+<!-- R15F W19 — Grand Star Cinema tickets: Normal 30 / VIP 80 coins.
+     One ticket per visit; VIP = front-row gold seat (row 4 centre).
+     Same kinds + same counter→pay→ticket→gated-entry pattern as the
+     stadium (W18); prices may differ per venue. -->
+<div id="cinemaTicketPanel"><div class="bankBox">
+  <button class="gcc-x" id="cinemaTicketX" aria-label="Close tickets">✕</button>
+  <h2>🎟 GRAND STAR CINEMA</h2>
+  <div class="bankBal" id="cinemaTicketCoins">Coins: ◉ 0</div>
+  <div class="bankOwed" id="cinemaTicketHave"></div>
+  <h3>TICKETS — ٹکٹ</h3>
+  <div class="bankBtns">
+    <button id="cinemaBuyNormal">NORMAL — ◉ 30 coins<br><small>Any free seat, rows 1–3</small></button>
+    <button id="cinemaBuyVip">VIP — ◉ 80 coins ★<br><small>Front-row gold seat, row 4</small></button>
+  </div>
+  <button id="cinemaTicketClose">CLOSE</button>
+</div></div>
+
+<!-- R15F W18 — Grand City Cricket Stadium tickets: Normal 50 / VIP 120 coins.
+     One ticket per visit; VIP = pavilion balcony seat. Same kinds + same
+     counter→pay→ticket→gated-entry pattern as the cinema (W19); prices
+     differ per venue. -->
+<div id="cricketTicketPanel"><div class="bankBox">
+  <button class="gcc-x" id="cricketTicketX" aria-label="Close tickets">✕</button>
+  <h2>🏏 GRAND CITY CRICKET STADIUM</h2>
+  <div class="bankBal" id="cricketTicketCoins">Coins: ◉ 0</div>
+  <div class="bankOwed" id="cricketTicketHave"></div>
+  <h3>TICKETS — ٹکٹ</h3>
+  <div class="bankBtns">
+    <button id="cricketBuyNormal">NORMAL — ◉ 50 coins<br><small>North stand seat — play or watch</small></button>
+    <button id="cricketBuyVip">VIP — ◉ 120 coins ★<br><small>Pavilion balcony — play or watch</small></button>
+  </div>
+  <button id="cricketTicketClose">CLOSE</button>
+</div></div>
+
+<!-- R15F W18 — match result (2 overs a side, 3 wickets; win +100 coins, tie +25). -->
+<div id="cricketResult"><div class="bankBox">
+  <button class="gcc-x" id="cricketResultClose" aria-label="Close result">✕</button>
+  <h2 id="cricketResultTitle">🏆 YOU WIN!</h2>
+  <div id="cricketResultScore">YOU 48/0 • OPP 0/0</div>
+  <div id="cricketResultReward">Reward +◉ 100</div>
+  <div class="bankBtns">
+    <button id="cricketResultAgain">PLAY AGAIN 🏏</button>
+    <button id="cricketResultBack">BACK TO GROUND</button>
+  </div>
+</div></div>
+
 <div id="wheelPanel"><div class="wheelBox">
   <button class="gcc-x" id="wheelX" aria-label="Close weapons">✕</button>
   <div class="wheelTitle">WEAPONS</div>
@@ -925,6 +1044,21 @@
       <button class="setBtn" data-q="medium">Medium</button>
       <button class="setBtn" data-q="high">High</button>
       <button class="setBtn" data-q="ultra">Ultra</button>
+    </div>
+  </div>
+  <!-- R15F W12 (owner order ~23:31 PKT, rule 5 — Settings toggles):
+       Sound ON/OFF was only in the MENU settings view — mid-play the
+       player could not mute without leaving the game. Same toggles
+       here now (wired via applyR8SettingPatch, like Azan below). -->
+  <div class="setSec">
+    <div class="setH">Sound</div>
+    <div class="setRow">
+      <button class="setBtn" data-sound="on">🔊 Sound ON</button>
+      <button class="setBtn" data-sound="off">🔇 Sound OFF</button>
+      <button class="setBtn" data-music="on">🎵 Music ON</button>
+      <button class="setBtn" data-music="off">🎵 Music OFF</button>
+      <button class="setBtn" data-sfx="on">🔔 Effects ON</button>
+      <button class="setBtn" data-sfx="off">🔔 Effects OFF</button>
     </div>
   </div>
   <div class="setSec">
@@ -1114,6 +1248,10 @@
     <div class="rotUrdu">فون کو آڑا کریں</div>
     <div class="rotEn">Rotate your device</div>
     <div class="rotSub">Landscape only &nbsp;•&nbsp; صرف لینڈ اسکیپ</div>
+    <!-- R15F W12 (owner orders 4 Dec ~23:27 + ~23:31 PKT — LANDSCAPE
+         ONLY): on a touch phone held in portrait this overlay blocks
+         EVERY screen (logo, select, story, menu, play) — never a
+         portrait menu or portrait play. Toggled by checkOrientation(). -->
   </div>
 </div>
 
@@ -1154,11 +1292,12 @@ import { createCameraRig } from './modules/city-camera.js';
 // session-only modules; the coordinator wires them below (gameHooks).
 import { createEvents } from './modules/city-events.js';
 import { createMiniGames } from './modules/city-minigames.js';
+import { createCricketMatch } from './modules/city-cricket-match.js'; // R15F W18: playable cricket match + tickets + spectating
 // ROUND 14 (W12 — swimming): sea + Grand Lake swim controller (pure
 // state machine; the world provides the water-AABB exemption).
 import { createSwimController, SWIM_Y } from './modules/city-swim.js';
 // ROUND 14 (W14 — mosque + prayer): hall test + player cap/tasbih.
-import { isInsideMosqueHall, createPrayerCap, createTasbih, PRAYER_TIMES, AZAN_AUDIO, prayerDueCrossed, nextPrayerAfter } from './modules/city-mosque.js';
+import { isInsideMosqueHall, createPrayerCap, createTasbih, fitPrayerCapToHead, PRAYER_TIMES, AZAN_AUDIO, prayerDueCrossed, nextPrayerAfter, prayerForTime, PRAYER_RAKATS, RAKAT_DURATION } from './modules/city-mosque.js';
 // CAR_SHOP is an ARRAY of {id, name, model, price, topSpeed, accel, handling}.
 const CAR_BY_ID = Object.fromEntries(CAR_SHOP.map((c) => [c.id, c]));
 import {
@@ -1458,6 +1597,7 @@ let npcClips = null; // Mixamo NPC clips, stashed when they load (the upgrade ne
 function tryUpgradeNPCs() {
   try { if (worldBuilt && world && world.upgradeNPCs) world.upgradeNPCs(characterGLBs, npcClips); } catch (e) {}
   try { if (worldBuilt && world && world.beachLife) world.beachLife.upgradeBeachgoers(characterGLBs, npcClips); } catch (e) {} // ROUND 13 (W30)
+  try { if (worldBuilt && world && world.mosque && world.mosque.upgradeMosqueFigures) world.mosque.upgradeMosqueFigures(characterGLBs, npcClips); } catch (e) {} // R15F W2: mosque praying + walking figures upgrade the same way
 }
 const characterPreload = preloadPlayerCharacters();
 // ROUND 13 (W2): real boat/jet-ski GLBs stream in like NPC GLBs; each
@@ -1510,7 +1650,7 @@ preloadLandmarkGLBs((slotId, scene) => {
 // the world builds (the cars the player reaches for first); traffic/parked
 // variants load on their own first use. A load failure still falls back to
 // the procedural placeholder.
-const _fleetPreload = ['sedan', 'taxi', 'sports', 'bus', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb']
+const _fleetPreload = ['sedan', 'taxi', 'sports', 'bus', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor'] // R15F W5: firetruck + garbagetruck added (procedural versions judged toy-like live; Vinish GLBs now wired in city-glb-fleet.js). ambulance + bicycle + the 8 PK glb-ready models added (hiRoof confirmed toy-like live; the other 7 are the same box-built construction — v4 BEFORE probe running for their shots; all 8 were already glb-ready in PK_GLB_MAP and never loaded). tractor added (Vinish GLB; no live BEFORE screenshot — CDP probe environment kept freezing; swap is on the 6/6 pattern, see city-glb-fleet.js note)
   .map((m) => loadAndRegisterFleetGLB(m));
 _fleetPreload.forEach((p) => { if (p && p.catch) p.catch(() => {}); });
 // ROUND 14 (W16 — FAST START): the player GLBs NO LONGER BLOCK THE MENU.
@@ -2242,6 +2382,8 @@ function updateBankLine() {
   } catch (e) {}
 }
 updateBankLine();
+updateCinemaTicketBadge(); // R15F W19: show a saved ticket on load
+updateCricketTicketBadge(); // R15F W18: show a saved cricket ticket on load
 function renderBankPanel() {
   const zone = bankPanelZone;
   const st = bankState();
@@ -2552,6 +2694,36 @@ let npcClipLoadReport = null; // { loaded, missing[] } — read by window.__gcc 
     tryUpgradeNPCs(); // ROUND 11 (W1): NPCs upgraded after boot get their clips now
     // ROUND 7: say out loud what loaded (round 6 swallowed this).
     console.log('[mixamo] NPC clips loaded ' + clips.size + '/' + MIXAMO_MANIFEST.length + ', missing: ' + (missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
+    // R15F W2 — ONE retry for NPC clips that failed the first load
+    // (walk/walk2/idle/talk/sit): a failed fetch used to leave the
+    // crowd clip-less for the whole session — skinned, but walking on
+    // the stiff fallback pose (R15 W7 finding 5). 20 s later the
+    // network/cache has usually settled; reload ONLY the missing
+    // NPC-needed entries, merge them into npcClips, re-attach and
+    // re-upgrade. Single shot, best-effort, never throws.
+    const npcNeeded = ['walk', 'walk2', 'idle', 'talk', 'sit'];
+    const missedNeeded = missing.filter((m) => npcNeeded.includes(m.name));
+    if (missedNeeded.length) {
+      setTimeout(async () => {
+        try {
+          const retryManifest = missedNeeded
+            .map((m) => MIXAMO_MANIFEST.find((e) => e.name === m.name))
+            .filter(Boolean)
+            .map((e) => ({ name: e.name, file: e.file, relative: e.relative }));
+          if (!retryManifest.length) return;
+          const retry = await loadAllClips(retryManifest);
+          if (!retry.clips.size) {
+            console.log('[mixamo] NPC clip retry: still missing ' + retry.missing.map((m) => m.name).join(','));
+            return;
+          }
+          for (const [k, v] of retry.clips) npcClips.set(k, v);
+          if (world && world.npcs) npcClipsAttached = attachNPCClips(world.npcs, npcClips);
+          try { if (world && world.beachLife) attachBeachgoerClips(world.beachLife.npcs, npcClips); } catch (e) {}
+          tryUpgradeNPCs(); // NPCs upgraded clip-less in the meantime get their clips now
+          console.log('[mixamo] NPC clip retry recovered ' + [...retry.clips.keys()].join(',') + ', still missing: ' + (retry.missing.map((m) => m.name).join(',') || 'none') + ', attached: ' + npcClipsAttached);
+        } catch (e) { /* retry is best-effort — never break the game */ }
+      }, 20000);
+    }
   } catch (e) { console.log('[mixamo] NPC clip load failed: ' + (e && e.message)); }
 })();
 
@@ -2584,6 +2756,13 @@ window.__gcc = {
   get r8Settings() { return { viewMode: currentSettings.viewMode, hd: currentSettings.hd, qualityLevel: currentSettings.qualityLevel, qualityMode: effectiveQualityMode(), autoLevel: currentSettings.autoLevel, resolution: currentSettings.resolution || 'fhd', closeUp: !!currentSettings.closeUp, driveControl: currentSettings.driveControl || 'auto', tiltSensitivity: currentSettings.tiltSensitivity || 1, dayNight: currentSettings.dayNight || 'auto', weatherMode: currentSettings.weatherMode || 'auto', season: currentSettings.season || 'spring', azanOn: currentSettings.azanOn !== false }; },
   // ROUND 15 (W6): azan probe handle — enabled flag, live playback, last prayer.
   get azan() { return { enabled: currentSettings.azanOn !== false, playing: (typeof audio !== 'undefined' && audio.isAzanPlaying) ? audio.isAzanPlaying() : false, lastPrayer: lastAzanPrayer, lastAzanAt, prevPrayerT: _prevPrayerT, timeOfDay: world ? world.getTimeOfDay() : null, nextPrayer: (typeof nextPrayerAfter === 'function' && world) ? nextPrayerAfter(world.getTimeOfDay()) : null }; },
+  // ROUND 15 FOLLOW-UP (W15): full prayer system probe handle — which
+  // prayer is being prayed, which rakat, how many, how far in.
+  get prayer() { return { active: praying, prayer: prayerPrayer ? prayerPrayer.id : null, prayerName: prayerPrayer ? prayerPrayer.name : null, rakat: prayerRakat, total: prayerRakatsTotal, t: prayerT }; },
+  // R15F W19: Grand Star Cinema probe handle — ticket, seat, film, doors.
+  get cinema() { return { seated: cinemaSeated, seat: cinemaSeat, ticket: cinemaTicket(), coins: missionSystem.coins, film: (world && world.cinema) ? world.cinema.getFilmState() : null, doors: (world && world.cinema) ? world.cinema.getDoorState() : null, name: (world && world.leisure && world.leisure.cinema) ? world.leisure.cinema.name : null }; },
+  // R15F W18: Grand City Cricket Stadium probe handle — ticket, match, ambient score.
+  get cricket() { return cricketMatch ? { ...cricketMatch.getState(), ticket: cricketTicket(), coins: missionSystem.coins, name: (world && world.cricket) ? world.cricket.name : null } : { ticket: cricketTicket(), coins: missionSystem.coins, name: (world && world.cricket) ? world.cricket.name : null }; },
   // ROUND 9 (Worker Q): auto-quality + resolution probe handles — the
   // boot device tier, the live mode, and the renderer's real pixel ratio.
   get qualityMode() { return qualityMode; },
@@ -2893,7 +3072,7 @@ addZoneLabel('TANKER', -250, 280, '#f2f2ee');
 // 4 sea). Spots + clearance in modules/vehicles.js R14_W9_SPAWN_SPOTS.
 R14_W9_SPAWN_SPOTS.forEach((s) => spawnPublicVehicle(s.model, s));
 addZoneLabel('SUV', 120, 20, '#ffd27a'); addZoneLabel('HATCHBACK', 130, 44, '#ffd27a');
-addZoneLabel('SCHOOL BUS', -20, 8, '#ffd27a'); addZoneLabel('DOUBLE-DECKER', 150, 8, '#00e5ff');
+addZoneLabel('SCHOOL BUS', 190, 8, '#ffd27a'); addZoneLabel('DOUBLE-DECKER', 150, 8, '#00e5ff');
 addZoneLabel('POLICE CAR', -80, 45, '#2060ff'); addZoneLabel('AIR AMBULANCE', 96, -136, '#ff4040');
 // R13 W15 3e: drivable ambulance at the hospital bay (nose west).
 { const amb = createVehicle(scene, { model: 'ambulance', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null }); amb.setPosition(106, 18, -Math.PI / 2); cars.ambulance = amb; }
@@ -3525,6 +3704,8 @@ function applyR8SettingPatch(patch) {
     try { audio.setSfxVolume(currentSettings.sfxOn === false ? 0 : currentSettings.sfxVol); } catch (e) {}
   }
   if (patch.muted !== undefined) { try { audio.setMuted(!!currentSettings.muted); } catch (e) {} }
+  // R15F W19: the cinema film follows the same sound switch as the SFX.
+  if (patch.muted !== undefined || patch.sfxOn !== undefined) { try { if (world && world.cinema) world.cinema.setFilmMuted(currentSettings.muted === true || currentSettings.sfxOn === false); } catch (e) {} }
   if (patch.azanOn !== undefined) { try { audio.setAzanEnabled(!!currentSettings.azanOn); } catch (e) {} } // ROUND 15 (W6)
   saveR8Settings();
   try {
@@ -3563,35 +3744,47 @@ const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 ||
 if (isTouch) document.body.classList.add('touch');
 
 const rotateOverlay = document.getElementById('rotateOverlay');
+// R15F W12 (owner orders 4 Dec ~23:27 + ~23:31 PKT — LANDSCAPE ONLY):
+// reverses R15 W14 option (c) (portrait menu + gameplay-only lock).
+// The landscape menu now FITS (R15F W12 2-column grid, 0 px overflow
+// at 844x390), so a touch phone held in portrait gets the rotate
+// overlay on EVERY screen (splash / select / story / menu / play) —
+// NEVER a portrait menu or portrait play. No dismiss, no fallback:
+// the only way forward is rotating the phone (or the landscape lock,
+// below, rotating it automatically where the platform allows). The
+// portrait menu CSS (R15 W1) stays in the stylesheet but is now
+// unreachable on touch phones; it still serves non-touch desktop
+// windows sized portrait, where the overlay never shows (isTouch
+// false). Every screenPhase change re-runs this (call sites below).
 function checkOrientation() {
   if (!isTouch) { rotateOverlay.style.display = 'none'; return; }
-  // ROUND 15 (W14 — option c, coordinator decision D5): the overlay used
-  // to block EVERY portrait screen on a touch phone, so the owner only
-  // ever reached the menu in landscape 844x390 — where it overflows by
-  // 735 px (desktop sizing). The portrait menu now fits (0 px overflow,
-  // R15 W1), so the overlay is relaxed for MENU screens (splash / select
-  // / story / menu) and shows only for actual gameplay (screenPhase
-  // 'play'). Rotate for gameplay only; the menu is fully usable in
-  // portrait. Every screenPhase change re-runs this (call sites below),
-  // so entering play in portrait brings the overlay back at once.
   const portrait = window.innerHeight > window.innerWidth;
-  rotateOverlay.style.display = (portrait && screenPhase === 'play') ? 'flex' : 'none';
+  rotateOverlay.style.display = portrait ? 'flex' : 'none';
 }
 let orientationLocked = false;
 function tryLockLandscape() {
   if (orientationLocked || !isTouch) return;
-  orientationLocked = true;
   try {
-    const p = (screen.orientation && screen.orientation.lock)
-      ? screen.orientation.lock('landscape') : null;
-    if (p && p.catch) p.catch(() => {});
+    const o = screen.orientation;
+    if (!o || !o.lock) { orientationLocked = true; return; } // unsupported (e.g. iOS) — never retry
+    const p = o.lock('landscape');
+    if (p && p.then) {
+      // R15F W12: the once-flag is set ONLY on success now — the old
+      // code set it before attempting, so one reject (e.g. no
+      // fullscreen on Android Chrome, which the lock needs) killed
+      // every later retry. A reject retries on the next tap; the
+      // overlay prompt above is the fallback where it never succeeds.
+      p.then(() => { orientationLocked = true; }).catch(() => {});
+    } else orientationLocked = true;
   } catch (e) { /* not supported — the overlay is the fallback */ }
 }
-// ROUND 15 (W14 — option c): the landscape lock is a GAMEPLAY lock, not a
-// boot lock — it used to fire on the first pointerdown anywhere (even on
-// the menu), which on a device where the lock succeeds would force the
-// owner into landscape before he ever saw the portrait menu. It is now
-// attempted from enterPlay() only; the overlay above is the fallback.
+// R15F W12: the landscape lock covers the WHOLE flow (logo -> menu ->
+// game), not just enterPlay() — first user tap anywhere attempts it
+// (a tap IS the gesture the lock API needs), and enterPlay() still
+// attempts it too. Where the lock cannot engage (no fullscreen on
+// Android Chrome, no API on iOS Safari) the rotate prompt above is the
+// fallback — the owner rotates manually and the landscape menu fits.
+document.addEventListener('pointerdown', () => tryLockLandscape(), true);
 window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 120));
 checkOrientation();
 
@@ -3634,9 +3827,16 @@ window.addEventListener('keydown', (e) => {
     if (mode === 'walk') { if (buyRowShopItem()) return; } // ROUND 13 (W28): Shop Row direct buy
     if (mode === 'walk') { if (tryFishingAction()) return; } // ROUND 14 (W12): jetty fishing
     if (mode === 'walk') { if (tryPrayerAction()) return; } // ROUND 14 (W14): prayer inside the mosque hall
+    if (mode === 'walk') { if (tryCinemaAction()) return; } // R15F W19: Grand Star Cinema tickets / seats / film
+    if (mode === 'walk') { if (tryCricketAction()) return; } // R15F W18: cricket tickets / play / spectate
     if (!tryZoneAction()) tryToggleVehicle();
   }
-  if (e.code === 'Space') jumpQueued = true;
+  if (e.code === 'Space') {
+    // R15F W18: Space is SWING / BOWL during a player cricket match —
+    // never a jump there (the swing is the whole point of the key).
+    if (mode === 'walk' && cricketMatch && cricketMatch.isPlayerMatchActive()) { e.preventDefault(); cricketMatch.actionButton(); return; }
+    jumpQueued = true;
+  }
   if (e.code === 'KeyF' || e.code === 'KeyG') useCurrentWeapon();
   if (e.code === 'KeyC') doPunch(); // desktop punch (touch uses the PUNCH button)
   if (e.code === 'KeyV') doPush(); // desktop push (touch uses the PUSH button)
@@ -4022,6 +4222,50 @@ let swimBody = null;
 const swimController = createSwimController();
 try { eventsSys = createEvents({ THREE, group: scene }, gameHooks); } catch (e) { eventsSys = null; }
 try { miniGames = createMiniGames({ THREE, group: scene }, gameHooks, { language: getLanguage() }); } catch (e) { miniGames = null; }
+let cricketMatch = null;
+// R15F W18 — playable cricket match + tickets + spectating at the
+// Grand City Cricket Stadium. Same Normal/VIP + counter→pay→ticket→
+// gated-entry pattern as the cinema (W19); prices differ per venue
+// (cricket Normal 50 / VIP 120). A ticket is one visit: leaving the
+// ground uses it up. The held weapon leaves the hand while the bat is
+// attached (detach/restore via the handheld system).
+// R15F W23 FIX: world is null at module top-level (async build), so eager
+// creation threw on world.cricket and cricketMatch stayed null forever
+// live (no ambient match, no tickets, E did nothing). Lazy-init once the
+// world exists; called from the animate loop + E action path.
+function ensureCricketMatch() {
+  if (cricketMatch || !world || !world.cricket) return cricketMatch;
+  try {
+  cricketMatch = createCricketMatch({ THREE, group: scene }, {
+    ...gameHooks,
+    getTicket: () => cricketTicket(),
+    setTicket: (k) => { missionSystem.saveData.cricketTicket = k; missionSystem.save(); },
+    setPlayerPos: (x, z, ry) => { player.setPosition(x, z); if (ry !== undefined) player.group.rotation.y = ry; },
+    setPlayerAction: (a) => { try { player.playAction(a); } catch (e) {} },
+    getHandAnchor: () => player.getHandAnchor(),
+    findNPC: (x, z, r) => {
+      if (!world || !world.npcs) return null;
+      let best = null, bestD = r;
+      for (const n of world.npcs) {
+        const g = n.group || n;
+        if (!g || !g.position) continue;
+        const d = Math.hypot(g.position.x - x, g.position.z - z);
+        if (d < bestD) { bestD = d; best = n; }
+      }
+      return best;
+    },
+    addWorldCollider: (c) => { if (world && world.colliders) world.colliders.push(c); },
+    removeWorldCollider: (c) => { if (world && world.colliders) { const i = world.colliders.indexOf(c); if (i >= 0) world.colliders.splice(i, 1); } },
+    detachHandheld: () => { try { detachWeapon(player); } catch (e) {} },
+    restoreHandheld: () => { try { syncHandheldForMode(); } catch (e) {} },
+    openTicketPanel: () => openCricketTicketPanel(),
+    // R15F W21 — mission gate: the module refuses ticket sales, match
+    // starts and spectating while a mission is running.
+    isMissionActive: () => !!activeMissionId,
+  }, { cricket: world.cricket, language: getLanguage() });
+  } catch (e) { cricketMatch = null; }
+  return cricketMatch;
+}
 // ROUND 5 (Worker D): air collision uses the LIVE world collider list;
 // plane events carry EN+UR text (building + reset toast here — landing
 // damage is covered by the landing callouts, so no double toast).
@@ -4658,6 +4902,8 @@ promptEl.addEventListener('click', () => {
   if (mode === 'walk') { if (buyRowShopItem()) return; } // ROUND 13 (W28)
   if (mode === 'walk') { if (tryFishingAction()) return; } // ROUND 14 (W12): jetty fishing
   if (mode === 'walk') { if (tryPrayerAction()) return; } // ROUND 14 (W14): prayer inside the mosque hall
+  if (mode === 'walk') { if (tryCinemaAction()) return; } // R15F W19: Grand Star Cinema tickets / seats / film
+  if (mode === 'walk') { if (tryCricketAction()) return; } // R15F W18: cricket tickets / play / spectate
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
@@ -4670,6 +4916,8 @@ enterBtn.addEventListener('click', () => {
   if (mode === 'walk') { if (buyRowShopItem()) return; } // ROUND 13 (W28)
   if (mode === 'walk') { if (tryFishingAction()) return; } // ROUND 14 (W12): jetty fishing
   if (mode === 'walk') { if (tryPrayerAction()) return; } // ROUND 14 (W14): prayer inside the mosque hall
+  if (mode === 'walk') { if (tryCinemaAction()) return; } // R15F W19: Grand Star Cinema tickets / seats / film
+  if (mode === 'walk') { if (tryCricketAction()) return; } // R15F W18: cricket tickets / play / spectate
   if (mode === 'walk') tryToggleVehicle();
   else if (!tryZoneAction()) tryToggleVehicle();
 });
@@ -5158,19 +5406,33 @@ function tryFishingAction() {
 }
 
 /* ================= ROUND 14 (W14 — prayer) =============================
-// E inside the mosque prayer hall starts a short respectful prayer
-// (standing, hands folded, then a bow — two 6 s cycles, 12 s total);
-// E again, or moving, ends it early. Returns true when the press was
-// consumed by prayer, so the caller does NOT also try to enter a
-// vehicle. The pose itself lives in characters.js ('pray' case) +
-// mixamo.js ('pray' overlay); this state machine only owns the
-// timing, the facing, the cap + tasbih, and the clean exit. */
+// E inside the mosque prayer hall starts the prayer — the FULL farz
+// prayer, rakat by rakat (ROUND 15 FOLLOW-UP W15, owner order 5 Dec
+// 2026): Fajr 2, Dhuhr 4, Asr 4, Maghrib 3, Isha 4 rakats, one 9 s
+// rakat each (standing, bow, standing, prostration — RAKAT_DURATION).
+// The prayer is picked from the game clock at the moment prayer starts
+// (prayerForTime — the most recent prayer time); the HUD shows which
+// rakat he is on ('Rakat 2 of 4 — Dhuhr'); E again, or moving, ends it
+// early. Returns true when the press was consumed by prayer, so the
+// caller does NOT also try to enter a vehicle. The pose itself lives
+// in characters.js ('pray' case) + mixamo.js ('pray' overlay); this
+// state machine only owns the timing, the facing, the cap + tasbih,
+// the rakat count, and the clean exit. */
 let praying = false;
 let prayerT = 0; // seconds since the current prayer began
 let prayerCapMesh = null; // white prayer cap (topi) on the player's head
 let prayerTasbihMesh = null; // tasbih (prayer beads) in the right hand
-const _prayerHeadV = new THREE.Vector3();
-const PRAYER_DURATION = 12; // two full stand/bow cycles, then complete
+// ROUND 15 FOLLOW-UP (W15): which prayer + which rakat (1-based).
+let prayerPrayer = null; // the PRAYER_TIMES entry being prayed
+let prayerRakatsTotal = 0; // its farz rakat count (PRAYER_RAKATS)
+let prayerRakat = 0; // current rakat while praying
+// HUD label for the prayer in progress ('Rakat 2 of 4 — Dhuhr').
+function prayerHudLabel() {
+  if (!prayerPrayer) return '';
+  return getLanguage() === 'ur'
+    ? 'رکعت ' + prayerRakat + ' / ' + prayerRakatsTotal + ' — ' + prayerPrayer.nameUr
+    : 'Rakat ' + prayerRakat + ' of ' + prayerRakatsTotal + ' — ' + prayerPrayer.name;
+}
 // ROUND 15 (W6): azan state — the game clock at the last animate frame
 // (null until the first frame), and the last prayer whose azan sounded.
 let _prevPrayerT = null;
@@ -5182,24 +5444,65 @@ function startPrayer() {
   if (!isInsideMosqueHall(p.x, p.z)) return false;
   praying = true;
   prayerT = 0;
+  // ROUND 15 FOLLOW-UP (W15): the prayer is the one whose time most
+  // recently passed on the game clock — its farz rakat count is the
+  // length of this prayer (Fajr 2, Dhuhr 4, Asr 4, Maghrib 3, Isha 4).
+  try {
+    prayerPrayer = (typeof world !== 'undefined' && world && world.getTimeOfDay)
+      ? prayerForTime(world.getTimeOfDay()) : PRAYER_TIMES[1];
+  } catch (e) { prayerPrayer = PRAYER_TIMES[1]; }
+  prayerRakatsTotal = PRAYER_RAKATS[prayerPrayer.id] || 4;
+  prayerRakat = 1;
   player.group.rotation.y = Math.PI; // face the mihrab (north wall)
   player.playAction('pray');
   try {
     prayerCapMesh = createPrayerCap(THREE);
-    prayerCapMesh.scale.setScalar(0.28);
-    player.group.add(prayerCapMesh);
+    // R15F W7c: parented to the Head bone + fitted by fitPrayerCapToHead
+    // (same fit as the mosque figures: real topi, radius 0.105 m, centre
+    // 0.22 m above the Head bone, 0.62 flatten restored). The W7 version
+    // parented the cap to player.group and re-positioned it every frame
+    // to Head+0.15 in world-up — so during the bow the level cap floated
+    // off the pitching crown, and setScalar had killed the flatten
+    // (0.15 m half-sphere ball, same as the NPCs). Bone-parented, it
+    // follows the bow like the NPC caps do. Fallback (no Head bone,
+    // procedural player): group-parented with the group-scale math.
+    if (player.rig && player.rig.Head) {
+      fitPrayerCapToHead(THREE, prayerCapMesh, player.rig.Head);
+      player.rig.Head.add(prayerCapMesh);
+    } else {
+      const _capGs = (player.group.scale && player.group.scale.x) || 1;
+      const _s = 0.105 / (0.5 * _capGs);
+      prayerCapMesh.scale.set(_s, 0.62 * _s, _s);
+      prayerCapMesh.position.set(0, 0.22 / _capGs, 0);
+      player.group.add(prayerCapMesh);
+    }
   } catch (e) { prayerCapMesh = null; }
   try {
     prayerTasbihMesh = createTasbih(THREE);
-    player.getHandAnchor().add(prayerTasbihMesh);
+    // R15F W7 (P1-real): the hand anchor hangs off the RightHand
+    // bone (~0.01 world scale), so the metre-sized tasbih rendered
+    // <1 mm. Fit it from the anchor's real world scale: loop radius
+    // 0.055 m in the palm.
+    const _anchor = player.getHandAnchor();
+    _anchor.add(prayerTasbihMesh);
+    try {
+      _anchor.updateWorldMatrix(true, false);
+      const _hs = new THREE.Vector3().setFromMatrixScale(_anchor.matrixWorld).y;
+      if (_hs > 0) { prayerTasbihMesh.scale.setScalar(1 / _hs); prayerTasbihMesh.position.set(0, 0, 0); }
+    } catch (e2) { /* tasbih stays metre-sized — never break prayer */ }
   } catch (e) { prayerTasbihMesh = null; }
-  showToast(getLanguage() === 'ur' ? 'نماز جاری ہے…' : 'Praying…', 2000);
+  // ROUND 15 FOLLOW-UP (W15): the start toast names the prayer + its
+  // rakat count, so he knows what he is praying before the first bow.
+  showToast(getLanguage() === 'ur'
+    ? 'نماز جاری ہے — ' + prayerPrayer.nameUr + '، ' + prayerRakatsTotal + ' رکعت'
+    : 'Praying — ' + prayerPrayer.name + ', ' + prayerRakatsTotal + ' rakats', 2500);
   return true;
 }
 function endPrayer(done) {
   if (!praying) return;
   praying = false;
-  if (prayerCapMesh) { try { player.group.remove(prayerCapMesh); } catch (e) {} prayerCapMesh = null; }
+  prayerPrayer = null; prayerRakatsTotal = 0; prayerRakat = 0; // W15: rakat state resets with the prayer
+  if (prayerCapMesh) { try { if (prayerCapMesh.parent) prayerCapMesh.parent.remove(prayerCapMesh); } catch (e) {} prayerCapMesh = null; }
   if (prayerTasbihMesh) { try { player.getHandAnchor().remove(prayerTasbihMesh); } catch (e) {} prayerTasbihMesh = null; }
   player.playAction('idle');
   if (done) showToast(getLanguage() === 'ur' ? 'نماز مکمل — اللہ آپ کو خوش رکھے' : 'Prayer complete — God bless you', 3000);
@@ -5209,6 +5512,250 @@ function tryPrayerAction() {
   if (praying) { endPrayer(false); return true; }
   return startPrayer();
 }
+
+/* ================= Grand Star Cinema (R15F W19) =================
+ * Flow: buy ticket at the counter (Normal 30 / VIP 80 coins) → the hall
+ * door opens → sit in your seat → the film plays (the game's own
+ * logo-intro video, looped, sound per the sound setting) → E stands up
+ * → leaving the building uses up the ticket (one ticket per visit).
+ * Same kinds + same counter→pay→ticket→gated-entry pattern as the
+ * stadium (W18); prices may differ per venue. VIP = front-row gold
+ * seats (row 4 centre); Normal = rows 1–3. Without a ticket the usher
+ * sends the player back to the lobby at the hall door.
+ * The film starts ONLY when seated — standing in the hall never starts it.
+ */
+const CINEMA_TICKET_PRICES = { normal: 30, vip: 80 };
+let cinemaSeated = false;
+let cinemaSeat = null; // {x, z, row, vip} the player is sitting in
+let cinemaTicketToastAt = 0; // throttle for the no-ticket gate toast
+let cinemaWasInside = false; // the ticket is consumed on EXIT only (a ticket loaded from save must survive until the player enters + leaves)
+function cinemaTicket() { return (missionSystem.saveData && missionSystem.saveData.cinemaTicket) || null; }
+function cinemaHasTicket() { return !!cinemaTicket(); }
+function isInsideCinema(x, z) { return x >= 230 && x <= 270 && z >= -140 && z <= -110; }
+function isInsideCinemaHall(x, z) { return x >= 230 && x <= 270 && z >= -140 && z < -122; }
+function cinemaCounterNear(pos) { return Math.hypot(pos.x - 250, pos.z + 118) < 2.5; }
+function cinemaNearestFreeSeat(pos, vipOnly) {
+  const seats = (world && world.cinema && world.cinema.seats) || [];
+  let best = null, bestD = Infinity;
+  for (const s of seats) {
+    if (s.taken) continue;
+    if (vipOnly && !s.vip) continue;
+    if (!vipOnly && s.vip) continue;
+    const d = Math.hypot(pos.x - s.x, pos.z - s.z);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best ? { ...best, dist: bestD } : null;
+}
+function updateCinemaTicketBadge() {
+  const el = document.getElementById('cinemaTicketBadge');
+  if (!el) return;
+  const t = cinemaTicket();
+  if (t) { el.style.display = 'block'; el.textContent = t === 'vip' ? '🎟 VIP TICKET ★' : '🎟 TICKET'; }
+  else el.style.display = 'none';
+}
+function updateCinemaNowShowing() {
+  const el = document.getElementById('cinemaNowShowing');
+  if (el) el.style.display = cinemaSeated ? 'block' : 'none';
+}
+function openCinemaTicketPanel() {
+  const p = document.getElementById('cinemaTicketPanel');
+  if (!p) return;
+  const c = document.getElementById('cinemaTicketCoins');
+  if (c) c.textContent = 'Coins: ◉ ' + Math.floor(missionSystem.coins);
+  const h = document.getElementById('cinemaTicketHave');
+  const t = cinemaTicket();
+  if (h) h.textContent = t ? (t === 'vip' ? 'You already have a VIP ticket ★ — one ticket per visit.' : 'You already have a Normal ticket — one ticket per visit.') : '';
+  const bn = document.getElementById('cinemaBuyNormal');
+  const bv = document.getElementById('cinemaBuyVip');
+  if (bn) bn.disabled = !!t;
+  if (bv) bv.disabled = !!t;
+  p.style.display = 'flex';
+}
+function closeCinemaTicketPanel() {
+  const p = document.getElementById('cinemaTicketPanel');
+  if (p) p.style.display = 'none';
+}
+function buyCinemaTicket(kind) {
+  const price = CINEMA_TICKET_PRICES[kind];
+  if (!price) return;
+  const lang = getLanguage();
+  // R15F W21 — mission gate: no ticket sale mid-mission (no coins
+  // deducted, no ticket issued).
+  if (activeMissionId) { showToast(lang === 'ur' ? 'پہلے مشن ختم کرو — پھر فلم دیکھو' : 'Finish the mission first — then watch the film', 2600); return; }
+  if (cinemaHasTicket()) { showToast(lang === 'ur' ? 'آپ کے پاس پہلے سے ٹکٹ ہے — ایک بار میں ایک ٹکٹ' : 'You already have a ticket — one ticket per visit', 2600); return; }
+  if (missionSystem.coins < price) {
+    showToast(lang === 'ur' ? 'ٹکٹ ' + price + ' سکے کا ہے — آپ کے پاس ' + Math.floor(missionSystem.coins) + ' سکے ہیں' : 'Ticket costs ' + price + ' coins — you have ' + Math.floor(missionSystem.coins), 2600);
+    return;
+  }
+  missionSystem.coins -= price;
+  missionSystem.saveData.cinemaTicket = kind;
+  missionSystem.save();
+  try { audio.coin(); } catch (err) {}
+  try { updateHUD(missionSystem); } catch (e) {}
+  updateCinemaTicketBadge();
+  closeCinemaTicketPanel();
+  showToast(lang === 'ur'
+    ? (kind === 'vip' ? 'VIP ٹکٹ خرید لیا! ★ اگلی قطار کی سنہری نشست — ہال کا دروازہ کھلا ہے' : 'ٹکٹ خرید لیا! ہال کا دروازہ کھلا ہے — اندر جا کر بیٹھیں')
+    : (kind === 'vip' ? 'VIP ticket bought! ★ Front-row gold seat — the hall door is open' : 'Ticket bought! The hall door is open — go in and take a seat'), 3000);
+}
+function startWatching() {
+  if (cinemaSeated || mode !== 'walk' || swimming) return false;
+  // R15F W21 — mission gate: no sitting / no film mid-mission.
+  if (activeMissionId) return false;
+  const pp = player.getPosition();
+  if (!isInsideCinemaHall(pp.x, pp.z)) return false;
+  if (!cinemaHasTicket()) return false;
+  const seat = cinemaNearestFreeSeat(pp, cinemaTicket() === 'vip');
+  if (!seat || seat.dist > 2.2) return false;
+  cinemaSeat = seat; cinemaSeated = true;
+  player.setPosition(seat.x, seat.z + 0.15);
+  player.group.rotation.y = Math.PI; // face the screen (north wall)
+  player.playAction('sit');
+  try {
+    if (world && world.cinema) {
+      world.cinema.setFilmMuted(currentSettings.muted === true || currentSettings.sfxOn === false);
+      world.cinema.playFilm();
+    }
+  } catch (e) {}
+  showToast(getLanguage() === 'ur' ? 'فلم چل رہی ہے — دیکھیں! (اٹھنے کے لیے E دبائیں)' : 'The film is playing — enjoy! (Press E to stand up)', 3000);
+  updateCinemaNowShowing();
+  return true;
+}
+function endWatching() {
+  if (!cinemaSeated) return;
+  cinemaSeated = false; cinemaSeat = null;
+  try { if (world && world.cinema) world.cinema.stopFilm(); } catch (e) {}
+  // Step into the aisle so the player is not standing inside the seat
+  // (only on foot — a mode change already moved the player elsewhere).
+  if (mode === 'walk') { try { const pp = player.getPosition(); player.setPosition(pp.x, pp.z + 1.5); } catch (e) {} }
+  player.playAction('idle');
+  updateCinemaNowShowing();
+}
+function tryCinemaAction() {
+  if (mode !== 'walk' || swimming) return false;
+  if (cinemaSeated) { endWatching(); return true; }
+  const pp = player.getPosition();
+  // R15F W21 — mission gate: no ticket panel, no sitting mid-mission.
+  // Standing up (above) is never blocked. W20b live fix: the gate must
+  // only fire AT the cinema — unscoped it swallowed every E press during
+  // a mission (film toast anywhere, vehicle entry unreachable).
+  if (activeMissionId) {
+    if (cinemaCounterNear(pp) || isInsideCinemaHall(pp.x, pp.z)) { showToast(getLanguage() === 'ur' ? 'پہلے مشن ختم کرو — پھر فلم دیکھو' : 'Finish the mission first — then watch the film', 2600); return true; }
+    return false;
+  }
+  if (cinemaCounterNear(pp)) { openCinemaTicketPanel(); return true; }
+  if (isInsideCinemaHall(pp.x, pp.z) && !cinemaHasTicket()) {
+    showToast(getLanguage() === 'ur' ? 'آپ کو ٹکٹ چاہیے — کاؤنٹر سے خریدیں (Normal 30 / VIP 80 سکے)' : 'You need a ticket — buy one at the counter (Normal 30 / VIP 80 coins)', 2600);
+    return true;
+  }
+  return startWatching();
+}
+document.getElementById('cinemaBuyNormal').addEventListener('click', () => buyCinemaTicket('normal'));
+document.getElementById('cinemaBuyVip').addEventListener('click', () => buyCinemaTicket('vip'));
+document.getElementById('cinemaTicketX').addEventListener('click', closeCinemaTicketPanel);
+document.getElementById('cinemaTicketClose').addEventListener('click', closeCinemaTicketPanel);
+
+/* ================= R15F W18 — Grand City Cricket Stadium =============
+// Playable cricket match + tickets + spectating. Same Normal/VIP +
+// counter→pay→ticket→gated-entry pattern as the cinema (W19); prices
+// differ per venue (cricket Normal 50 / VIP 120). A ticket is one
+// visit: leaving the ground uses it up. Match: 2 overs a side, 3
+// wickets, bat first then bowl; win +100 coins, tie +25, loss 0.
+// The module itself toasts (buy / need-ticket / play / result) in the
+// current language — the coordinator only does sounds, HUD, badge and
+// panels, so there is never a double toast. */
+function cricketTicket() { return (missionSystem.saveData && missionSystem.saveData.cricketTicket) || null; }
+function cricketHasTicket() { return !!cricketTicket(); }
+function cricketSeated() { return !!(cricketMatch && cricketMatch.isSpectating()); }
+function updateCricketTicketBadge() {
+  const el = document.getElementById('cricketTicketBadge');
+  if (!el) return;
+  const t = cricketTicket();
+  if (t) { el.style.display = 'block'; el.textContent = t === 'vip' ? '🎟 VIP TICKET ★' : '🎟 TICKET'; }
+  else el.style.display = 'none';
+}
+function openCricketTicketPanel() {
+  const p = document.getElementById('cricketTicketPanel');
+  if (!p) return;
+  const c = document.getElementById('cricketTicketCoins');
+  if (c) c.textContent = 'Coins: ◉ ' + Math.floor(missionSystem.coins);
+  const h = document.getElementById('cricketTicketHave');
+  const t = cricketTicket();
+  if (h) h.textContent = t ? (t === 'vip' ? 'You already have a VIP ticket ★ — one ticket per visit.' : 'You already have a Normal ticket — one ticket per visit.') : '';
+  const bn = document.getElementById('cricketBuyNormal');
+  const bv = document.getElementById('cricketBuyVip');
+  if (bn) bn.disabled = !!t;
+  if (bv) bv.disabled = !!t;
+  p.style.display = 'flex';
+}
+function closeCricketTicketPanel() {
+  const p = document.getElementById('cricketTicketPanel');
+  if (p) p.style.display = 'none';
+}
+function buyCricketTicket(kind) {
+  if (!cricketMatch) return;
+  const res = cricketMatch.buyTicket(kind); // module toasts already
+  if (!res.ok) return;
+  try { audio.coin(); } catch (err) {}
+  try { updateHUD(missionSystem); } catch (e) {}
+  updateCricketTicketBadge();
+  closeCricketTicketPanel();
+}
+function tryCricketAction() {
+  ensureCricketMatch();
+  if (!cricketMatch || mode !== 'walk' || swimming) return false;
+  const r = cricketMatch.tryAction();
+  if (r === 'booth') { openCricketTicketPanel(); return true; }
+  return !!r;
+}
+function doCricketAction() {
+  if (!cricketMatch || screenPhase !== 'play' || mode !== 'walk') return;
+  if (cricketMatch.isPlayerMatchActive()) cricketMatch.actionButton();
+}
+function updateCricketButton() {
+  const el = document.getElementById('cricketBtn');
+  if (!el || !cricketMatch) { if (el) el.style.display = 'none'; return; }
+  const show = screenPhase === 'play' && mode === 'walk' && !shopOpen && !wheelOpen && !mapOpen && !phoneOpen && cricketMatch.isPlayerMatchActive();
+  el.style.display = show ? 'flex' : 'none';
+  if (show) {
+    const st = cricketMatch.getState();
+    el.innerHTML = st.mode === 'batting' ? '🏏<br>SWING' : (st.mode === 'bowling' ? '🎳<br>BOWL' : '🏏<br>PLAY');
+  }
+}
+function showCricketResult(ev) {
+  const o = document.getElementById('cricketResult');
+  if (!o) return;
+  cricketResultOpen = true;
+  const lang = getLanguage();
+  const title = document.getElementById('cricketResultTitle');
+  const score = document.getElementById('cricketResultScore');
+  const reward = document.getElementById('cricketResultReward');
+  const win = ev.result === 'win', tie = ev.result === 'tie';
+  if (title) title.textContent = win ? (lang === 'ur' ? '🏆 جیت گئے!' : '🏆 YOU WIN!') : tie ? (lang === 'ur' ? '🤝 برابر!' : '🤝 TIE!') : (lang === 'ur' ? '😞 ہار گئے' : '😞 YOU LOSE');
+  if (score) score.textContent = (lang === 'ur' ? 'آپ ' : 'YOU ') + ev.playerRuns + '/' + ev.playerWickets + '  •  ' + (lang === 'ur' ? 'مخالف ' : 'OPP ') + ev.oppRuns + '/' + ev.oppWickets;
+  if (reward) reward.textContent = ev.reward > 0 ? (lang === 'ur' ? 'انعام +◉ ' : 'Reward +◉ ') + ev.reward : (lang === 'ur' ? 'کوئی انعام نہیں' : 'No reward this time');
+  o.style.display = 'flex';
+}
+function closeCricketResult() {
+  cricketResultOpen = false;
+  const o = document.getElementById('cricketResult');
+  if (o) o.style.display = 'none';
+}
+let cricketResultOpen = false;
+document.getElementById('cricketBuyNormal').addEventListener('click', () => buyCricketTicket('normal'));
+document.getElementById('cricketBuyVip').addEventListener('click', () => buyCricketTicket('vip'));
+document.getElementById('cricketTicketX').addEventListener('click', closeCricketTicketPanel);
+document.getElementById('cricketTicketClose').addEventListener('click', closeCricketTicketPanel);
+document.getElementById('cricketResultClose').addEventListener('click', closeCricketResult);
+document.getElementById('cricketResultBack').addEventListener('click', closeCricketResult);
+document.getElementById('cricketResultAgain').addEventListener('click', () => {
+  closeCricketResult();
+  if (!cricketMatch) return;
+  const r = cricketMatch.startPlayerMatch();
+  if (!r.ok && r.reason === 'no-ticket') openCricketTicketPanel();
+  else if (!r.ok && r.reason === 'not-in-ground') showToast(getLanguage() === 'ur' ? 'دوبارہ کھیلنے کے لیے گراؤنڈ کے اندر جائیں' : 'Go back inside the ground to play again', 2600);
+});
+document.getElementById('cricketBtn').addEventListener('click', doCricketAction);
 
 /* ================= Missions ================= */
 let activeMissionId = null;
@@ -6081,6 +6628,9 @@ function syncSettingsPanel() {
   settingsPanel.querySelectorAll('[data-weather]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-weather') === (currentSettings.weatherMode || 'auto'))); // ROUND 13 (W41)
   settingsPanel.querySelectorAll('[data-rain]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-rain') === (currentSettings.rainIntensity || 'heavy'))); // ROUND 14 (W2)
   settingsPanel.querySelectorAll('[data-azan]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-azan') === 'on') === (currentSettings.azanOn !== false))); // ROUND 15 (W6)
+  settingsPanel.querySelectorAll('[data-sound]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-sound') === 'off') === !!currentSettings.muted)); // R15F W12 (rule 5)
+  settingsPanel.querySelectorAll('[data-music]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-music') === 'on') === (currentSettings.musicOn !== false))); // R15F W12 (rule 5)
+  settingsPanel.querySelectorAll('[data-sfx]').forEach((b) => b.classList.toggle('on', (b.getAttribute('data-sfx') === 'on') === (currentSettings.sfxOn !== false))); // R15F W12 (rule 5)
   // Level list, rebuilt on every open so locks / done / stars are fresh.
   const list = document.getElementById('setLevels');
   list.innerHTML = '';
@@ -6164,6 +6714,9 @@ settingsPanel.querySelectorAll('[data-season]').forEach((b) => b.addEventListene
 settingsPanel.querySelectorAll('[data-weather]').forEach((b) => b.addEventListener('click', () => { applyWeatherMode(b.getAttribute('data-weather')); syncSettingsPanel(); })); // ROUND 13 (W41)
 settingsPanel.querySelectorAll('[data-rain]').forEach((b) => b.addEventListener('click', () => { applyRainIntensity(b.getAttribute('data-rain')); syncSettingsPanel(); })); // ROUND 14 (W2)
 settingsPanel.querySelectorAll('[data-azan]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ azanOn: b.getAttribute('data-azan') === 'on' }); syncSettingsPanel(); })); // ROUND 15 (W6)
+settingsPanel.querySelectorAll('[data-sound]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ muted: b.getAttribute('data-sound') === 'off' }); syncSettingsPanel(); })); // R15F W12 (rule 5)
+settingsPanel.querySelectorAll('[data-music]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ musicOn: b.getAttribute('data-music') === 'on' }); syncSettingsPanel(); })); // R15F W12 (rule 5)
+settingsPanel.querySelectorAll('[data-sfx]').forEach((b) => b.addEventListener('click', () => { applyR8SettingPatch({ sfxOn: b.getAttribute('data-sfx') === 'on' }); syncSettingsPanel(); })); // R15F W12 (rule 5)
 document.getElementById('setOpenMap').addEventListener('click', () => { closeSettings(); openMap(); });
 // ROUND 12 (W13 — S1b): re-open the first-play How to Play card from Settings.
 document.getElementById('howtoBtn').addEventListener('click', () => { closeSettings(); showFirstPlayCard(true); });
@@ -6211,7 +6764,8 @@ function renderPhone() {
   // ROUND 5 (Worker C): mini-games on the phone too.
   html += '<div style="margin-top:12px;text-align:center">' +
     '<button class="gcc-btn small" data-game="coinrush" style="display:inline-block;width:auto;margin:2px">🪙 ' + (getLanguage() === 'ur' ? 'سکے رش' : 'Coin Rush') + '</button>' +
-    '<button class="gcc-btn small" data-game="parking" style="display:inline-block;width:auto;margin:2px">🅿️ ' + (getLanguage() === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button></div>';
+    '<button class="gcc-btn small" data-game="parking" style="display:inline-block;width:auto;margin:2px">🅿️ ' + (getLanguage() === 'ur' ? 'پارکنگ ماسٹر' : 'Parking Master') + '</button>' +
+    '<button class="gcc-btn small" data-game="cricket" style="display:inline-block;width:auto;margin:2px">🏏 ' + (getLanguage() === 'ur' ? 'کرکٹ' : 'Cricket') + '</button></div>';
   document.getElementById('phoneMissions').innerHTML = html;
   document.getElementById('phoneMissions').querySelectorAll('[data-mission]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -6230,7 +6784,8 @@ function renderPhone() {
     btn.addEventListener('click', () => {
       closePhone();
       if (btn.getAttribute('data-game') === 'coinrush') startCoinRushGame();
-      else startParkingGame();
+      else if (btn.getAttribute('data-game') === 'parking') startParkingGame();
+      else if (btn.getAttribute('data-game') === 'cricket') showToast(getLanguage() === 'ur' ? 'کرکٹ گراؤنڈ جائیں — گیٹ پر ٹکٹ خریدیں (Normal 50 / VIP 120 سکے)، پھر اندر جا کر کھیلیں یا دیکھیں!' : 'Go to the Cricket Ground — buy a ticket at the gate (Normal 50 / VIP 120 coins), then go in and play or watch!', 3400);
     });
   });
 }
@@ -7050,7 +7605,7 @@ function enterPlay(fromSave, afterReady) {
   hideWorldLoader(); // ROUND 15 (W1): the loader shown on the SELECT tap must not survive into play
   closeAllGamePanels(); // ROUND 13 (W26): no stale panel may survive into play (menu round-trip)
   screenPhase = 'play';
-  checkOrientation(); // ROUND 15 (W14 — option c): gameplay is landscape-only — entering play in portrait brings the rotate overlay back at once (and attempts the landscape lock below)
+  checkOrientation(); // R15F W12 (landscape only): entering play in portrait brings the rotate overlay back at once (and attempts the landscape lock below)
   tryLockLandscape();
   // ROUND 12 (W1): retry the NPC upgrade on entering play — covers a
   // GLB that landed before worldBuilt and a clip load that failed
@@ -7174,7 +7729,7 @@ function showMenu() {
   // notice) — Play looked dead. The loader's real job is in the
   // startMission/enterPlay waits, which never call showMenu() mid-wait.
   try { hideWorldLoader(); } catch (e) {}
-  checkOrientation(); // ROUND 15 (W14 — option c): menu screens never show the rotate overlay — the portrait menu fits, so hide it at once on every return to the menu (incl. the pause menu)
+  checkOrientation(); // R15F W12 (landscape only): portrait shows the rotate overlay — re-run on every return to the menu (incl. the pause menu)
   // R14 W16: first menu appearance = boot-to-menu time (CDP probe reads it).
   if (window.__gccBoot && !window.__gccBoot.menuAt) { window.__gccBoot.menuAt = performance.now(); window.__gccBoot.state = 'menu'; }
   // ROUND 11 (W6): back to the menu — hide the HUD again until the
@@ -7347,7 +7902,7 @@ function injectR8MenuUI() {
         '<div class="gcc-h" style="margin:0;flex:1">👥 Friends</div>' +
         '<span data-friends-count style="font-size:12px;font-weight:bold;color:#ffd27a;border:1px solid rgba(255,210,122,.5);border-radius:999px;padding:2px 9px;white-space:nowrap">0 / 20</span>' +
         '</div>' +
-        '<div style="font-size:12px;color:#9fb3c8;line-height:1.4;margin-top:3px">Your list is saved on this phone only. Online status comes with multiplayer (v2).<br>آپ کی فہرست صرف اس فون پر محفوظ ہے۔ آن لائن حالت ملٹی پلیئر (v2) کے ساتھ آئے گی۔</div>' +
+        '<div class="gcc-friends-note" style="font-size:12px;color:#9fb3c8;line-height:1.4;margin-top:3px">Your list is saved on this phone only. Online status comes with multiplayer (v2).<br>آپ کی فہرست صرف اس فون پر محفوظ ہے۔ آن لائن حالت ملٹی پلیئر (v2) کے ساتھ آئے گی۔</div>' +
         '<div data-friends-list style="margin:6px 0;max-height:132px;overflow-y:auto;padding-right:2px"></div>' +
         '<div class="gcc-row" style="margin-top:2px">' +
         '<input type="text" maxlength="24" placeholder="Friend\'s name / دوست کا نام" data-friends-name style="flex:1;min-width:0;padding:8px;border-radius:8px;border:1px solid #555;background:#222;color:#fff">' +
@@ -7655,7 +8210,7 @@ screensEl.addEventListener('click', (e) => {
     e.stopPropagation();
     e.preventDefault();
     screenPhase = 'story';
-    checkOrientation(); // ROUND 15 (W14 — option c): story is a menu screen — no rotate overlay
+    checkOrientation(); // R15F W12 (landscape only): story screen — rotate overlay in portrait
     clearScreens();
     destroyScreen = createStoryIntro(screensEl, () => { clearScreens(); showMenu(); });
   } else if (act === 'changechar-r8') {
@@ -7689,7 +8244,7 @@ screensEl.addEventListener('click', (e) => {
 // faked, no server call is made — with a way back to offline play.
 function showOnlineNotice() {
   screenPhase = 'menu';
-  checkOrientation(); // ROUND 15 (W14 — option c): menu screen — no rotate overlay
+  checkOrientation(); // R15F W12 (landscape only): menu screen — rotate overlay in portrait
   clearScreens();
   const el = document.createElement('div');
   el.className = 'gcc-screen';
@@ -7715,7 +8270,7 @@ function showOnlineNotice() {
 // screenPhase stays 'menu' so the ambient city keeps orbiting behind it.
 function openOnline() {
   screenPhase = 'menu';
-  checkOrientation(); // ROUND 15 (W14 — option c): menu screen — no rotate overlay
+  checkOrientation(); // R15F W12 (landscape only): menu screen — rotate overlay in portrait
   clearScreens();
   createOnlineLobby(screensEl, { onBack: () => showMenu() });
 }
@@ -7989,7 +8544,7 @@ function bootApplyGraphics() {
    play / menu". */
 function showCharacterSelect(onDone) {
   screenPhase = 'select';
-  checkOrientation(); // ROUND 15 (W14 — option c): character select is a menu screen — no rotate overlay, so it opens in portrait too
+  checkOrientation(); // R15F W12 (landscape only): character select — rotate overlay in portrait
   clearScreens();
   kickHeadshots(); // ROUND 11 (W1): portraits must be rendering by select time (boot only kicks them after the world builds)
   const sel = showCharacterSelectUI(screensEl, (name) => {
@@ -8037,7 +8592,7 @@ function showStoryThenMenu() {
   try { seen = localStorage.getItem(STORY_SEEN_KEY) === '1'; } catch (e) {}
   if (seen) { showMenu(); return; }
   screenPhase = 'story';
-  checkOrientation(); // ROUND 15 (W14 — option c): story is a menu screen — no rotate overlay
+  checkOrientation(); // R15F W12 (landscape only): story screen — rotate overlay in portrait
   clearScreens();
   destroyScreen = createStoryIntro(screensEl, () => {
     try { localStorage.setItem(STORY_SEEN_KEY, '1'); } catch (e) {}
@@ -8320,6 +8875,9 @@ function animate() {
   // a mission teleport, …) ends the prayer — the pose + cap + tasbih
   // must never leak into driving / flying / boating.
   if (mode !== 'walk' && praying) endPrayer(false);
+  // R15F W19 — same for the cinema: leaving walk mode ends the film +
+  // the sit (the film must never keep playing while driving).
+  if (mode !== 'walk' && cinemaSeated) endWatching();
 
   if (mode === 'walk') {
     // ---- On foot ----
@@ -8359,8 +8917,8 @@ function animate() {
     // ROUND 14 (W12): no crouching while swimming (it would override
     // the swim pose the moment the player lets go of Ctrl).
     // ROUND 14 (W14): no crouching while praying either (same reason).
-    crouchHeld = !swimming && !praying && !!(keys['ControlLeft'] || keys['ControlRight'] || crouchTouch.v);
-    if (!swimming && !praying) {
+    crouchHeld = !swimming && !praying && !cinemaSeated && !cricketSeated() && !!(keys['ControlLeft'] || keys['ControlRight'] || crouchTouch.v);
+    if (!swimming && !praying && !cinemaSeated && !cricketSeated()) {
       if (crouchHeld && !wasCrouching) player.playAction('crouch');
       else if (!crouchHeld && wasCrouching) player.playAction('idle');
     }
@@ -8370,7 +8928,7 @@ function animate() {
     // ROUND 14 (W14): moving (stick / WASD) ends the prayer — a prayer
     // is stood still; the pose must not slide across the hall.
     if (praying && Math.hypot(mx, mz) > 0.01) endPrayer(false);
-    player.update(dt, { moveX: (ridingRail || praying) ? 0 : mx, moveZ: (ridingRail || praying) ? 0 : mz, run: sprint, jump: swimming ? false : jumpQueued });
+    player.update(dt, { moveX: (ridingRail || praying || cinemaSeated || cricketSeated()) ? 0 : mx, moveZ: (ridingRail || praying || cinemaSeated || cricketSeated()) ? 0 : mz, run: sprint, jump: swimming ? false : jumpQueued });
     // ROUND 14 (W21 — living city energy): sprinting drains 2/s, only
     // while actually moving on foot (not swimming, not riding the rail).
     if (sprint && moving && !swimming && !ridingRail) {
@@ -8381,6 +8939,10 @@ function animate() {
     // R13 W17 rail: stand on platforms/stairs (0 on normal ground).
     // ROUND 13 (W13 FIX): player has no .position — use getPosition() (was throwing every frame).
     if (world.rail && player) { const pp = player.getPosition(); const ry = world.rail.stationAccessY(pp.x, pp.z); if (world.rail.isOnPlatform(pp.x, pp.z)) player.group.position.y = ry; }
+    // R15F W18: seated in the cricket stands — the seat height (stand
+    // row / pavilion balcony), not ground level. The module steps the
+    // player out of the stand before standing up, so this is safe.
+    if (cricketMatch && cricketMatch.isSpectating()) player.group.position.y = cricketMatch.getSpectateY();
     // ROUND 7 (fix the round-6 "always walk" defect): the clip follows
     // the player's ACTION state every frame — run/idle/jump were never
     // selected, so a standing player kept swinging the walk cycle.
@@ -8407,6 +8969,7 @@ function animate() {
       else if (a === 'phone') animPlayer.play('phone'); // 5 action clips: real phone-call clip when loaded
       else if (a === 'swim') animPlayer.play(moving ? 'swim' : 'tread-water'); // ROUND 14 (W12): front crawl while moving, treading water while still
       else if (a === 'pray') animPlayer.play('pray'); // ROUND 14 (W14): folded hands + bow (procedural overlay, no clip file)
+      else if (a === 'sit') animPlayer.play('sit'); // R15F W19: cinema seat (sit.glb clip)
       else animPlayer.play('idle');
     }
     // ROUND 4 (D): Mixamo clip pose overwrites the procedural pose —
@@ -8417,7 +8980,10 @@ function animate() {
     player.group.position.x = THREE.MathUtils.clamp(player.group.position.x, WORLD_BOUNDS.minX, WORLD_BOUNDS.maxX);
     player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
     // STEP A/D collision: stop at building / parked-car walls, never pass through.
-    if (world && world.resolveCollision) world.resolveCollision(player.group.position, 0.45);
+    // R15F W18: no push-out while seated in the cricket stands (the seat
+    // sits inside a stand collider; the module steps the player out
+    // before standing up).
+    if (world && world.resolveCollision && !cricketSeated()) world.resolveCollision(player.group.position, 0.45);
     // ROUND 2 (D): moving traffic cars are solid too — push the player out.
     if (world && world.checkTrafficCollision) {
       const tc = world.checkTrafficCollision(player.group.position, 0.45);
@@ -8461,25 +9027,47 @@ function animate() {
     // ROUND 14 (W29 — banks): day clock + late fee + robbery escape +
     // M22 vault trigger (on foot only, same branch as the eat step).
     try { stepBanks(dt); } catch (e) {}
-    // ROUND 14 (W14 — prayer): 12 s = two full stand/bow cycles, then
-    // the prayer completes on its own. The cap tracks the head bone
-    // (it dips with the bow); the tasbih rides the hand anchor.
+    // ROUND 14 (W14 — prayer) + ROUND 15 FOLLOW-UP (W15 — full farz
+    // rakats): one 9 s rakat each (RAKAT_DURATION), the count from
+    // PRAYER_RAKATS for the prayer picked at startPrayer. The rakat
+    // advances on each 9 s boundary with a toast + the HUD prompt
+    // (prayerHudLabel) showing it; the last rakat completes the prayer.
+    // The cap rides the Head bone (fitted once in startPrayer, so it
+    // dips with the bow); the tasbih rides the hand anchor.
     if (praying) {
       prayerT += dt;
-      if (prayerCapMesh && player.rig && player.rig.Head) {
-        try {
-          player.rig.Head.getWorldPosition(_prayerHeadV);
-          player.group.worldToLocal(_prayerHeadV);
-          prayerCapMesh.position.set(_prayerHeadV.x, _prayerHeadV.y + 0.12, _prayerHeadV.z);
-        } catch (e) { /* cap stays where it was — never breaks the frame */ }
+      const _r = Math.min(prayerRakatsTotal, Math.floor(prayerT / RAKAT_DURATION) + 1);
+      if (_r > prayerRakat) {
+        prayerRakat = _r;
+        showToast(prayerHudLabel(), 2200);
       }
-      if (prayerT >= PRAYER_DURATION) endPrayer(true);
+      if (prayerT >= prayerRakatsTotal * RAKAT_DURATION) endPrayer(true);
     }
     // Footsteps
     if (moving && !swimming) {
       stepTimer += dt;
       if (stepTimer > 0.38) { stepTimer = 0; try { audio.footstep(); } catch (err) {} }
     }
+    // R15F W19 — seated cinema camera: behind the player, looking at
+    // the screen (the player reads as a silhouette at the bottom of
+    // the frame, the film fills the screen). Otherwise the normal
+    // behind-player orbit camera below.
+    // R15F W18 — seated in the cricket stands: behind the player,
+    // looking at the pitch (the live match fills the frame). Otherwise
+    // the cinema seated camera, else the normal orbit camera below.
+    if (cricketSeated() && cricketMatch && cricketMatch.getSpectateSeat()) {
+      const cseat = cricketMatch.getSpectateSeat();
+      const cfx = Math.sin(cseat.rotY || 0), cfz = Math.cos(cseat.rotY || 0);
+      tmpV.set(cseat.x - cfx * 4.2, cseat.y + 2.0, cseat.z - cfz * 4.2);
+      if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
+      else camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
+      camera.lookAt(246, 1.2, -240);
+    } else if (cinemaSeated && cinemaSeat) {
+      tmpV.set(cinemaSeat.x, 2.0, cinemaSeat.z + 4.2);
+      if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
+      else camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
+      camera.lookAt(250, 3.4, -139.5);
+    } else {
     // Camera: behind player, orbit by camYaw (softer follow, no jitter)
     // ROUND 9 (Worker Q — camera for real humans): the on-foot chase
     // framing is a touch closer by default (0.8x), so the character
@@ -8496,6 +9084,39 @@ function animate() {
     else camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
     camTarget.set(player.group.position.x, 1.6, player.group.position.z);
     camera.lookAt(camTarget);
+    }
+    // R15F W19 — Grand Star Cinema doors + ticket gate (walk mode, every
+    // frame). Front doors open for anyone near the entrance (the lobby
+    // is public); the hall doors open only for ticket-holders. No ticket
+    // + inside the hall = the usher sends the player back to the lobby.
+    // A ticket is one showing: leaving the building uses it up.
+    if (world && world.cinema) {
+      const cpp = player.getPosition();
+      world.cinema.setFrontDoorsOpen(mode === 'walk' && Math.hypot(cpp.x - 250, cpp.z + 110) < 4);
+      // R15F W21 — mission gate: the hall doors stay shut while a
+      // mission is running, even for ticket-holders.
+      world.cinema.setHallDoorsOpen(mode === 'walk' && cinemaHasTicket() && !activeMissionId && Math.hypot(cpp.x - 250, cpp.z + 122) < 3);
+      // No ticket + inside the hall = the usher sends the player back
+      // to the lobby. R15F W21: same pushback while a mission is
+      // running (ticket-holder or not) — the ticket is NOT consumed,
+      // the player is only sent back to the lobby.
+      if (mode === 'walk' && !cinemaSeated && isInsideCinemaHall(cpp.x, cpp.z) && (!cinemaHasTicket() || activeMissionId)) {
+        player.setPosition(250, -120.5);
+        player.group.rotation.y = Math.PI; // face the hall door (north)
+        if (performance.now() - cinemaTicketToastAt > 4000) {
+          cinemaTicketToastAt = performance.now();
+          showToast(activeMissionId
+            ? (getLanguage() === 'ur' ? 'پہلے مشن ختم کرو — پھر فلم دیکھو' : 'Finish the mission first — then watch the film')
+            : (getLanguage() === 'ur' ? 'آپ کو ٹکٹ چاہیے — کاؤنٹر سے خریدیں (Normal 30 / VIP 80 سکے)' : 'You need a ticket — buy one at the counter (Normal 30 / VIP 80 coins)'), 2600);
+        }
+      }
+      if (mode === 'walk' && !cinemaSeated && cinemaHasTicket() && cinemaWasInside && !isInsideCinema(cpp.x, cpp.z)) {
+        missionSystem.saveData.cinemaTicket = null;
+        missionSystem.save();
+        updateCinemaTicketBadge();
+      }
+      cinemaWasInside = isInsideCinema(cpp.x, cpp.z);
+    }
     // Prompt: enter vehicle? (FIX: bike says "bike", cars say "car" —
     // the old text always said "car" even for the bike.)
     // ROUND 3: the mall clothes-shop room shows its own prompt, and the
@@ -8638,17 +9259,97 @@ function animate() {
     // ROUND 14 (W14): prayer — inside the mosque hall, E starts a short
     // prayer (hands folded, then a bow); E again ends it early. The hall
     // is far from every vehicle/boat, so this never fights them.
+    // ROUND 15 FOLLOW-UP (W15): the full farz prayer, rakat by rakat —
+    // while praying the prompt shows which rakat he is on.
     if (!swimming && mode === 'walk') {
       if (praying) {
         r13Prompt = true;
         promptEl.style.display = 'block';
         enterBtn.textContent = 'PRAY';
-        promptEl.textContent = isTouch ? 'TAP — Finish prayer — نماز ختم کریں' : 'Press E — Finish prayer — نماز ختم کریں';
+        promptEl.textContent = prayerHudLabel() + '  •  ' + (isTouch ? 'TAP — Finish prayer — نماز ختم کریں' : 'Press E — Finish prayer — نماز ختم کریں');
       } else if (isInsideMosqueHall(player.getPosition().x, player.getPosition().z)) {
         r13Prompt = true;
         promptEl.style.display = 'block';
         enterBtn.textContent = 'PRAY';
         promptEl.textContent = isTouch ? 'TAP — Pray — نماز پڑھیں' : 'Press E — Pray — نماز پڑھیں';
+      }
+    }
+    // R15F W19 — Grand Star Cinema prompts (counter / hall seats /
+    // seated). The cinema is far from every vehicle/boat/shop, so this
+    // never fights the other prompts; it runs after the prayer block.
+    if (!swimming && mode === 'walk') {
+      const cpp2 = player.getPosition();
+      if (cinemaSeated) {
+        r13Prompt = true;
+        promptEl.style.display = 'block';
+        enterBtn.textContent = 'STAND UP';
+        promptEl.textContent = (isTouch ? 'TAP — Stand up and leave — اٹھیں' : 'Press E — Stand up and leave — اٹھیں') + '  •  🎬 NOW SHOWING';
+      } else if (cinemaCounterNear(cpp2)) {
+        r13Prompt = true;
+        promptEl.style.display = 'block';
+        enterBtn.textContent = 'TICKETS';
+        const ct = cinemaTicket();
+        promptEl.textContent = ct
+          ? (isTouch ? 'TAP — You have a ' + ct.toUpperCase() + ' ticket 🎟' : 'Press E — You have a ' + ct.toUpperCase() + ' ticket 🎟')
+          : (isTouch ? 'TAP — Buy cinema ticket — Normal 30 / VIP 80 coins' : 'Press E — Buy cinema ticket — Normal 30 / VIP 80 coins');
+      } else if (isInsideCinemaHall(cpp2.x, cpp2.z)) {
+        if (!cinemaHasTicket()) {
+          r13Prompt = true;
+          promptEl.style.display = 'block';
+          promptEl.textContent = isTouch ? 'TAP — You need a ticket — buy one at the counter 🎟' : 'Press E — You need a ticket — buy one at the counter 🎟';
+        } else {
+          const cs = cinemaNearestFreeSeat(cpp2, cinemaTicket() === 'vip');
+          if (cs && cs.dist <= 2.2) {
+            r13Prompt = true;
+            promptEl.style.display = 'block';
+            enterBtn.textContent = 'SIT';
+            promptEl.textContent = (isTouch ? 'TAP — Sit and watch the film' : 'Press E — Sit and watch the film') + (cs.vip ? ' — VIP front row ★' : ' — Row ' + cs.row);
+          }
+        }
+      }
+    }
+    // R15F W18 — Grand City Cricket Stadium prompts (ticket counter /
+    // pitch / stands / spectating). The ground is far from every
+    // vehicle/boat/shop, so this never fights the other prompts.
+    if (!swimming && mode === 'walk' && cricketMatch) {
+      const cpp3 = player.getPosition();
+      const cs0 = cricketMatch.getState();
+      if (cs0.active === 'spectating') {
+        r13Prompt = true;
+        promptEl.style.display = 'block';
+        enterBtn.textContent = 'STAND UP';
+        promptEl.textContent = (isTouch ? 'TAP — Stand up and leave — اٹھیں' : 'Press E — Stand up and leave — اٹھیں') + '  •  🏏 ' + cs0.ambRuns + '/' + cs0.ambWickets;
+      } else if (cs0.active === 'batting' || cs0.active === 'bowling') {
+        r13Prompt = true;
+        promptEl.style.display = 'block';
+        enterBtn.textContent = cs0.active === 'batting' ? 'SWING' : 'BOWL';
+        promptEl.textContent = cs0.active === 'batting'
+          ? (isTouch ? 'TAP — SWING as the ball arrives! — ماریں!' : 'Press E / Space — SWING as the ball arrives! — ماریں!') + '  •  🏏 YOU ' + cs0.playerRuns + '/' + cs0.playerWickets
+          : (isTouch ? 'TAP — BOWL in the gold zone! — گیند پھینکیں!' : 'Press E / Space — BOWL in the gold zone! — گیند پھینکیں!') + '  •  🏏 OPP ' + cs0.oppRuns + '/' + cs0.oppWickets;
+      } else if (cricketMatch.isNearBooth(cpp3)) {
+        r13Prompt = true;
+        promptEl.style.display = 'block';
+        enterBtn.textContent = 'TICKETS';
+        const ct = cricketTicket();
+        promptEl.textContent = ct
+          ? (isTouch ? 'TAP — You have a ' + ct.toUpperCase() + ' ticket 🎟' : 'Press E — You have a ' + ct.toUpperCase() + ' ticket 🎟')
+          : (isTouch ? 'TAP — Buy cricket ticket — Normal 50 / VIP 120 coins' : 'Press E — Buy cricket ticket — Normal 50 / VIP 120 coins');
+      } else if (cricketMatch.isInGround(cpp3)) {
+        if (!cricketHasTicket()) {
+          r13Prompt = true;
+          promptEl.style.display = 'block';
+          promptEl.textContent = isTouch ? 'TAP — You need a ticket — buy one at the counter 🎟' : 'Press E — You need a ticket — buy one at the counter 🎟';
+        } else if (cricketMatch.isNearPitch(cpp3)) {
+          r13Prompt = true;
+          promptEl.style.display = 'block';
+          enterBtn.textContent = 'PLAY';
+          promptEl.textContent = isTouch ? 'TAP — Play the match! Bat first — کھیلیں!' : 'Press E — Play the match! Bat first — کھیلیں!';
+        } else {
+          r13Prompt = true;
+          promptEl.style.display = 'block';
+          enterBtn.textContent = 'SIT';
+          promptEl.textContent = (isTouch ? 'TAP — Sit and watch the match' : 'Press E — Sit and watch the match') + (cricketTicket() === 'vip' ? ' — VIP pavilion balcony ★' : ' — North stand');
+        }
       }
     }
     // R13 W17: while riding the train, the exit prompt shows here.
@@ -9152,6 +9853,8 @@ function animate() {
   // ROUND 8 (Worker G — basketball): the SHOOT button shows only inside
   // the court zone, on foot.
   updateShootButton();
+  // R15F W18: the SWING / BOWL button shows only during a player match.
+  updateCricketButton();
   // ROUND 8 (Worker B2 — life actions): the house / restaurant / market /
   // library / cloth-shop panel shows on foot inside a zone.
   updateLifePanel();
@@ -9208,6 +9911,39 @@ function animate() {
         : '🎣 Fishing… waiting for a bite… (' + ms.fishing.catchesToday + '/' + ms.fishing.dailyMax + ' today)';
     } else {
       miniHudEl.style.display = 'none';
+    }
+  }
+  // R15F W18 — cricket match: ambient NPC match + player match + gate +
+  // tickets + spectating. Runs after the mini-games block so the cricket
+  // HUD line wins while a match / spectate is live.
+  ensureCricketMatch();
+  if (cricketMatch) {
+    try { cricketMatch.setLanguage(getLanguage()); } catch (e) {}
+    let crRes = null;
+    try { crRes = cricketMatch.update(gdt); } catch (e) {}
+    if (crRes && crRes.type === 'player-match-finished') {
+      if (crRes.reward > 0) { try { audio.coin(); } catch (err) {} }
+      try { updateHUD(missionSystem); } catch (e) {}
+      updateCricketTicketBadge();
+      showCricketResult(crRes);
+    } else if (crRes && crRes.type === 'player-match-abandoned') {
+      showToast(getLanguage() === 'ur' ? 'میچ چھوڑ دیا — کوئی انعام نہیں' : 'Match abandoned — no reward', 2600);
+    } else if (crRes && crRes.type === 'ticket-consumed') {
+      updateCricketTicketBadge();
+    }
+    const cs = cricketMatch.getState();
+    // A new match started from the result overlay's PLAY AGAIN (or E)
+    // closes the overlay — the HUD takes over.
+    if ((cs.active === 'batting' || cs.active === 'bowling') && cricketResultOpen) closeCricketResult();
+    if (cs.active === 'batting') {
+      miniHudEl.style.display = 'block';
+      miniHudEl.textContent = '🏏 YOU ' + cs.playerRuns + '/' + cs.playerWickets + ' (' + Math.floor(cs.playerBalls / 6) + '.' + (cs.playerBalls % 6) + ' ov)' + (cs.phase === 'delivery' ? (cs.swung ? ' — swung!' : ' — SWING NOW! ماریں!') : ' — wait for the ball…');
+    } else if (cs.active === 'bowling') {
+      miniHudEl.style.display = 'block';
+      miniHudEl.textContent = '🏏 YOU BOWL • OPP ' + cs.oppRuns + '/' + cs.oppWickets + ' • Target ' + cs.target + (cs.paceBar ? ' • ' + cs.paceBar + ' — BOWL in the gold zone!' : '');
+    } else if (cs.active === 'spectating') {
+      miniHudEl.style.display = 'block';
+      miniHudEl.textContent = '🏏 Watching — GRAND CITY ' + cs.ambRuns + '/' + cs.ambWickets + ' (' + Math.floor(cs.ambBalls / 6) + '.' + (cs.ambBalls % 6) + ' ov) • Press E to stand up';
     }
   }
   eInteractEdge = false; // consume the E edge each frame

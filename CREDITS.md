@@ -20,6 +20,9 @@ respected; CC BY 4.0 models are attributed below by author + source.
   by Mint (https://mint.gg/free-3d-models/), CC0 1.0 (no attribution required)
 - 3DAssets City Bus / Double Decker / Community Minibus / Pixel Bus /
   Box Truck / Traffic Light (assets/ets2/) by 3DAssets, CC0 (no attribution required)
+- R15F W5 (drivable): Vinish "Bicycle" (assets/props/bicycle.glb — not
+  in the 43-model list above) by vinish.dev
+  (https://vinish.dev/free-3d-models/), CC BY 4.0
 - R14 W9 (drivable): Vinish SUV 01, Hatchback 01, Police Car 01, Air
   Ambulance helicopter (already in the Vinish list above, CC BY 4.0);
   Mint School Bus mint-schoolbus.glb (CC0); 3DAssets Double-Decker
@@ -55,6 +58,34 @@ respected; CC BY 4.0 models are attributed below by author + source.
 - Quaternius UAL human clips (swim, climb, dance, jog, etc.) by Quaternius,
   CC0 (no attribution required)
 - Quaternius animals (Husky, Shiba, fish) by Quaternius, CC0
+
+## Characters — human rigs (Mixamo, R7–R11, R15F W2)
+- Mixamo starter characters (https://www.mixamo.com/) — free with an
+  Adobe ID; characters and animations royalty-free for personal,
+  commercial and non-profit projects including games; do not
+  redistribute the raw files. FBX Binary T-pose downloads, converted
+  FBX -> GLB in Blender 4.0.2 with textures, then texture-optimised
+  (>1024px -> 1024, opaque -> JPEG q85) and decimated for NPC use.
+  - Arslan = Remy (young man, black t-shirt, grey shorts):
+    `assets/characters/arslan-opt.glb` (player, 5,324,312 B, 35,196 tris),
+    `assets/characters/arslan-npc.glb` (NPC, 4,326,872 B, 7,035 tris)
+  - Sara = Megan (long dark hair, red dress, black leggings; replaced
+    Claire in R11): `assets/characters/sara-opt.glb` (player, 4,327,204 B,
+    54,961 tris), `assets/characters/sara-npc.glb` (NPC, 2,571,932 B,
+    6,918 tris — R15F W2: decimated 32,972 -> 6,918 tris with Blender
+    Decimate 0.21, same pipeline as the other NPC rigs; skeleton, bone
+    names, materials and textures unchanged, all 34 clips play with
+    0 missing nodes; original 33k file kept at
+    `gcc-r5-harness/backup/sara-npc-33k-orig.glb`)
+  - Danish = Adam: `assets/characters/danish-opt.glb` (player, 4,454,956 B,
+    56,258 tris), `assets/characters/danish-npc.glb` (NPC, 2,631,812 B,
+    6,747 tris)
+  - Ayesha = Jody: `assets/characters/ayesha-opt.glb` (player, 3,951,524 B,
+    52,126 tris), `assets/characters/ayesha-npc.glb` (NPC, 2,348,232 B,
+    6,249 tris)
+- Mixamo animation clips (13: walk, run, idle, jump, drive, sit, talk,
+  walk-casual, punch, push, crouch, aim, phone) by Mixamo, same licence
+  as above — `assets/animations/*.glb`, all in the service-worker cache.
 
 ## Animals (W39, R14 W3)
 - Mint dogs, cats + birds (golden retriever, german shepherd,

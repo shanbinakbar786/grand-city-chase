@@ -55,6 +55,7 @@ const CORE = [
   './modules/city-newdistricts.js', // ROUND 8 (B1): airport / university / port / stadium / industrial
   './modules/city-interiors.js', // ROUND 8 (B2): restaurant / 4 houses / market / library
   './modules/city-cricket.js', // ROUND 12 (W7): cricket ground
+  './modules/city-cricket-match.js', // R15F W18: playable cricket match + tickets + spectating
   './modules/city-leisure.js', // ROUND 12 (W7): cinema + park + bazaar
   './modules/city-terrain.js', // ROUND 12 (W8): sea/beach extension + mountains + shop row
   './modules/city-decor.js', // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
@@ -122,6 +123,20 @@ const CORE = [
   './assets/vehicles/vinish-heli-airamb.glb', // R14 W9: drivable air ambulance
   './assets/vehicles/mint-schoolbus.glb', // R14 W9: drivable school bus
   './assets/vehicles/vinish-bike-125.glb',
+  // R15F W25 integration: W5's 13 real-GLB vehicle swaps precached so
+  // offline play keeps them (without CORE they fall back to the
+  // toy-like procedural versions offline). Cache stays gcc-v17 —
+  // sw.js byte change triggers install, addAll overwrites same-named
+  // entries and fetches these new ones; fetch stays network-first.
+  './assets/vehicles/vinish-ambulance.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-firetruck.glb', // R15F W5/W16/W17 (decimated ~7k)
+  './assets/vehicles/vinish-garbage.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-tractor.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-dumper.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-tanker.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-bike-70.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/vehicles/vinish-bike-super.glb', // R15F W5/W16 (decimated ~10k)
+  './assets/props/bicycle.glb', // R15F W5: real bicycle GLB (already live, now precached)
   './assets/ets2/3dassets-34194.glb', // W44-2: default drivable bus
   // ROUND 14 (W5): the R14 traffic/parked/light GLBs precached so the
   // sync bakes at build time (parked cars, traffic lights) and the
@@ -183,8 +198,10 @@ const CORE = [
   './assets/textures/marble-tiles-512.jpg',
   // ROUND 4 (E): 1K CC0 HDRI (Poly Haven, Kloppenheim 06 Pure Sky).
   './assets/textures/kloppenheim_06_puresky_1k.hdr',
-  // ROUND 6: 8 Mixamo animation clips (GLB) — the game loads these at
+  // ROUND 6: Mixamo animation clips (GLB) — the game loads these at
   // runtime for the character animation pipeline (see modules/mixamo.js).
+  // 13 Mixamo clips below + 5 action clips (punch/push/crouch/aim/phone)
+  // + 21 Quaternius UAL clips = 34 in MIXAMO_MANIFEST.
   './assets/animations/walk.glb',
   './assets/animations/run.glb',
   './assets/animations/idle.glb',
