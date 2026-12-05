@@ -79,15 +79,18 @@ import * as THREE from 'three';
 export const SEASONS = Object.freeze(['winter', 'spring', 'summer', 'autumn']);
 
 /**
- * Day / night lengths in minutes. Owner range: phase lengths stay in
- * the 15–20 min range — Winter night is 15 (the top of the range),
- * Summer day is 20 (the top of the range); nothing exceeds 20 min.
- * Spring / Autumn keep the current R13 values (day 15, night 10).
+ * Day / night lengths in minutes. R28F (owner 5 Dec 21:15 PKT): the
+ * DAY lasts about 10-15 min in every season before it changes —
+ * Winter day 10 (short winter day), Spring/Autumn/Summer day 15
+ * (Summer was 20, now capped at the owner's 15). Nights: Winter 15,
+ * Spring/Autumn 10, Summer 8. Dusk/dawn are the keyframe lerps in
+ * seasonSkyKeys() below: lamps ramp 0.10 -> 1.0 over ~3.3-4.5 min
+ * (season-dependent), inside the owner's ~5 min gradual window.
  */
 export const SEASON_TABLE = Object.freeze({
   winter: Object.freeze({ dayMinutes: 10, nightMinutes: 15 }),
   spring: Object.freeze({ dayMinutes: 15, nightMinutes: 10 }),
-  summer: Object.freeze({ dayMinutes: 20, nightMinutes: 8 }),
+  summer: Object.freeze({ dayMinutes: 15, nightMinutes: 8 }), // R28F: was 20 — owner cap is a 10-15 min day
   autumn: Object.freeze({ dayMinutes: 15, nightMinutes: 10 }),
 });
 
@@ -101,11 +104,46 @@ export function normalizeSeason(s) {
 }
 
 /**
+ * R28F auto-season rotation (owner 5 Dec 21:15 PKT: summer AND winter
+ * must actually OCCUR, not only exist in a settings menu). Pure rule:
+ * in Auto mode the season advances one step at each dawn (one full
+ * day/night cycle per season), winter -> spring -> summer -> autumn.
+ * A manual settings pick locks that season until Auto is re-picked.
+ * The advance itself is wired in world.js/index.html (coordinator —
+ * exact patch in r28f-weather-moon-notes.md); this module only owns
+ * the order so the rule is harness-provable without the game.
+ */
+export const SEASON_CYCLES_PER_SEASON = 1; // one full day/night cycle per season in Auto
+export function nextSeason(s) {
+  const i = SEASONS.indexOf(normalizeSeason(s));
+  return SEASONS[(i + 1) % SEASONS.length];
+}
+/** Season after `cycles` dawns in Auto mode (cycles may be 0). */
+export function seasonAfterCycles(s, cycles) {
+  const n = Math.max(0, Math.floor(typeof cycles === 'number' && isFinite(cycles) ? cycles : 0));
+  return SEASONS[(SEASONS.indexOf(normalizeSeason(s)) + n) % SEASONS.length];
+}
+
+/** The disc is a full moon every night (cratered maria texture). */
+export const MOON_PHASE = 'full';
+
+/**
+ * R28F D4 (checker): Low tier camera far = 300 m, but world.js puts
+ * the sun/moon discs at 380 m — both clipped away on Low (the weak
+ * phone tier). moon.update() runs AFTER world applyTimeOfDay(), so
+ * the module pulls the external discs in to DISC_DISTANCE[0]=240 m
+ * on Low and scales them by the same factor (angular size unchanged,
+ * no world.js edit needed). Medium+ far >= 500 m keeps 380 m.
+ */
+export const DISC_DISTANCE = Object.freeze([240, 380, 380, 380]);
+export const DISC_BASE_DISTANCE = 380;
+
+/**
  * Pure season -> cycle facts. dayEnd = dayStart + dayFraction, so the
  * daylight window is [dayStart, dayEnd] of the cycle.
  *   winter: day 10 min (0.40) / night 15 min — total 25 min / 1500 s
  *   spring: day 15 min (0.60) / night 10 min — total 25 min / 1500 s
- *   summer: day 20 min (0.7143) / night 8 min — total 28 min / 1680 s
+ *   summer: day 15 min (0.6522) / night 8 min — total 23 min / 1380 s
  *   autumn: day 15 min (0.60) / night 10 min — total 25 min / 1500 s
  */
 export function seasonCycle(season) {
@@ -141,7 +179,7 @@ export function seasonCycle(season) {
  *   night   1.00
  * Colours / intensities are the current R13 values, untouched.
  * Dusk span (golden -> night row) is 0.10 of the cycle in every
- * season: winter 150 s, spring 150 s, summer 168 s, autumn 150 s —
+ * season: winter 150 s, spring 150 s, summer 138 s, autumn 150 s —
  * the owner's ~2–3 min sunset, in every season. Dawn is the mirror
  * (night row 0.20 -> morning): also ~2–3 min.
  */
@@ -518,6 +556,7 @@ export function createMoon(opts = {}) {
   let wetness = 0; // setWetness() value (used when no getWetness hook)
   let elapsed = 0;
   let frameCount = 0;
+  let lastTimeOfDay = 0; // R28F: for getMoonInfo() position reporting
 
   // --- Stars (own dome; the game passes the world group) ---
   const stars = buildStarField(THREE, opts);
@@ -552,6 +591,10 @@ export function createMoon(opts = {}) {
   const extSunSprite = opts.sunSprite || null;
   const extMoonDisc = opts.moonDisc || null;
   const extMoonSprite = opts.moonSprite || null;
+  // R28F D4: base sprite scales, so Low can shrink with distance.
+  const extDiscs = [extSunDisc, extSunSprite, extMoonDisc, extMoonSprite]
+    .filter(Boolean)
+    .map((sp) => ({ sp, sx: sp.scale.x, sy: sp.scale.y }));
   let ownMoonDisc = null, ownMoonHalo = null;
   if (!extMoonDisc) {
     ownMoonDisc = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -738,6 +781,12 @@ export function createMoon(opts = {}) {
         glintVisible: glint.visible,
         qualityLevel,
         waterMaterials: waterEntries.length,
+        // R28F: phase + disc position (compressed display arc, same
+        // math as world.js) so a screenshot probe can aim the camera.
+        phase: MOON_PHASE,
+        discElevationDeg: +(Math.asin(discDirection(lastTimeOfDay).y) * 180 / Math.PI).toFixed(2),
+        discAzimuthDeg: +(moonAzimuth(lastTimeOfDay) * 180 / Math.PI).toFixed(2),
+        discDistance: DISC_DISTANCE[qualityLevel], // R28F D4: 240 on Low (far 300), else 380
       };
     },
 
@@ -750,6 +799,7 @@ export function createMoon(opts = {}) {
      * group follows the focus); no allocations.
      */
     update(dt, timeOfDay, qualityTier) {
+      if (typeof timeOfDay === 'number' && isFinite(timeOfDay)) lastTimeOfDay = timeOfDay;
       const step = Math.min(dt || 0, 0.1);
       elapsed += step;
       frameCount++;
@@ -769,6 +819,23 @@ export function createMoon(opts = {}) {
       if (extSunSprite) extSunSprite.material.opacity = cf.sun;
       if (extMoonDisc) extMoonDisc.material.opacity = cf.moon * 0.9;
       if (extMoonSprite) extMoonSprite.material.opacity = cf.moon * 0.9;
+      // R28F D4: Low far=300 m < disc 380 m — pull discs to 240 m
+      // (scale shrinks with distance, angular size identical).
+      // world.js re-positions at 380 m every frame before this runs,
+      // so Medium+ simply restores the base scale. 4 scalar writes.
+      {
+        const f = DISC_DISTANCE[qualityLevel] / DISC_BASE_DISTANCE;
+        const focus = getFocus();
+        for (const d of extDiscs) {
+          if (f < 1) {
+            d.sp.position.set(
+              focus.x + (d.sp.position.x - focus.x) * f,
+              d.sp.position.y * f,
+              focus.z + (d.sp.position.z - focus.z) * f);
+          }
+          d.sp.scale.set(d.sx * f, d.sy * f, 1);
+        }
+      }
       if (ownMoonDisc) {
         const dir = discDirection(typeof timeOfDay === 'number' ? timeOfDay : 0);
         const f = getFocus();

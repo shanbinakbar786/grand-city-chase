@@ -954,6 +954,10 @@ export function createSnowVillage(ctx = {}) {
   const lampHeadMat = new THREE.MeshStandardMaterial({
     color: 0xffe9a8, roughness: 0.4, emissive: 0xffc95a, emissiveIntensity: 1.0,
   });
+  // R28F D5: village lamp heads follow darkness (was emissive 1.0
+  // always, lit in daylight). Starts at 1 (today's look) until
+  // world.js forwards getDarkness() via setNightLevel/update arg.
+  let villageNight = 1;
   // Plow materials (separate meshes — the beacon pulses per frame).
   const plowOrangeMat = new THREE.MeshStandardMaterial({ color: 0xe8720a, roughness: 0.55, metalness: 0.25 });
   const plowSteelMat = new THREE.MeshStandardMaterial({ color: 0x9aa0a8, roughness: 0.4, metalness: 0.6 });
@@ -1230,7 +1234,17 @@ export function createSnowVillage(ctx = {}) {
       }));
     },
     getElapsed() { return elapsed; },
-    update(dt, elapsedIn) {
+    /** R28F D5: darkness 0 day .. 1 night for the village lamps. */
+    setNightLevel(n) {
+      villageNight = typeof n === 'number' && isFinite(n) ? Math.max(0, Math.min(1, n)) : villageNight;
+      lampHeadMat.emissiveIntensity = 0.08 + villageNight * 0.92;
+      return villageNight;
+    },
+    update(dt, elapsedIn, darkness) {
+      if (typeof darkness === 'number' && isFinite(darkness)) {
+        villageNight = Math.max(0, Math.min(1, darkness));
+        lampHeadMat.emissiveIntensity = 0.08 + villageNight * 0.92;
+      }
       const step = typeof dt === 'number' && isFinite(dt) ? Math.min(Math.max(dt, 0), 0.1) : 0;
       elapsed = typeof elapsedIn === 'number' && isFinite(elapsedIn) ? elapsedIn : elapsed + step;
       // Plows: advance along the patrol, smooth the turnaround heading.

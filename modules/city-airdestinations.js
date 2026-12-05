@@ -113,7 +113,17 @@
 //
 // Budgets: 5 strips + 5 terminals + 5 landmark clusters + the
 // SECOND AIRPORT (South Airport: runway + terminal + tower + apron
-// + link road) + 4 static parked planes (2 per airport). Strips,
+// + link road) + 6 static parked planes (R28D owner order: exactly
+// 3 parked at EACH airport, plus the 1 flyable airliner at Airport 1).
+// Parked planes are the real Vinish "Light Plane" GLB (CC BY 4.0,
+// already credited; decimated 12,066 -> 3,112 tris as
+// vinish-plane-dec.glb, merged to ONE vertex-coloured geometry
+// shared by all 6 = 6 draw calls, ~18.7k tris total). Airliner-size
+// GLBs (28.4 x 30.7 m) do NOT fit either apron (A1 stand band is
+// 16 m deep, A2 bands 15 m), so the 11.14 m-span light plane is the
+// mixed-size choice; it streams in via the furniture cache with a
+// merged stand-in until it lands (same swap pattern as landmarks).
+// Strips,
 // terminals and procedural-only landmarks are bucketed (shared
 // materials, ~0 marginal draw calls); the five swappable landmarks
 // are built as small merged groups (1 mesh per material, ~25 meshes
@@ -258,19 +268,56 @@ export const AIRPORT_2 = {
   tower: { x: -100, z: 366, w: 6, d: 6, h: 12 },
   apron: { x: -28, z: 370, w: 50, d: 40 },
   linkRoad: { x: -28, zMin: 308, zMax: 350, width: 8 },
+  // R28D: exactly 3 parked. Apron x −53..−3, z 350..390; terminal
+  // x −43..−13, z 365..375 inside it, so stands sit in the north
+  // band (z 350..365) and south band (z 375..390). Light-plane GLB
+  // is 8.25 long x 11.14 span: nose east/west (rotY ±π/2) puts the
+  // span along Z (11.14 < 15 m band) and length along X. All three
+  // clear the runway (x ≤ −54), terminal, and link road (x −32..−24,
+  // z ≤ 350) by ≥1.7 m (collider-proven in check-r28d-airports).
   parkedPlanes: [
-    { x: -35, z: 357, rotY: Math.PI / 2 }, // nose east
-    { x: -15, z: 385, rotY: -Math.PI / 2 }, // nose west
+    { x: -45, z: 357.5, rotY: Math.PI / 2 }, // nose east, north band west
+    { x: -18, z: 357.5, rotY: -Math.PI / 2 }, // nose west, north band east
+    { x: -30, z: 382.5, rotY: Math.PI / 2 }, // nose east, south band
   ],
 };
 export const AIRPORT_2_RUNWAY = { ...AIRPORT_2.strip };
-// Static parked planes at the MAIN airport too (apron in front of
-// the terminal, clear of the taxiway x 146..154, the flyable plane's
-// park spot (182,−150) and the hangar x 177..187, z −172..−164).
-// Owner order: planes on the ground at EACH airport.
+// Static parked planes at the MAIN airport too — R28D: exactly 3
+// (plus the flyable airliner at (182,−150) = 4 planes visible).
+// Apron stand band between runway south edge (z −156) and terminal
+// walkway (z −173) is 16 m deep; stands at z −165 with span along Z
+// (z −170.6..−159.4) clear both. x 118/133 sit on the west apron
+// piece (x 110..141), x 163 on the east piece (x 149..180), clear
+// of the link-road gap (x 141..149), taxiway (x 146..154), hangar
+// (x 177..187, z −172..−164) and tower (x 169..175, z −189..−183).
+// NOTE: city-newdistricts.js ALSO builds 2 procedural planes at
+// (125,−166)/(165,−166) overlapping these stands — coordinator must
+// delete that pair (exact lines in r28d-airports-notes.md) or
+// Airport 1 shows 5 static planes, two pairs inside each other.
 export const AIRPORT_1_PARKED_PLANES = [
-  { x: 165, z: -170, rotY: Math.PI / 2 },
-  { x: 120, z: -170, rotY: -Math.PI / 2 },
+  { x: 118, z: -165, rotY: Math.PI / 2 }, // nose east
+  { x: 133, z: -165, rotY: -Math.PI / 2 }, // nose west
+  { x: 163, z: -165, rotY: Math.PI / 2 }, // nose east
+];
+// R28D parked-plane model: real Vinish "Light Plane" GLB (CC BY 4.0,
+// credited in CREDITS.md), decimated copy. Unbranded, no textures.
+export const PARKED_PLANE_GLB_FILE = 'assets/vehicles/vinish-plane-dec.glb';
+export const PARKED_PLANE_DIMS = { length: 8.25, span: 11.14, height: 2.9 };
+
+// R28D owner addition: houses near South Airport, a little distance
+// away — east strip between apron (x ≤ −3) and forest (x ≥ 20),
+// fronts facing west to a footpath off the apron/link road. Real
+// GLBs already in sw.js CORE (R27): lowpoly villa/townhouse
+// (lowpoly.download royalty-free, no textures). Min distance:
+// 57 m from runway east edge (x −54), 8.3 m from apron edge,
+// outside the N–S approach corridor (x −78..−42), link road,
+// forest and its entrance (x 103..107). Collider half-extents are
+// the scaled GLB footprints at rotY π/2.
+export const AIRPORT_2_HOUSES = [
+  { file: 'assets/ets2/lowpoly-villa.glb', x: 10, z: 346, rotY: Math.PI / 2, scale: 0.7, hx: 4.7, hz: 5.6, h: 5.9 },
+  { file: 'assets/ets2/lowpoly-townhouse.glb', x: 10, z: 362, rotY: Math.PI / 2, scale: 0.62, hx: 3.1, hz: 3.6, h: 10.3 },
+  { file: 'assets/ets2/lowpoly-villa.glb', x: 10, z: 378, rotY: Math.PI / 2, scale: 0.7, hx: 4.7, hz: 5.6, h: 5.9 },
+  { file: 'assets/ets2/lowpoly-townhouse.glb', x: 10, z: 394, rotY: Math.PI / 2, scale: 0.62, hx: 3.1, hz: 3.6, h: 10.3 },
 ];
 
 // ---- Real-GLB swap slots (W18, Mint CC0) -------------------------------
@@ -387,43 +434,187 @@ export function buildAirDestinations(ctx) {
   const runwayMat = mats.roadMaterial();
   const paintMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.9 });
 
-  // Static parked plane (light-plane look, same proportions as the
-  // procedural flyable plane, nose +z before rotY). Built into the
-  // shared buckets (white paint + dark), so 0 marginal draw calls.
-  // Parts are placed by composing each part's local matrix with the
-  // yaw + ground translation — no merged geometry needed.
-  function buildStaticPlane(x, z, rotY) {
-    const base = new THREE.Matrix4().makeRotationY(rotY);
-    base.setPosition(x, 0, z);
-    const parts = [
-      { mat: paintMat, geo: new THREE.CylinderGeometry(0.42, 0.28, 5.6, 10).rotateX(Math.PI / 2), pos: [0, 1.05, 0.1], rot: [0, 0, 0] },
-      { mat: paintMat, geo: new THREE.ConeGeometry(0.42, 1.0, 10).rotateX(Math.PI / 2), pos: [0, 1.05, 3.4], rot: [0, 0, 0] },
-      { mat: paintMat, geo: new THREE.BoxGeometry(4.5, 0.12, 1.5), pos: [-2.25, 0.98, 0.6], rot: [0, 0, 0.07] },
-      { mat: paintMat, geo: new THREE.BoxGeometry(4.5, 0.12, 1.5), pos: [2.25, 0.98, 0.6], rot: [0, 0, -0.07] },
-      { mat: paintMat, geo: new THREE.BoxGeometry(1.6, 0.08, 0.9), pos: [-0.8, 1.15, -2.6], rot: [0, 0, 0] },
-      { mat: paintMat, geo: new THREE.BoxGeometry(1.6, 0.08, 0.9), pos: [0.8, 1.15, -2.6], rot: [0, 0, 0] },
-      { mat: paintMat, geo: new THREE.BoxGeometry(0.1, 1.1, 1.2), pos: [0, 1.7, -2.6], rot: [-0.25, 0, 0] },
-      { mat: darkMat, geo: new THREE.BoxGeometry(0.7, 0.5, 1.4), pos: [0, 1.35, 1.2], rot: [0, 0, 0] },
-      { mat: darkMat, geo: new THREE.BoxGeometry(0.1, 1.7, 0.05), pos: [0, 1.05, 4.15], rot: [0, 0, 0] },
-      { mat: darkMat, geo: new THREE.BoxGeometry(0.18, 0.7, 0.18), pos: [-0.55, 0.35, 1.2], rot: [0, 0, 0] },
-      { mat: darkMat, geo: new THREE.BoxGeometry(0.18, 0.7, 0.18), pos: [0.55, 0.35, 1.2], rot: [0, 0, 0] },
-      { mat: darkMat, geo: new THREE.BoxGeometry(0.18, 0.7, 0.18), pos: [0, 0.35, 2.55], rot: [0, 0, 0] },
-    ];
+  // --- R28D parked planes: real GLB, merged once, shared by all 6 ---
+  // The Vinish light plane has 32 primitives / 14 flat-colour
+  // materials and no textures, so every part's material colour is
+  // baked to vertex colours and all parts merge into ONE geometry:
+  // 1 draw call per parked plane, ~3.1k tris each. Until the GLB
+  // streams in (furniture cache, fire-and-forget — never a boot
+  // block) each stand shows a merged stand-in of the same footprint;
+  // swapParkedPlaneGLB() replaces the geometry in place. If the GLB
+  // is already cached at build time there is no stand-in at all.
+  const parkedPlaneMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.45, metalness: 0.25,
+  });
+  const parkedHolders = []; // { mesh, x, z, rotY, swapped }
+  let parkedGLBSwapped = false;
+
+  // Merge [{geo, matrix, color}] into one vertex-coloured geometry.
+  function mergeColouredParts(parts) {
+    let vCount = 0, iCount = 0;
+    const geos = [];
     for (const p of parts) {
-      const m = new THREE.Matrix4().compose(
-        new THREE.Vector3(p.pos[0], p.pos[1], p.pos[2]),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rot[0], p.rot[1], p.rot[2])),
-        new THREE.Vector3(1, 1, 1));
-      m.premultiply(base);
-      add(p.mat, p.geo, m, { castShadow: true }, false);
+      const g = p.geo.clone();
+      if (p.matrix) g.applyMatrix4(p.matrix);
+      if (!g.index) {
+        const n = g.attributes.position.count;
+        const idx = new Uint32Array(n);
+        for (let i = 0; i < n; i++) idx[i] = i;
+        g.setIndex(new THREE.BufferAttribute(idx, 1));
+      }
+      geos.push({ g, color: p.color });
+      vCount += g.attributes.position.count;
+      iCount += g.index.count;
     }
+    const pos = new Float32Array(vCount * 3);
+    const nor = new Float32Array(vCount * 3);
+    const col = new Float32Array(vCount * 3);
+    const idx = new Uint32Array(iCount);
+    let vOff = 0, iOff = 0;
+    for (const { g, color } of geos) {
+      pos.set(g.attributes.position.array, vOff * 3);
+      nor.set(g.attributes.normal.array, vOff * 3);
+      const n = g.attributes.position.count;
+      for (let v = 0; v < n; v++) {
+        col[(vOff + v) * 3] = color.r;
+        col[(vOff + v) * 3 + 1] = color.g;
+        col[(vOff + v) * 3 + 2] = color.b;
+      }
+      const src = g.index.array;
+      for (let i = 0; i < src.length; i++) idx[iOff + i] = src[i] + vOff;
+      vOff += n;
+      iOff += src.length;
+      g.dispose();
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.setIndex(new THREE.BufferAttribute(idx, 1));
+    return out;
   }
-  // Parked-plane solid: long axis along the nose (rotY ±π/2 → nose
-  // along X, so the long half-extent is X; rotY 0/π → long axis Z).
+
+  // Stand-in geometry (same footprint as the GLB, nose +z): only
+  // shown until the real model lands, then disposed.
+  function standInGeometry() {
+    const white = new THREE.Color(0xf2f2ee);
+    const dark = new THREE.Color(0x14141a);
+    const part = (geo, color, x, y, z, rx = 0, ry = 0, rz = 0) => ({
+      geo, color,
+      matrix: new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y, z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+        new THREE.Vector3(1, 1, 1)),
+    });
+    return mergeColouredParts([
+      part(new THREE.CylinderGeometry(0.55, 0.35, 6.4, 10).rotateX(Math.PI / 2), white, 0, 1.3, 0),
+      part(new THREE.ConeGeometry(0.55, 1.2, 10).rotateX(Math.PI / 2), white, 0, 1.3, 3.8),
+      part(new THREE.BoxGeometry(5.4, 0.14, 1.7), white, -2.7, 2.1, 0.4, 0, 0, 0.05),
+      part(new THREE.BoxGeometry(5.4, 0.14, 1.7), white, 2.7, 2.1, 0.4, 0, 0, -0.05),
+      part(new THREE.BoxGeometry(3.4, 0.1, 1.0), white, 0, 1.6, -3.4),
+      part(new THREE.BoxGeometry(0.12, 1.4, 1.3), white, 0, 2.2, -3.4, -0.25),
+      part(new THREE.BoxGeometry(0.9, 0.6, 1.8), dark, 0, 1.75, 1.4),
+      part(new THREE.BoxGeometry(0.12, 2.0, 0.06), dark, 0, 1.3, 4.55),
+      part(new THREE.BoxGeometry(0.2, 0.9, 0.2), dark, -1.1, 0.45, 0.4),
+      part(new THREE.BoxGeometry(0.2, 0.9, 0.2), dark, 1.1, 0.45, 0.4),
+      part(new THREE.BoxGeometry(0.2, 0.9, 0.2), dark, 0, 0.45, 2.8),
+    ]);
+  }
+  let standInGeo = null;
+
+  function buildStaticPlane(x, z, rotY) {
+    if (!standInGeo) standInGeo = standInGeometry();
+    const mesh = new THREE.Mesh(standInGeo, parkedPlaneMat);
+    mesh.position.set(x, 0, z);
+    mesh.rotation.y = rotY;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    separateMeshes += 1;
+    tris += triCount(standInGeo);
+    parkedHolders.push({ mesh, x, z, rotY, swapped: false });
+  }
+
+  // Merge a whole GLB scene to one vertex-coloured geometry, centred
+  // x/z, base on y=0. Returns null for an unusable scene.
+  function mergeGLBGeometry(scene) {
+    if (!scene) return null;
+    try {
+      const src = scene.scene ? scene.scene : scene;
+      src.updateMatrixWorld(true);
+      const parts = [];
+      src.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+        const color = (mat && mat.color) ? mat.color : new THREE.Color(0xffffff);
+        parts.push({ geo: o.geometry, matrix: o.matrixWorld.clone(), color });
+      });
+      if (!parts.length) return null;
+      const geo = mergeColouredParts(parts);
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox;
+      geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+      geo.computeBoundingBox();
+      const size = new THREE.Vector3();
+      geo.boundingBox.getSize(size);
+      if (!(size.x > 1 && size.z > 1)) return null;
+      return geo;
+    } catch (e) { return null; }
+  }
+
+  // Replace every stand-in with the real GLB geometry (merged once,
+  // base on the ground, centred on the stand). Safe to call twice
+  // or with a bad scene (no-op, returns false).
+  function swapParkedPlaneGLB(scene) {
+    if (parkedGLBSwapped || !scene) return false;
+    try {
+      const geo = mergeGLBGeometry(scene);
+      if (!geo) return false;
+      for (const h of parkedHolders) {
+        h.mesh.geometry = geo;
+        h.swapped = true;
+      }
+      if (standInGeo) { standInGeo.dispose(); standInGeo = null; }
+      parkedGLBSwapped = true;
+      tris += triCount(geo) * parkedHolders.length;
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // R28D airport houses: same merged-GLB pattern as parked planes.
+  const houseHolders = []; // { mesh, file, swapped }
+  let houseStandInGeo = null;
+  function houseStandInGeometry() {
+    if (houseStandInGeo) return houseStandInGeo;
+    const wall = new THREE.Color(0xe8dcc8);
+    const roof = new THREE.Color(0x9a4a3a);
+    const part = (geo, color, x, y, z) => ({
+      geo, color,
+      matrix: new THREE.Matrix4().makeTranslation(x, y, z),
+    });
+    houseStandInGeo = mergeColouredParts([
+      part(new THREE.BoxGeometry(12, 6, 10), wall, 0, 3, 0),
+      part(new THREE.CylinderGeometry(7.5, 7.5, 12.6, 3, 1).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2), roof, 0, 7.4, 0),
+    ]);
+    return houseStandInGeo;
+  }
+  function swapHouseGLB(file, scene) {
+    const targets = houseHolders.filter((h) => h.file === file && !h.swapped);
+    if (!targets.length) return false;
+    const geo = mergeGLBGeometry(scene);
+    if (!geo) return false;
+    for (const h of targets) { h.mesh.geometry = geo; h.swapped = true; }
+    tris += triCount(geo) * targets.length;
+    return true;
+  }
+
+  // Parked-plane solid from the real GLB dims (8.25 long x 11.14
+  // span): rotY ±π/2 → nose along X, span along Z.
   function parkedPlaneCollider(p) {
     const alongX = Math.abs(Math.sin(p.rotY)) > 0.5;
-    const hx = alongX ? 3.6 : 4.6, hz = alongX ? 4.6 : 3.6;
-    return { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, maxY: 2.5 };
+    const hx = alongX ? PARKED_PLANE_DIMS.length / 2 + 0.3 : PARKED_PLANE_DIMS.span / 2 + 0.3;
+    const hz = alongX ? PARKED_PLANE_DIMS.span / 2 + 0.3 : PARKED_PLANE_DIMS.length / 2 + 0.3;
+    return { minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, maxY: PARKED_PLANE_DIMS.height };
   }
 
   // Resolve one cached GLB scene: the harness passes ctx.cachedGLBs;
@@ -999,7 +1190,16 @@ export function buildAirDestinations(ctx) {
     add(mats.darkWindowMat, ctx.boxGeo, xform(doorX2, 1.6, T2.z, 0, 0.1, 3.2, 2.4), { castShadow: true }, false);
     add(mats.warmWindowMat, ctx.boxGeo, xform(doorX2, 3.2, T2.z - 8, 0, 0.1, 1.4, 2.2), {}, false);
     add(mats.warmWindowMat, ctx.boxGeo, xform(doorX2, 3.2, T2.z + 8, 0, 0.1, 1.4, 2.2), {}, false);
-    if (ctx.addSign) ctx.addSign('SOUTH AIRPORT', '#ffd27a', doorX2 - 0.1, T2.h + 1.6, T2.z, -Math.PI / 2, 7);
+    // R28D realism: glass curtain band + entrance canopy on the
+    // runway-facing front (same treatment as Airport 1's terminal),
+    // roof parapet, and apron stand lead-in lines for the 3 stands.
+    add(glassBlueMat, ctx.boxGeo, xform(doorX2 - 0.03, 5.6, T2.z, 0, 0.08, 3.4, 26), {}, true);
+    add(mats.houseWallMats[0], ctx.boxGeo, xform(doorX2 - 1.1, 3.6, T2.z, 0, 2.2, 0.25, 8), { castShadow: true }, false);
+    add(mats.roofMat, ctx.boxGeo, xform(T2.x, T2.h + 0.75, T2.z, 0, T2.w - 4, 0.3, T2.d - 2), { castShadow: true }, false);
+    for (const p of A2.parkedPlanes) {
+      add(paintMat, ctx.boxGeo, xform(p.x, 0.075, p.z, 0, 10, 0.02, 0.35), { receiveShadow: true }, true);
+    }
+    if (ctx.addSign) ctx.addSign('SOUTH AIRPORT', '#ffd27a', doorX2 - 0.1, T2.h + 1.6, T2.z, -Math.PI / 2, 12); // R28D: A1-standard 12 m sign (was 7)
     tris += 2; // the sign plane (addSign's own mesh)
     separateMeshes += 1;
     colliders.push({
@@ -1015,10 +1215,54 @@ export function buildAirDestinations(ctx) {
       minX: TW2.x - TW2.w / 2, maxX: TW2.x + TW2.w / 2,
       minZ: TW2.z - TW2.d / 2, maxZ: TW2.z + TW2.d / 2, maxY: TW2.h + 2.6,
     });
-    // Parked planes on the apron (both airports) — planes on the
-    // ground at each airport, per the owner order.
+    // Parked planes on the apron (both airports) — R28D: exactly 3
+    // at EACH airport (Airport 1 also has the flyable airliner).
     for (const p of A2.parkedPlanes) { buildStaticPlane(p.x, p.z, p.rotY); colliders.push(parkedPlaneCollider(p)); }
     for (const p of AIRPORT_1_PARKED_PLANES) { buildStaticPlane(p.x, p.z, p.rotY); colliders.push(parkedPlaneCollider(p)); }
+    // Real GLB: instant when already cached (coordinator preload),
+    // otherwise stream it in the background and swap the stand-ins
+    // the moment it lands — never a boot block, never missing.
+    const cachedParked = cachedScene(PARKED_PLANE_GLB_FILE);
+    if (cachedParked) {
+      swapParkedPlaneGLB(cachedParked);
+    } else {
+      try {
+        loadFurnitureGLB(PARKED_PLANE_GLB_FILE)
+          .then((scene) => { if (scene) swapParkedPlaneGLB(scene); })
+          .catch(() => null);
+      } catch (e) { /* stand-ins stay — safe fallback */ }
+    }
+    // R28D houses near South Airport (east strip, see
+    // AIRPORT_2_HOUSES): footpath off the apron + 4 real GLB houses,
+    // merged per type (1 draw call each), stand-in until streamed.
+    add(paintMat, ctx.boxGeo, xform(1, 0.04, 370, 0, 4, 0.08, 66), { receiveShadow: true }, true); // footpath x −1..3, z 337..403
+    for (const hs of AIRPORT_2_HOUSES) {
+      const mesh = new THREE.Mesh(houseStandInGeometry(), parkedPlaneMat);
+      mesh.position.set(hs.x, 0, hs.z);
+      mesh.rotation.y = hs.rotY;
+      mesh.scale.setScalar(hs.scale);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      separateMeshes += 1;
+      houseHolders.push({ mesh, file: hs.file, swapped: false });
+      colliders.push({
+        minX: hs.x - hs.hx, maxX: hs.x + hs.hx,
+        minZ: hs.z - hs.hz, maxZ: hs.z + hs.hz, maxY: hs.h,
+      });
+    }
+    for (const file of [...new Set(AIRPORT_2_HOUSES.map((h) => h.file))]) {
+      const cachedHouse = cachedScene(file);
+      if (cachedHouse) {
+        swapHouseGLB(file, cachedHouse);
+      } else {
+        try {
+          loadFurnitureGLB(file)
+            .then((scene) => { if (scene) swapHouseGLB(file, scene); })
+            .catch(() => null);
+        } catch (e) { /* stand-ins stay — safe fallback */ }
+      }
+    }
   }
 
   // Replace one swappable slot's stand-in with the real GLB.
@@ -1045,6 +1289,13 @@ export function buildAirDestinations(ctx) {
     destinations: AIR_DESTINATIONS,
     airport2: AIRPORT_2,
     airport1ParkedPlanes: AIRPORT_1_PARKED_PLANES,
+    // R28D: 3+3 parked-plane proof + late GLB swap (harness/coordinator).
+    parkedPlaneCount: parkedHolders.length,
+    parkedPlanesGLB: () => parkedGLBSwapped,
+    swapParkedPlaneGLB,
+    airport2Houses: AIRPORT_2_HOUSES,
+    housesGLB: () => houseHolders.length > 0 && houseHolders.every((h) => h.swapped),
+    swapHouseGLB,
     runways: [...DESTINATION_RUNWAYS, AIRPORT_2_RUNWAY],
     tris: Math.round(tris),
     drawCalls: bucketMats.size + separateMeshes,

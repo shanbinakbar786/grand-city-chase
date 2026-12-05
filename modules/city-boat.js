@@ -88,12 +88,15 @@ export const DOCK = { x: 244, z: 166, name: 'Boat Dock', nameUr: 'کشتی گھ�
 // mooring each lap) so the sea always has boats MOVING on it.
 //   Fishing boat loop (west basin): mooring (-180,168) -> (-180,205)
 //     -> (-60,205) -> (-60,190) -> (-180,190) -> mooring.
-//   Sailboat loop (east basin): mooring (210,168) -> (210,205)
-//     -> (100,205) -> (100,190) -> (210,190) -> mooring.
-// South legs run at z=190 (NOT z=168) so the loops never cross the
-// piers (x 130 / 270, z <= 180) or the ferry lane (z 180). The loops
-// stay clear of the R12 scenery boats, the yacht (-200,176) and the
-// W10 container ship / tanker lanes (z 200, x 220 / -160).
+//   Sailboat loop (east basin, R28C DECONFLICT): mooring (210,168)
+//     -> (205,172) -> (155,172) -> (155,168) -> mooring. The old
+//     z 190/205 rectangle crossed the ferry lane (z 180) and the
+//     container lane — 600 s probe: ferry/sail 2.1 m, container/sail
+//     2.5 m centre separation (hulls through each other). The new
+//     along-shore lane stays south of the ferry hull (z >= 177),
+//     east of Beach Pier (x 130) and west of the moored craft
+//     (x >= 238). Fishing loop unchanged (tanker moved far-west in
+//     city-ships.js R28C, so their lanes no longer cross).
 export const BOARD_TOUR_DISTANCE = 7.0; // board gate, to the craft centre (12 m boats)
 export const FISHING_SPAWNS = [
   { x: -180, z: 168, rotY: 0, name: 'Fishing Boat', nameUr: 'ماہی گیری کشتی', accent: 0x2a6db0 },
@@ -110,10 +113,11 @@ export const FISHING_LOOP = [
 ];
 export const SAIL_LOOP = [
   { x: 210, z: 168, dock: true }, // mooring — dock 20 s each lap
-  { x: 210, z: 205 },
-  { x: 100, z: 205 },
-  { x: 100, z: 190 },
-  { x: 210, z: 190 },
+  { x: 200, z: 171.5 },
+  { x: 165, z: 171.5 },
+  { x: 152, z: 170.5 },
+  { x: 165, z: 169 },
+  { x: 195, z: 169 },
 ];
 // Rider deck points (group-local, after the GLB yOffset): the open
 // aft deck, where the player stands visible while riding. Fishing
@@ -679,6 +683,13 @@ export function buildBoat(ctx) {
     const wp = spec.loop[craft._loopIndex];
     if (!wp) return {};
     if (craft._loopState === 'dock') {
+      // R28C: moor stern-to-shore — ease heading back to bow-north
+      // (rotY 0) while docked, so boarding point/deck stay as
+      // designed and the next departure does not loop across lanes.
+      let hd = -mesh.group.rotation.y;
+      while (hd > Math.PI) hd -= Math.PI * 2;
+      while (hd < -Math.PI) hd += Math.PI * 2;
+      mesh.group.rotation.y += clamp(hd, -0.6 * dt, 0.6 * dt);
       craft._dockTimer -= dt;
       if (craft._dockTimer <= 0) {
         craft._loopState = 'sail';
@@ -733,9 +744,15 @@ export function buildBoat(ctx) {
     // the turn fits; plain accel scaling cannot slow the boat (the
     // physics only stops accelerating above the target — it never
     // brakes), so a real brake is needed, but only while fast.
-    if (d < 20) {
-      if (spd > 2.0) return { accel: 0, brake: 0.5, steer };
-      return { accel: 0.2, brake: 0, steer }; // hold ~2 m/s
+    // R28C: turn-aware slowdown (same fix as city-ships.js) — the
+    // 600 s probe showed tour boats overshooting corners into the
+    // north wall (z 223). Brake earlier + on large heading error.
+    if (spec.loopMaxMs && spd > spec.loopMaxMs) return { accel: 0, brake: 0.5, steer };
+    if (Math.abs(diff) > 0.55 && spd > 1.6) return { accel: 0, brake: 0.5, steer };
+    if (d < 32) {
+      const target = Math.max(1.3, d / 14);
+      if (spd > target) return { accel: 0, brake: 0.5, steer };
+      return { accel: 0.18, brake: 0, steer };
     }
     const cruise = (spec.cruiseKmh || spec.topKmh * 0.6) / 3.6;
     return { accel: cruise / (spec.topKmh / 3.6), brake: 0, steer };
@@ -965,8 +982,10 @@ export function buildBoat(ctx) {
   const sailboats = SAIL_SPAWNS.map((s) => makeCraft(
     buildTourBoatMesh(s, _resolveBoatGLB('sailboat', glbScenes.sailboat), 'sailboat'), s, 'sailboat', {
       topKmh: 25, accel: 3, reverseMax: 2.5,
-      turnRate: 0.4, turnCap: 0.25, steerEase: 2.5, bobAmp: 0.1,
-      loop: SAIL_LOOP, dockSeconds: 20, cruiseKmh: 16,
+      // R28C: tighter turn + slower cruise so the along-shore oval
+      // (z 167.5..173) fits south of the ferry hull (z >= 177).
+      turnRate: 0.6, turnCap: 0.45, steerEase: 2.5, bobAmp: 0.1,
+      loop: SAIL_LOOP, dockSeconds: 20, cruiseKmh: 9, loopMaxMs: 1.9,
       deckLocal: TOUR_DECK_LOCAL.sailboat,
     }));
   const tourCraft = [...fishingBoats, ...sailboats];

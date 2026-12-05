@@ -526,10 +526,32 @@ export function buildParkedVehicles(ctx) {
   // Parked on the EW avenue south shoulder at (-100,-10), nose east,
   // like the parked cars there — clear of the road (z -5..5), the bus
   // stop (x 18..22), the bazaar building at (-110,-16) and every tree.
+  // R26: when the Mint rickshaw GLB (the drivable one's model,
+  // assets/vehicles/mint-rickshaw.glb, CC0) is already cached at build
+  // time — same sync-cache rule as the baked parked cars above — the
+  // static prop is a clone of that real model (1 draw call, 10,101
+  // tris, shared geometry/material with the drivable rickshaw; a
+  // parked rickshaw never spins its wheels, so the baked wheels are
+  // correct here). Textured models cannot vertex-colour bake
+  // (city-glb-bake.js returns null for them), hence the direct clone.
+  // Not cached (slow network / offline / harness) -> the procedural
+  // prop below, unchanged; never a missing rickshaw. Collider is the
+  // same either way (hw 0.75 / hl 1.3 covers the GLB's 1.214 x 2.474 m).
   const rickYellowMat = new THREE.MeshStandardMaterial({ color: 0xffc400, roughness: 0.6 });
   const rickBlackMat = new THREE.MeshStandardMaterial({ color: 0x1a1a22, roughness: 0.7 });
   const rickWheelGeo = new THREE.CylinderGeometry(0.3, 0.3, 0.12, 8);
   (function addRickshaw(x, z, rotY) {
+    const glbFile = 'assets/vehicles/mint-rickshaw.glb';
+    const glbScene = (ctx.cachedGLBs && ctx.cachedGLBs[glbFile]) || getCachedFurnitureGLB(glbFile);
+    if (glbScene) {
+      const mesh = glbScene.clone(true);
+      mesh.position.set(x, 0, z);
+      mesh.rotation.y = rotY;
+      mesh.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      group.add(mesh);
+      rickshawSpec = { x, z, rotY };
+      return;
+    }
     pAdd(rickYellowMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.75, 0, 0, 1.4, 0.9, 2.2),
       { castShadow: true });
     pAdd(rickBlackMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 1.7, 0, 0, 1.5, 0.1, 2.0),

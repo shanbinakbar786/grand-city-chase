@@ -390,38 +390,10 @@ export function buildNewDistricts(ctx) {
     separateMeshes++;
     anim.radar = g;
   }
-  // 2 static parked planes (our own low-poly design: fuselage +
-  // nose/tail cones, wings, fin, engines, window band — never copied).
-  const fusGeo = new T.CylinderGeometry(0.9, 0.9, 9, 8);
-  fusGeo.rotateZ(Math.PI / 2); // axis -> X
-  const noseGeo = new T.ConeGeometry(0.9, 2, 8);
-  noseGeo.rotateZ(-Math.PI / 2); // apex -> +X
-  const tailGeo = new T.ConeGeometry(0.9, 1.6, 8);
-  tailGeo.rotateZ(Math.PI / 2); // apex -> -X
-  const engGeo = new T.CylinderGeometry(0.45, 0.45, 2, 8);
-  engGeo.rotateZ(Math.PI / 2);
-  function addPlane(px, pz, rotY) {
-    add(whiteMat, fusGeo, xform(px, 1.3, pz, rotY), { castShadow: true });
-    // Nose/tail cones sit at the fuselage ends: offset along local X
-    // via place() (group transform + local offset).
-    add(whiteMat, noseGeo, place(px, pz, rotY, 1, 5.5, 1.3, 0), { castShadow: true });
-    add(whiteMat, tailGeo, place(px, pz, rotY, 1, -5.3, 1.3, 0), { castShadow: true });
-    add(steelMat, boxGeo, place(px, pz, rotY, 1, 0, 1.1, 0, 0, 2.4, 0.15, 12),
-      { castShadow: true });
-    add(blueMat, boxGeo, place(px, pz, rotY, 1, -5.2, 2.2, 0, 0, 0.15, 2.2, 2),
-      { castShadow: true });
-    add(steelMat, boxGeo, place(px, pz, rotY, 1, -5.2, 1.6, 0, 0, 1.2, 0.12, 4.5),
-      { castShadow: true });
-    for (const s of [-1, 1]) {
-      add(steelMat, engGeo, place(px, pz, rotY, 1, 0.5, 0.7, s * 3.2), { castShadow: true });
-    }
-    add(M.darkWindowMat, boxGeo, place(px, pz, rotY, 1, 0.5, 1.6, 0, 0, 7, 0.5, 1.85));
-    add(M.darkWindowMat, boxGeo, place(px, pz, rotY, 1, 5.6, 1.55, 0, 0, 1.2, 0.4, 1.2));
-    // Footprint: fuselage ~12.6 long (local X) x wingspan 12 (local Z).
-    rotAABB(px, pz, 12.6, 12, rotY);
-  }
-  addPlane(125, -166, 0.15);
-  addPlane(165, -166, -0.1);
+  // R28D P1: the 2 procedural parked planes that stood here were
+  // deleted — city-airdestinations.js now parks exactly 3 real GLB
+  // light planes at this airport (stands (118/133/163,-165)); the old
+  // pair overlapped them and violated the real-3D-model rule.
   // Parking lot (east, x 156..176, z -206..-194) — bay lines only.
   for (let i = 0; i < 6; i++) {
     add(paintMat, boxGeo, xform(158 + i * 3.4, 0.12, -200, 0, 0.15, 0.02, 10));

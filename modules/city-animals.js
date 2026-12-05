@@ -50,8 +50,13 @@
 //   Swimming GLB (R14 W3 — Quaternius via Poly Pizza, CC0; 3 meshes,
 //   scale 0.075 -> ~0.6 m body, Swim clip tail wiggle):
 //     fish 544 tris — sea + river fish, cruising at the surface
+//   Flock GLBs (R26 W26B — Vinish sources decimated to ~1.8k tris,
+//   1 primitive each, Fly + Glide clips; crows = dark-tinted pigeon):
+//     bird-pigeon-flock 1,821 tris — park + downtown pigeons, bazaar crows
+//     bird-gull-flock   1,827 tris — beach gulls (flap/glide)
 //   Procedural (built here, vertex-coloured, 3 meshes per bird):
-//     flock birds — pigeon-grey / gull-white / crow-black flapping birds.
+//     flock fallback birds — shown until the flock GLB loads, and kept
+//     if that load fails (the game never breaks).
 //
 // BEHAVIOUR (same robustness rules as the NPCs):
 //   - Walkers stay ON sidewalks / park paths / boardwalk / bazaar street
@@ -133,6 +138,15 @@ export const ANIMAL_GLB_MAP = Object.freeze({
   'fish':          { file: 'assets/animated/poly-pizza-quaternius/fish.glb',  tris: 544, kind: 'fish', walk: false, scale: 0.075, swim: true, skinned: true },
   'bird-pigeon-fly': { file: 'assets/animated/vinish/vinish-pigeon-dec.glb', tris: 23030, kind: 'bird', walk: false, scale: 1, fly: true, skinned: true },
   'bird-gull-fly': { file: 'assets/animated/vinish/vinish-gull-dec.glb',   tris: 23104, kind: 'bird', walk: false, scale: 1, fly: true, skinned: true },
+  // R26 W26B — flock-grade Vinish birds (same CC BY 4.0 sources as the
+  // flyers above, decimated 0.08 in Blender: 23k -> ~1.8k tris, Fly +
+  // Glide clips only, tiny materials merged into Plumage = 1 primitive /
+  // 1 material / 1 texture per bird, wingspan preserved: pigeon 0.79 m,
+  // gull 1.38 m). The bazaar crow flock reuses the pigeon model with a
+  // shared near-black tinted material. Procedural birds remain the
+  // first-frame / load-failure fallback (see flock spawn below).
+  'bird-pigeon-flock': { file: 'assets/animals/bird-pigeon-flock.glb', tris: 1821, kind: 'bird', walk: false, scale: 1.15, fly: true, skinned: true },
+  'bird-gull-flock': { file: 'assets/animals/bird-gull-flock.glb', tris: 1827, kind: 'bird', walk: false, scale: 0.85, fly: true, skinned: true },
   // ROUND 14 (W10) — Vinish Sea Life (https://vinish.dev/free-3d-models/sea-life),
   // CC BY 4.0. Node-animated (no skinning — plain clone, each with its
   // own mixer), real metres, nose +Z, lowest point y 0, all <=25k tris
@@ -223,14 +237,17 @@ const HAWKS = [
   [175, -265, 30, 48, 0.10, 1], // park
   [0, 145, 35, 52, 0.08, 2],    // beach
 ];
-// Flocks: [centreX, centreZ, radius, altitude, colour, tier, count]
-// Procedural birds — body merged (vertex-coloured) + 2 wing pivots.
-// R14 W3: 4th flock is the bazaar crow flock (near-black birds).
+// Flocks: [centreX, centreZ, radius, altitude, colour, tier, count,
+// model, tint?, glide?]
+// R26 W26B: real flock GLBs (bird-*-flock, Fly/Glide flap) swap in when
+// loaded; `colour` is only the procedural fallback bird's body colour.
+// R14 W3: 4th flock is the bazaar crow flock (near-black birds — the
+// pigeon flock model under a shared dark tint, slightly larger).
 const FLOCKS = [
-  [175, -265, 22, 24, 0x5a5a66, 0, 6], // park pigeons
-  [0, 150, 28, 20, 0xe8e8e8, 1, 6],    // beach gulls
-  [0, 0, 32, 34, 0x5a5a66, 2, 6],      // downtown pigeons
-  [-125, 0, 18, 26, 0x1a1a22, 1, 5],   // bazaar crows (R14 W3)
+  [175, -265, 22, 24, 0x5a5a66, 0, 6, 'bird-pigeon-flock'], // park pigeons
+  [0, 150, 28, 20, 0xe8e8e8, 1, 6, 'bird-gull-flock', null, true], // beach gulls (flap/glide)
+  [0, 0, 32, 34, 0x5a5a66, 2, 6, 'bird-pigeon-flock'],      // downtown pigeons
+  [-125, 0, 18, 26, 0x1a1a22, 1, 5, 'bird-pigeon-flock', 0x2e2e38], // bazaar crows (R14 W3)
 ];
 
 // --- Flying GLB birds (R14 W3 — Vinish Fly/Glide clips, real flap) ---
@@ -374,7 +391,7 @@ export function buildAnimals(ctx) {
   // The model's `scale` (Quaternius dogs 0.28, fish 0.075) is applied
   // to the clone; blob shadows added later are sized in pre-scale
   // units so they come out right (see placeModel).
-  function spawnGLB(model, x, y, z, rotY) {
+  function spawnGLB(model, x, y, z, rotY, scaleOverride) {
     const cached = _cache.get(model);
     if (!cached || !cached.scene) return null;
     const entry = ANIMAL_GLB_MAP[model];
@@ -384,7 +401,8 @@ export function buildAnimals(ctx) {
       // shares the skeleton, so every instance would animate as one.
       g = (entry.walk || entry.skinned) ? cloneSkinned(cached.scene) : cached.scene.clone();
     } catch (e) { return null; }
-    if (entry.scale && entry.scale !== 1) g.scale.setScalar(entry.scale);
+    const sc = scaleOverride || entry.scale;
+    if (sc && sc !== 1) g.scale.setScalar(sc);
     g.position.set(x, y, z);
     g.rotation.set(0, rotY, 0);
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
@@ -435,10 +453,56 @@ export function buildAnimals(ctx) {
     } catch (e) { mixer = null; }
     return { mixer, actions };
   }
+  // R26 W26B: one shared tinted material for the crow flock (cloned
+  // once from the pigeon flock material, colour multiplied near-black;
+  // geometry + texture stay shared with every other flock bird).
+  let crowFlockMat = null;
   // Place every record that uses `model` once its GLB has arrived.
   function placeModel(model) {
     for (const a of animals) {
-      if (a.model !== model || a.group) continue;
+      if (a.model !== model) continue;
+      if (a.mode === 'flock') {
+        // Flock birds already have a procedural group (first-frame /
+        // fallback). Swap in the real GLB once it arrives; if the load
+        // failed, placeModel never runs and the procedural bird stays.
+        if (a.glbGroup) continue;
+        const g = spawnGLB(model, a.x, a.y, a.z, a.rotY || 0, a.tint ? 1.25 : undefined);
+        if (!g) continue;
+        // High-altitude scenery: no shadow casting (the procedural
+        // birds never cast either) — saves a skinned shadow pass.
+        g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+        if (a.tint) {
+          if (!crowFlockMat) {
+            g.traverse((o) => {
+              if (!crowFlockMat && o.isMesh && o.material && o.material.clone) {
+                crowFlockMat = o.material.clone();
+                if (crowFlockMat.color) crowFlockMat.color.setHex(a.tint);
+              }
+            });
+          }
+          if (crowFlockMat) g.traverse((o) => { if (o.isMesh) o.material = crowFlockMat; });
+        }
+        const att = attachClip(g, model, ['Fly', 'Glide']);
+        a.mixer = att.mixer; a.flyAction = att.actions.Fly || null; a.glideAction = att.actions.Glide || null;
+        if (a.flyAction) {
+          // Desync the flock: per-bird phase + slight cadence spread.
+          const dur = (a.flyAction.getClip && a.flyAction.getClip().duration) || 0.42;
+          a.flyAction.time = (a.phase % 1) * dur;
+          a.flyAction.timeScale = 1.1 + 0.12 * (a.flockIndex % 3);
+          a.flyAction.play();
+        }
+        // Retire the procedural fallback bird (dispose its unique
+        // geometries; wingL/wingR refs stay for API compatibility).
+        if (a.group && a.group !== g) {
+          group.remove(a.group);
+          a.group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
+        }
+        a.glbGroup = g;
+        a.group = g;
+        applyDensity(a);
+        continue;
+      }
+      if (a.group) continue;
       const g = spawnGLB(model, a.x, a.y, a.z, a.rotY || 0);
       if (!g) continue;
       a.group = g;
@@ -489,9 +553,10 @@ export function buildAnimals(ctx) {
     }
   }
   // Kick off background loads for every model we use.
-  function preloadAll() {
+  async function preloadAll() {
+    // R29: sequential — 26 parallel animal GLBs saturated slow net at boot.
     for (const k of Object.keys(ANIMAL_GLB_MAP)) {
-      loadAnimalGLB(k, base).then(() => { try { placeModel(k); } catch (e) { /* never break boot */ } });
+      try { await loadAnimalGLB(k, base); placeModel(k); } catch (e) { /* never break boot */ }
     }
   }
 
@@ -599,13 +664,18 @@ export function buildAnimals(ctx) {
     return { group: g, wingL, wingR };
   }
   const flocks = [];
-  for (const [cx, cz, r, alt, colour, tier, count] of FLOCKS) {
-    const flock = { cx, cz, r, alt, colour, tier, birds: [] };
+  for (const [cx, cz, r, alt, colour, tier, count, model, tint, glide] of FLOCKS) {
+    const flock = { cx, cz, r, alt, colour, tier, model, birds: [] };
     for (let i = 0; i < count; i++) {
       const b = makeFlockBird(colour);
       const rec = {
-        kind: 'bird', model: null, tier, mode: 'flock',
+        kind: 'bird', model: model || null, tier, mode: 'flock',
         group: b.group, wingL: b.wingL, wingR: b.wingR,
+        // R26 W26B: GLB swap state (procedural group above is the
+        // fallback until placeModel swaps glbGroup in).
+        glbGroup: null, mixer: null, flyAction: null, glideAction: null,
+        tint: tint || null, glide: !!glide, flyT: 4 + rand() * 4, _clip: 'fly',
+        flockSeq: flockBirds.length,
         cx, cz,
         r: r * (0.75 + 0.25 * ((i * 37) % 10) / 10),
         alt: alt + ((i % 3) - 1) * 2.5,
@@ -764,6 +834,7 @@ export function buildAnimals(ctx) {
 
   // --- The per-frame update (called from world.update) ---
   let simElapsed = 0; // ROUND 14 (W12): current elapsed, for triggerSeaEvent()
+  let flockFrame = 0; // R26 W26B: stagger flock mixer updates (half rate)
   function update(step, elapsed, darkness = 0) {
     if (!step || step <= 0) step = 0.016;
     simElapsed = elapsed;
@@ -916,6 +987,12 @@ export function buildAnimals(ctx) {
     }
 
     // --- Flocks: circling + wing flap ---
+    // R26 W26B: GLB birds flap with the real Fly clip (gulls alternate
+    // Fly/Glide like the Vinish flyers); procedural fallback birds flap
+    // their wing pivots. Mixers step at half rate, staggered by bird
+    // (dt doubled) — 23 skinned birds never all update in one frame,
+    // and at flock distance 30 Hz flap is indistinguishable.
+    flockFrame++;
     for (const b of flockBirds) {
       if (!b.group || !b._densityVisible || b._nightHidden) continue;
       b.angle += b.angSpeed * step;
@@ -926,8 +1003,25 @@ export function buildAnimals(ctx) {
       b.group.position.set(b.x, b.y, b.z);
       b.group.rotation.set(0, b.rotY, 0.2);
       const f = b.flapAmp * Math.sin(elapsed * b.flapFreq * Math.PI * 2 + b.phase);
-      b.wingL.rotation.z = f;
-      b.wingR.rotation.z = f;
+      if (b.wingL) b.wingL.rotation.z = f;
+      if (b.wingR) b.wingR.rotation.z = f;
+      if (b.mixer) {
+        if (b.glide && b.glideAction && b.flyAction) {
+          b.flyT -= step;
+          if (b.flyT <= 0) {
+            const want = b._clip;
+            if (want === 'fly') { b._clip = 'glide'; b.flyT = 3 + Math.random() * 2; }
+            else { b._clip = 'fly'; b.flyT = 5 + Math.random() * 3; }
+            try {
+              const from = want === 'fly' ? b.flyAction : b.glideAction;
+              const to = b._clip === 'fly' ? b.flyAction : b.glideAction;
+              if (from) from.fadeOut(0.3);
+              if (to) to.reset().fadeIn(0.3).play();
+            } catch (e) { /* a missing clip never breaks the frame */ }
+          }
+        }
+        if (((flockFrame + (b.flockSeq || 0)) & 1) === 0) b.mixer.update(step * 2);
+      }
     }
 
     // --- Flying GLB birds (R14 W3): wide circles, real Fly-clip flap;

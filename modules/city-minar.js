@@ -87,6 +87,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
+import { placeFurniture } from './city-furniture.js'; // R27: real GLB playground/benches/trees/houses
 
 // ---------------------------------------------------------------------------
 // Data: site + identity
@@ -97,15 +98,15 @@ export const MINAR = {
   nameUr: 'مینارِ پاکستان',
   cx: -150, cz: -220,     // tower centre (= park centre)
   // Real proportions, game scale: base 8 m + tower 62 m = 70 m total.
-  platformH: 2.4,         // 4 stepped platforms x 0.6 m
-  petalH: 6,              // ten unfolding petals
-  shaftBaseY: 2.4, shaftH: 46, shaftR0: 4.9, shaftR1: 1.7,
-  domeY: 48.4, domeR: 1.9,
-  domeTipY: 50.3,
-  poleTopY: 56.3,         // flag pole top (flag 3 x 2 m, centre y 54.8)
-  flagW: 3, flagH: 2,
-  balconies: 5,
-  totalHeightWithFlag: 56.3,
+  platformH: 3.2,         // R27: raised star base + 4 stone/marble platforms
+  petalH: 9,              // ten large unfolding flower petals
+  shaftBaseY: 3.2, shaftH: 52, shaftR0: 4.65, shaftR1: 1.45,
+  domeY: 55.2, domeR: 1.8,
+  domeTipY: 57,
+  poleTopY: 66,           // R27: taller pole for a clearly visible flag
+  flagW: 7.5, flagH: 5,   // R27: substantially bigger 3D waving flag
+  balconies: 3,
+  totalHeightWithFlag: 66,
 };
 export const PARK = {
   id: 'greater-iqbal-park',
@@ -238,14 +239,88 @@ export function buildMinar(ctx) {
   function matAt(x, y, z) {
     return new T.Matrix4().makeTranslation(x, y, z);
   }
+  const marbleDoubleMat = marbleMat.clone();
+  marbleDoubleMat.side = T.DoubleSide;
+  const inscriptionMat = new T.MeshStandardMaterial({ color: 0x35413a, roughness: 0.75 });
+  const darkPanelMat = new T.MeshStandardMaterial({ color: 0x1d252b, roughness: 0.42, metalness: 0.25 });
+  const darkDomeMat = new T.MeshStandardMaterial({ color: 0x20262d, roughness: 0.38, metalness: 0.55 });
+  const hedgeMat = new T.MeshStandardMaterial({ color: 0x1f6b35, roughness: 1 });
+  const playSurfaceMat = new T.MeshStandardMaterial({ color: 0xb7654d, roughness: 1 });
+  const sandMat = new T.MeshStandardMaterial({ color: 0xd8bd87, roughness: 1 });
+  const brickMat = new T.MeshStandardMaterial({ color: 0xa9715a, roughness: 1 }); // Design 1 brick paths
+  const asphaltMat = new T.MeshStandardMaterial({ color: 0x33373d, roughness: 1 }); // bungalow roads
+
+  // Indexed five-pointed-star prism for the real Minar base. Custom
+  // geometry keeps position/normal/uv + an index so it can safely share
+  // the world's merged-geometry buckets.
+  function starPrismGeometry(outerR, innerR, height) {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const r = i % 2 === 0 ? outerR : innerR;
+      pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    const pos = [], uv = [], idx = [];
+    // bottom centre, top centre, bottom ring, top ring
+    pos.push(0, 0, 0, 0, height, 0); uv.push(0.5, 0.5, 0.5, 0.5);
+    for (const [x, z] of pts) { pos.push(x, 0, z); uv.push(x / outerR / 2 + 0.5, z / outerR / 2 + 0.5); }
+    for (const [x, z] of pts) { pos.push(x, height, z); uv.push(x / outerR / 2 + 0.5, z / outerR / 2 + 0.5); }
+    for (let i = 0; i < 10; i++) {
+      const n = (i + 1) % 10;
+      idx.push(0, 2 + n, 2 + i);                 // bottom
+      idx.push(1, 12 + i, 12 + n);               // top
+      idx.push(2 + i, 2 + n, 12 + n, 2 + i, 12 + n, 12 + i); // side
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  // Curved, tapered flower petal: narrow at the foot, broad through the
+  // middle, pointed at the tip and bowed outward like the real base.
+  function petalGeometry() {
+    const rows = 9, cols = 7, pos = [], uv = [], idx = [];
+    for (let j = 0; j < rows; j++) {
+      const v = j / (rows - 1);
+      const halfW = 0.55 + 2.35 * Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86));
+      const y = v * MINAR.petalH;
+      // Owner reference: broad arched calyx — feet spread wide, waist
+      // curves inward, upper lip flares out again.
+      const bow = 7.0 - 3.1 * Math.sin(Math.PI * Math.min(1, v * 0.92)) + 1.15 * v * v;
+      for (let i = 0; i < cols; i++) {
+        const u = i / (cols - 1) * 2 - 1;
+        pos.push(u * halfW, y, bow - Math.abs(u) * Math.abs(u) * 0.85);
+        uv.push(i / (cols - 1), v);
+      }
+    }
+    for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+      const a = j * cols + i, b = a + 1, c = a + cols, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
 
   const { cx, cz } = MINAR;
 
   /* ---------- Park ground: lawn base, paths, plaza, ring path ---------- */
   // Lawn base covers the whole 100 x 120 m rect; paths + plaza sit on top.
   addBox(grassMat, cx, 0.04, cz, 100, 0.08, 120);
-  // N-S main path: south gate (z -160) -> tower plaza, 6 m wide.
-  addBox(pathMat, cx, 0.07, -220, 6, 0.06, 120);
+  // N-S main path north of the tower plaza, 6 m wide. South of the
+  // plaza the owner-selected Design 1 layout takes over: a central
+  // red/white star flower-bed axis flanked by twin brick paths, pond
+  // + palms on the west (left from the gate), playground on the east.
+  addBox(pathMat, cx, 0.07, -250, 6, 0.06, 60);
+  addBox(brickMat, cx, 0.07, -163.5, 6, 0.06, 7); // gate stub -> entrance plaza
+  addBox(brickMat, -161, 0.075, -184, 4.5, 0.055, 36); // west brick path
+  addBox(brickMat, -139, 0.075, -184, 4.5, 0.055, 36); // east brick path
   // E-W cross path, 6 m wide.
   addBox(pathMat, cx, 0.07, cz, 100, 0.06, 6);
   // Tower plaza: paved disc r 20 m.
@@ -258,54 +333,114 @@ export function buildMinar(ctx) {
     addPart(pathMat, ring, m);
   }
   // South entrance plaza (small paved circle where the main path starts).
-  addPart(pathMat, new T.CylinderGeometry(8, 8, 0.12, 24), matAt(cx, 0.06, -170));
-
-  /* ---------- Minar: 4 stepped platforms (stone -> white marble) ---------- */
-  const platformSizes = [28, 24, 20, 16];
-  const platformMats = [stoneMat1, stoneMat2, stoneMat3, marbleMat];
-  for (let i = 0; i < 4; i++) {
-    addBox(platformMats[i], cx, 0.3 + i * 0.6, cz, platformSizes[i], 0.6, platformSizes[i]);
+  addPart(brickMat, new T.CylinderGeometry(6.5, 6.5, 0.12, 24), matAt(cx, 0.06, -168.5));
+  // R27: perimeter + diagonal garden paths so the lawns read as a real
+  // designed park rather than four empty green rectangles.
+  addBox(pathMat, cx, 0.075, -276, 92, 0.05, 3.2);
+  addBox(pathMat, cx, 0.075, -164, 92, 0.05, 3.2);
+  addBox(pathMat, -196, 0.075, cz, 3.2, 0.05, 112);
+  addBox(pathMat, -104, 0.075, cz, 3.2, 0.05, 112);
+  for (const [px, pz, ry] of [[-176, -246, 0.72], [-124, -246, -0.72]]) { // north diagonals only; south is Design 1 axis
+    addBox(pathMat, px, 0.072, pz, 3, 0.045, 48, ry);
   }
 
-  /* ---------- Minar: ten unfolding petals (white marble, tilted out) ---------- */
+  /* ---------- Minar: five-pointed-star base + 4 platforms ---------- */
+  // The real monument stands on a five-pointed-star platform between
+  // crescent pools; the four platform levels progress from rough stone
+  // to polished white marble.
+  addPart(stoneMat1, starPrismGeometry(19, 12.5, 0.8), matAt(cx, 0.05, cz));
+  addPart(stoneMat2, starPrismGeometry(16.5, 11, 0.75), matAt(cx, 0.85, cz));
+  addPart(stoneMat3, starPrismGeometry(14, 9.6, 0.75), matAt(cx, 1.6, cz));
+  addPart(marbleMat, starPrismGeometry(11.8, 8.4, 0.85), matAt(cx, 2.35, cz));
+  // Broad entrance stair on the south face, aligned with the main path.
+  for (let i = 0; i < 5; i++) {
+    addBox(i < 2 ? stoneMat2 : marbleMat, cx, 0.28 + i * 0.58, cz + 15.8 - i * 1.15,
+      7.5 - i * 0.35, 0.56, 1.25);
+  }
+  // Ten commemorative plaques around the base, with dark inscription lines.
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2 + Math.PI / 10;
+    const px = cx + Math.sin(a) * 8.15, pz = cz + Math.cos(a) * 8.15;
+    addBox(marbleMat, px, 4.25, pz, 1.35, 2.15, 0.22, a);
+    for (let line = 0; line < 4; line++) {
+      const lx = px + Math.sin(a) * 0.14, lz = pz + Math.cos(a) * 0.14;
+      addBox(inscriptionMat, lx, 4.85 - line * 0.38, lz, 0.92, 0.07, 0.035, a);
+    }
+  }
+
+  /* ---------- Minar: ten large unfolding flower petals ---------- */
+  const petalGeo = petalGeometry();
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * Math.PI * 2;
-    const r = 6.0;
-    const px = cx + r * Math.sin(a), pz = cz + r * Math.cos(a);
     const m = new T.Matrix4().makeRotationY(a);
-    m.multiply(new T.Matrix4().makeRotationX(0.32)); // tip leans outward
-    // Scale the unit box to petal size, then place: M = T * R * S.
-    const s = new T.Matrix4().makeScale(2.4, 6, 0.7);
-    m.multiply(s);
-    m.setPosition(px, 5.0, pz);
+    m.setPosition(cx, 3.05, cz);
+    addPart(marbleDoubleMat, petalGeo, m);
+    // Raised central rib on each petal, following its outward bow.
+    const rib = new T.Matrix4().makeRotationY(a);
+    rib.multiply(new T.Matrix4().makeRotationX(-0.18));
+    rib.multiply(new T.Matrix4().makeScale(0.18, 8.7, 0.18));
+    rib.setPosition(cx + Math.sin(a) * 5.15, 7.45, cz + Math.cos(a) * 5.15);
+    addPart(marbleMat, boxGeo, rib);
+  }
+  addPart(marbleMat, new T.CylinderGeometry(4.9, 6.1, 1.5, 20), matAt(cx, 3.65, cz));
+
+  /* ---------- Minar: fluted tapering shaft + restrained balconies ---------- */
+  // Lathe profile gives the real tower's concave, flower-to-shaft taper
+  // instead of a plain traffic-cone silhouette.
+  const shaftProfile = [
+    [4.65, 0], [4.45, 3], [4.05, 9], [3.62, 17], [3.18, 26],
+    [2.76, 35], [2.34, 43], [1.98, 48.5], [1.66, 51.2], [1.45, 52],
+  ].map(([r, y]) => new T.Vector2(r, y));
+  // Owner reference shows an OPEN ribbed shaft: dark patterned inner
+  // panels visible between pale structural ribs, not a solid cone.
+  addPart(darkPanelMat, new T.LatheGeometry(shaftProfile, 36), matAt(cx, MINAR.shaftBaseY, cz));
+  // Ten vertical marble ribs/fins run up the shaft between the petals.
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2 + Math.PI / 10;
+    const m = new T.Matrix4().makeRotationY(a);
+    m.multiply(new T.Matrix4().makeRotationX(0.06));
+    m.multiply(new T.Matrix4().makeScale(0.62, 49, 0.62));
+    m.setPosition(cx + Math.sin(a) * 3.05, 27.8, cz + Math.cos(a) * 3.05);
     addPart(marbleMat, boxGeo, m);
-    boxes += 1; // counted as a box (addPart above does not count boxes)
   }
-  // Petal ring base (short cylinder the petals rise from).
-  addPart(marbleMat, new T.CylinderGeometry(5.6, 6.4, 1.2, 20), matAt(cx, 3.0, cz));
-
-  /* ---------- Minar: tapering shaft (5 segments) + 5 balcony rings ---------- */
-  const shaftRadii = [4.9, 4.26, 3.62, 2.98, 2.34, 1.7]; // bottom -> top
-  const segH = MINAR.shaftH / 5; // 9.2 m each
-  for (let i = 0; i < 5; i++) {
-    const y0 = MINAR.shaftBaseY + i * segH;
-    addPart(marbleMat,
-      new T.CylinderGeometry(shaftRadii[i + 1], shaftRadii[i], segH, 20),
-      matAt(cx, y0 + segH / 2, cz));
-    // Balcony ring at the segment joint (disc + pale-gold rim).
-    const jy = y0 + segH;
-    const jr = shaftRadii[i + 1];
-    addPart(marbleMat, new T.CylinderGeometry(jr + 1.1, jr + 1.1, 0.5, 20), matAt(cx, jy, cz));
-    addPart(trimMat, new T.TorusGeometry(jr + 1.1, 0.09, 6, 24),
-      (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, jy + 0.28, cz); return m; })());
+  // Circular balcony/ring levels visible in the owner reference.
+  for (const [by, br] of [[22.5, 3.75], [34, 3.05], [50.5, 2.15]]) {
+    addPart(marbleMat, new T.CylinderGeometry(br, br - 0.22, 0.38, 36), matAt(cx, by, cz));
+    addPart(trimMat, new T.TorusGeometry(br, 0.06, 6, 36),
+      (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, by + 0.2, cz); return m; })());
+  }
+  for (const [by, br] of [[12.4, 5.0], [16.4, 4.35], [44, 2.85]]) {
+    addPart(marbleMat, new T.CylinderGeometry(br, br - 0.28, 0.42, 36), matAt(cx, by, cz));
+    addPart(steelMat, new T.TorusGeometry(br - 0.08, 0.045, 6, 36),
+      (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, by + 0.78, cz); return m; })());
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      addBox(steelMat, cx + Math.sin(a) * (br - 0.08), by + 0.45,
+        cz + Math.cos(a) * (br - 0.08), 0.055, 0.68, 0.055, a);
+    }
   }
 
-  /* ---------- Minar: steel dome + gold finial + flag pole ---------- */
+  /* ---------- Minar: upper lantern + dark dome/finial + flag pole ---------- */
+  addPart(darkPanelMat, new T.CylinderGeometry(1.18, 1.35, 4.7, 24), matAt(cx, 52.85, cz));
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * Math.PI * 2;
+    addBox(marbleMat, cx + Math.sin(a) * 1.38, 52.85, cz + Math.cos(a) * 1.38,
+      0.3, 4.7, 0.3, a);
+  }
+  addPart(marbleMat, new T.CylinderGeometry(1.72, 1.55, 0.42, 28), matAt(cx, 55.15, cz));
   {
     const dome = new T.SphereGeometry(MINAR.domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-    addPart(steelMat, dome, matAt(cx, MINAR.domeY, cz));
+    addPart(darkDomeMat, dome, matAt(cx, MINAR.domeY, cz));
   }
-  addPart(goldMat, new T.ConeGeometry(0.28, 1.0, 8), matAt(cx, MINAR.domeY + MINAR.domeR + 0.5, cz));
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2;
+    const m = new T.Matrix4().makeRotationY(a);
+    m.multiply(new T.Matrix4().makeRotationX(0.62));
+    m.multiply(new T.Matrix4().makeScale(0.07, 2.0, 0.07));
+    m.setPosition(cx + Math.sin(a) * 1.02, MINAR.domeY + 0.82, cz + Math.cos(a) * 1.02);
+    addPart(darkDomeMat, boxGeo, m);
+  }
+  addPart(darkDomeMat, new T.ConeGeometry(0.22, 1.15, 8), matAt(cx, MINAR.domeY + MINAR.domeR + 0.55, cz));
   // Flag pole: slim steel pole from the dome to y 56.3.
   addPart(steelMat,
     new T.CylinderGeometry(0.09, 0.12, MINAR.poleTopY - MINAR.domeY, 8),
@@ -314,16 +449,16 @@ export function buildMinar(ctx) {
 
   /* ---------- Pakistani flag (real flag, waving cloth, separate mesh) ---------- */
   const flagCanvas = document.createElement('canvas');
-  flagCanvas.width = 300; flagCanvas.height = 200;
-  paintPakistanFlag(flagCanvas.getContext('2d'), 300, 200);
+  flagCanvas.width = 600; flagCanvas.height = 400;
+  paintPakistanFlag(flagCanvas.getContext('2d'), 600, 400);
   const flagTex = new T.CanvasTexture(flagCanvas);
   flagTex.colorSpace = T.SRGBColorSpace;
   const flagMat = new T.MeshStandardMaterial({
     map: flagTex, side: T.DoubleSide, roughness: 0.85, metalness: 0,
   });
-  const flagGeo = new T.PlaneGeometry(MINAR.flagW, MINAR.flagH, 12, 8);
+  const flagGeo = new T.PlaneGeometry(MINAR.flagW, MINAR.flagH, 24, 16);
   const flagMesh = new T.Mesh(flagGeo, flagMat);
-  flagMesh.position.set(cx + MINAR.flagW / 2, 54.8, cz); // hoist edge at the pole
+  flagMesh.position.set(cx + MINAR.flagW / 2, 63.25, cz); // hoist edge at the pole
   flagMesh.castShadow = true;
   group.add(flagMesh);
   tris += triOf(flagGeo);
@@ -331,19 +466,19 @@ export function buildMinar(ctx) {
   const flagPos = flagGeo.attributes.position;
 
   /* ---------- Crescent pools (real Minar: red + green marble rims) ---------- */
-  function crescentPool(px, pz, facing, rimMat) {
-    // Water arc (200 deg) + slightly larger rim arc underneath.
+  function crescentPool(startAngle, rimMat) {
+    // Large facing crescent bands hugging the star platform (R27).
     const mk = (inner, outer, mat, y) => {
-      const ring = new T.RingGeometry(inner, outer, 24, 1, facing, Math.PI * 1.11);
+      const ring = new T.RingGeometry(inner, outer, 40, 1, startAngle, 2.25);
       const m = new T.Matrix4().makeRotationX(-Math.PI / 2);
-      m.setPosition(px, y, pz);
+      m.setPosition(cx, y, cz);
       addPart(mat, ring, m);
     };
-    mk(3.0, 5.6, rimMat, 0.085);   // marble rim
-    mk(3.2, 5.4, waterMat, 0.095); // water
+    mk(18.4, 24.4, rimMat, 0.14);  // raised coloured-marble coping
+    mk(19.1, 23.7, waterMat, 0.17); // water
   }
-  crescentPool(cx + 16, cz, Math.PI * 0.5, redMarbleMat);   // east pool, red rim
-  crescentPool(cx - 16, cz, Math.PI * 1.5, greenMarbleMat); // west pool, green rim
+  crescentPool(-1.125, redMarbleMat);              // east pool, red marble
+  crescentPool(Math.PI - 1.125, greenMarbleMat);   // west pool, green marble
 
   /* ---------- Fountain (south-east lawn, off the main path) ---------- */
   const fx = -132, fz = -175;
@@ -359,7 +494,67 @@ export function buildMinar(ctx) {
   addPart(goldMat, new T.SphereGeometry(0.3, 10, 8), matAt(fx, 1.65, fz));
   addCol(fx - 2.2, fx + 2.2, fz - 2.2, fz + 2.2);
 
-  /* ---------- Trees (game tree style: trunk + sphere canopies) ---------- */
+  /* ---------- R27 park amenities: lake, play area, real GLB props ---------- */
+  let playgrounds = 0, picnicTables = 0, parkKiosks = 0, lakeFountains = 0;
+  // Artificial lake + musical fountain in the south-west quadrant,
+  // echoing Greater Iqbal Park's lake/fountain without blocking paths.
+  {
+    const lakeX = -178, lakeZ = -188;
+    const rim = new T.CylinderGeometry(11.6, 12.1, 0.34, 36);
+    const rimM = new T.Matrix4().makeScale(1.32, 1, 0.78); rimM.setPosition(lakeX, 0.17, lakeZ);
+    addPart(stoneMat3, rim, rimM);
+    const water = new T.CylinderGeometry(11.1, 11.1, 0.12, 36);
+    const waterM = new T.Matrix4().makeScale(1.32, 1, 0.78); waterM.setPosition(lakeX, 0.36, lakeZ);
+    addPart(waterMat, water, waterM);
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2;
+      const jx = lakeX + Math.cos(a) * 5.8, jz = lakeZ + Math.sin(a) * 3.4;
+      addPart(waterMat, new T.CylinderGeometry(0.07, 0.16, 2.4 + (i % 3) * 0.55, 6),
+        matAt(jx, 1.55 + (i % 3) * 0.27, jz));
+      addPart(waterMat, new T.SphereGeometry(0.24, 8, 6), matAt(jx, 2.85 + (i % 3) * 0.55, jz));
+    }
+    addPart(waterMat, new T.CylinderGeometry(0.1, 0.22, 4.4, 8), matAt(lakeX, 2.55, lakeZ));
+    addPart(waterMat, new T.SphereGeometry(0.38, 10, 8), matAt(lakeX, 4.85, lakeZ));
+    // Pond railing like the owner reference.
+    for (let i = 0; i < 36; i++) {
+      const a = i / 36 * Math.PI * 2;
+      const px = lakeX + Math.cos(a) * 15.7, pz = lakeZ + Math.sin(a) * 9.7;
+      addBox(darkMetalMat, px, 0.62, pz, 0.09, 1.05, 0.09, -a);
+      const a2 = (i + 1) / 36 * Math.PI * 2;
+      const qx = lakeX + Math.cos(a2) * 15.7, qz = lakeZ + Math.sin(a2) * 9.7;
+      const len = Math.hypot(qx - px, qz - pz);
+      addBox(darkMetalMat, (px + qx) / 2, 1.08, (pz + qz) / 2,
+        len, 0.07, 0.07, -Math.atan2(qz - pz, qx - px));
+    }
+    addCol(lakeX - 15.2, lakeX + 15.2, lakeZ - 9.2, lakeZ + 9.2);
+    lakeFountains = 1;
+  }
+  // Children's play area in the south-east quadrant: real Vinish
+  // playground GLB (swings/slides/play structure) + canopy swing.
+  addBox(sandMat, -124, 0.1, -188, 32, 0.12, 25);
+  addBox(playSurfaceMat, -124, 0.17, -188, 29, 0.08, 22);
+  placeFurniture(group, 'assets/props/playground.glb', -121, 0.2, -190, 0, 0.72);
+  addCol(-131.2, -110.8, -196.2, -183.8);
+  placeFurniture(group, 'assets/props/seat-canopy-swing.glb', -137, 0.2, -179, Math.PI / 2);
+  addCol(-138.4, -135.6, -180.6, -177.4);
+  playgrounds = 1;
+  // Picnic tables + park kiosk (real GLBs already credited in CREDITS.md).
+  for (const [tx, tz, ry] of [[-176, -246, 0], [-164, -258, Math.PI / 2], [-124, -252, 0], [-112, -238, Math.PI / 2]]) {
+    placeFurniture(group, 'assets/props/table-picnic.glb', tx, 0, tz, ry);
+    addCol(tx - 1.1, tx + 1.1, tz - 1.1, tz + 1.1);
+    picnicTables += 1;
+  }
+  placeFurniture(group, 'assets/props/kiosk-park.glb', -166, 0, -172, 0);
+  addCol(-167.6, -164.4, -173.6, -170.4);
+  parkKiosks = 1;
+  // Low hedges define garden rooms while leaving path entrances open.
+  for (const [hx, hz, hw, hd] of [
+    [-178, -207, 34, 0.55], [-124, -207, 34, 0.55],
+    [-178, -233, 34, 0.55], [-124, -233, 34, 0.55],
+    [-193, -188, 0.55, 30], [-107, -188, 0.55, 30],
+  ]) addBox(hedgeMat, hx, 0.42, hz, hw, 0.84, hd);
+
+  /* ---------- Trees (real decimated Vinish GLBs, R27) ---------- */
   const treeSpots = [];
   // Perimeter ring (inside the park edge, clear of paths + plaza).
   for (const tz of [-272, -256, -240, -208, -192, -176]) {
@@ -370,44 +565,41 @@ export function buildMinar(ctx) {
   }
   // Quadrant clusters (clear of the N-S path |x+150|<=3 and E-W path |z+220|<=3).
   treeSpots.push([-180, -252], [-168, -240], [-132, -248], [-118, -236]);
-  treeSpots.push([-182, -196], [-170, -184], [-130, -192], [-116, -182]);
+  treeSpots.push([-188, -206], [-162, -202], [-142, -204], [-110, -204]);
+  treeSpots.push([-188, -238], [-160, -262], [-140, -262], [-112, -262]);
   let trees = 0;
   for (let i = 0; i < treeSpots.length; i++) {
     const [tx, tz] = treeSpots[i];
-    const leaf = i % 2 === 0 ? leafMatA : leafMatB;
-    addPart(trunkMat, new T.CylinderGeometry(0.16, 0.24, 2.2, 7), matAt(tx, 1.1, tz));
-    addPart(leaf, new T.SphereGeometry(1.6, 10, 8), matAt(tx, 3.1, tz));
-    addPart(leaf, new T.SphereGeometry(1.05, 8, 6), matAt(tx + 0.5, 4.1, tz + 0.3));
+    const file = i % 2 === 0 ? 'vinish-maple-dec2500' : 'vinish-oak-dec2500';
+    placeFurniture(group, 'assets/trees/' + file + '.glb', tx, 0, tz, (i % 5) * 0.63, 0.52 + (i % 3) * 0.05);
     addCol(tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4);
     trees += 1;
   }
 
   /* ---------- Benches (along the paths, facing the path) ---------- */
   const benchSpots = [
-    // [x, z, rotY] — beside the N-S path (east + west sides).
-    [-145.5, -190, -Math.PI / 2], [-154.5, -205, Math.PI / 2],
-    [-145.5, -235, -Math.PI / 2], [-154.5, -250, Math.PI / 2],
-    // Beside the E-W path (north + south sides).
-    [-180, -216.5, Math.PI], [-120, -216.5, Math.PI],
-    [-180, -223.5, 0], [-120, -223.5, 0],
+    [-160, -180, Math.PI / 2], [-140, -190, -Math.PI / 2],
+    [-160, -196, Math.PI / 2], [-154.5, -238, Math.PI / 2],
+    [-145.5, -250, -Math.PI / 2], [-154.5, -262, Math.PI / 2],
+    [-188, -216.5, Math.PI], [-168, -216.5, Math.PI],
+    [-132, -216.5, Math.PI], [-112, -216.5, Math.PI],
+    [-188, -223.5, 0], [-168, -223.5, 0],
+    [-132, -223.5, 0], [-112, -223.5, 0],
+    [-178, -202.5, 0], [-124, -202.5, 0],
+    [-178, -173.5, Math.PI], [-124, -173.5, Math.PI],
   ];
   let benches = 0;
   for (const [bx, bz, ry] of benchSpots) {
-    addBox(woodMat, bx, 0.5, bz, 1.8, 0.12, 0.55, ry);
-    addBox(woodMat, bx, 0.95, bz, 1.8, 0.5, 0.1, ry);
-    // Legs (rotated with the bench — small boxes at the seat ends).
-    const c = Math.cos(ry), s = Math.sin(ry);
-    for (const e of [-0.75, 0.75]) {
-      const lx = bx + e * c, lz = bz - e * s;
-      addBox(woodMat, lx, 0.22, lz, 0.12, 0.44, 0.5, ry);
-    }
-    addCol(bx - 1.0, bx + 1.0, bz - 0.4, bz + 0.4);
+    placeFurniture(group, 'assets/props/bench-park.glb', bx, 0, bz, ry);
+    const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
+    addCol(bx - (c * 0.95 + s * 0.3), bx + (c * 0.95 + s * 0.3),
+      bz - (s * 0.95 + c * 0.3), bz + (s * 0.95 + c * 0.3));
     benches += 1;
   }
 
   /* ---------- Lamps (along the paths, warm glow at night) ---------- */
   const lampSpots = [
-    [-154.5, -170], [-145.5, -185], [-154.5, -200], [-145.5, -215],
+    [-163.5, -172], [-141.8, -172], [-163.5, -198], [-141.8, -198], [-145.5, -215],
     [-154.5, -230], [-145.5, -245], [-154.5, -260], [-145.5, -272],
     [-175, -223.5], [-125, -223.5],
   ];
@@ -434,6 +626,59 @@ export function buildMinar(ctx) {
       addPart(mats[(i + j) % 3], new T.SphereGeometry(0.11, 6, 5), matAt(bx + ox, 0.36, bz + oz));
     }
     flowerBeds += 1;
+  }
+  // Owner references: large circular red/pink/white patterned beds.
+  const flowerWhiteMat = new T.MeshStandardMaterial({ color: 0xf7f3ea, roughness: 0.7 });
+  for (const [bx, bz] of [[-184, -258], [-116, -258], [-184, -170], [-116, -170]]) {
+    addPart(soilMat, new T.CylinderGeometry(4.8, 5.0, 0.28, 28), matAt(bx, 0.14, bz));
+    const ringMats = [flowerRedMat, flowerPinkMat, flowerWhiteMat, flowerRedMat];
+    for (let ring = 0; ring < 4; ring++) {
+      const rr = 1.0 + ring * 1.05, n = 10 + ring * 7;
+      for (let j = 0; j < n; j++) {
+        const a = j / n * Math.PI * 2 + ring * 0.24;
+        addPart(ringMats[(ring + j) % ringMats.length],
+          new T.SphereGeometry(0.17, 6, 5),
+          matAt(bx + Math.cos(a) * rr, 0.42, bz + Math.sin(a) * rr));
+      }
+    }
+    flowerBeds += 1;
+  }
+  // Owner-selected Design 1: central axis of red/white star-pattern
+  // flower beds with hedge borders between the twin brick paths,
+  // running from the entrance plaza toward the Minar.
+  let starFlowerBeds = 0;
+  for (const bz of [-195.5, -187, -178.5]) {
+    addBox(grassMat, cx, 0.1, bz, 14.5, 0.1, 7.6); // lawn panel
+    // Hedge border (four low boxes, entrances at the path sides).
+    addBox(hedgeMat, cx, 0.34, bz - 3.65, 14.5, 0.55, 0.5);
+    addBox(hedgeMat, cx, 0.34, bz + 3.65, 14.5, 0.55, 0.5);
+    addBox(hedgeMat, cx - 7.0, 0.34, bz, 0.5, 0.55, 7.6);
+    addBox(hedgeMat, cx + 7.0, 0.34, bz, 0.5, 0.55, 7.6);
+    // White star underlay, red star on top, red centre — flattened
+    // five-pointed stars like the Design 1 flower pattern.
+    const whiteStar = new T.Matrix4().makeScale(1, 1, 0.5);
+    whiteStar.setPosition(cx, 0.16, bz);
+    addPart(flowerWhiteMat, starPrismGeometry(6.6, 3.5, 0.16), whiteStar);
+    const redStar = new T.Matrix4().makeScale(1, 1, 0.5);
+    redStar.setPosition(cx, 0.3, bz);
+    addPart(flowerRedMat, starPrismGeometry(5.4, 2.8, 0.16), redStar);
+    addPart(flowerRedMat, new T.CylinderGeometry(0.85, 0.85, 0.2, 12), matAt(cx, 0.42, bz));
+    // Flower dots along the white star points for texture.
+    for (let j = 0; j < 10; j++) {
+      const a = -Math.PI / 2 + j * Math.PI / 5;
+      const r = j % 2 === 0 ? 6.1 : 3.3;
+      addPart(j % 2 === 0 ? flowerWhiteMat : flowerRedMat,
+        new T.SphereGeometry(0.2, 6, 5),
+        matAt(cx + Math.cos(a) * r, 0.42, bz + Math.sin(a) * r * 0.5));
+    }
+    flowerBeds += 1;
+    starFlowerBeds += 1;
+  }
+  // Palm trees around lake/entrance, as in owner park references.
+  for (const [px, pz] of [[-194, -202], [-162, -202], [-162, -174], [-138, -166]]) {
+    placeFurniture(group, 'assets/trees/mint-palm.glb', px, 0, pz, px * 0.01, 0.48);
+    addCol(px - 0.35, px + 0.35, pz - 0.35, pz + 0.35);
+    trees += 1;
   }
 
   /* ---------- Floodlights (4 poles round the plaza, aimed at the tower) ---------- */
@@ -474,6 +719,94 @@ export function buildMinar(ctx) {
   }
   sign('MINAR-E-PAKISTAN', '#ffd27a', -140, 2.9, -200, 0, 5, 'مینارِ پاکستان');
 
+  /* ---------- Surrounding houses/buildings (R27) ---------- */
+  // Building Design 1: modern two/three-storey Pakistani houses
+  // (townhouse/villa/apartment GLBs, boundary walls + gates + trees).
+  // Fill the empty plots east and south of the park with real GLB
+  // houses/buildings already licence-recorded in CREDITS.md. They sit
+  // outside the park, clear of the z=-100 road and village houses.
+  let surroundingBuildings = 0;
+  const surroundingSpots = [
+    // East frontage (audit-safe; E-W park exit gap z -228..-212 open).
+    ['assets/ets2/lowpoly-townhouse.glb', -88, -264, -Math.PI / 2, 0.62, 5, 6],
+    ['assets/ets2/lowpoly-apartment-dec8000.glb', -88, -244, -Math.PI / 2, 0.58, 5, 6],
+    ['assets/ets2/lowpoly-villa.glb', -88, -196, -Math.PI / 2, 0.8, 5, 6],
+    ['assets/ets2/lowpoly-townhouse.glb', -88, -176, -Math.PI / 2, 0.62, 5, 6],
+    // South frontage; gate vista x -158..-142 stays open.
+    ['assets/ets2/lowpoly-villa.glb', -188, -138, Math.PI, 0.8, 6, 5],
+    ['assets/ets2/lowpoly-townhouse.glb', -168, -138, Math.PI, 0.62, 6, 5],
+    ['assets/ets2/lowpoly-apartment-dec8000.glb', -132, -138, Math.PI, 0.58, 6, 5],
+    ['assets/ets2/lowpoly-townhouse.glb', -112, -138, Math.PI, 0.62, 6, 5],
+    // North of ring road, facing park.
+    ['assets/ets2/lowpoly-townhouse.glb', -188, -320, 0, 0.62, 6, 5],
+    ['assets/ets2/lowpoly-townhouse.glb', -168, -320, 0, 0.62, 6, 5],
+    ['assets/ets2/lowpoly-apartment-dec8000.glb', -148, -320, 0, 0.58, 6, 5],
+    ['assets/ets2/lowpoly-townhouse.glb', -128, -320, 0, 0.62, 6, 5],
+    ['assets/ets2/lowpoly-villa.glb', -108, -320, 0, 0.8, 6, 5],
+  ];
+  for (const [file, bx, bz, ry, scale, halfW, halfD] of surroundingSpots) {
+    placeFurniture(group, file, bx, 0, bz, ry, scale);
+    const rotated = Math.abs(Math.sin(ry)) > 0.5;
+    const hw = rotated ? halfD : halfW, hd = rotated ? halfW : halfD;
+    addCol(bx - hw, bx + hw, bz - hd, bz + hd);
+    surroundingBuildings += 1;
+    // Building Design 1 (modern Pakistani houses): boundary wall +
+    // dark metal gate + pillars on the park-facing frontage, tree beside.
+    const fx = Math.sin(ry), fz = Math.cos(ry); // facing dir (toward park/road)
+    const wx = bx + fx * (hd + 1.6), wz = bz + fz * (hd + 1.6);
+    const wallLen = (rotated ? hd : hw) * 2 + 2;
+    addBox(stoneMat3, wx, 0.85, wz, rotated ? 0.35 : wallLen, 1.7, rotated ? wallLen : 0.35);
+    addBox(darkMetalMat, wx, 0.95, wz, rotated ? 0.42 : 3.4, 1.9, rotated ? 3.4 : 0.42);
+    for (const sgn of [-1, 1]) {
+      const px = rotated ? wx : wx + sgn * 2.0, pz = rotated ? wz + sgn * 2.0 : wz;
+      addBox(marbleMat, px, 1.05, pz, 0.55, 2.1, 0.55);
+    }
+    const tx = bx + (rotated ? 0 : hw + 2.2), tz = bz + (rotated ? hd + 2.2 : 0);
+    placeFurniture(group, 'assets/trees/vinish-maple-dec2500.glb', tx, 0, tz, bx * 0.01, 0.5);
+    addCol(tx - 0.4, tx + 0.4, tz - 0.4, tz + 0.4);
+    trees += 1;
+  }
+
+  /* ---------- Bungalow roads, street lights, parked vehicles ---------- */
+  // Owner expanded order 21:09: roads in front of the bungalows with
+  // street lights that turn on automatically at night (lampGlowMat is
+  // in facadeMats, driven by world day/night), and parked real 3D
+  // vehicles in the driveways — unbranded sports car, 125-style and
+  // CD70-style bikes, sedan, SUV, hatchback (all licence-recorded GLBs,
+  // already in SW CORE). Boundary walls/gates have no collider, so the
+  // player can walk through the gate into the front yard and around
+  // each bungalow (GLBs are exterior shells, no interior).
+  let streetLights = 0, parkedVehicles = 0;
+  addBox(asphaltMat, -96.5, 0.05, -220, 7, 0.06, 112);   // east road
+  addBox(asphaltMat, -150, 0.05, -150.5, 104, 0.06, 7);  // south road
+  addBox(asphaltMat, -150, 0.05, -306.5, 104, 0.06, 7);  // north road
+  const streetLightSpots = [];
+  for (const lz of [-268, -244, -220, -196, -172]) streetLightSpots.push([-93.5, lz]);
+  for (const lx of [-190, -166, -142, -118]) streetLightSpots.push([lx, -153.5]);
+  for (const lx of [-190, -166, -142, -118]) streetLightSpots.push([lx, -303.5]);
+  for (const [lx, lz] of streetLightSpots) {
+    addPart(darkMetalMat, new T.CylinderGeometry(0.09, 0.13, 5.2, 6), matAt(lx, 2.6, lz));
+    addPart(lampGlowMat, new T.SphereGeometry(0.26, 10, 8), matAt(lx, 5.35, lz));
+    addCol(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+    streetLights += 1;
+  }
+  const parkedSpots = [
+    // [file, x, z, ry] — driveway aprons in front of bungalow gates
+    ['assets/vehicles/vinish-sports.glb', -96.8, -264, -Math.PI / 2], // unbranded sports car
+    ['assets/vehicles/vinish-bike-125.glb', -95.2, -196, -Math.PI / 2], // 125-style bike
+    ['assets/vehicles/vinish-bike-70.glb', -168, -146.8, Math.PI], // CD70-style bike
+    ['assets/vehicles/vinish-sedan.glb', -132, -148.6, Math.PI],
+    ['assets/vehicles/vinish-suv.glb', -148, -308.4, 0],
+    ['assets/vehicles/vinish-hatchback.glb', -128, -308.4, 0],
+  ];
+  for (const [file, vx, vz, ry] of parkedSpots) {
+    placeFurniture(group, file, vx, 0.08, vz, ry);
+    const rotated = Math.abs(Math.sin(ry)) > 0.5;
+    addCol(vx - (rotated ? 2.3 : 1.0), vx + (rotated ? 2.3 : 1.0),
+      vz - (rotated ? 1.0 : 2.3), vz + (rotated ? 1.0 : 2.3));
+    parkedVehicles += 1;
+  }
+
   /* ---------- Tower collider (petal base blocks walking through) ---------- */
   addCol(cx - 7.5, cx + 7.5, cz - 7.5, cz + 7.5);
 
@@ -487,9 +820,9 @@ export function buildMinar(ctx) {
     for (let i = 0; i < arr.length; i += 3) {
       const bx = flagBase[i], by = flagBase[i + 1];
       const u = (bx + MINAR.flagW / 2) / MINAR.flagW; // 0 hoist -> 1 fly end
-      arr[i + 2] = 0.22 * u * Math.sin(2.0 * bx - t * 5.5)
-        + 0.08 * u * Math.sin(4.0 * bx - t * 8.0 + 1.0);
-      arr[i + 1] = by + 0.03 * u * Math.sin(3.0 * bx - t * 6.5);
+      arr[i + 2] = 0.52 * u * Math.sin(1.35 * bx - t * 5.5)
+        + 0.18 * u * Math.sin(2.7 * bx - t * 8.0 + 1.0);
+      arr[i + 1] = by + 0.09 * u * Math.sin(1.8 * bx - t * 6.5);
     }
     flagPos.needsUpdate = true;
     flagGeo.computeVertexNormals();
@@ -506,8 +839,10 @@ export function buildMinar(ctx) {
     pois: [MINAR_POI, PARK_POI],
     counts: {
       boxes, tris: Math.round(tris), signs, colliders: colliders.length,
-      trees, benches, lamps, flowerBeds, floodlights,
-      balconies: 5, petals: 10, platforms: 4,
+      trees, benches, lamps, flowerBeds, starFlowerBeds, floodlights,
+      playgrounds, picnicTables, parkKiosks, lakeFountains,
+      surroundingBuildings, streetLights, parkedVehicles,
+      balconies: MINAR.balconies, petals: 10, platforms: 4,
       towerHeight: MINAR.totalHeightWithFlag, domeTipY: MINAR.domeTipY,
       flagW: MINAR.flagW, flagH: MINAR.flagH,
     },

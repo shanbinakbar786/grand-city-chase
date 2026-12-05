@@ -412,6 +412,7 @@ export function buildBeachLife(ctx, opts = {}) {
   const benchIronMat = new T.MeshStandardMaterial({ color: 0x22242a, roughness: 0.55, metalness: 0.6 });
   const poleMat = M.poleMat || new T.MeshStandardMaterial({ color: 0x22222c, roughness: 0.7, metalness: 0.6 });
   const lampHeadMat = new T.MeshBasicMaterial({ color: 0xffd9a0 });
+  const _lampLit = new T.Color(0xffd9a0); // R28F D5: lit head colour
   const terraMat = new T.MeshStandardMaterial({ color: 0xb56545, roughness: 0.9 });
   const leafMat = M.palmLeafMat || M.treeLeafMat
     || new T.MeshStandardMaterial({ color: 0x2a6a2a, roughness: 0.9 });
@@ -1649,6 +1650,9 @@ export function buildBeachLife(ctx, opts = {}) {
         try { m.emissiveIntensity = 0.15 + darkness * 1.4; } catch (e) { /* cosmetic */ }
       }
     }
+    // R28F D5: merged promenade lamp heads follow darkness too
+    // (was constant 0xffd9a0 — lit in full daylight).
+    lampHeadMat.color.setHex(0x8a7a5c).lerp(_lampLit, darkness);
     // Snack-cart flag waves.
     if (cartFlag) cartFlag.rotation.y = Math.sin(elapsed * 2.2) * 0.35;
     for (const f of animFns) f(dt, elapsed);
