@@ -612,8 +612,22 @@ export function createTraffic(ctx, opts = {}) {
   }
   // ROUND 13 (W16 P6): traffic motorcycles — the existing red bike plus
   // bike70 / bike125 / superbike (cruise 40/50/65 km/h from PK_TRAFFIC).
-  // Only the first bike gets the skinned rider (W27 P-RIDER).
-  function addBike(x, z, cruiseKmh, tankHex, withRider) {
+  // R30: EVERY traffic bike gets a real rider. The old code gave only
+  // the first bike one, built once at world-build time — when the
+  // character GLB had usually not landed yet on slow net, so even that
+  // bike rode riderless all session and the other three always did.
+  // Riders now lazy-build in update() the moment a human GLB exists
+  // (ctx.characters is the live characterGLBs object from index.html).
+  const _riderBikes = [];
+  let _riderRetryT = 0;
+  function tryBuildTrafficRiders() {
+    for (const b of _riderBikes) {
+      if (b.rider) continue;
+      const r = ctx.characters ? buildTrafficBikeRider(ctx.characters, b.riderRig) : null;
+      if (r) { group.add(r.group); b.rider = r; }
+    }
+  }
+  function addBike(x, z, cruiseKmh, tankHex, riderRig) {
     const { group: bikeMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildBike(tankHex);
     bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
     bikeMesh.position.set(x, 0, z);
@@ -627,16 +641,15 @@ export function createTraffic(ctx, opts = {}) {
     };
     applyWheelDetail(bike);
     cars.push(bike);
-    if (withRider) {
-      const bikeRider = ctx.characters ? buildTrafficBikeRider(ctx.characters, 'arslan') : null;
-      if (bikeRider) { group.add(bikeRider.group); bike.rider = bikeRider; }
-    }
+    bike.riderRig = riderRig || 'arslan';
+    _riderBikes.push(bike);
+    tryBuildTrafficRiders(); // builds now if the GLB is already here
     return bike;
   }
-  addBike(-260, 2.5, 50, 0xc40000, true);
-  addBike(-120, 2.5, PK_TRAFFIC.bike70.cruiseKmh, 0x1a1a1a, false); // bike70
-  addBike(40, 2.5, PK_TRAFFIC.bike125.cruiseKmh, 0x8f0f0f, false); // bike125
-  addBike(180, 2.5, PK_TRAFFIC.superbike.cruiseKmh, 0xc40000, false); // superbike
+  addBike(-260, 2.5, 50, 0xc40000, 'arslan');
+  addBike(-120, 2.5, PK_TRAFFIC.bike70.cruiseKmh, 0x1a1a1a, 'danish'); // bike70
+  addBike(40, 2.5, PK_TRAFFIC.bike125.cruiseKmh, 0x8f0f0f, 'arslan'); // bike125
+  addBike(180, 2.5, PK_TRAFFIC.superbike.cruiseKmh, 0xc40000, 'danish'); // superbike
 
   // --- city buses (ROUND 12, W10) --------------------------------------
   // Two buses that ACTUALLY RUN, on the square ring-road loop (±300):
@@ -1171,6 +1184,12 @@ export function createTraffic(ctx, opts = {}) {
     if (!dt || dt <= 0) return;
     if (dt > 0.05) dt = 0.05; // clamp a hitch so cars never jump
     now += dt;
+    // R30: riderless traffic bikes retry once a second until the
+    // human GLB lands (cheap null-check while it has not).
+    if (_riderBikes.some((b) => !b.rider)) {
+      _riderRetryT += dt;
+      if (_riderRetryT >= 1) { _riderRetryT = 0; tryBuildTrafficRiders(); }
+    }
     for (const car of cars) {
       let desired = car.cruiseSpeed;
       // Collision brake: a car hit by the player stops for 1 s — the

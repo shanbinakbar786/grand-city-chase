@@ -131,7 +131,7 @@ import { PK_VEHICLE_TYPES, PK_GLB_MAP, PK_VEHICLE_STATS, PK_VEHICLE_HANDLING,
 // ROUND 13 (W15/W19/W20): ambulance / fire + garbage trucks / tractor + crane.
 import { buildAmbulanceMeshes } from './city-rescue.js';
 import { buildFireTruckMeshes, buildGarbageTruckMeshes } from './city-utility.js';
-import { buildTractor, buildCraneTruck, TRACTOR_STATS, CRANE_TRUCK_STATS,
+import { buildTractor, buildCraneTruck, attachCraneGLB, TRACTOR_STATS, CRANE_TRUCK_STATS,
   TRACTOR_HANDLING, CRANE_TRUCK_HANDLING } from './city-special.js';
 // ROUND 13 (W48): framed bus doors for the GLB bus.
 import { attachBusDoors, BUS_DOOR_PRESETS } from './city-npc-props.js';
@@ -2116,6 +2116,48 @@ function addProceduralWheelsForGLB(group, size) {
   return { wheels, frontPivots, wheelRadius: wheelR, glbMissing: [] };
 }
 
+/* R26 — RICKSHAW overlay wheels. The Mint auto-rickshaw GLB is one
+   textured mesh with the wheels baked in (no wheel nodes), and it has
+   THREE wheels, so the 4-wheel bolt-on above would be wrong. These 3
+   overlay wheels are measured from the processed GLB geometry
+   (mint-rickshaw.glb, 1.214 x 1.836 x 2.474 m, front +Z): front wheel
+   centre z +1.00, baked width x ±0.10; rear pair z -0.875, outer faces
+   x ±0.57; baked radius ~0.26. Each overlay is a touch wider/larger
+   than the baked wheel it covers, so the baked wheel never pokes out
+   and the visible wheel spins (all 3) and steers (front pivot).
+   Crossed spoke bars on the rim faces make the spin visible (a smooth
+   rim disc would look static). Same return shape as the fleet wirer. */
+function addRickshawWheelsForGLB(group) {
+  const wheelR = 0.265;
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x0c0c10, roughness: 0.85 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xb8bcc2, roughness: 0.35, metalness: 0.8 });
+  const spokeMat = new THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.6, metalness: 0.5 });
+  const wheels = [], frontPivots = [];
+  // [x, z, width, front]
+  for (const [wx, wz, width, front] of [[0, 1.0, 0.22, true], [-0.495, -0.875, 0.2, false], [0.495, -0.875, 0.2, false]]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(wx, wheelR, wz);
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(wheelR, wheelR, width, 18), tyreMat);
+    tyre.rotation.z = Math.PI / 2; // axle across the vehicle (update spins rotation.x)
+    tyre.castShadow = true;
+    pivot.add(tyre);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(wheelR * 0.55, wheelR * 0.55, width + 0.02, 12), rimMat);
+    tyre.add(rim); // child of the tyre: its axis is the tyre's local Y (= the axle)
+    for (const sy of [-1, 1]) {
+      for (const rot of [0, Math.PI / 2]) {
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.0, 0.012, 0.045), spokeMat);
+        spoke.position.y = sy * (width / 2 + 0.012);
+        spoke.rotation.y = rot;
+        tyre.add(spoke);
+      }
+    }
+    group.add(pivot);
+    wheels.push(tyre);
+    if (front) frontPivots.push(pivot);
+  }
+  return { wheels, frontPivots, wheelRadius: wheelR, glbMissing: [] };
+}
+
 /* ================= ROUND 13 (W1) — GLB vehicle build =================
    Clone a registered/preloaded GLB scene into a drivable vehicle, in the
    same return shape as buildCarMeshes (so createVehicle treats it
@@ -2186,8 +2228,15 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
     // entry is dropped from glbMissing — the wheels now exist.
     if ((!carRefs.wheels || carRefs.wheels.length === 0) && FLEET_GLB_MAP[model] && FLEET_GLB_MAP[model].size) {
       const prevMissing = (carRefs.glbMissing || []).filter((m) => m !== 'wheels');
-      carRefs = addProceduralWheelsForGLB(group, FLEET_GLB_MAP[model].size);
-      carRefs.glbMissing = prevMissing; // 'wheels' now exists; keep the rest (e.g. steering)
+      // R26: the rickshaw gets its measured 3-wheel overlay, never the
+      // 4-wheel car bolt-on; its baked handlebar needs no steering mesh
+      // (steerWheelMax is 0), so 'steering' is not a missing animation.
+      carRefs = model === 'rickshaw'
+        ? addRickshawWheelsForGLB(group)
+        : addProceduralWheelsForGLB(group, FLEET_GLB_MAP[model].size);
+      carRefs.glbMissing = model === 'rickshaw'
+        ? prevMissing.filter((m) => m !== 'steering')
+        : prevMissing; // 'wheels' now exists; keep the rest (e.g. steering)
     }
     // W13: keep the wheel pivots out of bodyGroup (createVehicle moves
     // non-pivot children into the suspension group) so wheels stay planted.
@@ -2199,9 +2248,23 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
     carBeam.target.position.set(0, 0, noseZ + 12);
     group.add(carBeam);
     group.add(carBeam.target);
+    // R26 (W26C): crane truck GLB — attach the articulated crane
+    // adapter (slew/luff/telescope/hook API, wheel pivots, steering
+    // wheel) so the GLB swap keeps the animated boom. A missing boom
+    // node degrades to the generic wiring + crane: null, never throws.
+    let crane = null;
+    if (model === 'craneTruck') {
+      const adapted = attachCraneGLB(group);
+      if (adapted) {
+        crane = adapted.crane;
+        carRefs = { ...carRefs, wheels: adapted.wheels,
+          frontPivots: adapted.frontPivots, wheelRadius: adapted.wheelRadius };
+      } else if (!carRefs.glbMissing) carRefs.glbMissing = ['crane'];
+      else carRefs.glbMissing.push('crane');
+    }
     return {
       group, wheels: carRefs.wheels, frontPivots: carRefs.frontPivots,
-      wheelRadius: carRefs.wheelRadius, beam: carBeam,
+      wheelRadius: carRefs.wheelRadius, beam: carBeam, crane,
       lightMats, leanGroup: null, rider: null,
       glbMissing: (carRefs.glbMissing || []).concat(refs.glbMissing || []),
       wheelAxis,
@@ -2337,7 +2400,7 @@ export function createVehicle(scene, options = {}) {
     : model === 'schoolBus' ? [1.4, 4.2] // ROUND 14 (W9): school bus is 8.0 m long
     : model === 'rickshaw' ? [0.8, 1.4]
     : model === 'tractor' ? [1.2, 2.3]
-    : model === 'craneTruck' ? [1.2, 3.8]
+    : model === 'craneTruck' ? [1.35, 4.45] // R26: Vinish GLB is 8.897 m long
     : model === 'ambulance' ? [1.2, 2.8]
     : model === 'firetruck' ? [1.4, 3.9]
     : model === 'garbagetruck' ? [1.4, 3.9] : [1.1, 2.3]);

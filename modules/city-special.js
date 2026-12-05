@@ -785,6 +785,184 @@ export function buildCraneTruck(mats) {
   return { group, wheels, frontPivots, wheelRadius, beam, lightMats, crane };
 }
 
+/* ================= CRANE GLB ADAPTER (R26, owner order 5 Dec 19:21) ====
+   The real Vinish "Crane Truck" GLB (assets/vehicles/vinish-crane.glb,
+   CC BY 4.0, already credited in CREDITS.md) replaces the procedural
+   truck above when the fleet loader registers it; buildCraneTruck stays
+   the fallback when the GLB has not loaded. Measured from the GLB
+   (21,989 tris -> decimated 9,771, R26): a knuckle-boom loader crane
+   behind the cab — Crane_Column (0,1.5,1.95) -> Boom_1 (pivot y 2.86,
+   rest rot.x +0.802) -> Boom_2 (rest rot.x -1.082, net -0.280) ->
+   Boom_Extension -> Hook, 6 road wheels (Wheel_1/2/3 L/R, r 0.52,
+   front axle z +3.0), Steering_Wheel, Stabiliser_Left/Right. Size
+   3.119 x 5.001 x 8.897 m (mirrors widest; cab top 3.21, boom top
+   5.00), nose +z. No cable mesh and no separate beacon node in the
+   GLB (beacon geometry is baked into Body) — the adapter adds the
+   cable and reports beacon: null.
+   API preserved exactly: crane.{getState,setPose,update,applyPose},
+   state {slew,luff,extend,cable,hookWorldY}, CRANE_LIMITS/RATES,
+   input.crane {slew,luff,extend,hook} (telescope accepted as an
+   extend alias — index.html's craneInput carries that field).
+   Zero references differ from the procedural truck, by design:
+   slew 0 = boom stowed over the bed (the GLB rest pose; procedural
+   slew PI meant the same thing and sat OUTSIDE its own ±2.62 clamp,
+   snapping 30 deg on first update), luff = Boom_1 elevation in
+   radians (rest 0.802, limits unchanged 0.26..1.31). Boom_2
+   counter-rotates so the outer boom keeps its rest net pitch
+   (-0.280 rad) while Boom_1 luffs — the knuckle opens/closes like
+   the real hydraulics and the hook stays high across the range.
+   Telescope slides Boom_Extension at 0.6x the state metres (full
+   1.6 m would pull the extension clean out of Boom_2: only ~1.55 m
+   of overlap exists). Hook lowers VERTICALLY on the added cable
+   (counter-rotated, hook kept upright) and rests on the bed / cab
+   roof / ground instead of clipping through them (drop clamp).
+   Wheels are wrapped in pivots (all 6 planted outside the
+   suspension bodyGroup; front pair steers, wheel nodes spin) and
+   the GLB Steering_Wheel is wired as steerWheelSpin. */
+export function attachCraneGLB(group) {
+  if (!group) return null;
+  if (group.userData.craneGLBRefs) return group.userData.craneGLBRefs;
+  const byName = (name) => {
+    let found = null;
+    group.traverse((o) => { if (!found && o.name === name) found = o; });
+    return found;
+  };
+  const column = byName('Crane_Column');
+  const boom1 = byName('Boom_1');
+  const boom2 = byName('Boom_2');
+  const extension = byName('Boom_Extension');
+  const hook = byName('Hook');
+  const wheelNames = ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left',
+    'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'];
+  const wheelNodes = wheelNames.map(byName);
+  if (!column || !boom1 || !boom2 || !extension || !hook
+      || wheelNodes.some((w) => !w)) return null;
+
+  // Rest pose read from the model itself (never hard-coded angles).
+  const boom1RestX = boom1.rotation.x;
+  const netPitch = boom1RestX + boom2.rotation.x; // outer-boom pitch
+  const extRestZ = extension.position.z;
+  const hookRest = hook.position.clone();
+  const columnZ = column.position.z;
+  const boomPivotY = column.position.y + boom1.position.y;
+  const boom1Len = Math.abs(boom2.position.z);
+  const extBase = Math.abs(extRestZ);
+  const EXT_SLIDE = 0.6; // state metres -> model slide (see header)
+
+  // Cable the GLB does not ship: thin dark-steel cylinder in
+  // extension space, re-aimed every pose along world-down.
+  const cableMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 1, 6),
+    _std(0x222226, 0.6, 0.7));
+  cableMesh.name = 'cableMesh';
+  extension.add(cableMesh);
+
+  const crane = {
+    slew: 0, luff: boom1RestX, extend: 0, cable: CRANE_LIMITS.cableMin,
+    slewGroup: column, boomGroup: boom1, boom2, innerBoom: extension,
+    cableGroup: null, cableMesh, hookBlock: hook, hook,
+    beacon: null, beaconMat: null, isGLB: true,
+  };
+  function applyCranePose() {
+    column.rotation.y = crane.slew;
+    boom1.rotation.x = crane.luff;
+    boom2.rotation.x = netPitch - crane.luff;
+    const slide = crane.extend * EXT_SLIDE;
+    extension.position.z = extRestZ - slide;
+    // Hook rest height / radial reach in vehicle-local space, for the
+    // rest-on-bed/cab/ground drop clamp (analytic; group pitch is 0).
+    const q = netPitch;
+    const radial = boom1Len * Math.cos(crane.luff)
+      + (extBase + slide) * Math.cos(q)
+      - (hookRest.y * Math.sin(q) + hookRest.z * Math.cos(q));
+    const hookRestY = boomPivotY + boom1Len * Math.sin(crane.luff)
+      + (extBase + slide) * Math.sin(q)
+      + (hookRest.y * Math.cos(q) - hookRest.z * Math.sin(q));
+    const hookX = -Math.sin(crane.slew) * radial;
+    const hookZ = columnZ - Math.cos(crane.slew) * radial;
+    let floorY = 0.55; // ground (hook origin; hook bottom ~0.51 below)
+    if (Math.abs(hookX) <= 1.3 && hookZ >= -4.45 && hookZ <= 1.55) {
+      floorY = 1.78; // flatbed top 1.22 + hook half-height
+    } else if (Math.abs(hookX) <= 1.3 && hookZ > 2.55) {
+      floorY = 3.78; // cab roof 3.21 + hook half-height
+    }
+    const drop = THREE.MathUtils.clamp(crane.cable - CRANE_LIMITS.cableMin,
+      0, Math.max(0, hookRestY - floorY));
+    crane.hookDrop = drop;
+    // World-down in extension-local space (pitch q, yaw irrelevant).
+    const down = new THREE.Vector3(0, -Math.cos(q), Math.sin(q));
+    hook.position.copy(hookRest).addScaledVector(down, drop);
+    hook.rotation.x = -q; // hook hangs upright at every pose
+    const len = drop + 0.12;
+    cableMesh.scale.y = len;
+    cableMesh.position.copy(hookRest).addScaledVector(down, drop / 2);
+    cableMesh.position.y += 0.06;
+    cableMesh.quaternion.setFromUnitVectors(_up, down.clone().negate());
+  }
+  crane.applyPose = applyCranePose;
+  crane.update = (dt, input = {}) => {
+    const c = input.crane || input;
+    const slewIn = THREE.MathUtils.clamp(c.slew || 0, -1, 1);
+    const luffIn = THREE.MathUtils.clamp(c.luff || 0, -1, 1);
+    const extRaw = typeof c.extend === 'number' ? c.extend : c.telescope;
+    const extIn = THREE.MathUtils.clamp(extRaw || 0, -1, 1);
+    const hookIn = THREE.MathUtils.clamp(c.hook || 0, -1, 1);
+    crane.slew = THREE.MathUtils.clamp(crane.slew + slewIn * CRANE_RATES.slew * dt,
+      CRANE_LIMITS.slewMin, CRANE_LIMITS.slewMax);
+    crane.luff = THREE.MathUtils.clamp(crane.luff + luffIn * CRANE_RATES.luff * dt,
+      CRANE_LIMITS.luffMin, CRANE_LIMITS.luffMax);
+    crane.extend = THREE.MathUtils.clamp(crane.extend + extIn * CRANE_RATES.extend * dt,
+      CRANE_LIMITS.extendMin, CRANE_LIMITS.extendMax);
+    crane.cable = THREE.MathUtils.clamp(crane.cable - hookIn * CRANE_RATES.cable * dt,
+      CRANE_LIMITS.cableMin, CRANE_LIMITS.cableMax);
+    applyCranePose();
+  };
+  crane.setPose = (pose = {}) => {
+    if (typeof pose.slew === 'number') crane.slew = THREE.MathUtils.clamp(pose.slew, CRANE_LIMITS.slewMin, CRANE_LIMITS.slewMax);
+    if (typeof pose.luff === 'number') crane.luff = THREE.MathUtils.clamp(pose.luff, CRANE_LIMITS.luffMin, CRANE_LIMITS.luffMax);
+    if (typeof pose.extend === 'number') crane.extend = THREE.MathUtils.clamp(pose.extend, CRANE_LIMITS.extendMin, CRANE_LIMITS.extendMax);
+    if (typeof pose.cable === 'number') crane.cable = THREE.MathUtils.clamp(pose.cable, CRANE_LIMITS.cableMin, CRANE_LIMITS.cableMax);
+    applyCranePose();
+    return crane.getState();
+  };
+  crane.getState = () => {
+    const hw = new THREE.Vector3();
+    hook.getWorldPosition(hw);
+    return {
+      slew: crane.slew, luff: crane.luff, extend: crane.extend,
+      cable: crane.cable, hookWorldY: hw.y, hookDrop: crane.hookDrop || 0,
+    };
+  };
+  applyCranePose();
+
+  // Wheels: wrap each GLB wheel node in a pivot at its axle centre so
+  // steering (pivot yaw) and spin (node rotation.x) never fight in
+  // one Euler, and all 6 stay planted outside the suspension group.
+  const wheels = [];
+  const frontPivots = [];
+  const pivots = [];
+  wheelNodes.forEach((wheel, i) => {
+    const pivot = new THREE.Group();
+    pivot.name = wheelNames[i] + 'Pivot';
+    pivot.position.copy(wheel.position);
+    wheel.parent.add(pivot);
+    pivot.add(wheel);
+    wheel.position.set(0, 0, 0);
+    wheels.push(wheel);
+    pivots.push(pivot);
+    if (i < 2) frontPivots.push(pivot);
+  });
+  group.userData.wheelPivots = pivots;
+  const steering = byName('Steering_Wheel');
+  if (steering) group.userData.steerWheelSpin = steering;
+  group.userData.crane = crane;
+  const refs = {
+    crane, wheels, frontPivots, wheelRadius: 0.52, steering: steering || null,
+  };
+  group.userData.craneGLBRefs = refs;
+  return refs;
+}
+
 /* ================= Drivable wrapper (harness + standalone use) ==========
    Mirrors the vehicles.js ground-vehicle physics (throttle-target
    mapping, steer curve, per-model handling, reverse cap, drag, bounds

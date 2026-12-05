@@ -57,6 +57,7 @@ export function getCrowdMats() {
   _crowdMats = {
     shirt: shirtColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })),
     skin: skinColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })),
+    hair: new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 0.9 }), // R29
   };
   return _crowdMats;
 }
@@ -70,11 +71,20 @@ export function crowdRand(seed) {
   };
 }
 export function addCrowdFigure(ctx, x, seatY, z, shirtIdx, skinIdx) {
+  // R29 (owner robot verdict): was torso box + bare head ball. Now hair
+  // cap, neck and arms too — still merged buckets (one extra hair draw
+  // call per stand), reads as a seated person, not a robot pawn.
   const mats = getCrowdMats();
-  ctx.bucketAdd(mats.shirt[shirtIdx % mats.shirt.length], ctx.boxGeo,
-    ctx.xform(x, seatY + 0.25, z, 0, 0.42, 0.5, 0.26));
+  const shirt = mats.shirt[shirtIdx % mats.shirt.length];
+  ctx.bucketAdd(shirt, ctx.boxGeo, ctx.xform(x, seatY + 0.25, z, 0, 0.42, 0.5, 0.26));
+  ctx.bucketAdd(shirt, ctx.boxGeo, ctx.xform(x - 0.27, seatY + 0.22, z, 0, 0.11, 0.42, 0.13, 0, 0.18));
+  ctx.bucketAdd(shirt, ctx.boxGeo, ctx.xform(x + 0.27, seatY + 0.22, z, 0, 0.11, 0.42, 0.13, 0, -0.18));
+  ctx.bucketAdd(mats.skin[skinIdx % mats.skin.length], ctx.boxGeo,
+    ctx.xform(x, seatY + 0.53, z, 0, 0.12, 0.12, 0.12));
   ctx.bucketAdd(mats.skin[skinIdx % mats.skin.length], _crowdHeadGeo,
-    ctx.xform(x, seatY + 0.62, z));
+    ctx.xform(x, seatY + 0.66, z, 0, 0.92, 1.08, 0.98));
+  ctx.bucketAdd(mats.hair, _crowdHeadGeo,
+    ctx.xform(x, seatY + 0.72, z, 0, 0.98, 0.72, 1.02));
 }
 
 /* ------------------------------------------------------------------ */

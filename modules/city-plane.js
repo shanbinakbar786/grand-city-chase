@@ -129,6 +129,15 @@ export const AIRSTRIP = {
 
 // Same "near vehicle" distance as the cars (vehicles.js ENTER_DISTANCE).
 export const PLANE_ENTER_DISTANCE = 4.2;
+// R28D: the flyable plane is the 30.7 m airliner GLB — a 4.2 m gate
+// on its CENTRE forces the pilot to walk through the fuselage/wing
+// to board. Boarding radius for the airliner visual is 12 m (covers
+// standing beside the cockpit/door); the light-plane fallback keeps
+// 4.2 m. index.html's nearestPlane() must use planeEnterDistance()
+// too (coordinator wiring — see r28d-airports-notes.md).
+export function planeEnterDistance(plane) {
+  return plane && plane.visual === 'glb-airliner' ? 12 : PLANE_ENTER_DISTANCE;
+}
 
 // ROUND 14 (W17) — cargo plane: the Vinish airliner GLB, used as the
 // flyable plane when index.html preloaded it (opts.glbScene). CC BY
@@ -1402,7 +1411,7 @@ let planeBounds = { minX: -430, maxX: 430, minZ: -430, maxZ: 430 };
 export function enterPlane(player, plane) {
   if (!player || !plane || !plane.group) return null;
   if (player.position && plane.group.position) {
-    if (player.position.distanceTo(plane.group.position) > PLANE_ENTER_DISTANCE) {
+    if (player.position.distanceTo(plane.group.position) > planeEnterDistance(plane)) {
       return null;
     }
   }
@@ -1432,9 +1441,12 @@ export function exitPlane() {
   // ±195, which teleported a pilot out at a corner destination
   // back to the edge).
   const st = plane.getPosition();
-  player.position.x = st.x - 2.2 * Math.cos(st.rotY);
+  // R28D: step out clear of the fuselage — 2.2 m is INSIDE the
+  // airliner (half-width ~2.4 m at the wing root); use 4.8 m there.
+  const out = plane.visual === 'glb-airliner' ? 4.8 : 2.2;
+  player.position.x = st.x - out * Math.cos(st.rotY);
   player.position.y = 0;
-  player.position.z = st.z + 2.2 * Math.sin(st.rotY);
+  player.position.z = st.z + out * Math.sin(st.rotY);
   player.position.x = Math.max(planeBounds.minX, Math.min(planeBounds.maxX, player.position.x));
   player.position.z = Math.max(planeBounds.minZ, Math.min(planeBounds.maxZ, player.position.z));
   player.visible = true;

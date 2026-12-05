@@ -123,6 +123,7 @@ import { buildRiver } from './city-river.js'; // ROUND 13 (W21)
 import { buildLake } from './city-lake.js'; // ROUND 14 (W10): Grand Lake (-120,268) — 70x34 m, fish, jetty
 import { buildMosque } from './city-mosque.js'; // ROUND 14 (W14): Jamia Masjid Grand City (65,-60) — mosque + prayer
 import { buildMinar } from './city-minar.js'; // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan (-150,-220) — tower + Pakistani flag
+import { buildSecondPark } from './city-secondpark.js'; // R28 W28A: Airport Family Park (-150,329) near South Airport
 import { collectMovingMeshes, mergeStaticGeometry } from './city-merge.js'; // ROUND 15 (W7): deep geometry merge (draw-call cut)
 import { SEA_WATER_AABBS, LAKE_WATER_AABBS } from './city-swim.js'; // ROUND 14 (W12): swimming — sea + lake water AABBs (river NEVER exempt)
 import { buildBeachLife } from './city-beachlife.js'; // ROUND 13 (W30)
@@ -130,7 +131,7 @@ import { buildForest } from './city-forest.js'; // ROUND 13 (W31)
 import { buildPedestrian } from './city-pedestrian.js'; // ROUND 13 (W33)
 import { buildAnimals } from './city-animals.js'; // ROUND 13 (W39)
 import { createSnow, createSnowCover } from './city-snow.js'; // ROUND 13 (W41)
-import { createMoon, seasonCycle, seasonSkyKeys, seasonLight, crossfade, moonlightFor, wetSheenFor, MOON_SHADOW_TIERS, shadowUpdateThisFrame, moonDiscTexture as buildMoonDiscTexture } from './city-moon.js'; // ROUND 14 (W7): moon + night sky + seasons (normalizeSeason already imported from city-weather.js — same rule, not re-imported)
+import { createMoon, seasonCycle, seasonSkyKeys, seasonLight, crossfade, moonlightFor, wetSheenFor, MOON_SHADOW_TIERS, shadowUpdateThisFrame, moonDiscTexture as buildMoonDiscTexture, nextSeason } from './city-moon.js'; // ROUND 14 (W7): moon + night sky + seasons (normalizeSeason already imported from city-weather.js — same rule, not re-imported)
 import { createMurreeSnow, createSnowVillage } from './city-murree.js'; // ROUND 14 (W1): Murree mountain snow — static wire per r14-w1-notes.md §3 (file present since 3 Dec ~10:10 PKT); ROUND 15 (W5): snow village
 import { createRainbow, createSeasonTint,
   resolveWeatherSelectionExt, normalizeRainIntensity,
@@ -147,6 +148,7 @@ import { buildParking } from './city-parking.js'; // ROUND 13 (W11)
 import { buildShopGoods } from './city-shopgoods.js'; // ROUND 13 (W28)
 import { buildLivingCity } from './city-livingcity.js'; // ROUND 14 (W25)
 import { buildBanks } from './city-banks.js'; // ROUND 14 (W29): 4 banks + ATMs + banking/robbery/loan (M21–M22)
+import { buildInfill } from './city-infill.js'; // R28B: empty-place frontage infill
 import { buildRoadFixes } from './city-roadfixes.js'; // ROUND 13 (W22)
 
 // Re-exported so existing importers keep working: characters.js and
@@ -291,10 +293,12 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   let weatherQualityLevel = 1; // quality tier 0..3 for rain/snow caps (set by setRainQualityLevel / setSnowQualityLevel)
   let rainDrawn = 1400; // rain streaks actually drawn (tier cap x intensity; buffer stays 1400)
   let season = normalizeSeason(opts.season); // 'winter' | 'spring' | 'summer' | 'autumn', default 'spring' until W7 lands
+  let seasonAuto = opts.seasonAuto !== false; // R28F W-1: Auto seasons rotate at dawn (index Season setting can lock manual)
   let rainbowAmount = 0; // lerped 0..1 — appears fast when rain ends, fades over ~75 s
   let rainbowTarget = 0; // 0..1 — 1 = rising to full, 0 = fading out
   let autoCyclePhase = 'sun'; // AUTO cycle phase: 'sun' | 'rain' | 'rainbow' | 'snow'
   let autoCycleTimeLeft = rand(240, 420); // seconds left in the current AUTO phase
+  let nextRainDeadline = null; // R28I F1: elapsed-time deadline for next AUTO rain start (season-change-proof cadence)
 
   const group = new THREE.Group();
   group.name = 'GrandCity';
@@ -1055,6 +1059,11 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   allColliders.push(...minarResult.colliders);
   dayNightFacadeMats = [...dayNightFacadeMats, ...minarResult.facadeMats];
   yield WORLD_BUILD_SLICE; // R14 W27 (saturation): slice between sub-calls, not a progress event
+  // R28 W28A: Airport Family Park (-150,329), second park near South
+  // Airport, no Minar (colliders merged, same as the Minar park above).
+  const secondParkResult = buildSecondPark(ctx);
+  allColliders.push(...secondParkResult.colliders);
+  yield WORLD_BUILD_SLICE;
   // ROUND 13 (W30): Sea View promenade + beach life (benches, lamps,
   // signs, snack cart, café set, umbrellas + 8 beachgoers).
   const beachLifeResult = buildBeachLife(ctx);
@@ -1088,6 +1097,10 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   const banksResult = buildBanks(ctx);
   allColliders.push(...banksResult.colliders);
   yield WORLD_BUILD_SLICE; // R14 W27 (saturation): slice between sub-calls, not a progress event
+  // R28B: empty-place frontage infill (15 GLB houses + 8 trees).
+  const infillResult = buildInfill(ctx); // R28B
+  allColliders.push(...infillResult.colliders);
+  yield WORLD_BUILD_SLICE;
 
   // ROUND 3 (owner item 6): airstrip + flyable plane (worker E's module).
   // The strip sits in the NE corner (runway x 100..190, z -156..-144);
@@ -1497,7 +1510,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     murree.update(dt, { x: focusX, z: focusZ });
     // ROUND 15 (W5): snow village — plows drive, beacons flash, chimney
     // smoke rises. Runs on wall-clock elapsed, like the other updates.
-    if (villageResult.update) villageResult.update(dt, elapsed);
+    if (villageResult.update) villageResult.update(dt, elapsed, getDarkness()); // R28F W-4: village lamps dim by day
     // ROUND 14 (W2): season ground tint — Summer greens the far ground
     // + grass pad; snow hands the ground back to the white cover
     // (seasonTint skips its write while snowAmount > 0.02). Runs AFTER
@@ -1590,6 +1603,16 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     autoCyclePhase = next;
     const range = cyclePhaseDurationRange(next, season);
     autoCycleTimeLeft = rand(range[0], range[1]);
+    // R28I F1 (r28g checker): a dawn season rotation mid-loop inserts
+    // or skips the winter snow phase, which broke the ~15 min rain
+    // cadence (10.8-12.5 / 16.6-18.8 min). Deadline-based fix: when
+    // rain starts, fix the NEXT rain start 840-920 s out; the sun
+    // phase (last before rain) then stretches/shrinks to hit it,
+    // whatever phases the season change added or removed.
+    if (next === 'rain') nextRainDeadline = elapsed + rand(840, 920);
+    else if (next === 'sun' && nextRainDeadline !== null) {
+      autoCycleTimeLeft = Math.max(60, Math.min(900, nextRainDeadline - elapsed));
+    }
     applyWeatherPick(cyclePhaseWeather(next));
     return autoCyclePhase;
   }
@@ -1616,6 +1639,31 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     return weather;
   }
   function setAutoWeather(on) { autoWeather = !!on; } // ROUND 13 (W41): settings option
+  // R28I F3 (r28g checker): entering Auto weather must sync phase/hold
+  // instead of leaving stale manual weather + an armed manual hold.
+  // Boot (clear) keeps the first-rain seed 240-420 s (W-2); a manual
+  // rain/snow pick already falling finishes as that AUTO phase.
+  function syncAutoWeather() {
+    autoWeather = true;
+    manualWeatherHold = 0;
+    if (weather === 'rain') {
+      autoCyclePhase = 'rain';
+      const r = cyclePhaseDurationRange('rain', season);
+      autoCycleTimeLeft = rand(r[0], r[1]);
+      nextRainDeadline = elapsed + rand(840, 920);
+    } else if (weather === 'snow' && season === 'winter') {
+      autoCyclePhase = 'snow';
+      const r = cyclePhaseDurationRange('snow', season);
+      autoCycleTimeLeft = rand(r[0], r[1]);
+      nextRainDeadline = null;
+    } else {
+      autoCyclePhase = 'sun';
+      autoCycleTimeLeft = rand(240, 420);
+      nextRainDeadline = null;
+      applyWeatherPick('sunshine');
+    }
+    return autoCyclePhase;
+  }
   function getAutoWeather() { return autoWeather; } // ROUND 13 (W41)
 
   function getWeather() { return weather; }
@@ -1635,6 +1683,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     applyRainDraw();
     applySeasonSnowCounts();
     murree.setQualityLevel(weatherQualityLevel); // ROUND 14 (W1): Murree tier follows the same call
+    rainbow.setQualityLevel(weatherQualityLevel); // R28F W-3: Low-tier bow scaled inside far plane
     return weatherQualityLevel;
   }
   // setSnowQualityLevel: tier for the snow module + season draw counts.
@@ -1676,6 +1725,9 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
   }
   function getSeason() { return season; }
   function getSeasonInfo() { return seasonCycle(season); }
+  // R28F W-1: Auto season rotation switch (index Season = Auto/manual).
+  function setSeasonAuto(on) { seasonAuto = !!on; return seasonAuto; }
+  function getSeasonAuto() { return seasonAuto; }
   function setMoonQualityLevel(l) {
     moonQualityLevel = Math.max(0, Math.min(3, l | 0));
     if (moon) moon.setQualityLevel(moonQualityLevel);
@@ -1784,6 +1836,8 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
   function update(dt) {
     const step = Math.min(dt || 0, 0.1);
     elapsed += step;
+    const _prevT = timeOfDay; // R28F W-1: dawn-crossing season advance
+    const _wasPhaseFlip = !!phaseFlip; // R28I F2: mission flips do not advance the season
 
     // Advance the cycle: day ~17 min, night ~10 min, total ~25–30 min.
     // Transitions are slow because the sky / light values lerp across the
@@ -1816,6 +1870,14 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
       // the cycle advances only in 'auto'.
       if (dayNightMode === 'auto') timeOfDay = (timeOfDay + step / cycleSeconds) % 1;
       applyTimeOfDay();
+    }
+    // R28F W-1: one full cycle per season — at dawn (DAY_START=0.25 in
+    // every season) Auto advances winter->spring->summer->autumn, so
+    // summer and winter actually occur. Normal clock advance only:
+    // a mission phaseFlip crossing dawn does not rotate the season.
+    if (seasonAuto && !_wasPhaseFlip && dayNightMode === 'auto' &&
+        _prevT < DAY_START && timeOfDay >= DAY_START) {
+      setSeason(nextSeason(season));
     }
 
     // --- AUTO weather cycle (ROUND 14 W2): sun -> rain -> rainbow ->
@@ -2046,6 +2108,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     if (natureResult && natureResult.update) natureResult.update(step, elapsed); // ROUND 13 (W10): tree/palm wind sway clock
     if (bResult && bResult.update) bResult.update(step, elapsed);
     if (leisureResult && leisureResult.update) leisureResult.update(step, elapsed);
+    if (secondParkResult && secondParkResult.update) secondParkResult.update(step, elapsed); // R28 W28A: play-piece animation
 
     // --- Traffic lights cycle (ROUND 13 W47): both phase groups via
     // the driver — A green 6 s -> amber 1.5 s -> red 6 s, B opposite
@@ -2161,6 +2224,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     if (forestResult && forestResult.setAnimationEnabled) forestResult.setAnimationEnabled(on); // ROUND 13 (W31)
     if (mosqueResult && mosqueResult.setAnimationEnabled) mosqueResult.setAnimationEnabled(on); // ROUND 14 (W14): hanging-lamp sway
     if (minarResult && minarResult.setAnimationEnabled) minarResult.setAnimationEnabled(on); // ROUND 14 (W28): flag wave
+    if (secondParkResult && secondParkResult.setAnimationEnabled) secondParkResult.setAnimationEnabled(on); // R28 W28A: Low-tier play animation off
   }
 
   // ROUND 13 (W10): traffic split-wheel detail gate (Medium+ ON, Low OFF).
@@ -2320,6 +2384,8 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     lake: lakeResult, // ROUND 14 (W10): Grand Lake — .lake (rect/jetty), .update (water scroll), colliders (harness/debug)
     mosque: mosqueResult, // ROUND 14 (W14): Jamia Masjid Grand City — .mosque (site/name), .domeSource() ('glb'|'procedural'), .prayingNPCs/.walkingNPCs, .update (lamps + prayer cycle + walkers)
     minar: minarResult, // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan — .minar/.park (site/name/dimensions), .flag (mesh/geometry/texture), .update (flag wave)
+    secondPark: secondParkResult, // R28 W28A: Airport Family Park — .park/.poi/.counts/.npcSpots
+    infill: infillResult, // R28B: empty-place infill — .counts/.spots
     beachLife: beachLifeResult, // ROUND 13 (W30): promenade / POIs / beachgoers (harness/debug)
     forest: forestResult, // ROUND 13 (W31): Green Forest — .forest (rect/trails/signs/NPC spots), .loadHeroes(), .addHeroes(), .tris, .counts
     pedestrian: pedestrianResult, // ROUND 13 (W33): sidewalks/crossings/signals
@@ -2355,7 +2421,9 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     setRainIntensity, getRainIntensity, setRainQualityLevel,
     getRainAmount, getRainDrawnCount, isRaining,
     getRainbowAmount, isRainbowVisible, rainbow, seasonTint, // harness/debug
-    setSeason, getSeason, getWeatherState, getAutoCyclePhase: () => autoCyclePhase,
+    setSeason, getSeason, setSeasonAuto, getSeasonAuto, syncAutoWeather, // R28F W-1/W-2 + R28I F3
+    getWeatherState, getAutoCyclePhase: () => autoCyclePhase,
+    getNextRainDeadline: () => nextRainDeadline, // R28I F1 harness/debug
     murree, // ROUND 14 (W1): harness/debug — getColdFactor(), getCounts(), cover
     getMurreeColdFactor: () => murree.getColdFactor(),
     getMountainSnowAmount: () => murree.getMountainSnowAmount(),

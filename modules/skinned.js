@@ -127,12 +127,14 @@ const _v = new THREE.Vector3();
 // slot null and the caller falls back to procedural; never throws.
 async function loadOneCharacter(out, key, file, base, onEach) {
   try {
-    out[key] = await _loader.loadAsync(base + file);
+    try { out[key] = await _loader.loadAsync(base + file); }
+    catch (e1) { out[key] = await _loader.loadAsync(base + file); } // R29: one retry — a transient slow-net failure must not leave a robot human
     console.log('[skinned] loaded', file);
     if (typeof onEach === 'function') { try { onEach(key, out[key]); } catch (e) { /* never break the load */ } }
   } catch (e) {
     console.warn('[skinned] FAILED to load', file, e && e.message);
     out[key] = null;
+    if (typeof onEach === 'function') { try { onEach(key, null); } catch (err) {} } // R29: never deadlock deferred loads
   }
 }
 
@@ -143,13 +145,16 @@ async function loadOneCharacter(out, key, file, base, onEach) {
 // (8 GLBs); now it waits for ~15 MB (4 player GLBs) and the ~10 MB of
 // NPC GLBs stream in behind the splash. Same '[skinned] loaded' lines,
 // same null-on-missing contract.
-export async function preloadPlayerCharacters(base = '') {
+export async function preloadPlayerCharacters(base = '', priority = 'arslan', onEach) {
   const out = { arslan: null, sara: null, danish: null, ayesha: null };
-  const jobs = [
-    ['arslan', CHARACTER_GLBS.arslan], ['sara', CHARACTER_GLBS.sara],
-    ['danish', CHARACTER_GLBS.danish], ['ayesha', CHARACTER_GLBS.ayesha],
-  ];
-  await Promise.all(jobs.map(([key, file]) => loadOneCharacter(out, key, file, base)));
+  const rigOf = { bilal: 'arslan', kamran: 'arslan', usman: 'danish', hina: 'sara' };
+  const first = rigOf[priority] || priority;
+  const order = [first, 'arslan', 'sara', 'danish', 'ayesha'].filter((k, i, a) => out.hasOwnProperty(k) && a.indexOf(k) === i);
+  // R29 (owner: robot player + hang on slow net): the SELECTED character
+  // loads FIRST and alone (~4-5 MB), onEach fires so the player upgrades
+  // immediately; the other three follow sequentially instead of four
+  // parallel downloads saturating a slow connection.
+  for (const key of order) await loadOneCharacter(out, key, CHARACTER_GLBS[key], base, onEach);
   return out;
 }
 
@@ -162,7 +167,7 @@ export async function preloadNPCCharacters(base = '', onEach) {
     ['arslanNpc', NPC_CHARACTER_GLBS.arslan], ['saraNpc', NPC_CHARACTER_GLBS.sara],
     ['danishNpc', NPC_CHARACTER_GLBS.danish], ['ayeshaNpc', NPC_CHARACTER_GLBS.ayesha],
   ];
-  await Promise.all(jobs.map(([key, file]) => loadOneCharacter(out, key, file, base, onEach)));
+  for (const [key, file] of jobs) await loadOneCharacter(out, key, file, base, onEach); // R29: sequential, never saturate slow net
   return out;
 }
 

@@ -733,22 +733,37 @@ function updateNPCActivity(n, dt) {
   }
 }
 
-export function updateNPCClips(npcs, dt) {
+export function updateNPCClips(npcs, dt, playerPos) {
   for (const n of npcs || []) {
+    let edt = dt;
+    // R29: distance-throttle far NPC mixers (122/frame -> near only).
+    // Far NPCs accumulate dt and update at half/quarter rate with the
+    // accumulated dt, so animation speed is unchanged.
+    if (playerPos && n.group && n._clipPlayer && n.mode !== 'sleep') {
+      const dx = n.group.position.x - playerPos.x, dz = n.group.position.z - playerPos.z;
+      const d2 = dx * dx + dz * dz;
+      const skip = d2 > 8100 ? 3 : d2 > 1600 ? 1 : 0; // >90m quarter, >40m half
+      if (skip) {
+        n._clipAcc = (n._clipAcc || 0) + dt;
+        n._clipSkip = (n._clipSkip || 0) + 1;
+        if (n._clipSkip <= skip) continue;
+        edt = n._clipAcc; n._clipAcc = 0; n._clipSkip = 0;
+      }
+    }
     // Sleeper breathing (no clip player — handled here, not skipped).
     if (n.mode === 'sleep') {
-      try { applySleepBreathing(n, dt); } catch (e) {}
+      try { applySleepBreathing(n, edt); } catch (e) {}
       continue;
     }
     if (!n._clipPlayer) continue;
     try {
       // Activity cycles BEFORE the pause-to-idle check (they set
       // _baseSpeed) and BEFORE p.update(dt) (overlays apply there).
-      updateNPCActivity(n, dt);
+      updateNPCActivity(n, edt);
       if (n.mode === 'walk' && n._walkClipName) {
         const p = n._clipPlayer;
         if (n.speed === 0) {
-          n._pauseT = (n._pauseT || 0) + (dt || 0);
+          n._pauseT = (n._pauseT || 0) + (edt || 0);
           if (n._pauseT > 0.4 && p.currentClipName !== 'idle'
             && typeof p.hasClip === 'function' && p.hasClip('idle')) {
             p.play('idle');
@@ -760,7 +775,7 @@ export function updateNPCClips(npcs, dt) {
           }
         }
       }
-      n._clipPlayer.update(dt);
+      n._clipPlayer.update(edt);
     } catch (e) { /* never break a frame */ }
   }
 }
@@ -820,8 +835,13 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
   // so npcNaturalSpeed / cadence read the right stride table.
   const pendingRig = npc.pendingRig;
   const female = pendingRig === 'sara' || pendingRig === 'ayesha';
+  // R30: fall through to ANY arrived human rig (same-sex first). The
+  // old chain stopped at sara/arslan, so if arslanNpc+saraNpc failed
+  // but danishNpc/ayeshaNpc arrived, those NPCs stayed robots forever
+  // despite real humans being loaded.
   const gltf = chars[pendingRig + 'Npc']
-    || (female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc));
+    || (female ? (chars.saraNpc || chars.ayeshaNpc || chars.arslanNpc || chars.danishNpc)
+               : (chars.arslanNpc || chars.danishNpc || chars.saraNpc || chars.ayeshaNpc));
   if (!gltf) return false; // no NPC GLB has arrived at all (yet)
   const rigName = (gltf === chars.saraNpc) ? 'sara'
     : (gltf === chars.ayeshaNpc) ? 'ayesha'
@@ -1452,8 +1472,9 @@ export function buildPeople(ctx) {
     if (pendingRig && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
       const rigName = pendingRig;
       const npcKey = rigName + 'Npc';
-      const gltf = (chars[npcKey])
-        || (female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc));
+      const gltf = (chars[npcKey]) // R30: any arrived rig, same-sex first
+        || (female ? (chars.saraNpc || chars.ayeshaNpc || chars.arslanNpc || chars.danishNpc)
+                   : (chars.arslanNpc || chars.danishNpc || chars.saraNpc || chars.ayeshaNpc));
       const charName = (gltf === chars.saraNpc) ? 'sara'
         : (gltf === chars.ayeshaNpc) ? 'ayesha'
         : (gltf === chars.danishNpc) ? 'danish' : 'arslan';

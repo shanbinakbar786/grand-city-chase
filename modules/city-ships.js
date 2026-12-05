@@ -39,13 +39,12 @@
 // pier end too once the coordinator lands the walkway exemption
 // (SPEC 4 in r13-w18-notes.md). Exit always lands on sand.
 //
-// MODELS are procedural (W0's manifest was EMPTY at survey — no ferry /
-// yacht GLB delivered). Hulls are extruded profiles with bevels, never
-// boxes: the ferry is a 2-deck ship (bridge, window bands, funnel,
-// railings, lifeboats, radar); the yacht is a sleek clearcoat hull with
-// cabin glass, flybridge, mast, sun pads and a swim platform. GLB swap
-// hooks (registerShipGLB / prepareShipGLB / swapFerryModel /
-// swapYachtModel) mirror W2's boat registry for when W0 delivers.
+// MODELS: real GLBs stream in via preloadShipGLBs (ferry, container
+// ship, and — R28C fix — the yacht: mint-yacht.glb was delivered for
+// W18 but never wired, so the procedural yacht shipped instead).
+// Procedural builds (extruded hull profiles, never boxes) remain ONLY
+// as load-failure fallbacks. The water tanker is still procedural
+// (no licence-safe tanker-vessel GLB on disk).
 // ============================================================================
 
 import * as THREE from 'three';
@@ -78,27 +77,32 @@ export const MARINA = { x: -208, z: 168, name: 'Yacht Marina', nameUr: 'یاٹ �
 // SHORE (bow north): the stern tip sits ~4 m off the sand, inside the
 // 6 m boarding gate. Loops run the outer sea (z 200 lane), clear of
 // the ferry lane (z 180), the piers, the moored boats and the yacht.
-//   Container ship loop (east basin): mooring (220,187) -> (220,200)
-//     -> (270,200) -> mooring. The (270,200) end sits 20 m north of
-//     Port Pier (x 270, z <= 180) and clear of the ferry at dock B.
-//   Water tanker loop (west basin): mooring (-160,179) -> (-160,200)
-//     -> (-250,200) -> mooring. The (-250,200) end clears the R12
-//     scenery boat (-258,208) by ~11 m and the yacht (-200,176).
+//   R28C DECONFLICT (600 s headless probe proved the old lanes
+//   collided: ferry/container 1.0 m, tanker/fishing 0.8 m centre
+//   separation — hulls passed through each other):
+//   Container ship loop: mooring (100,187) -> (100,205) -> (60,205)
+//     -> mooring. West of Beach Pier, so its hull (x 94..106) never
+//     enters the ferry lane (ferry hull west tip x 115 at dock A).
+//   Water tanker loop: mooring (-222,179) -> (-222,196) -> (-252,196)
+//     -> mooring. Far-west basin, clear of the fishing-boat loop
+//     (x >= -180), the yacht (-200,176) and the scenery boat
+//     (-258,208, ~12 m north of the z 196 leg).
 // The container ship is a real Vinish GLB (40.17 m); the tanker is
 // procedural (barge hull + 3 tank cylinders) — no vessel file exists
 // on disk (vinish-tanker.glb is the LAND tanker truck, already counted).
 export const BOARD_SHIP_DISTANCE = 6.0; // board gate, to the stern tip
-export const CONTAINER_SPAWN = { x: 220, z: 187, rotY: 0, name: 'Container Ship', nameUr: 'کنٹینر جہاز' };
-export const TANKER_SPAWN = { x: -160, z: 179, rotY: 0, name: 'Water Tanker', nameUr: 'پانی کا ٹینکر' };
+export const CONTAINER_SPAWN = { x: 100, z: 187, rotY: 0, name: 'Container Ship', nameUr: 'کنٹینر جہاز' };
+export const TANKER_SPAWN = { x: -222, z: 179, rotY: 0, name: 'Water Tanker', nameUr: 'پانی کا ٹینکر' };
 export const CONTAINER_LOOP = [
-  { x: 220, z: 187, dock: true }, // mooring — dock 20 s each lap
-  { x: 220, z: 200 },
-  { x: 270, z: 200 },
+  { x: 100, z: 187, dock: true }, // mooring — dock 20 s each lap
+  { x: 100, z: 205 },
+  { x: 60, z: 205 },
 ];
 export const TANKER_LOOP = [
-  { x: -160, z: 179, dock: true }, // mooring — dock 20 s each lap
-  { x: -160, z: 200 },
-  { x: -250, z: 200 },
+  { x: -222, z: 179, dock: true }, // mooring — dock 20 s each lap
+  { x: -222, z: 196 },
+  { x: -252, z: 196 },
+  { x: -222, z: 196 }, // return via the x -222 leg (clear of moored craft)
 ];
 export const SHIP_DECK_LOCAL = {
   // Rider deck points (group-local): container ship open fore deck
@@ -153,6 +157,16 @@ export const SHIP_GLB = {
     tris: 21999, waterlineY: 1.9,
     deckLocal: { x: 0, y: 4.67, z: 14 }, // open foredeck (file coords)
     nodes: { funnel: 'funnel', radar: 'radar', bridge: 'bridge' },
+  },
+  // R28C: Mint yacht — CC0 1.0, 19,376 tris, 3.01 x 5.06 x 12.0 m,
+  // single mesh, bow +z (verified from geometry: narrow end at +z,
+  // wide transom at -z), keel y 0. waterlineY 0.45 = hull draft.
+  yacht: {
+    url: 'assets/vehicles/mint-yacht.glb',
+    file: 'mint-yacht.glb',
+    credit: 'Yacht by Mint (https://mint.gg/free-3d-models/), CC0 1.0',
+    tris: 19376, waterlineY: 0.45,
+    nodes: {},
   },
   containership: {
     url: 'assets/vehicles/vinish-containership.glb',
@@ -212,6 +226,8 @@ export function prepareShipGLB(gltfScene, kind) {
     ? { funnel: 'funnel', radar: 'radar', bridge: 'bridge' }
     : kind === 'containership'
     ? { propeller: 'propeller', radar: 'radar', rudder: 'rudder' }
+    : kind === 'yacht'
+    ? {} // R28C: single-mesh GLB — no animatable sub-nodes exist
     : { mast: 'mast', radar: 'radar', wheel: 'wheel' };
   for (const [key, fuzzy] of Object.entries(want)) {
     let found = null;
@@ -252,10 +268,11 @@ function _resolveShipGLB(kind, scene) {
 // build stays — a ship is never missing.
 const _shipLoader = new GLTFLoader();
 export async function preloadShipGLBs(base = '', onEach) {
-  const out = { ferry: null, containership: null };
+  const out = { ferry: null, containership: null, yacht: null };
   const jobs = [
     ['ferry', SHIP_GLB.ferry],
     ['containership', SHIP_GLB.containership],
+    ['yacht', SHIP_GLB.yacht], // R28C
   ];
   await Promise.all(jobs.map(async ([kind, spec]) => {
     try {
@@ -1051,6 +1068,13 @@ export function buildShips(ctx) {
     const wp = spec.loop[ship._loopIndex];
     if (!wp) return {};
     if (ship._loopState === 'dock') {
+      // R28C: moor stern-to-shore — ease heading back to bow-north
+      // (rotY 0) while docked, so boarding point/deck stay as
+      // designed and the next departure does not loop across lanes.
+      let hd = -mesh.group.rotation.y;
+      while (hd > Math.PI) hd -= Math.PI * 2;
+      while (hd < -Math.PI) hd += Math.PI * 2;
+      mesh.group.rotation.y += clamp(hd, -0.6 * dt, 0.6 * dt);
       ship._dockTimer -= dt;
       if (ship._dockTimer <= 0) {
         ship._loopState = 'sail';
@@ -1095,9 +1119,15 @@ export function buildShips(ctx) {
       if (spd > 0.8) return { accel: 0, brake: 0.7, steer };
       return { accel: 0.15, brake: 0, steer }; // creep the last metres
     }
-    if (d < 20) {
-      if (spd > 2.0) return { accel: 0, brake: 0.5, steer };
-      return { accel: 0.2, brake: 0, steer }; // hold ~2 m/s
+    // R28C: turn-aware slowdown — at cruise 4.2 m/s with turnCap
+    // 0.2 rad/s the turning radius is ~21 m, so corners overshot
+    // into the north wall (z 223) in the 600 s probe. Brake earlier
+    // and whenever the heading error is large, so the radius fits.
+    if (Math.abs(diff) > 0.55 && spd > 1.6) return { accel: 0, brake: 0.5, steer };
+    if (d < 32) {
+      const target = Math.max(1.3, d / 14);
+      if (spd > target) return { accel: 0, brake: 0.5, steer };
+      return { accel: 0.18, brake: 0, steer };
     }
     const cruise = (spec.cruiseKmh || spec.topKmh * 0.6) / 3.6;
     return { accel: cruise / (spec.topKmh / 3.6), brake: 0, steer };
@@ -1667,8 +1697,8 @@ export function buildShips(ctx) {
     { name: 'Beach Pier', nameUr: 'بیچ گھاٹ', x: 130, z: 170, icon: '⛴️' },
     { name: 'Port Pier', nameUr: 'بندرگاہ گھاٹ', x: 270, z: 170, icon: '⛴️' },
     { name: 'Yacht Marina', nameUr: 'یاٹ مرینا', x: -208, z: 168, icon: '🛥️' },
-    { name: 'Container Ship', nameUr: 'کنٹینر جہاز', x: 220, z: 187, icon: '🚢' },
-    { name: 'Water Tanker', nameUr: 'پانی کا ٹینکر', x: -160, z: 179, icon: '🛢️' },
+    { name: 'Container Ship', nameUr: 'کنٹینر جہاز', x: 100, z: 187, icon: '🚢' },
+    { name: 'Water Tanker', nameUr: 'پانی کا ٹینکر', x: -222, z: 179, icon: '🛢️' },
   ];
 
   return {

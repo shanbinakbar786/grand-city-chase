@@ -21,8 +21,12 @@
  *                     opposite the sun, appears when rain ends, fades
  *                     over ~75 s (60-90 s), day-only.
  *   AUTO cycle (world.js update + pure rules here): sun -> rain ->
- *                     rainbow -> mountain snow -> sun, with sensible
- *                     durations. Summer skips the snow phase; night
+ *                     rainbow -> snow -> sun. R28F (owner 5 Dec
+ *                     21:15 PKT): rain starts roughly every 15 min
+ *                     (start-to-start mean 14.75 min in EVERY season
+ *                     — winter's sun phase is shorter to pay for its
+ *                     snow phase). Snow phase is WINTER-ONLY in Auto
+ *                     (manual Snow still works any season); night
  *                     skips the rainbow phase (no rainbow at night).
  *   seasons (this file + world.js setSeason/getSeason): Winter =
  *                     heavier snow (full tier cap); Summer = brighter
@@ -231,29 +235,56 @@ export function sunshineFactors(weather, isDay) {
 /* AUTO weather cycle (pure rules — world.js update() drives them)     */
 /* ------------------------------------------------------------------ */
 
-/** AUTO phases in order. Durations are game seconds [min, max]. */
+/** AUTO phases in order. Durations are game seconds [min, max].
+ *  R28F rain cadence: one full loop sun+rain+rainbow(+winter snow)
+ *  is the rain start-to-start interval, day AND night (the rainbow
+ *  phase still runs at night as a clear interval — the bow itself
+ *  never shows at night — so night rain cannot shorten the loop).
+ *  Non-winter loop: 830-930 s (13.83-15.5 min, mean 880 s).
+ *  Winter loop (shorter sun + snow phase): 815-945 s
+ *  (13.58-15.75 min, mean 880 s). Both inside 13.5-16.5 min.
+ *  The FIRST rain of a session still comes sooner (world.js seeds
+ *  autoCycleTimeLeft at 240-420 s) so the player sees rain early;
+ *  every rain after that follows the ~15 min cadence. */
 export const AUTO_CYCLE_PHASES = Object.freeze(['sun', 'rain', 'rainbow', 'snow']);
 export const AUTO_CYCLE_DURATIONS = Object.freeze({
-  sun: Object.freeze([240, 420]), // 4-7 min of clear / sunshine
-  rain: Object.freeze([90, 180]), // 1.5-3 min of rain
-  rainbow: Object.freeze([60, 90]), // rainbow fade window (matches RAINBOW_FADE_SECONDS)
-  snow: Object.freeze([120, 240]), // 2-4 min of mountain snow
+  sun: Object.freeze([615, 675]), // 10.25-11.25 min of clear / sunshine (non-winter)
+  rain: Object.freeze([135, 165]), // 2.25-2.75 min of rain
+  rainbow: Object.freeze([80, 90]), // R28F D5: >= bow fade (~77 s) so snow never starts under a visible bow
+  snow: Object.freeze([165, 195]), // winter-only Auto snow (see nextAutoPhase)
 });
-/** Winter snow lingers longer (heavier season). */
-export const AUTO_CYCLE_DURATIONS_WINTER_SNOW = Object.freeze([180, 300]);
+/** Winter: shorter sun phase pays for the snow phase, same ~15 min rain cadence. */
+export const AUTO_CYCLE_DURATIONS_WINTER_SUN = Object.freeze([435, 495]);
 
 /** Duration range [min, max] seconds for a phase + season. */
 export function cyclePhaseDurationRange(phase, season) {
-  if (phase === 'snow' && normalizeSeason(season) === 'winter') return [...AUTO_CYCLE_DURATIONS_WINTER_SNOW];
+  if (phase === 'sun' && normalizeSeason(season) === 'winter') return [...AUTO_CYCLE_DURATIONS_WINTER_SUN];
   const d = AUTO_CYCLE_DURATIONS[phase];
   return d ? [...d] : [60, 120];
 }
 
 /**
+ * R28F: rain start-to-start interval { min, mean, max } seconds for a
+ * season in Auto — identical day and night (rainbow phase runs as a
+ * clear interval at night; only the bow is suppressed). Pure — the
+ * harness proves the ~15 min owner cadence.
+ */
+export function rainIntervalSeconds(season) {
+  const s = normalizeSeason(season);
+  const phases = s === 'winter' ? ['sun', 'rain', 'rainbow', 'snow'] : ['sun', 'rain', 'rainbow'];
+  let min = 0, max = 0;
+  for (const ph of phases) { const r = cyclePhaseDurationRange(ph, s); min += r[0]; max += r[1]; }
+  return { min, mean: (min + max) / 2, max };
+}
+
+/**
  * Next AUTO phase after `current` (pure, harness-provable).
  * Order: sun -> rain -> rainbow -> snow -> sun.
- * Summer SKIPS snow (no summer snowstorms); night SKIPS rainbow
- * (a rainbow needs daylight). `isDay` follows world.js DAY_START /
+ * R28F: snow phase is WINTER-ONLY in Auto (spring/summer/autumn skip
+ * it — snow belongs to winter; manual Snow still works any season).
+ * The rainbow phase runs day AND night (at night it is just a clear
+ * interval; startRainbow() suppresses the bow) so the rain cadence
+ * is the same at night. `isDay` is kept for signature compatibility.
  * DAY_END (0.22 / 0.86-ish day window — the caller passes it).
  * Unknown current phase restarts at 'sun'.
  */
@@ -265,8 +296,7 @@ export function nextAutoPhase(current, season, isDay) {
   for (let step = 0; step < order.length; step++) {
     i = (i + 1) % order.length;
     const next = order[i];
-    if (next === 'snow' && s === 'summer') continue; // summer never snows
-    if (next === 'rainbow' && !isDay) continue; // no rainbow at night
+    if (next === 'snow' && s !== 'winter') continue; // R28F: Auto snow is winter-only
     return next;
   }
   return 'sun';
@@ -300,6 +330,9 @@ export const RAINBOW_BAND_WIDTH = 4; // m per colour band (7 bands = 28 m wide)
 export const RAINBOW_FADE_SECONDS = 75; // slow fade after rain ends (owner: 60-90 s)
 export const RAINBOW_MAX_OPACITY = 0.55; // soft, not a neon bar
 export const RAINBOW_SEGMENTS = 64;
+/** R28F D4: group scale per quality tier — Low far=300 m clips the
+ *  280 m bow's top (~396 m away); 0.68x puts the top at ~269 m. */
+export const RAINBOW_TIER_SCALE = Object.freeze([0.68, 1, 1, 1]);
 
 function buildRainbowBandGeometry(THREE, innerR, outerR, segments) {
   const pos = [];
@@ -365,6 +398,13 @@ export function createRainbow(THREE, opts = {}) {
   return {
     group,
     bands: bands.map((b) => b.mesh),
+    /** R28F D4: shrink the bow inside the Low far plane (world.js
+     *  forwards its quality tier — see r28f notes wiring W-3). */
+    setQualityLevel(level) {
+      const l = Math.max(0, Math.min(3, typeof level === 'number' ? level | 0 : 1));
+      group.scale.setScalar(RAINBOW_TIER_SCALE[l]);
+      return RAINBOW_TIER_SCALE[l];
+    },
     getAmount() { return amount; },
     isVisible() { return group.visible; },
     /** Sun azimuth in degrees (world.js getSunInfo().sunAzimuthDeg).
@@ -433,11 +473,13 @@ export function createSeasonTint(THREE) {
     _c.lerp(_t, 0.45);
     return _c.getHex();
   }
-  // Winter: move 30% toward a cold grey-green (muted, not dead).
+  // Winter (R28F D1): pale frost — move 55% toward icy white-green so
+  // winter ground reads frosty/snow-dusted by itself, even before any
+  // snowfall phase (full snow cover still whitens further when it snows).
   function winterTarget(hex) {
     _c.setHex(hex);
-    _t.setHex(0x5a6a58);
-    _c.lerp(_t, 0.3);
+    _t.setHex(0xdfe8ee);
+    _c.lerp(_t, 0.55);
     return _c.getHex();
   }
 

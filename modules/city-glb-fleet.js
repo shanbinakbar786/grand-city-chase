@@ -108,10 +108,10 @@ export const FLEET_GLB_MAP = Object.freeze({
     note: 'ROUND 13 (W44-2): 3DAssets City Bus is the default drivable bus — 956 tris + door/roll anims (beats Vinish 3,093, no anims). ROUND 15 (W7): the Vinish bus GLB is RETIRED for PK busAC too — the premium procedural rebuild (interior + passengers) is the bus now. Unbranded blue/yellow livery (MAN badge forbidden).',
   },
   rickshaw: {
-    file: null, source: null, licence: null,
-    tris: null, size: null, minY: null, scale: 1, forwardAxis: '+z',
-    nodes: {}, status: 'procedural',
-    note: 'NO auto-rickshaw GLB exists on Mint/Vinish (and none was found in the W0 survey). Stays procedural until a rickshaw model is sourced — recorded as a known gap, NOT faked with a car GLB.',
+    file: 'assets/vehicles/mint-rickshaw.glb', source: 'Mint', licence: 'CC0 1.0',
+    tris: 10101, size: [1.214, 1.836, 2.474], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: {}, status: 'glb-ready',
+    note: 'R26 (owner order 5 Dec 19:21 PKT): Mint "Auto Rickshaw" (https://mint.gg/free-3d-models/auto-rickshaw, CC0 1.0, created 2 Dec 2026 — it did NOT exist at the W0 survey, which is why the old note said none was found). Realistic green/yellow auto-rickshaw, black soft canopy, brown passenger bench, no brand/text/plate. Delivered 19,428 tris / 1,904,580 B single textured mesh, normalised 0.934x1.411x1.902 m; processed in Blender (single-pass decimate 0.52 -> 10,101 tris, scale x1.30, ground y=0, front +Z verified from geometry + renders: single front wheel z +1.00, rear pair z -0.875). No wheel nodes (Mint originals are single meshes) — vehicles.js addRickshawWheelsForGLB bolts on 3 spinning/steering overlay wheels measured to cover the baked ones. Vinish "Tuk-Tuk" (Bangkok Canal Market, CC BY 4.0) exists as fallback but is a low-poly single node; Mint chosen for the real-world look. No credit line required (CC0); CREDITS.md Mint line already covers Mint models.',
   },
   // ---- W1 models (already wired via registerVehicleGLB; listed here so
   // the fleet census covers EVERY drivable model exactly once).
@@ -218,12 +218,14 @@ export const FLEET_GLB_MAP = Object.freeze({
     tris: 9937, size: [2.24, 3.0, 4.46], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
     status: 'glb-ready', owner: 'W5',
-    note: 'R15F W5: replaced with the real Vinish tractor. No live BEFORE screenshot landed (the CDP probe environment kept freezing — 3 runs died in the world build); the swap is on the pattern: all 6 procedural box-built vehicles seen live (firetruck, garbagetruck, ambulance, rickshaw, bicycle, hiRoof) read as toy-like, and the procedural tractor is the same box-built construction (city-special.js). Wheel/steering node names verified from the GLB (r15f-w5-node-tree.mjs) — wheel groups nested under the single "Tractor" top node, getObjectByName finds them recursively. No animation loss (the procedural tractor has no special animation; the crane is the one with the animated boom, and it stays procedural). No credit line needed (already in CREDITS.md\'s 43-model Vinish list).',
+    note: 'R15F W5: replaced with the real Vinish tractor. No live BEFORE screenshot landed (the CDP probe environment kept freezing — 3 runs died in the world build); the swap is on the pattern: all 6 procedural box-built vehicles seen live (firetruck, garbagetruck, ambulance, rickshaw, bicycle, hiRoof) read as toy-like, and the procedural tractor is the same box-built construction (city-special.js). Wheel/steering node names verified from the GLB (r15f-w5-node-tree.mjs) — wheel groups nested under the single "Tractor" top node, getObjectByName finds them recursively. No animation loss (the procedural tractor has no special animation; the crane followed in R26 via attachCraneGLB). No credit line needed (already in CREDITS.md\'s 43-model Vinish list).',
   },
   craneTruck: {
-    file: null, source: null, licence: null, tris: null, size: null, minY: null,
-    scale: 1, forwardAxis: '+z', nodes: {}, status: 'procedural',
-    note: 'No crane-truck GLB on Mint/Vinish; procedural crane truck (city-special.js) is the model.',
+    file: 'assets/vehicles/vinish-crane.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 9771, size: [3.119, 5.014, 8.932], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], steering: 'Steering_Wheel', craneColumn: 'Crane_Column', boom1: 'Boom_1', boom2: 'Boom_2', boomExtension: 'Boom_Extension', hook: 'Hook' },
+    status: 'glb-ready', owner: 'W26C',
+    note: 'R26 (owner order 5 Dec 19:21 PKT): the Vinish Crane Truck GLB was on disk all along (MANIFEST W20) — the old note here was wrong. Knuckle-boom loader crane, fully articulated (Crane_Column -> Boom_1 -> Boom_2 -> Boom_Extension -> Hook); attachCraneGLB (city-special.js) preserves the slew/luff/telescope/hook API + added vertical cable, procedural truck stays the fallback. Decimated 21,989 -> 9,771 tris (Body+wheels only; boom/hook/steering exact), 114 meshes. No credit line needed (already in CREDITS.md\'s 43-model Vinish list). Coordinator: add craneTruck to index.html _fleetPreload + sw.js CORE.',
   },
 });
 
@@ -436,10 +438,22 @@ export async function loadAndRegisterFleetGLB(model, base = '') {
 const GUARD_TOP = 0x1a2a55;
 const GUARD_BOTTOM = 0x111116;
 
+// R30: resolve a human GLB with fallbacks — exact rig, its NPC variant,
+// then any other loaded rig. Guards/riders used to stay missing forever
+// when only the NPC variant (or a different rig) had arrived.
+function _humanGLB(characterGLBs, rigName) {
+  if (!characterGLBs) return null;
+  for (const k of [rigName, rigName + 'Npc', 'arslan', 'arslanNpc',
+                   'danish', 'danishNpc', 'sara', 'saraNpc', 'ayesha', 'ayeshaNpc']) {
+    if (characterGLBs[k]) return { gltf: characterGLBs[k], rig: k.replace(/Npc$/, '') };
+  }
+  return null;
+}
+
 function _cloneUniformed(characterGLBs, rigName, opts = {}) {
-  const gltf = characterGLBs && characterGLBs[rigName];
-  if (!gltf) return null;
-  const inst = cloneCharacter(gltf, rigName, { npc: true, scaleJitter: opts.scaleJitter || 1 });
+  const found = _humanGLB(characterGLBs, rigName);
+  if (!found) return null;
+  const inst = cloneCharacter(found.gltf, found.rig, { npc: true, scaleJitter: opts.scaleJitter || 1 });
   if (!inst) return null;
   if (inst.materials) {
     tintMaterials(inst.materials, ['Topmat'], opts.top || GUARD_TOP);
@@ -495,9 +509,9 @@ export function buildSkinnedFootPolice(characterGLBs, rigName = 'danish', opts =
 // real rider at traffic distance. Returns { group, rig, restPose } or
 // null when the GLB is missing.
 export function buildTrafficBikeRider(characterGLBs, rigName = 'arslan') {
-  const gltf = characterGLBs && characterGLBs[rigName];
-  if (!gltf) return null;
-  const inst = cloneCharacter(gltf, rigName, { npc: true, scaleJitter: 1 });
+  const found = _humanGLB(characterGLBs, rigName); // R30 fallback chain
+  if (!found) return null;
+  const inst = cloneCharacter(found.gltf, found.rig, { npc: true, scaleJitter: 1 });
   if (!inst || !inst.rig || !inst.restPose) return null;
   const { rig, restPose } = inst;
   const q = new THREE.Quaternion();
