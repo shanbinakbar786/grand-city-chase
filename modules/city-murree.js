@@ -669,7 +669,7 @@ export const SNOW_VILLAGE_HOUSES = Object.freeze([
   Object.freeze({ x: 360, z: -357, ry: 0, w: 6.5, d: 6, h: 3.4, rise: 2.2, wall: 0xd8c0a0 }),
   Object.freeze({ x: 321, z: -333, ry: Math.PI, w: 7.5, d: 6.5, h: 3.5, rise: 2.1, wall: 0xa87848 }),
   Object.freeze({ x: 330, z: -333, ry: Math.PI, w: 6.5, d: 6, h: 3.2, rise: 2.0, wall: 0xd8b878 }),
-  Object.freeze({ x: 350, z: -333, ry: Math.PI, w: 8, d: 7, h: 3.8, rise: 2.4, wall: 0x7aa85a }),
+  Object.freeze({ x: 350, z: -333, ry: Math.PI, w: 8, d: 7, h: 3.8, rise: 2.4, wall: 0xc9a06a }), // R15F W6: was 0x7aa85a bright green — the one green house in the day shots; now warm tan like the rest
   Object.freeze({ x: 360, z: -333, ry: Math.PI, w: 7, d: 6.5, h: 3.4, rise: 2.2, wall: 0xc9a06a }),
   Object.freeze({ x: 328, z: -366, ry: 0, w: 6, d: 5.5, h: 3.2, rise: 1.9, wall: 0xd8b878 }),
   Object.freeze({ x: 352, z: -366, ry: 0, w: 6, d: 5.5, h: 3.2, rise: 1.9, wall: 0xb98d5f }),
@@ -691,6 +691,32 @@ export const SNOW_VILLAGE_PINES = Object.freeze([
   Object.freeze([317, -327, 1.0]), Object.freeze([367, -327, 1.2]),
   Object.freeze([340, -369, 1.25]), Object.freeze([306, -330, 1.0]),
   Object.freeze([306, -360, 1.15]), Object.freeze([370, -345, 1.1]),
+]);
+
+/** R15F W6 — pine belt screening the skyline ring from the village.
+ * The village sits at r ~470, exactly on the skyline ring (r 475–500,
+ * city-nature.js); the 30–68 m towers loom directly behind the
+ * 1-storey houses (the R15 W12 guard only steps tower footprints off
+ * the village rect — it does not hide them). Murree is a pine-forest
+ * hill station, so a dense belt on the north (z -372) + east (x 372)
+ * edges hides the tower bases and makes the towers read as distant
+ * city. Kept OUT of SNOW_VILLAGE_PINES so the frozen 8-pine count
+ * stands; counted separately as beltPines. Positions are >= 3.5 m
+ * clear of houses, roads and existing pines (checked by hand — the
+ * belt skips x 341 (pine at (340,-369)) and z -347 (pine at
+ * (370,-345))); the belt sits 2 m outside the nominal village bounds,
+ * inside the skyline guard rect. */
+export const SNOW_VILLAGE_BELT_PINES = Object.freeze([
+  Object.freeze([305, -372, 1.1]), Object.freeze([311, -372, 1.25]),
+  Object.freeze([317, -372, 1.0]), Object.freeze([323, -372, 1.2]),
+  Object.freeze([329, -372, 1.15]), Object.freeze([335, -372, 1.0]),
+  Object.freeze([347, -372, 1.3]), Object.freeze([353, -372, 1.1]),
+  Object.freeze([359, -372, 1.2]), Object.freeze([365, -372, 1.05]),
+  Object.freeze([372, -365, 1.2]), Object.freeze([372, -359, 1.0]),
+  Object.freeze([372, -353, 1.25]), Object.freeze([372, -341, 1.15]),
+  Object.freeze([372, -335, 1.05]), Object.freeze([372, -329, 1.2]),
+  Object.freeze([372, -323, 1.0]), Object.freeze([372, -317, 1.25]),
+  Object.freeze([372, -311, 1.1]), Object.freeze([372, -305, 1.2]),
 ]);
 
 /** Street lamps — [x, z] (post + warm head). */
@@ -881,6 +907,7 @@ export function createSnowVillage(ctx = {}) {
   const counts = {
     houses: 0, pitchedRoofs: 0, roads: 0, roadDashes: 0, berms: 0,
     plows: 0, pines: 0, lamps: 0, drifts: 0, chimneys: 0, windows: 0, signs: 0,
+    beltPines: 0, // R15F W6: skyline-screening belt (not in the frozen 8-pine count)
   };
   let tris = 0;
   const triOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
@@ -980,14 +1007,23 @@ export function createSnowVillage(ctx = {}) {
         placeMat(h.x, h.z, h.ry, 1, 0, gy + h.h, s * (h.d / 2 - 0.01), s > 0 ? 0 : Math.PI, h.w / 2, h.rise, 1),
         { castShadow: true });
     }
-    // Door (front, local +z) + warm windows (front x2, back x1).
+    // Door (front, local +z) + warm windows, FRAMED, on ALL faces.
+    // R15F W6: the side walls were bare flat slabs from the street
+    // (the day shots showed a whole house side with no window at
+    // all), and the flat glass boxes read as yellow stickers. Every
+    // window is now a wood frame (1.1 x 1.2, 0.04 thick, centred
+    // 0.02 proud) + warm glass (0.9 x 1.0, 0.06 thick, centred 0.02
+    // proud so it sits in the frame). Front x2, back x1, sides x2
+    // (5 per house, 60 total — the harness window count is 60).
     add(woodMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, 0, gy + 1.1, h.d / 2 + 0.04, 0, 1.1, 2.2, 0.08), { castShadow: true });
-    for (const wx of [-h.w / 4, h.w / 4]) {
-      add(windowMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, wx, gy + 1.7, h.d / 2 + 0.04, 0, 0.9, 1.0, 0.06));
+    const winAt = (ax, az, lry) => {
+      add(woodMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, ax, gy + 1.7, az, lry, 1.1, 1.2, 0.04));
+      add(windowMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, ax, gy + 1.7, az, lry, 0.9, 1.0, 0.06));
       counts.windows++;
-    }
-    add(windowMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, 0, gy + 1.7, -h.d / 2 - 0.04, 0, 0.9, 1.0, 0.06));
-    counts.windows++;
+    };
+    for (const wx of [-h.w / 4, h.w / 4]) winAt(wx, h.d / 2 + 0.02, 0); // front x2
+    winAt(0, -h.d / 2 - 0.02, 0); // back x1
+    for (const s of [1, -1]) winAt(s * (h.w / 2 + 0.02), 0, Math.PI / 2); // sides x2
     // Chimney at the ridge + animated smoke (sprite, per-house phase).
     const chx = h.w * 0.28, chz = 0;
     add(chimneyMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, chx, gy + h.h + h.rise + 0.25, chz, 0, 0.5, 1.1, 0.5), { castShadow: true });
@@ -1057,6 +1093,17 @@ export function createSnowVillage(ctx = {}) {
     add(snowMat, coneGeo, xformMat(px, gy + 5.9 * s, pz, 0, 0.75 * s, 1.0 * s, 0.75 * s));
     addCol(px - 0.4, px + 0.4, pz - 0.4, pz + 0.4);
     counts.pines++;
+  }
+  // R15F W6 — skyline-screening pine belt (SNOW_VILLAGE_BELT_PINES):
+  // same pine build as above, counted separately.
+  for (const [px, pz, s] of SNOW_VILLAGE_BELT_PINES) {
+    const gy = safeHeight(px, pz);
+    add(trunkMat, cylGeo, xformMat(px, gy + 1.0 * s, pz, 0, 0.22 * s, 2.0 * s, 0.22 * s), { castShadow: true });
+    add(pineMat, coneGeo, xformMat(px, gy + 3.0 * s, pz, 0, 1.6 * s, 3.0 * s, 1.6 * s), { castShadow: true });
+    add(pineMat, coneGeo, xformMat(px, gy + 4.9 * s, pz, 0, 1.1 * s, 2.4 * s, 1.1 * s), { castShadow: true });
+    add(snowMat, coneGeo, xformMat(px, gy + 5.9 * s, pz, 0, 0.75 * s, 1.0 * s, 0.75 * s));
+    addCol(px - 0.4, px + 0.4, pz - 0.4, pz + 0.4);
+    counts.beltPines++;
   }
   for (const [lx, lz] of SNOW_VILLAGE_LAMPS) {
     const gy = safeHeight(lx, lz);

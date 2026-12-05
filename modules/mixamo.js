@@ -143,7 +143,7 @@
 // ============================================================================
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { prayerBowK, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing (stand folded -> bow -> stand)
+import { rakatBowK, rakatSujudK, RAKAT_DURATION, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing — ROUND 15 FOLLOW-UP (W15): the 9 s rakat (stand -> bow -> stand -> prostration); the older 6 s prayerBowK is kept by city-mosque.js for its other callers
 
 // Local clip folder (offline game — never a remote URL at runtime).
 export const ANIMATIONS_DIR = 'assets/animations/';
@@ -1806,16 +1806,29 @@ export class SkinnedClipPlayer {
     }
     if (this.praying) {
       // ROUND 14 (W14): prayer — standing with hands folded (qiyam),
-      // then a bow (ruku), on the shared 6 s cycle. Same numbers as
-      // the procedural 'pray' pose in characters.js. Held every frame
+      // then a bow (ruku), on the shared cycle. Same numbers as the
+      // procedural 'pray' pose in characters.js. Held every frame
       // while praying, on top of the idle clip underneath.
-      const bowK = prayerBowK(this.elapsed - this.prayStart);
-      if (armL) { _ovE.set(-0.55, 0, 0.32); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
-      if (armR) { _ovE.set(-0.55, 0, -0.32); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
-      if (foreL) { _ovE.set(-0.15, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
-      if (foreR) { _ovE.set(-0.15, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
-      if (spine) { _ovE.set(PRAYER_BOW_RAD * bowK, 0, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
-      if (head) { _ovE.set(0.25 * bowK, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      // ROUND 15 FOLLOW-UP (W15): the full farz rakat — one 9 s rakat:
+      // standing, bow 2.5-4 s, standing, prostration (sujud) 6-9 s.
+      // The bow window is unchanged; the sujud bends the hips + knees
+      // (crouch-overlay precedent — the bend is what reads, no root
+      // drop on the skinned rig) and reaches the arms forward to the
+      // ground. A full floor prostration would need a root-height
+      // animation pass — not attempted here.
+      const _pr = (((this.elapsed - this.prayStart) % RAKAT_DURATION) + RAKAT_DURATION) % RAKAT_DURATION;
+      const bowK = rakatBowK(_pr);
+      const sujK = rakatSujudK(_pr);
+      if (armL) { _ovE.set(-0.55 - 0.75 * sujK, 0, 0.32 * (1 - sujK)); armL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (armR) { _ovE.set(-0.55 - 0.75 * sujK, 0, -0.32 * (1 - sujK)); armR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreL) { _ovE.set(-0.15 - 0.25 * sujK, 0, 0); foreL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (foreR) { _ovE.set(-0.15 - 0.25 * sujK, 0, 0); foreR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (spine) { _ovE.set(PRAYER_BOW_RAD * bowK + 0.95 * sujK, 0, 0); spine.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (head) { _ovE.set(0.25 * bowK + 0.55 * sujK, 0, 0); head.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (upLegL) { _ovE.set(-1.15 * sujK, 0, 0); upLegL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (upLegR) { _ovE.set(-1.15 * sujK, 0, 0); upLegR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (legL) { _ovE.set(1.5 * sujK, 0, 0); legL.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
+      if (legR) { _ovE.set(1.5 * sujK, 0, 0); legR.quaternion.multiply(_ovQ.setFromEuler(_ovE)); }
     }
   }
 

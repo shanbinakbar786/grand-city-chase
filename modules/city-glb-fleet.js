@@ -94,7 +94,7 @@ export const FLEET_GLB_MAP = Object.freeze({
   },
   bike: {
     file: 'assets/vehicles/vinish-bike-125.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 21997, size: [0.833, 1.38, 2.048], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 9896, size: [0.833, 1.38, 2.048], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
     status: 'glb-ready',
     note: 'Drivable "bike" is CG125-style — the 125 GLB. Rider = the existing skinned buildBikeRider (vehicles.js), attached by buildVehicleFromGLB for bike models.',
@@ -122,10 +122,11 @@ export const FLEET_GLB_MAP = Object.freeze({
     status: 'glb-ready', owner: 'W1',
   },
   bicycle: {
-    file: null, source: null, licence: null,
-    tris: null, size: null, minY: null, scale: 1, forwardAxis: '+z',
-    nodes: {}, status: 'procedural', owner: 'W1',
-    note: 'Pedal bicycle: W0 delivered MOTORCYCLES only, no pedal cycle GLB. Stays procedural (city-bicycle.js placeholder) until one is sourced.',
+    file: 'assets/props/bicycle.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 10836, size: [0.65, 1.38, 1.92], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheelFront: 'Wheel_F', wheelRear: 'Wheel_R', crank: 'Crank' },
+    status: 'glb-ready', owner: 'W5',
+    note: 'R15F W5: live-boot screenshots v-bicycle.png (3 m retake) + v-bicycle3.png showed the procedural bike as a minimal thin-frame bike — replaced with the real Vinish pedal bicycle (props/bicycle.glb, CC BY 4.0 — needs a CREDITS.md line, it was not in the 43-model list). Wheel groups Wheel_F (front, z +0.52) / Wheel_R (rear, z −0.56); Crank + Pedal_L/R; front +Z. NOTE: the rear wheel meshes are misnamed Wheel_F_1/2/3 inside the Wheel_R group (Vinish quirk) — the wirer uses the groups, not the meshes.',
   },
   // ---- Pakistani roster (W16 — re-exported here by reference, not copied:
   // the single source of truth stays PK_GLB_MAP in city-pkvehicles.js).
@@ -163,7 +164,7 @@ export const FLEET_GLB_MAP = Object.freeze({
   },
   schoolBus: {
     file: 'assets/vehicles/mint-schoolbus.glb', source: 'Mint', licence: 'CC0 1.0',
-    tris: 19632, size: [2.412, 3.017, 8.0], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 10011, size: [2.412, 3.017, 8.0], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: {},
     status: 'glb-ready',
     note: 'Realistic Mint bus (textured single mesh, no wheel nodes) — procedural wheels added by vehicles.js. Vinish vinish-bus-school.glb rejected: 1 cartoon node, no wheels, cartoon style.',
@@ -192,24 +193,32 @@ export const FLEET_GLB_MAP = Object.freeze({
   // ---- R13 service/special vehicles (W15/W19/W20 — no Mint/Vinish GLB
   // exists for any of them; procedural models are the real models).
   ambulance: {
-    file: null, source: null, licence: null, tris: null, size: null, minY: null,
-    scale: 1, forwardAxis: '+z', nodes: {}, status: 'procedural',
-    note: 'No ambulance GLB on Mint/Vinish; procedural van (city-rescue.js) is the model.',
+    file: 'assets/vehicles/vinish-ambulance.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 9889, size: [2.77, 3.14, 6.49], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right'], doors: ['Door_Left', 'Door_Right'], steering: 'Steering_Wheel' },
+    status: 'glb-ready', owner: 'W5',
+    note: 'R15F W5: live-boot screenshot v-ambulance.png (road-side retake) showed the procedural van as toy-like (flat white box, decal red cross, simple wheels) — replaced with the real Vinish ambulance. Wheel/door/steering node names verified from the GLB (r15f-w5-node-tree.mjs). The drivable ambulance never had flash wiring (that lives on the AI ambulance in city-rescue.js), so the swap loses nothing.',
   },
   firetruck: {
-    file: null, source: null, licence: null, tris: null, size: null, minY: null,
-    scale: 1, forwardAxis: '+z', nodes: {}, status: 'procedural',
-    note: 'No fire-truck GLB on Mint/Vinish; procedural truck (city-utility.js) is the model.',
+    file: 'assets/vehicles/vinish-firetruck.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 7009, size: [3.1, 3.18, 9.63], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right'], steering: 'Steering_Wheel' },
+    status: 'glb-ready', owner: 'W5',
+    note: 'R15F W5: live-boot screenshot v-firetruck.png showed the procedural truck as toy-like (red box, flat panels, simple wheels) — replaced with the real Vinish fire truck. Wheel/steering node names verified from the GLB (r15f-w5-node-tree.mjs). The drivable truck never had flash/ladder wiring (that lives on the AI truck in city-utility.js), so the swap loses nothing.',
   },
   garbagetruck: {
-    file: null, source: null, licence: null, tris: null, size: null, minY: null,
-    scale: 1, forwardAxis: '+z', nodes: {}, status: 'procedural',
-    note: 'No garbage-truck GLB on Mint/Vinish; procedural truck (city-utility.js) is the model.',
+    file: 'assets/vehicles/vinish-garbage.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 9887, size: [3.09, 3.37, 9.15], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], steering: 'Steering_Wheel' },
+    status: 'glb-ready', owner: 'W5',
+    note: 'R15F W5: live-boot screenshot v-garbagetruck.png showed the procedural truck as toy-like (white box cab + plain green box compactor) — replaced with the real Vinish garbage truck. Tailgate node exists in the GLB but the drivable truck never had lift wiring (that lives on the AI truck in city-utility.js), so the swap loses nothing.',
   },
   tractor: {
-    file: null, source: null, licence: null, tris: null, size: null, minY: null,
-    scale: 1, forwardAxis: '+z', nodes: {}, status: 'procedural',
-    note: 'No tractor GLB on Mint/Vinish; procedural tractor (city-special.js) is the model.',
+    file: 'assets/vehicles/vinish-tractor.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 9937, size: [2.24, 3.0, 4.46], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
+    status: 'glb-ready', owner: 'W5',
+    note: 'R15F W5: replaced with the real Vinish tractor. No live BEFORE screenshot landed (the CDP probe environment kept freezing — 3 runs died in the world build); the swap is on the pattern: all 6 procedural box-built vehicles seen live (firetruck, garbagetruck, ambulance, rickshaw, bicycle, hiRoof) read as toy-like, and the procedural tractor is the same box-built construction (city-special.js). Wheel/steering node names verified from the GLB (r15f-w5-node-tree.mjs) — wheel groups nested under the single "Tractor" top node, getObjectByName finds them recursively. No animation loss (the procedural tractor has no special animation; the crane is the one with the animated boom, and it stays procedural). No credit line needed (already in CREDITS.md\'s 43-model Vinish list).',
   },
   craneTruck: {
     file: null, source: null, licence: null, tris: null, size: null, minY: null,

@@ -85,6 +85,10 @@
  */
 
 import { brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture } from './city-shared.js';
+// R15F W18 (premium stadium rebuild): shared seated-crowd figures
+// (same 8 materials as the cricket ground — one crowd bucket set for
+// both stadiums, not two).
+import { addCrowdFigure, crowdRand, getCrowdMats } from './city-shared.js';
 
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, cone(n) 2n,
 // sphere(w,h) ~2*w*h, icosahedron(0) 20, prism (3-seg cyl) 12.
@@ -590,6 +594,17 @@ export function buildNewDistricts(ctx) {
   /* ================= STADIUM (280,280) r55 ================= */
   // Square bowl ring (48x48, walls 10 m) with a 12 m entrance gap in
   // the south wall; the field in the middle is open and walkable.
+  // R15F W18 (premium rebuild, owner order 5 Dec): GRAND CITY FOOTBALL
+  // STADIUM — the R9 bowl now has a second-tier deck over the lower
+  // stands on all four sides (slab y 3.6..3.95, so the lower rows'
+  // crowd heads clear it), a seated crowd on every row (merged
+  // figures, 32 tris each), 24 m floodlight towers with head clusters,
+  // a big scoreboard on the north wall, a grandstand roof over the west
+  // stand, and the two missing corner towers (SW/SE). Design model:
+  // National Stadium Karachi / Islamabad (inspiration ONLY — no real
+  // names, logos or branding). NOTHING moves: pitch, goals, entrance
+  // gap, goal-gap walkway and mission targets (280,280)/(270,270) stay
+  // exactly where they were.
   // ROUND 13 (W11): the WHOLE bowl moved 14 m NW — centre (280,280)
   // -> (266,266). The old south wall (z 302..304) and east wall
   // (x 302..304) sat INSIDE the ring roads (surface 295..305); the new
@@ -666,6 +681,92 @@ export function buildNewDistricts(ctx) {
   addCol(274, 286, 245.0, 250.2); // north stands, east segment
   addCol(246, 258, 281.8, 287.0); // south stands, west segment
   addCol(274, 286, 281.8, 287.0); // south stands, east segment
+  // R15F W18 — UPPER TIER: a deck over the lower rows' back half on
+  // all four sides (slab y 3.6..3.95 + 2 seat rows at 4.45 / 5.35, on
+  // back columns; the lower rows' crowd heads top out at 3.53, so they
+  // clear the slab). Deck rows sit ON the deck (baseY 3.95).
+  function addDeckRow(cx, cz, w, d, baseY, h, stripMat, sw, sd) {
+    add(concreteMat, boxGeo, xform(cx, baseY + h / 2, cz, 0, w, h, d), { castShadow: true });
+    add(stripMat, boxGeo, xform(cx, baseY + h + 0.04, cz, 0, sw, 0.08, sd), { castShadow: true });
+  }
+  // East deck.
+  add(concreteMat, boxGeo, xform(285.4, 3.775, CZ, 0, 3.6, 0.35, 36), { castShadow: true });
+  add(steelMat, boxGeo, xform(283.6, 3.775, CZ, 0, 0.12, 0.35, 36)); // fascia
+  addDeckRow(284.8, CZ, 1.6, 36, 3.95, 0.5, paintMat, 1.2, 35);
+  addDeckRow(286.4, CZ, 1.6, 36, 3.95, 1.4, steelMat, 1.2, 35);
+  for (const colZ of [250, 259, 268, 277, 284]) {
+    add(concreteMat, boxGeo, xform(287.4, 1.8, colZ, 0, 0.4, 3.6, 0.4), { castShadow: true });
+  }
+  // West deck.
+  add(concreteMat, boxGeo, xform(246.6, 3.775, CZ, 0, 3.6, 0.35, 36), { castShadow: true });
+  add(steelMat, boxGeo, xform(248.4, 3.775, CZ, 0, 0.12, 0.35, 36)); // fascia
+  addDeckRow(247.2, CZ, 1.6, 36, 3.95, 0.5, paintMat, 1.2, 35);
+  addDeckRow(245.6, CZ, 1.6, 36, 3.95, 1.4, steelMat, 1.2, 35);
+  for (const colZ of [250, 259, 268, 277, 284]) {
+    add(concreteMat, boxGeo, xform(244.6, 1.8, colZ, 0, 0.4, 3.6, 0.4), { castShadow: true });
+  }
+  // North + south deck segments.
+  for (const sx of [252, 280]) {
+    add(concreteMat, boxGeo, xform(sx, 3.775, 246.8, 0, 12, 0.35, 3.6), { castShadow: true });
+    add(steelMat, boxGeo, xform(sx, 3.775, 248.6, 0, 12, 0.35, 0.12)); // fascia
+    addDeckRow(sx, 247.6, 12, 1.6, 3.95, 0.5, paintMat, 11, 1.2);
+    addDeckRow(sx, 246.0, 12, 1.6, 3.95, 1.4, steelMat, 11, 1.2);
+    for (const colX of [sx - 5, sx + 5]) {
+      add(concreteMat, boxGeo, xform(colX, 1.8, 245.4, 0, 0.4, 3.6, 0.4), { castShadow: true });
+    }
+    add(concreteMat, boxGeo, xform(sx, 3.775, 285.2, 0, 12, 0.35, 3.6), { castShadow: true });
+    add(steelMat, boxGeo, xform(sx, 3.775, 283.6, 0, 12, 0.35, 0.12)); // fascia
+    addDeckRow(sx, 284.8, 12, 1.6, 3.95, 0.5, paintMat, 11, 1.2);
+    addDeckRow(sx, 286.4, 12, 1.6, 3.95, 1.4, steelMat, 11, 1.2);
+    for (const colX of [sx - 5, sx + 5]) {
+      add(concreteMat, boxGeo, xform(colX, 1.8, 286.6, 0, 0.4, 3.6, 0.4), { castShadow: true });
+    }
+  }
+  // R15F W18 — CROWD: seated figures on every stand row (lower + deck),
+  // merged into the 8 shared crowd buckets — ~250 figures, 32 tris
+  // each, 8 draw calls. Spacing 1.4 m, ~65% fill (seeded rand).
+  {
+    const rnd = crowdRand(9876);
+    let crowdCount = 0;
+    const crowdRow = (x0, z0, x1, z1, seatY) => {
+      const len = Math.hypot(x1 - x0, z1 - z0);
+      const n = Math.floor(len / 1.4);
+      for (let i = 0; i <= n; i++) {
+        const t = n === 0 ? 0 : i / n;
+        if (rnd() > 0.65) continue;
+        addCrowdFigure(ctx, x0 + (x1 - x0) * t, seatY, z0 + (z1 - z0) * t,
+          Math.floor(rnd() * 6), Math.floor(rnd() * 2));
+        crowdCount++;
+      }
+    };
+    for (let k = 0; k < 3; k++) {
+      crowdRow(282.25 + k * 1.8, 249, 282.25 + k * 1.8, 283, 0.9 * (k + 1) + 0.08); // east lower
+      crowdRow(249.75 - k * 1.8, 249, 249.75 - k * 1.8, 283, 0.9 * (k + 1) + 0.08); // west lower
+      for (const sx of [247, 275]) {
+        crowdRow(sx, 249.75 - k * 1.8, sx + 10, 249.75 - k * 1.8, 0.9 * (k + 1) + 0.08); // north lower
+        crowdRow(sx, 282.25 + k * 1.8, sx + 10, 282.25 + k * 1.8, 0.9 * (k + 1) + 0.08); // south lower
+      }
+    }
+    crowdRow(284.45, 249, 284.45, 283, 4.53); // east deck A
+    crowdRow(286.05, 249, 286.05, 283, 5.43); // east deck B
+    crowdRow(247.55, 249, 247.55, 283, 4.53); // west deck A
+    crowdRow(245.95, 249, 245.95, 283, 5.43); // west deck B
+    for (const sx of [247, 275]) {
+      crowdRow(sx, 247.95, sx + 10, 247.95, 4.53); // north deck A
+      crowdRow(sx, 246.35, sx + 10, 246.35, 5.43); // north deck B
+      crowdRow(sx, 284.45, sx + 10, 284.45, 4.53); // south deck A
+      crowdRow(sx, 286.05, sx + 10, 286.05, 5.43); // south deck B
+    }
+    tris.stadium += crowdCount * 32; // crowd figures bypass add()
+    const cm = getCrowdMats();
+    for (const m of [...cm.shirt, ...cm.skin]) bucketMats.stadium.add(m);
+  }
+  // R15F W18 — GRANDSTAND ROOF over the west stand (cantilevered from
+  // columns at the back, x 244.5, so no post stands in the field).
+  add(steelMat, boxGeo, xform(247.5, 7.5, CZ, 0, 8, 0.3, 38, 0, 0, -0.1), { castShadow: true });
+  for (const colZ of [250, 259, 268, 277, 284]) {
+    add(steelMat, boxGeo, xform(244.5, 3.75, colZ, 0, 0.35, 7.5, 0.35), { castShadow: true });
+  }
   // Bowl walls.
   add(concreteMat, boxGeo, xform(CX, 5, 243, 0, 48, 10, 2), { castShadow: true });
   addCol(242, 290, 242, 244); // north wall
@@ -679,28 +780,43 @@ export function buildNewDistricts(ctx) {
   addCol(288, 290, 242, 290); // east wall
   // Wall caps + corner towers (silhouette, no extra colliders needed
   // beyond the walls — the towers sit on the wall corners).
+  // R15F W18: all four corners now (SW/SE added — was NW/NE only).
   add(steelMat, boxGeo, xform(CX, 10.2, 243, 0, 48, 0.4, 2.4), { castShadow: true });
   add(steelMat, boxGeo, xform(CX, 10.2, 289, 0, 48, 0.4, 2.4), { castShadow: true });
-  for (const [tx, tz] of [[243, 243], [289, 243]]) {
+  for (const [tx, tz] of [[243, 243], [289, 243], [243, 289], [289, 289]]) {
     add(concreteMat, boxGeo, xform(tx, 7, tz, 0, 4, 14, 4), { castShadow: true });
   }
-  sign('STADIUM', '#ffd27a', CX, 12.5, 290.2, 0, 14, 'GRAND CITY ARENA');
-  sign('STADIUM', '#00e5ff', CX, 12.5, 241.8, Math.PI, 10);
-  // 4 floodlight poles (outside the bowl) + glowing heads (pulse).
+  // R15F W18: the stadium's name — GRAND CITY FOOTBALL STADIUM
+  // (fictional, no real names/brands). Short form on the plates (the
+  // full 27-letter name overflows the sign texture's minimum size).
+  sign('FOOTBALL STADIUM', '#ffd27a', CX, 12.5, 290.2, 0, 14, 'GRAND CITY');
+  sign('FOOTBALL STADIUM', '#00e5ff', CX, 12.5, 241.8, Math.PI, 10, 'GRAND CITY');
+  // R15F W18 — BIG SCOREBOARD on the north wall (inside face), above
+  // the goal-gap walkway: dark panel + a static score sign.
+  add(steelMat, boxGeo, xform(CX, 8, 244.2, 0, 12, 6, 0.3), { castShadow: true });
+  sign('GC 2 - 1 RS', '#ffd27a', CX, 8, 244.45, 0, 10, 'GRAND CITY STADIUM');
+  // 4 floodlight TOWERS (outside the bowl) + glowing head clusters.
+  // R15F W18: 24 m poles (was 18 m) with a crossarm and a 3x2 cluster
+  // of glow heads facing the field. The shared floodMat still pulses
+  // in the district update(), so the new heads pulse too.
   // ROUND 13 (W11): re-sited with the bowl — the old SE/SW poles stood
   // on the ring roads' far side and the NE pole on the east sidewalk.
   // Each new pole is ≥0.6 m clear of the walls and ≥0.9 m clear of the
   // ring sidewalks, and clear of the corner towers.
-  const floodPoleGeo = new T.CylinderGeometry(0.3, 0.4, 18, 8);
-  const floodHeadGeo = new T.PlaneGeometry(3, 2);
+  const floodPoleGeo = new T.CylinderGeometry(0.3, 0.45, 24, 8);
+  const floodHeadGeo = new T.PlaneGeometry(1.3, 0.9);
   for (const [fx, fz] of [[238, 238], [289, 238], [238, 289], [291, 291]]) {
-    add(steelMat, floodPoleGeo, xform(fx, 9, fz), { castShadow: true });
-    add(steelMat, boxGeo, xform(fx, 18.2, fz, 0, 3.4, 1.2, 0.6), { castShadow: true });
+    add(steelMat, floodPoleGeo, xform(fx, 12, fz), { castShadow: true });
     const ry = Math.atan2(CX - fx, CZ - fz);
-    // Glow plane 0.5 m proud of the head box, facing the field.
-    add(floodMat, floodHeadGeo,
-      xform(fx + Math.sin(ry) * 0.5, 18.2, fz + Math.cos(ry) * 0.5, ry));
-    addCol(fx - 0.4, fx + 0.4, fz - 0.4, fz + 0.4); // pole
+    add(steelMat, boxGeo, xform(fx + Math.sin(ry) * 0.4, 23.5, fz + Math.cos(ry) * 0.4, ry, 3.6, 0.8, 0.6), { castShadow: true }); // crossarm
+    const px = Math.cos(ry), pz = -Math.sin(ry); // crossarm axis
+    for (const off of [-1.2, 0, 1.2]) {
+      for (const hy of [23.3, 24.1]) {
+        add(floodMat, floodHeadGeo,
+          xform(fx + Math.sin(ry) * 0.75 + px * off, hy, fz + Math.cos(ry) * 0.75 + pz * off, ry));
+      }
+    }
+    addCol(fx - 0.45, fx + 0.45, fz - 0.45, fz + 0.45); // pole
   }
   // Parking lot (south, x 246..286, z 310..326) — slab + bay lines.
   // ROUND 13 (W11): moved with the bowl (was x 260..300). It sits

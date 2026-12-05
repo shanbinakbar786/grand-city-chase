@@ -29,6 +29,11 @@
 //      for a bite, reel in inside the 4 s bite window. Same reward
 //      pattern as basketball: +5 coins per catch, max 3 per day.
 //      Too early or too late and the fish gets away (no coins).
+//      R15F W8: the caught fish is the REAL Quaternius fish GLB
+//      (the same CC0 model the swimming fish use), tail wiggling
+//      on its Swim clip as it arcs out of the water — the old
+//      procedural orange sphere + cone tail is only the fallback
+//      until the GLB arrives (or forever if the load fails).
 //
 // REUSED CONTROLS: both games use the existing walk/drive controls —
 // no new control scheme, no new keys. Coin Rush works on foot AND in
@@ -125,8 +130,20 @@
 //   (pole + backboard + rim + ball + ring, ~286 tris, 5 meshes)
 //   = 668 tris, 14 meshes, 14 draw calls.
 //   (Was 382 tris / 10 meshes before basketball.)
+//   R15F W8: the caught fish is the real fish GLB (544 tris, 3 meshes)
+//   instead of the procedural sphere+cone (~104 tris, 2 meshes):
+//   +440 tris / +1 mesh on the module's static count, and only while
+//   the fish is arcing (0.8 s per catch) in the live renderer — the
+//   group stays hidden the rest of the time, so it costs nothing
+//   in the normal frame.
 //   No new textures (plain PBR colours only, 0 MB).
 // ============================================================================
+
+// R15F W8: the caught fish is a real GLB (same Quaternius fish the
+// swimming fish use) — GLTFLoader + SkeletonUtils.clone, the same
+// pattern as city-animals.js / city-boat.js.
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* ================= Constants ================= */
 
@@ -476,6 +493,13 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
   const FBOB = FISHING.bobber;
   const fishingMeshes = [];
   let bobber = null, bobberTip = null, fishLine = null, splashRing = null, catchFish = null;
+  let procFishTris = 0; // tris of the procedural fallback fish (see below)
+  // R15F W8 — real caught fish (Quaternius fish GLB, CC0, 544 tris):
+  // 'loading' until the GLB arrives, 'ready' once it has replaced
+  // the procedural fish, 'failed' if the load errors (the procedural
+  // fish then stays forever — fishing never breaks).
+  let catchFishStatus = 'loading';
+  let catchFishMixer = null;
   {
     const bobberMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.5 });
     const tipMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
@@ -513,9 +537,51 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     fTail.rotation.z = Math.PI / 2;
     fTail.position.set(-0.38, 0, 0);
     catchFish.add(fTail);
+    procFishTris = triCount(fBody.geometry) + triCount(fTail.geometry);
     catchFish.position.set(FBOB.x, 0.2, FBOB.z);
     catchFish.visible = false;
     group.add(catchFish); fishingMeshes.push(catchFish);
+    // R15F W8 — swap the procedural fallback for the REAL fish GLB
+    // (assets/animated/poly-pizza-quaternius/fish.glb, Quaternius via
+    // Poly Pizza, CC0 — the same model + Swim clip the sea/river/lake
+    // fish use, already on disk; source + licence in CREDITS.md).
+    // Loaded lazily in the background, like the animals: a slow or
+    // failed load only means the fallback shows, never a broken game.
+    try {
+      new GLTFLoader().load(
+        'assets/animated/poly-pizza-quaternius/fish.glb',
+        (gltf) => {
+          try {
+            const real = cloneSkinned(gltf.scene); // skinned: shared skeleton would animate as one
+            real.scale.setScalar(0.075); // same as the swimming fish -> ~0.6 m body
+            // The GLB fish faces +Z; the catch arc pitches around Z,
+            // so turn it to face +X (head +X, tail -X, like the
+            // procedural fish it replaces).
+            const wrap = new THREE.Group();
+            wrap.rotation.y = Math.PI / 2;
+            wrap.add(real);
+            wrap.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+            let mixer = null;
+            try {
+              mixer = new THREE.AnimationMixer(real);
+              const clip = (gltf.animations || []).find((c) => c.name === 'Swim' || c.name.endsWith('|Swim'));
+              if (clip) mixer.clipAction(clip).play(); // tail wiggles while it arcs
+            } catch (e) { mixer = null; }
+            catchFish.traverse((o) => {
+              if (o.isMesh) { try { o.geometry.dispose(); } catch (e) {} if (o.material) { try { o.material.dispose(); } catch (e) {} } }
+            });
+            catchFish.clear();
+            catchFish.add(wrap);
+            catchFishMixer = mixer;
+            catchFishStatus = 'ready';
+            tris += 544 - procFishTris; // keep the module's static count honest
+            meshCount += 1; // 2 procedural meshes -> 3 GLB meshes
+          } catch (e) { catchFishStatus = 'failed'; console.warn('[minigames] caught-fish GLB swap failed', e && e.message); }
+        },
+        undefined,
+        () => { catchFishStatus = 'failed'; console.warn('[minigames] caught-fish GLB failed to load — procedural fallback kept'); },
+      );
+    } catch (e) { catchFishStatus = 'failed'; }
   }
 
   let tris = 0;
@@ -528,7 +594,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     if (m === catchFish) { m.traverse((o) => { if (o.isMesh) tris += triCount(o.geometry); }); continue; }
     tris += triCount(m.geometry);
   }
-  const meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0) + basketballMeshes.length + fishingMeshes.length;
+  let meshCount = coinMeshes.length + 1 + (signMesh ? 1 : 0) + basketballMeshes.length + fishingMeshes.length; // let: R15F W8 caught-fish GLB swap adds 1 mesh
 
   // --- State (SESSION-ONLY — nothing here is ever saved) ---------------
   let simNow = 0;           // sim clock, advanced by update(dt)
@@ -711,9 +777,9 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
   /* ================= Public API ================= */
 
   const api = {
-    tris: Math.round(tris),
-    meshes: meshCount,
-    drawCalls: meshCount, // 8 coin meshes + 1 bay mesh + 1 sign mesh
+    get tris() { return Math.round(tris); }, // getters: R15F W8 GLB swap adjusts tris/meshCount after load
+    get meshes() { return meshCount; },
+    get drawCalls() { return meshCount; }, // 8 coin meshes + 1 bay mesh + 1 sign mesh
     bay: { ...BAY },
     coinRush: { ...COIN_RUSH },
     parking: { ...PARKING },
@@ -909,6 +975,8 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
         zone: { ...FZONE },
         bobber: { ...FBOB },
         lastCatch: fishing.lastCatch,
+        caughtFish: catchFishStatus, // R15F W8: 'loading' | 'ready' (real GLB) | 'failed' (procedural fallback)
+        caughtFishReal: catchFishStatus === 'ready',
       };
     },
 
@@ -1107,6 +1175,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
       // Caught fish: arcs out of the water above the bobber, then gone.
       if (fishing.catchT >= 0) {
         fishing.catchT += dt;
+        if (catchFishMixer) { try { catchFishMixer.update(dt); } catch (e) {} } // R15F W8: tail wiggles while it arcs
         const k = Math.min(1, fishing.catchT / FISHING.catchArc);
         if (k >= 1) {
           fishing.catchT = -1;
@@ -1133,6 +1202,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
       for (const m of basketballMeshes) group.remove(m);
       for (const m of fishingMeshes) group.remove(m);
       if (signMesh) group.remove(signMesh);
+      if (catchFishMixer) { try { catchFishMixer.stopAllAction(); } catch (e) {} } // R15F W8
       coinGeo.dispose();
       bayGeo.dispose();
       fishLine.geometry.dispose();

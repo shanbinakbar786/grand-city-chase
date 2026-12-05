@@ -56,6 +56,19 @@
 // The Kaaba / Masjid Nabawi are the standard of beauty only — NO
 // replica of the Kaaba is built anywhere in the game.
 //
+// ROUND 15 FOLLOW-UP (W7b — mosque rework, owner order 4 Dec 2026 ~11:59
+// PKT): the mosque he saw is "not right" either — make it perfect like a
+// real grand mosque. Measured from the Mint GLB's own vertices
+// (r15f-w7b-crown-profile/-slices/-centre.mjs): the dome springs
+// ~14.5-15 m (r ~3.6 m) and tops at ~20.4 m; the 23.5 m top is the GLB
+// MINARET caps, not the dome — so the procedural minarets go to 22 m
+// (tip ~22.0 m, above the dome top, under the GLB caps). Rework: light
+// marble hall floor (own material, P3); minbar gold dome (P4); minarets
+// 13.5 -> 22 m (P5); corner domes r 1.6 -> 2.8 m (P6); crown dressed
+// procedurally (2 gold dome rings, bigger finial, 8 arched base niches
+// — GLB path only); facade tile band + 6 blind niches + "الله أكبر"
+// calligraphy (canvasTexture). All procedural, no new downloads.
+//
 // INTERIOR (enterable, walk in like the houses): prayer hall with 5
 //   carpet rows (red + gold edge), mihrab (arched niche, teal + gold)
 //   on the north wall, minbar (stepped pulpit) beside it, 4 hanging
@@ -68,11 +81,22 @@
 //   walk the path avenue -> mosque door and back. Every praying man
 //   wears a white prayer cap (topi) and holds a tasbih (prayer beads)
 //   in his right hand. The prayer pose is shared with the player:
-//   standing with hands folded, then a bow (ruku) — one 6 s cycle,
-//   prayerBowK(t) is the single source of truth (characters.js +
-//   mixamo.js + this module all read it). The PLAYER prays via
+//   standing with hands folded, then a bow (ruku), then a prostration
+//   (sujud) — one 9 s rakat (RAKAT_DURATION), rakatBowK / rakatSujudK
+//   the single source of truth (characters.js + mixamo.js + this
+//   module all read them; the older 6 s prayerBowK cycle is kept
+//   unchanged for its existing callers). The PLAYER prays via
 //   index.html (E inside the hall / life-panel Pray button — see the
-//   wiring notes in r14-w14-notes.md).
+//   wiring notes in r14-w14-notes.md), rakat by rakat, the full farz
+//   count for the current prayer (Fajr 2, Dhuhr 4, Asr 4, Maghrib 3,
+//   Isha 4 — PRAYER_RAKATS; prayerForTime picks the prayer from the
+//   game clock). ROUND 15 FOLLOW-UP (W15, owner order 5 Dec 2026):
+//   an IMAM leads from the front musalla (deep-green robe, white cap),
+//   the rows follow him half a second behind; a MIC stands in front
+//   of the minbar (the muezzin gives the azan from INSIDE the mosque);
+//   horn loudspeakers sit on the 4 procedural ground minarets, where
+//   the azan sound comes from (the azan audio itself is still the
+//   plain <audio> mp3 — no positional-audio path exists for it).
 //
 // MATERIALS / BUCKETS — bulk geometry uses bucketAdd (indexed boxes /
 //   cylinders / cones / spheres only — ShapeGeometry + ExtrudeGeometry
@@ -96,6 +120,8 @@
 // ============================================================================
 
 import { getCachedFurnitureGLB, loadFurnitureGLB } from './city-furniture.js';
+import { canvasTexture } from './city-shared.js'; // R15F W7b: tile band + calligraphy textures
+import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, tintMaterials } from './skinned.js'; // R15F W2: mosque figures are real humans too
 
 const BOX_TRIS = 12; // BoxGeometry(1,1,1): 12 triangles
 
@@ -236,6 +262,43 @@ export function prayerBowK(t) {
   const s = u < 0.27 ? u / 0.27 : u > 0.73 ? (1 - u) / 0.27 : 1;
   return s * s * (3 - 2 * s); // smoothstep
 }
+// ROUND 15 FOLLOW-UP (W15 — full prayer system, owner order 5 Dec 2026):
+// the FARZ RAKATS. One rakat = 9 s on its own cycle — standing (qiyam)
+// 0–2.5 s, bow (ruku) 2.5–4 s, standing 4–6 s, prostration (sujud)
+// 6–9 s. The bow window reuses prayerBowK's exact shape, and
+// PRAYER_CYCLE (6 s) + prayerBowK are UNCHANGED (the W6 harness
+// asserts prayerBowK(0)=0, (3.2)>0.9, (5)=0, (6)=0 and the player
+// bowing 0.55 rad at t=3.2 s) — the rakat helpers are NEW functions
+// alongside, and the player pose (characters.js / mixamo.js) + the
+// praying NPCs read THEM, while prayerBowK keeps serving any other
+// caller. The imam leads on phase 0; the rows follow half a second
+// behind him, so the congregation bows and prostrates together.
+export const RAKAT_DURATION = 9;
+export const PRAYER_RAKATS = { fajr: 2, dhuhr: 4, asr: 4, maghrib: 3, isha: 4 };
+export function rakatBowK(r) {
+  const c = (((r % RAKAT_DURATION) + RAKAT_DURATION) % RAKAT_DURATION);
+  if (c < 2.5 || c > 4.0) return 0;
+  const u = (c - 2.5) / 1.5;
+  const s = u < 0.27 ? u / 0.27 : u > 0.73 ? (1 - u) / 0.27 : 1;
+  return s * s * (3 - 2 * s);
+}
+export function rakatSujudK(r) {
+  const c = (((r % RAKAT_DURATION) + RAKAT_DURATION) % RAKAT_DURATION);
+  if (c < 6.0) return 0;
+  if (c < 7.0) { const u = c - 6.0; return u * u * (3 - 2 * u); } // down
+  if (c < 8.0) return 1; // forehead down, held
+  const u = c - 8.0; return 1 - u * u * (3 - 2 * u); // back up
+}
+// The prayer whose time most recently passed at clock t (timeOfDay in
+// [0, 1)) — i.e. the prayer the player is praying when he starts now.
+// Before Fajr the last prayer is Isha (last night's). Used by
+// startPrayer in index.html to pick the rakat count.
+export function prayerForTime(t) {
+  const now = ((((t % 1) + 1) % 1) * 24);
+  let cur = PRAYER_TIMES[PRAYER_TIMES.length - 1];
+  for (const p of PRAYER_TIMES) if (p.hour <= now) cur = p;
+  return cur;
+}
 // Bow amount for the torso (radians) — same value everywhere.
 export const PRAYER_BOW_RAD = 0.55;
 
@@ -266,6 +329,26 @@ export function createTasbih(T) {
   end.position.set(0, -0.075, 0);
   g.add(end);
   return g;
+}
+
+// Fit a prayer cap to a Head bone from the bone's REAL world scale
+// (Mixamo bones carry a ~0.01 world scale — a metre-sized mesh parented
+// to one renders ~1-2 mm). Shared by the mosque figures
+// (fitFigureAccessories, inside buildMosque) and the player prayer in
+// index.html (same fit, same topi). Sizes a real topi: radius 0.105 m,
+// centre 0.22 m above the Head bone; the scale restores createPrayerCap's
+// 0.62 flatten (a setScalar fit killed it, rendering a half-sphere ball).
+export function fitPrayerCapToHead(T, cap, headBone, radius = 0.105, centreUp = 0.22) {
+  if (!cap || !headBone) return false;
+  try {
+    headBone.updateWorldMatrix(true, false);
+    const hs = new T.Vector3().setFromMatrixScale(headBone.matrixWorld).y;
+    if (!(hs > 0)) return false;
+    const s = radius / (0.5 * hs);
+    cap.scale.set(s, 0.62 * s, s);
+    cap.position.set(0, centreUp / hs, 0);
+    return true;
+  } catch (e) { return false; }
 }
 
 // ---------------------------------------------------------------------------
@@ -337,6 +420,51 @@ export function buildMosque(ctx) {
   const flowerRedMat = new T.MeshStandardMaterial({ color: 0xd23c4e, roughness: 0.8 });
   const flowerYellowMat = new T.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8 });
   const leafMat = new T.MeshStandardMaterial({ color: 0x2e6b34, roughness: 1 });
+  // ROUND 15 (W7b — P3): the hall floor gets its OWN light marble
+  // material (was the SHARED dark-grey sidewalkMat — the interior read
+  // dark with near-black floor between the carpet rows). The courtyard
+  // slab keeps sidewalkMat; only the hall floor changes.
+  const marbleMat = new T.MeshStandardMaterial({ color: 0xe9e2d2, roughness: 0.35, envMapIntensity: 0.4 });
+  // ROUND 15 (W7b — facade tile band): teal + gold geometric star
+  // pattern, painted on canvas (procedural, no external file). One
+  // canvas holds 4 star motifs; repeat (5.5, 1) puts one motif per
+  // metre on the 22 m faces (the 8.3 m south segments read denser).
+  const tileTex = canvasTexture(512, 64, (g) => {
+    g.fillStyle = '#0f6a5f'; g.fillRect(0, 0, 512, 64);
+    g.strokeStyle = '#d8a928'; g.lineWidth = 3;
+    g.strokeRect(2, 2, 508, 60);
+    for (let i = 0; i < 4; i++) {
+      const cxp = 64 + i * 128, cyp = 32;
+      g.fillStyle = '#d8a928';
+      g.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 - Math.PI / 2;
+        const r = k % 2 === 0 ? 22 : 9;
+        const px = cxp + Math.cos(a) * r, py = cyp + Math.sin(a) * r;
+        if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.closePath(); g.fill();
+      g.fillStyle = '#0f6a5f';
+      g.beginPath(); g.arc(cxp, cyp, 5, 0, Math.PI * 2); g.fill();
+    }
+  });
+  tileTex.wrapS = T.RepeatWrapping; tileTex.wrapT = T.RepeatWrapping;
+  tileTex.repeat.set(5.5, 1);
+  const tileMat = new T.MeshStandardMaterial({ map: tileTex, roughness: 0.7, envMapIntensity: 0.3 });
+  // ROUND 15 (W7b — calligraphy): "الله أكبر" in gold on teal, painted
+  // on canvas (same pattern as signTexture, which already renders
+  // Urdu/Arabic — the gate sign proves it). One texture, two panels:
+  // north facade exterior + above the mihrab inside.
+  const calligTex = canvasTexture(512, 192, (g) => {
+    g.fillStyle = '#0f6a5f'; g.fillRect(0, 0, 512, 192);
+    g.strokeStyle = '#d8a928'; g.lineWidth = 6;
+    g.strokeRect(8, 8, 496, 176);
+    g.fillStyle = '#d8a928';
+    g.font = 'bold 96px Arial';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('الله أكبر', 256, 96);
+  });
+  const calligMat = new T.MeshStandardMaterial({ map: calligTex, roughness: 0.7, envMapIntensity: 0.3, side: T.DoubleSide });
 
   function addBox(mat, x, y, z, sx, sy, sz, ry = 0) {
     bucketAdd(mat, boxGeo, xform(x, y, z, ry, sx, sy, sz));
@@ -411,7 +539,7 @@ export function buildMosque(ctx) {
   const doorH = MOSQUE.door.doorH;    // 3.4
 
   /* ---------- Hall: floor, walls (doorway gap in the south wall), roof ---------- */
-  addBox(ctx.mats.sidewalkMat, cx, 0.06, cz, w, 0.12, d); // marble-look floor
+  addBox(marbleMat, cx, 0.06, cz, w, 0.12, d); // R15F W7b (P3): own light marble floor
   // South wall (z = -49) with the doorway gap x 63..67.
   addBox(wallMat, (x0 + doorX0) / 2, h / 2, z1, doorX0 - x0, h, wallT);
   addCol(x0, doorX0, z1 - wallT / 2, z1 + wallT / 2);
@@ -487,10 +615,49 @@ export function buildMosque(ctx) {
   archedWindow(57.5, z1 + 0.3, 0);
   archedWindow(72.5, z1 + 0.3, 0);
 
+  /* ---------- ROUND 15 (W7b) — FACADE: tile band + blind niches + calligraphy ---------- */
+  // Teal/gold tile band around the hall just below the parapet (y 5.15-5.75,
+  // 0.12 m proud of the wall faces); the south face runs in 2 segments
+  // flanking the entrance arch (arch spans x 62.3-67.7, top y 5.8). The
+  // window arch tops reach y 5.0, so the band clears them by 0.15 m.
+  addBox(tileMat, 53.74, 5.45, cz, 0.12, 0.6, 22); // west face
+  addBox(tileMat, 76.26, 5.45, cz, 0.12, 0.6, 22); // east face
+  addBox(tileMat, cx, 5.45, -71.26, 22, 0.6, 0.12); // north face
+  addBox(tileMat, 58.15, 5.45, -48.74, 8.3, 0.6, 0.12); // south face, west segment
+  addBox(tileMat, 71.85, 5.45, -48.74, 8.3, 0.6, 0.12); // south face, east segment
+  // Thin gold trim line just above the band (overlaps its top edge).
+  addBox(goldMat, 53.74, 5.80, cz, 0.12, 0.14, 22);
+  addBox(goldMat, 76.26, 5.80, cz, 0.12, 0.14, 22);
+  addBox(goldMat, cx, 5.80, -71.26, 22, 0.14, 0.12);
+  addBox(goldMat, 58.15, 5.80, -48.74, 8.3, 0.14, 0.12);
+  addBox(goldMat, 71.85, 5.80, -48.74, 8.3, 0.14, 0.12);
+  // Arched BLIND niches (teal arch + gold inner arch) between the windows
+  // on the east/west/north faces — same facing as archedWindow (E π/2,
+  // W -π/2, N π). South face has the door + windows, no niches.
+  function facadeNiche(x, z, ry) {
+    const g = new T.Group();
+    g.position.set(x, 1.6, z);
+    g.rotation.y = ry;
+    group.add(g);
+    part(g, new T.ShapeGeometry(pointedArchShape(T, 1.4, 2.6)), trimMat, 0, 0, 0);
+    part(g, new T.ShapeGeometry(pointedArchShape(T, 1.0, 2.0)), goldMat, 0, 0.3, 0.03);
+  }
+  facadeNiche(76.3, -63, Math.PI / 2); facadeNiche(76.3, -57, Math.PI / 2); // east
+  facadeNiche(53.7, -63, -Math.PI / 2); facadeNiche(53.7, -57, -Math.PI / 2); // west
+  facadeNiche(61.5, -71.3, Math.PI); facadeNiche(68.5, -71.3, Math.PI); // north
+  // Calligraphy panels ("الله أكبر", gold on teal, canvasTexture):
+  // north facade exterior (clear of the windows at x 58/72) + above the
+  // mihrab inside (mihrab crescent top 5.25 just touches the text bottom).
+  const calligNorth = part(group, new T.PlaneGeometry(3.4, 1.2), calligMat, cx, 3.6, -71.35, Math.PI);
+  calligNorth.receiveShadow = false;
+  const calligMihrab = part(group, new T.PlaneGeometry(3.0, 0.9), calligMat, cx, 5.5, -70.55, 0);
+  calligMihrab.receiveShadow = false;
+
   /* ---------- Dome crown: Mint GLB, else procedural dome ---------- */
   const GLB_FILE = MOSQUE.glb;
   let domeSource = 'procedural';
   let procDomeGroup = null;
+  let crownDressed = false; // R15F W7b: dressCrownGLB runs once, with the GLB
   function placeGLBDome(scene) {
     const clone = scene.clone();
     clone.position.set(cx, MOSQUE.roofY, cz);
@@ -510,8 +677,69 @@ export function buildMosque(ctx) {
     if (Number.isFinite(bb.min.y)) clone.position.y = MOSQUE.roofY - (bb.min.y - MOSQUE.roofY);
     group.add(clone);
     domeSource = 'glb';
+    dressCrownGLB(); // R15F W7b: dress the Mint crown (GLB path only)
     return clone;
   }
+  // ROUND 15 (W7b) — DRESS THE MINT CROWN. Measured from the GLB
+  // vertices (r15f-w7b-crown-profile/-slices/-centre.mjs — the crown is
+  // ONE fused mesh, so the dressing is placed from its measured
+  // envelope, never from a guess):
+  //   square stone base 14.4 x 14.2 m at the roof, ~12.7 m wide above
+  //     y ~7.8 m, faces at ±6.35 m, top step ~12.3 m;
+  //   dome springs ~14.5-15.0 m (r ~3.6 m), round at 15.4-16.3 m
+  //     (r ~3.5), narrows to a point at ~20.4 m;
+  //   existing finial spike tip ~20.55 m (only ~0.15 m above the dome);
+  //   GLB minarets at x 65 ± 6.28 m, caps at 23.45 m.
+  // Dressing (GLB path ONLY — over the procedural fallback dome these
+  // rings/finial/niches would float in mid-air, so the fallback keeps
+  // its own drum + dome + crescent untouched):
+  //   2 gold rings kissing the round dome (y 15.5 r 3.65; y 18.3 r 2.1);
+  //   bigger finial (pole + sphere + crescent, tip ~21.95 m — under the
+  //     22.0 m procedural minarets and the 23.45 m GLB caps);
+  //   8 arched niches on the square base faces (2/face, teal arch +
+  //     gold inner arch, 0.15 m proud of the measured 6.35 m faces).
+  // NO vertical ribs: the 16.7-17.7 m band is topologically ambiguous
+  // (something extends to |x| ~4.5 m there — square drum or ribs), so
+  // ribs could float or sink; the rings + finial + niches carry it.
+  function dressCrownGLB() {
+    if (crownDressed) return;
+    crownDressed = true;
+    // Gold rings around the dome (torus rotated flat).
+    const ring1 = part(group, new T.TorusGeometry(3.65, 0.12, 8, 40), goldMat, cx, 15.5, cz, 0, Math.PI / 2);
+    ring1.receiveShadow = true;
+    const ring2 = part(group, new T.TorusGeometry(2.1, 0.10, 8, 32), goldMat, cx, 18.3, cz, 0, Math.PI / 2);
+    ring2.receiveShadow = true;
+    // Bigger finial above the dome point (pole base buried in the dome).
+    part(group, new T.CylinderGeometry(0.09, 0.09, 1.1, 8), goldMat, cx, 20.55, cz);
+    part(group, new T.SphereGeometry(0.16, 10, 8), goldMat, cx, 21.2, cz);
+    const fin = part(group, crescentGeometry(T), goldMat, cx, 21.45, cz);
+    fin.scale.setScalar(1.0);
+    // Arched niches on the square base faces (DoubleSide — the panels
+    // must read from every angle, never vanish on a facing mistake).
+    const nicheTealMat = new T.MeshStandardMaterial({ color: 0x0f6a5f, roughness: 0.7, side: T.DoubleSide });
+    const nicheGoldMat = new T.MeshStandardMaterial({ color: 0xd8a928, roughness: 0.35, metalness: 0.7, side: T.DoubleSide });
+    function baseNiche(x, z, ry) {
+      const g = new T.Group();
+      g.position.set(x, 8.6, z);
+      g.rotation.y = ry;
+      group.add(g);
+      part(g, new T.ShapeGeometry(pointedArchShape(T, 1.3, 2.2)), nicheTealMat, 0, 0, 0);
+      part(g, new T.ShapeGeometry(pointedArchShape(T, 0.9, 1.7)), nicheGoldMat, 0, 0.25, 0.03);
+    }
+    baseNiche(61, -53.5, 0); baseNiche(69, -53.5, 0); // south face
+    baseNiche(61, -66.5, Math.PI); baseNiche(69, -66.5, Math.PI); // north face
+    baseNiche(71.5, -64, Math.PI / 2); baseNiche(71.5, -56, Math.PI / 2); // east face
+    baseNiche(58.5, -64, -Math.PI / 2); baseNiche(58.5, -56, -Math.PI / 2); // west face
+  }
+  // ROUND 15 FOLLOW-UP (W15): the azan SPEAKERS' world positions
+  // (horn mouths, one per ground minaret) — exposed on the returned
+  // mosque object so the audio wiring can find them. The azan audio
+  // itself is NOT positional: AudioSystem.playAzan plays a plain
+  // <audio> element (no WebAudio panner path exists for it), so the
+  // speakers are visual and the sound stays the existing mp3 with its
+  // distance volume (1 within 60 m, 0.55 beyond — index.html azan
+  // block). W14 owns the azan trigger and is not touched here.
+  const azanSpeakers = [];
   // One procedural minaret (stone shaft + balcony + white cone cap +
   // gold tip). Front pair always; roof pair only in fallback mode.
   function makeMinaret(x, z, baseY, height) {
@@ -544,42 +772,90 @@ export function buildMosque(ctx) {
     const tip = new T.Mesh(new T.SphereGeometry(0.14, 8, 8), goldMat);
     tip.position.y = 1.0 + shaftH + 0.3 + upperH + capH + 0.1;
     g.add(tip);
+    // ROUND 15 FOLLOW-UP (W15): HORN LOUDSPEAKER on the minaret — the
+    // azan sound comes from these and spreads. One per GROUND minaret
+    // only (baseY === 0): the 2 GLB minarets are part of the fused
+    // crown mesh (no safe attach point), and the fallback roof
+    // minarets (baseY = roofY) carry none. Mounted just below the
+    // balcony (y ~14.2, shaft r ~0.45 there) on a short arm, facing
+    // OUTWARD from the mosque centre: white horn (mouth out, narrow
+    // end to the minaret) + dark back cylinder. No new collider (22 m
+    // up — nothing walks there).
+    if (baseY === 0) {
+      const yaw = Math.atan2(x - cx, z - cz); // outward from the centre
+      const sg = new T.Group();
+      sg.position.set(0, 14.2, 0);
+      sg.rotation.y = yaw;
+      const arm = new T.Mesh(boxGeo, stoneMat);
+      arm.scale.set(0.08, 0.08, 0.55);
+      arm.position.set(0, 0, 0.28);
+      arm.castShadow = true;
+      sg.add(arm);
+      const hornBack = new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 0.25, 8), new T.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6, metalness: 0.4 }));
+      hornBack.rotation.x = Math.PI / 2;
+      hornBack.position.set(0, 0, 0.62);
+      hornBack.castShadow = true;
+      sg.add(hornBack);
+      const horn = new T.Mesh(new T.ConeGeometry(0.28, 0.55, 10, 1, true), whiteMat);
+      horn.rotation.x = -Math.PI / 2; // mouth (+Z, outward), apex to the minaret
+      horn.position.set(0, 0, 0.95);
+      horn.castShadow = true;
+      sg.add(horn);
+      g.add(sg);
+      tris += BOX_TRIS + geoTris(hornBack.geometry) + geoTris(horn.geometry);
+      azanSpeakers.push({
+        x: x + Math.sin(yaw) * 1.22, y: baseY + 14.2, z: z + Math.cos(yaw) * 1.22,
+        minaret: { x, z },
+      });
+    }
     group.add(g);
     tris += BOX_TRIS + geoTris(shaft.geometry) + geoTris(balcony.geometry)
       + geoTris(upper.geometry) + geoTris(cap.geometry) + geoTris(tip.geometry);
     return g;
   }
   // Front minarets (always procedural — they frame the entrance).
-  makeMinaret(54.6, -49.6, 0, 13.5);
+  // ROUND 15 (W7b — P5): height 13.5 -> 22.0 m. makeMinaret's tip top
+  // is 1.54 + 0.93h, so h=22 -> ~22.0 m: above the measured dome top
+  // (20.4 m, see dressCrownGLB) and just under the new finial tip
+  // (~21.9 m) and the GLB minaret caps (23.45 m). h=19.5 would have
+  // tipped at 19.7 m — BELOW the dome top, failing the "tower above
+  // the dome" goal. Same segment counts, so zero extra tris.
+  makeMinaret(54.6, -49.6, 0, 22);
   addCol(53.9, 55.3, -50.3, -48.9);
-  makeMinaret(75.4, -49.6, 0, 13.5);
+  makeMinaret(75.4, -49.6, 0, 22);
   addCol(74.7, 76.1, -50.3, -48.9);
   // ROUND 15 (W6): 2 REAR minarets at the back corners (53.0,-70.4) +
   // (77.0,-70.4) — 6 minarets total, the grand-mosque silhouette. They
   // stand just OUTSIDE the hall corners so their bases never overlap a
   // wall collider (the R14 front pair astride the south wall is the
   // only intentional collider overlap in the mosque; see the notes).
-  makeMinaret(53.0, -70.4, 0, 13.5);
+  makeMinaret(53.0, -70.4, 0, 22);
   addCol(52.3, 53.7, -71.1, -69.7);
-  makeMinaret(77.0, -70.4, 0, 13.5);
+  makeMinaret(77.0, -70.4, 0, 22);
   addCol(76.3, 77.7, -71.1, -69.7);
   // ROUND 15 (W6): 4 CORNER DOMES on the roof corners — white drum +
   // hemisphere + gold crescent finial each. 5 domes total with the Mint
   // crown (4 in the procedural fallback too). They sit clear of the
   // GLB footprint (x 57.8..72.2, z -67.2..-52.8) and of the fallback
   // roof minarets (58.7/71.3, -60).
+  // ROUND 15 (W7b — P6): corner domes r 1.6 -> 2.8 m (the 1.6 m domes
+  // were tiny vs the 14.4 m crown on a 22 m hall). Drum r 2.5/2.6,
+  // h 1.2; hemisphere r 2.8 at y 7.5; pole + crescent top ~12.3 m.
+  // Centres moved 0.8 m inward so drum + dome sit flush on the 22 m
+  // roof slab (at the old centres the 2.8 m dome would overhang the
+  // slab edge by 0.8 m). Same segment counts, so zero extra tris.
   function makeCornerDome(dx, dz) {
-    const drum = part(group, new T.CylinderGeometry(1.3, 1.4, 0.8, 14), wallMat, dx, MOSQUE.roofY + 0.4, dz);
+    const drum = part(group, new T.CylinderGeometry(2.5, 2.6, 1.2, 14), wallMat, dx, MOSQUE.roofY + 0.6, dz);
     drum.receiveShadow = true;
-    part(group, new T.SphereGeometry(1.6, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), whiteMat, dx, MOSQUE.roofY + 0.8, dz);
-    part(group, new T.CylinderGeometry(0.06, 0.06, 1.0, 6), goldMat, dx, MOSQUE.roofY + 0.8 + 1.6 + 0.5, dz);
-    const fin = part(group, crescentGeometry(T), goldMat, dx, MOSQUE.roofY + 0.8 + 1.6 + 1.15, dz);
-    fin.scale.setScalar(0.6);
+    part(group, new T.SphereGeometry(2.8, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), whiteMat, dx, MOSQUE.roofY + 1.2, dz);
+    part(group, new T.CylinderGeometry(0.06, 0.06, 1.2, 6), goldMat, dx, MOSQUE.roofY + 1.2 + 2.8 + 0.6, dz);
+    const fin = part(group, crescentGeometry(T), goldMat, dx, MOSQUE.roofY + 1.2 + 2.8 + 1.35, dz);
+    fin.scale.setScalar(0.9);
   }
-  makeCornerDome(56, -69);
-  makeCornerDome(74, -69);
-  makeCornerDome(56, -51);
-  makeCornerDome(74, -51);
+  makeCornerDome(56.8, -68.2);
+  makeCornerDome(73.2, -68.2);
+  makeCornerDome(56.8, -51.8);
+  makeCornerDome(73.2, -51.8);
   function buildProceduralDome() {
     const g = new T.Group();
     group.add(g);
@@ -765,12 +1041,37 @@ export function buildMosque(ctx) {
   addBox(goldMat, cx, 0.17, -67.95, 2.2, 0.02, 0.12);
   addCol(63.3, 66.7, -70.85, -70.25); // mihrab plinth — do not walk into the niche
   // Minbar (stepped pulpit) right of the mihrab.
+  // ROUND 15 (W7b — P4): the 4-sided gold cone read as a floating gold
+  // pyramid — replaced by a small gold dome/canopy + finial + crescent.
   addBox(woodMat, 70.5, 0.25, -68.6, 1.4, 0.5, 1.2);
   addBox(woodMat, 70.5, 0.65, -68.8, 1.2, 0.4, 1.0);
   addBox(woodMat, 70.5, 1.0, -69.0, 1.0, 0.35, 0.9);
   addBox(goldMat, 70.5, 1.35, -69.0, 1.0, 0.1, 0.9);
-  part(group, new T.ConeGeometry(0.7, 0.8, 4), goldMat, 70.5, 2.0, -69.0, Math.PI / 4);
+  part(group, new T.SphereGeometry(0.7, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), goldMat, 70.5, 1.4, -69.0);
+  part(group, new T.SphereGeometry(0.12, 8, 8), goldMat, 70.5, 2.2, -69.0);
+  const minbarFin = part(group, crescentGeometry(T), goldMat, 70.5, 2.45, -69.0);
+  minbarFin.scale.setScalar(0.35);
   addCol(69.8, 71.2, -69.2, -67.9);
+  // ROUND 15 FOLLOW-UP (W15 — full prayer system): the MUEZZIN's MIC.
+  // The muezzin gives the azan from INSIDE the mosque (owner order
+  // 5 Dec 2026 — NOT from the minaret; the sound only comes from the
+  // minaret speakers, see makeMinaret). The mic stands in front of
+  // (south of) the minbar at (69.3,-68.3): clear of the minbar
+  // collider (69.8-71.2, -69.2..-67.9) and 1.5 m from the row-1 figure
+  // at (70,-67), beside the imam. NO collider for it (the 30-collider
+  // harness count is binding — the stand is 7 cm wide and the hall is
+  // walkable around it). The mic head tilts toward the congregation.
+  // (A muezzin figure at the mic is allowed but not required — the mic
+  // itself is the ordered object; no figure is added, keeping the
+  // figure count + perf tight.)
+  const micDarkMat = new T.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6, metalness: 0.4 });
+  part(group, new T.CylinderGeometry(0.16, 0.18, 0.03, 10), micDarkMat, 69.3, 0.015, -68.3);
+  part(group, new T.CylinderGeometry(0.035, 0.035, 1.35, 8), micDarkMat, 69.3, 0.69, -68.3);
+  const micHead = part(group, new T.SphereGeometry(0.06, 10, 8), micDarkMat, 69.3, 1.42, -68.26);
+  micHead.scale.set(1, 1.4, 1);
+  micHead.rotation.x = 0.5;
+  part(group, new T.TorusGeometry(0.055, 0.012, 6, 12), goldMat, 69.3, 1.38, -68.27, 0, 0.5);
+  const MIC_POSITION = { x: 69.3, z: -68.3 };
   // Shoe rack by the door (inside, west side).
   addBox(woodMat, 56, 0.35, -51.5, 1.6, 0.7, 0.8);
   addBox(woodMat, 56, 0.75, -51.5, 1.6, 0.08, 0.8);
@@ -845,7 +1146,17 @@ export function buildMosque(ctx) {
   addBox(goldMat, 54.25, 3.5, -60, 0.1, 3.2, 2.2);
   addBox(trimMat, 54.32, 3.5, -60, 0.08, 2.8, 1.8);
 
-  /* ---------- Praying NPCs (procedural figures, cap + tasbih) ---------- */
+  /* ---------- Praying NPCs (skinned humans when possible, cap + tasbih) ----------
+  // R15F W2 — the 7 mosque figures are REAL SKINNED HUMANS now (they were
+  // procedural BY DESIGN before: makePrayingFigure built capsule figures
+  // with no skinned path, which is what crowd-pray.png showed). Men use
+  // the male rigs (arslan/danish alternate, same-sex fallback); the
+  // prayer bow + folded hands + walk are pose code on the rig
+  // (applySkinnedProceduralPose — NO clip player, so the shared 6 s
+  // prayer cycle and the walker legT logic below are untouched). The
+  // white cap rides the Head bone, the tasbih the right hand. When no
+  // NPC GLB has loaded yet the figure builds procedural and upgrades
+  // later via upgradeMosqueFigures() (called from tryUpgradeNPCs). */
   const skinMat = new T.MeshStandardMaterial({ color: 0xc98d64, roughness: 0.8 });
   const capWhiteMat = new T.MeshStandardMaterial({ color: 0xf8f6ef, roughness: 0.9 });
   const beadMat = new T.MeshStandardMaterial({ color: 0x4a2e12, roughness: 0.5 });
@@ -855,9 +1166,270 @@ export function buildMosque(ctx) {
     new T.MeshStandardMaterial({ color: 0xe6f2e8, roughness: 0.9 }),
   ];
   const shalwarMat = new T.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.95 });
-  function makePrayingFigure(kurtaIdx) {
+  // ROUND 15 FOLLOW-UP (W15): the imam's green kurta (procedural
+  // fallback path — the skinned path uses dressImamFigure instead).
+  const imamKurtaMat = new T.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.9 });
+  // R15F W2 — skinned mosque figures (see the section note above).
+  // Men alternate arslan/danish; a missing rig falls back to the
+  // same-sex rig that did arrive (mirror of city-people.js).
+  let mosqueRigCounter = 0;
+  function resolveMosqueRig(chars) {
+    const c = chars || {};
+    const rigName = (mosqueRigCounter++ % 2 === 0) ? 'arslan' : 'danish';
+    const gltf = c[rigName + 'Npc'] || c.arslanNpc || c.saraNpc;
+    if (!gltf) return null;
+    const actual = (gltf === c.saraNpc) ? 'sara' : (gltf === c.danishNpc) ? 'danish' : 'arslan';
+    return { gltf, rigName: actual };
+  }
+  // R15F W7 (P1-real): bone-space accessories must be fitted from the
+  // bone's REAL world scale. Mixamo bones carry a ~0.01 world scale
+  // (rig authored in cm): a mesh parented to a bone with metre-sized
+  // numbers renders ~1-2 mm — the cap (1.7 mm arslan, 3.6 mm danish)
+  // and the tasbih (<1 mm) were INVISIBLE in the live game, not
+  // merely buried (measured r15f-w7-bone-scale.mjs: Head world scale
+  // 0.00528 arslan / 0.01135 danish; hair sits 0.235-0.26 m above the
+  // Head bone). fitFigureAccessories runs once per figure, on the
+  // first update() (the group is in the scene by then, so matrixWorld
+  // is real). The cap stays parented to the Head bone, so it follows
+  // the bow. Procedural figures are metre-space already and skip this.
+  // R15F W7c: the W7 fit sized the cap to 0.15 m radius with
+  // setScalar — TWO defects (measured r15f-w7c-measure.mjs, run-7
+  // p1/p3a): (a) setScalar KILLED createPrayerCap's 0.62 flatten, so
+  // the cap rendered as a 0.30 m wide x 0.15 m tall HALF-SPHERE — a
+  // big white ball, not a topi; (b) 0.15 m radius is ~55% wider than
+  // the ~0.095 m head radius, so it overhung the head all round.
+  // The fit now restores the flatten and sizes a real topi (radius
+  // 0.105 m, centre 0.22 m above the Head bone — the shallow dome then
+  // pokes 0.03-0.045 m above the hair: arslan hair top 0.24 m,
+  // danish 0.256 m above the Head bone). Arslan's Head rest pitches
+  // 16.5 deg forward (danish 0 deg) and the bow adds 45.8 deg, so an
+  // arslan cap tilts 62 deg at full bow — that is the head's own pitch
+  // (hair + cap rotate together), NOT a misplacement; the size/shape
+  // fix is what makes both rigs read the same.
+  function fitFigureAccessories(n) {
+    if (!n || !n.skinned || n._accFitted) return;
+    try {
+      n.group.updateMatrixWorld(true);
+      const s = new T.Vector3();
+      if (n.cap && n.headPivot) fitPrayerCapToHead(T, n.cap, n.headPivot);
+      if (n.tasbih) {
+        const hand = n.rig ? (n.rig.RightHand || n.rig.RightForeArm) : null;
+        if (hand) {
+          hand.updateWorldMatrix(true, false);
+          const ns = s.setFromMatrixScale(hand.matrixWorld).y;
+          if (ns > 0) {
+            n.tasbih.scale.setScalar(1 / ns); // torus native r 0.055 -> 0.055 m loop
+            n.tasbih.position.set(0, 0, 0);
+          }
+        }
+      }
+      n._accFitted = true;
+    } catch (e) { /* fit is cosmetic — never break the frame */ }
+  }
+  // R15F W7 (P2 — mosque dress): the men who pray here wear white /
+  // cream shalwar kameez, NOT the street palette varyNPCAppearance
+  // rolls (hoodies / tracksuits / coloured shirts — what W2's live
+  // c5/c6 showed). Called AFTER varyNPCAppearance so the white wins;
+  // skin + hair tints from varyNPCAppearance are kept. arslan:
+  // Topmat (kurta) + Bottommat (shalwar) white, dark shoes. danish:
+  // Ch08_body1 is ONE material for hoodie + pants + sneakers, so the
+  // whole outfit goes white (reads as a white shalwar kameez at
+  // prayer distance — the best the existing rigs allow).
+  // R15F W7c: the tint ALONE cannot whiten the outfit — material.color
+  // MULTIPLIES the texture map, and arslan's Topmat map is a DARK GREY
+  // t-shirt (measured from the GLB bytes: mean lum 0.20; Bottommat
+  // 0.35), so 0xf5f2ea x map still renders dark grey — the W7 harness
+  // P2 check (color == #f5f2ea) passed while the live figures wore dark
+  // shirts (W4d run-7 p3a/p3b). The fix drops the clothes maps on the
+  // per-instance CLONES (crowd NPCs keep their maps — their variety
+  // depends on them), so the cream colour renders truly. Shoes keep
+  // their map (dark shoes are right for the look; danish's sneakers go
+  // cream with the rest of Ch08_body1, which reads as traditional
+  // footwear with white shalwar kameez).
+  function dressMosqueFigure(inst) {
+    if (!inst || !inst.materials) return;
+    try {
+      tintMaterials(inst.materials, ['Topmat', 'Bottommat'], 0xf5f2ea);
+      tintMaterials(inst.materials, ['Ch08_body1'], 0xf5f2ea);
+      tintMaterials(inst.materials, ['Shoesmat'], 0x2a2a2a);
+      for (const name of ['Topmat', 'Bottommat', 'Ch08_body1']) {
+        const list = inst.materials.get(name);
+        if (!list) continue;
+        for (const m of list) {
+          if (m) { m.map = null; m.needsUpdate = true; }
+        }
+      }
+    } catch (e) { /* dress is cosmetic — never break the figure */ }
+  }
+  // ROUND 15 FOLLOW-UP (W15 — full prayer system): the IMAM's dress.
+  // He wears the same white cap + tasbih as the rows, but his robe is
+  // DISTINCT at a glance — deep green (#1e5c3a, the rehal-book green
+  // already in the palette) instead of the rows' white/cream. Called
+  // AFTER dressMosqueFigure (which already nulled the clothes maps,
+  // so this green renders truly, not multiplied over a dark map).
+  function dressImamFigure(inst) {
+    if (!inst || !inst.materials) return;
+    try {
+      tintMaterials(inst.materials, ['Topmat', 'Bottommat'], 0x1e5c3a);
+      tintMaterials(inst.materials, ['Ch08_body1'], 0x1e5c3a);
+    } catch (e) { /* dress is cosmetic — never break the figure */ }
+  }
+  // Build one figure directly on a skinned rig (cap on the Head bone,
+  // tasbih in the right hand). Returns null when no NPC GLB has loaded
+  // yet — the caller then builds the procedural figure instead.
+  // opts.imam: the imam figure — green robe (dressImamFigure), so he
+  // reads as the imam at a glance.
+  function makeSkinnedFigure(opts = {}) {
+    const resolved = resolveMosqueRig(ctx.characters);
+    if (!resolved) return null;
+    let inst = null;
+    try {
+      inst = cloneCharacter(resolved.gltf, resolved.rigName, { npc: true, scaleJitter: 0.97 + Math.random() * 0.06 });
+    } catch (e) { inst = null; }
+    if (!inst) return null;
+    varyNPCAppearance(inst, Math.random);
+    dressMosqueFigure(inst);
+    if (opts.imam) dressImamFigure(inst);
+    if (ctx.makeBlobShadow) inst.group.add(ctx.makeBlobShadow(0.45, 0.45, 0.9));
+    const cap = createPrayerCap(T);
+    // R15F W7 (P1-real): placeholder until fitFigureAccessories runs
+    // on the first update() — metre-sized numbers on a bone render
+    // ~1-2 mm (see fitFigureAccessories), so no fixed number here is
+    // right for both rigs; the fit measures the bone's real scale.
+    if (inst.bones.Head) inst.bones.Head.add(cap);
+    const tasbih = createTasbih(T);
+    const hand = inst.bones.RightHand || inst.bones.RightForeArm;
+    if (hand) { tasbih.position.set(0, 0, 0); hand.add(tasbih); }
+    return {
+      group: inst.group,
+      torsoPivot: inst.bones.Spine, headPivot: inst.bones.Head,
+      armL: inst.bones.LeftArm, armR: inst.bones.RightArm,
+      legL: inst.bones.LeftUpLeg, legR: inst.bones.RightUpLeg,
+      legLShin: inst.bones.LeftLeg, legRShin: inst.bones.RightLeg,
+      armLFore: inst.bones.LeftForeArm, armRFore: inst.bones.RightForeArm,
+      cap, tasbih, skinned: true, rig: inst.rig, _restPose: inst.restPose,
+      rigName: resolved.rigName, _accFitted: false,
+    };
+  }
+  // Dispose a procedural figure group being replaced by its skinned
+  // rig. Geometries are per-figure; the skin/kurta/shalwar materials
+  // are SHARED across figures and are never disposed. The cap +
+  // tasbih are moved to the new rig first, never disposed here; the
+  // blob shadow's basic material is per-mesh and goes with the group.
+  function disposeProceduralFigureGroup(group) {
+    if (!group) return;
+    try {
+      group.traverse((o) => {
+        if (!o.isMesh) return;
+        try { if (o.geometry) o.geometry.dispose(); } catch (e) {}
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m && m.isMeshBasicMaterial) { try { m.dispose(); } catch (e) {} }
+        }
+      });
+    } catch (e) { /* best-effort — never break the upgrade */ }
+  }
+  // Swap one figure record (praying or walking) onto its skinned rig,
+  // keeping its exact spot + facing. Same shape as
+  // upgradeNPCToSkinned in city-people.js, minus the clip attach —
+  // mosque figures are pose-driven (update() below), not clip-driven.
+  function upgradeFigureToSkinned(rec, characters) {
+    if (!rec || rec.skinned) return false;
+    const resolved = resolveMosqueRig(characters);
+    if (!resolved) return false;
+    let inst = null;
+    try {
+      inst = cloneCharacter(resolved.gltf, resolved.rigName, { npc: true, scaleJitter: 0.97 + Math.random() * 0.06 });
+    } catch (e) { inst = null; }
+    if (!inst) return false;
+    const oldGroup = rec.group;
+    const parent = oldGroup ? oldGroup.parent : null;
+    try {
+      inst.group.position.copy(oldGroup.position);
+      // R15F W15 FIX: rotation.copy ALONE — the euler/quaternion pair
+      // is kept in sync by three.js, so copying the rotation already
+      // sets the quaternion. The old second line (quaternion.copy)
+      // re-derived the euler FROM the quaternion, and a 180-degree Y
+      // turn comes back as euler (PI, 0, PI) — the figure still faced
+      // north, but group.rotation.y read ~0 instead of PI, so every
+      // rotation.y check on an upgraded figure went blind (caught by
+      // the W15 imam check on the upgrade path).
+      inst.group.rotation.copy(oldGroup.rotation);
+      if (ctx.makeBlobShadow) inst.group.add(ctx.makeBlobShadow(0.45, 0.45, 0.9));
+      varyNPCAppearance(inst, Math.random);
+      dressMosqueFigure(inst);
+      // ROUND 15 FOLLOW-UP (W15): an upgraded imam keeps his green
+      // robe — the procedural imam's green kurta would otherwise come
+      // back white from dressMosqueFigure alone.
+      if (rec.isImam) dressImamFigure(inst);
+      if (rec.cap) {
+        if (rec.cap.parent) rec.cap.parent.remove(rec.cap);
+        // R15F W7 (P1-real): re-seated on the Head bone; the size is
+        // fitted by fitFigureAccessories on the next update() (the
+        // procedural cap's 0.3 scale is metre-space and wrong here).
+        if (inst.bones.Head) inst.bones.Head.add(rec.cap);
+      }
+      if (rec.tasbih) {
+        if (rec.tasbih.parent) rec.tasbih.parent.remove(rec.tasbih);
+        const hand = inst.bones.RightHand || inst.bones.RightForeArm;
+        if (hand) { rec.tasbih.position.set(0, 0, 0); hand.add(rec.tasbih); }
+      }
+      if (parent) { parent.remove(oldGroup); parent.add(inst.group); }
+      disposeProceduralFigureGroup(oldGroup);
+      rec.group = inst.group;
+      rec.torsoPivot = inst.bones.Spine; rec.headPivot = inst.bones.Head;
+      rec.armL = inst.bones.LeftArm; rec.armR = inst.bones.RightArm;
+      rec.legL = inst.bones.LeftUpLeg; rec.legR = inst.bones.RightUpLeg;
+      rec.legLShin = inst.bones.LeftLeg; rec.legRShin = inst.bones.RightLeg;
+      rec.armLFore = inst.bones.LeftForeArm; rec.armRFore = inst.bones.RightForeArm;
+      rec.rig = inst.rig; rec._restPose = inst.restPose;
+      rec.rigName = resolved.rigName; rec.skinned = true;
+      rec._accFitted = false; // fitFigureAccessories re-fits on the new rig
+      return true;
+    } catch (e) { return false; }
+  }
+  // R15F W2 — upgrade the mosque figures to skinned rigs as the NPC
+  // GLBs arrive (same call shape as world.upgradeNPCs; tryUpgradeNPCs
+  // calls this next to it in index.html). Returns how many figures
+  // were upgraded by this call; a no-op once all 8 are skinned.
+  // ROUND 15 FOLLOW-UP (W15): the imam upgrades with them.
+  function upgradeMosqueFigures(characters) {
+    let upgraded = 0;
+    for (const n of prayingNPCs) {
+      try { if (upgradeFigureToSkinned(n, characters)) upgraded++; } catch (e) {}
+    }
+    try { if (upgradeFigureToSkinned(imamNPC, characters)) upgraded++; } catch (e) {}
+    for (const n of walkingNPCs) {
+      try { if (upgradeFigureToSkinned(n, characters)) upgraded++; } catch (e) {}
+    }
+    return upgraded;
+  }
+  // R15F W2 — pose one mosque figure from a spec. Skinned: rest-relative
+  // bone pose (direct bone.rotation would destroy the bind pose).
+  // Procedural: the same spec keys drive the figure's pivots (shin /
+  // forearm keys are ignored — the procedural figure has no such pivots,
+  // exactly as the old update code guarded them).
+  function poseFigure(n, spec) {
+    if (n.skinned) {
+      applySkinnedProceduralPose(n.rig, n._restPose, spec);
+      return;
+    }
+    if (spec.spineX !== undefined) n.torsoPivot.rotation.x = spec.spineX;
+    if (spec.headX !== undefined) n.headPivot.rotation.x = spec.headX;
+    if (spec.legL !== undefined) n.legL.rotation.x = spec.legL;
+    if (spec.legR !== undefined) n.legR.rotation.x = spec.legR;
+    if (spec.armL !== undefined) n.armL.rotation.x = spec.armL;
+    if (spec.armR !== undefined) n.armR.rotation.x = spec.armR;
+    if (spec.armLZ !== undefined) n.armL.rotation.z = spec.armLZ;
+    if (spec.armRZ !== undefined) n.armR.rotation.z = spec.armRZ;
+  }
+  function makePrayingFigure(kurtaIdx, isImam = false) {
+    const skinned = makeSkinnedFigure(isImam ? { imam: true } : {});
+    if (skinned) return skinned;
     const g = new T.Group();
-    const kurtaMat = kurtaMats[kurtaIdx % kurtaMats.length];
+    // ROUND 15 FOLLOW-UP (W15): the procedural imam wears the green
+    // kurta, the rows wear the white/cream kurtaMats.
+    const kurtaMat = isImam ? imamKurtaMat : kurtaMats[kurtaIdx % kurtaMats.length];
     // Lower body (static): two shalwar legs.
     const legGeo = new T.CapsuleGeometry(0.075, 0.6, 3, 8);
     const legL = new T.Mesh(legGeo, shalwarMat);
@@ -914,7 +1486,7 @@ export function buildMosque(ctx) {
       blob.position.y = 0.02;
       g.add(blob);
     }
-    return { group: g, torsoPivot, headPivot, armL, armR, legL, legR, cap, tasbih };
+    return { group: g, torsoPivot, headPivot, armL, armR, legL, legR, cap, tasbih, skinned: false };
   }
   // Hands folded (qiyam): arms forward + inward so the hands meet.
   function foldHands(fig) {
@@ -931,13 +1503,39 @@ export function buildMosque(ctx) {
     const fig = makePrayingFigure(s.kurta);
     fig.group.position.set(s.x, 0, s.z);
     fig.group.rotation.y = Math.PI; // face the mihrab (north, -z)
-    foldHands(fig);
+    // R15F W2: skinned figures get the fold every frame in update()
+    // (rest-relative pose); only procedural figures fold once here.
+    if (!fig.skinned) foldHands(fig);
     group.add(fig.group);
     prayingNPCs.push({
-      ...fig, mode: 'pray', phase: i * 1.3, x: s.x, z: s.z,
+      ...fig, mode: 'pray', phase: -0.5, x: s.x, z: s.z,
       hasCap: true, hasTasbih: true,
     });
   }
+  // ROUND 15 FOLLOW-UP (W15 — full prayer system): the IMAM. He stands
+  // at the FRONT on the musalla (the imam's rug at 65,-68.6, in front
+  // of the mihrab, the minbar to his right) and LEADS the prayer — his
+  // bow/prostration timing leads the rows (phase 0; the rows follow at
+  // phase -0.5, so the congregation bows and prostrates together behind
+  // him, where they used to stagger i*1.3). SIGN: r = elapsed + phase,
+  // so a LARGER phase reaches each prayer position EARLIER — the imam
+  // at 0 leads, the rows at -0.5 trail him by half a second. The first
+  // version had the sign backwards (rows at +0.5 reached sujud 0.5 s
+  // BEFORE the imam). Same skinned rigs, same
+  // white cap + tasbih as the rows, but a DISTINCT deep-green robe, so
+  // he reads as the imam at a glance. He is NOT in prayingNPCs (the
+  // W6 harness counts 5 rows + 2 walkers, and that count stays) — he
+  // is his own record, solid via mosque.npcs like the others, and
+  // upgradeMosqueFigures upgrades him with them.
+  const imamFig = makePrayingFigure(0, true);
+  imamFig.group.position.set(65, 0, -68.6);
+  imamFig.group.rotation.y = Math.PI; // face the mihrab (north, -z)
+  if (!imamFig.skinned) foldHands(imamFig);
+  group.add(imamFig.group);
+  const imamNPC = {
+    ...imamFig, mode: 'pray', phase: 0, isImam: true, x: 65, z: -68.6,
+    hasCap: true, hasTasbih: true,
+  };
   // Walkers: avenue -> mosque door and back (they walk TOWARD the
   // mosque; they pause at the door, turn, and walk back).
   const walkingNPCs = [];
@@ -955,7 +1553,9 @@ export function buildMosque(ctx) {
       wd.from.z + (wd.to.z - wd.from.z) * t);
     fig.group.rotation.y = Math.PI; // walking north, toward the mosque
     // Right hand holds the tasbih; left arm swings while walking.
-    fig.armR.rotation.set(-0.5, 0, -0.15);
+    // R15F W2: skinned figures get this every frame in update()
+    // (rest-relative pose); only procedural figures set it once here.
+    if (!fig.skinned) fig.armR.rotation.set(-0.5, 0, -0.15);
     group.add(fig.group);
     walkingNPCs.push({
       ...fig, mode: 'walk-to-mosque', phase: i * 2.1,
@@ -986,16 +1586,38 @@ export function buildMosque(ctx) {
     for (let i = 0; i < banners.length; i++) {
       banners[i].rotation.z = 0.05 * Math.sin(elapsed * 1.1 + i * 1.7);
     }
-    // Praying NPCs: one shared 6 s cycle (staggered phases) — hands
-    // folded, then a bow (ruku), then upright again.
-    for (const n of prayingNPCs) {
-      const k = prayerBowK(elapsed + n.phase);
-      n.torsoPivot.rotation.x = PRAYER_BOW_RAD * k;
-      n.headPivot.rotation.x = 0.25 * k;
+    // ROUND 15 FOLLOW-UP (W15 — full prayer system): the praying NPCs
+    // (imam + rows) pray RAKAT BY RAKAT on the shared 9 s cycle —
+    // standing, bow (ruku), standing, prostration (sujud) — with the
+    // imam LEADING (phase 0) and the rows half a second behind him
+    // (phase -0.5), so the congregation moves together. poseFigure maps
+    // the fold + bow + sujud onto pivots or bones (R15F W2); the group
+    // drops 0.28 m at full sujud so the knees reach the floor (the
+    // feet sink under the opaque marble floor, invisible from above).
+    // The W6 bow check (torso 0 -> 0.55 -> 0 over 12 s) still holds:
+    // the 9 s cycle bows at 2.5-4 s of every rakat and stands otherwise.
+    function posePrayingFigure(n, elapsed) {
+      fitFigureAccessories(n); // R15F W7 (P1-real): one-time bone-scale fit
+      const r = (((elapsed + n.phase) % RAKAT_DURATION) + RAKAT_DURATION) % RAKAT_DURATION;
+      const bowK = rakatBowK(r);
+      const sujK = rakatSujudK(r);
+      poseFigure(n, {
+        spineX: PRAYER_BOW_RAD * bowK + 0.95 * sujK,
+        headX: 0.25 * bowK + 0.55 * sujK,
+        armL: -0.55 - 0.75 * sujK, armR: -0.55 - 0.75 * sujK,
+        armLZ: 0.32 * (1 - sujK), armRZ: -0.32 * (1 - sujK),
+        armLFore: -0.15 - 0.25 * sujK, armRFore: -0.15 - 0.25 * sujK,
+        legL: -1.15 * sujK, legR: -1.15 * sujK,
+        legLShin: 1.5 * sujK, legRShin: 1.5 * sujK,
+      });
+      n.group.position.y = -0.28 * sujK;
     }
+    for (const n of prayingNPCs) posePrayingFigure(n, elapsed);
+    posePrayingFigure(imamNPC, elapsed); // the imam leads (phase 0)
     // Walkers: avenue <-> door, with a pause at each end + a pause
     // when the player is close (same 1.2 m rule as the street NPCs).
     for (const n of walkingNPCs) {
+      fitFigureAccessories(n); // R15F W7 (P1-real): one-time bone-scale fit
       let paused = false;
       if (playerPos) {
         const d = Math.hypot(playerPos.x - n.group.position.x, playerPos.z - n.group.position.z);
@@ -1020,25 +1642,24 @@ export function buildMosque(ctx) {
         const pz = n.from.z + (n.to.z - n.from.z) * n.legT;
         n.group.position.set(px, 0, pz);
         const sw = Math.sin(elapsed * 6 + n.phase) * 0.5;
-        n.legL.rotation.x = sw;
-        n.legR.rotation.x = -sw;
         // ROUND 15 (W7 — NO ROBOTS): knees + elbows on the mosque
         // walkers too (same gait formulas as world.js / city-people.js).
+        // R15F W2: poseFigure maps these onto pivots or bones; the
+        // right arm keeps holding the tasbih while walking.
         const kph = elapsed * 6 + n.phase;
-        if (n.legLShin) n.legLShin.rotation.x = Math.max(0, -Math.cos(kph)) * 0.45;
-        if (n.legRShin) n.legRShin.rotation.x = Math.max(0, Math.cos(kph)) * 0.45;
-        n.armL.rotation.x = -sw * 0.7;
-        if (n.armLFore) n.armLFore.rotation.x = -0.3;
-        if (n.armRFore) n.armRFore.rotation.x = -0.3;
+        poseFigure(n, {
+          legL: sw, legR: -sw,
+          legLShin: Math.max(0, -Math.cos(kph)) * 0.45,
+          legRShin: Math.max(0, Math.cos(kph)) * 0.45,
+          armL: -sw * 0.7, armLFore: -0.3,
+          armR: -0.5, armRZ: -0.15, armRFore: -0.3,
+        });
         n.group.position.y = Math.abs(Math.sin(elapsed * 6 + n.phase)) * 0.02;
       } else {
-        n.legL.rotation.x = 0;
-        n.legR.rotation.x = 0;
-        if (n.legLShin) n.legLShin.rotation.x = 0;
-        if (n.legRShin) n.legRShin.rotation.x = 0;
-        n.armL.rotation.x = 0;
-        if (n.armLFore) n.armLFore.rotation.x = 0;
-        if (n.armRFore) n.armRFore.rotation.x = 0;
+        poseFigure(n, {
+          legL: 0, legR: 0, legLShin: 0, legRShin: 0,
+          armL: 0, armLFore: 0, armR: -0.5, armRZ: -0.15, armRFore: 0,
+        });
         n.group.position.y = 0;
       }
     }
@@ -1073,6 +1694,17 @@ export function buildMosque(ctx) {
       roads: MOSQUE_ROADS.length, roadLengthM: MOSQUE_ROAD_LENGTH_M,
       roadLamps: roadLamps.length, dashes,
       gate: 1, wuduTaps: 6, flowerBeds: 2, trees: 4, rehal: 2, plaques: 2,
+      // ROUND 15 (W7b): rework — taller minarets, bigger corner domes,
+      // dressed crown (GLB path only), tile band + niches + calligraphy,
+      // light marble hall floor, minbar dome. Colliders stay 30.
+      minaretHeight: 22, cornerDomeR: 2.8,
+      domeDressed: crownDressed ? 1 : 0, domeRings: crownDressed ? 2 : 0,
+      crownNiches: crownDressed ? 8 : 0,
+      facadeNiches: 6, tileBand: 1, calligraphy: 2, minbarDome: 1,
+      // ROUND 15 FOLLOW-UP (W15 — full prayer system): the imam (1),
+      // the muezzin's mic (1), the horn loudspeakers on the 4 ground
+      // minarets (4). Colliders STAY 30, rows STAY 5, walkers STAY 2.
+      imam: 1, mic: 1, minaretSpeakers: azanSpeakers.length,
     },
     facadeMats: [litWindowMat, lampGlowMat],
     mosque: MOSQUE,
@@ -1081,10 +1713,15 @@ export function buildMosque(ctx) {
     azanAudio: AZAN_AUDIO,
     domeSource: () => domeSource,
     glbPlaced: () => domeSource === 'glb',
-    npcs: [...prayingNPCs, ...walkingNPCs],
+    domeDressed: () => crownDressed, // R15F W7b: crown dressing (GLB path only)
+    npcs: [...prayingNPCs, imamNPC, ...walkingNPCs], // W15: imam is solid too
     prayingNPCs,
+    imamNPC, // ROUND 15 FOLLOW-UP (W15): the imam at the front (65,-68.6)
+    micPosition: MIC_POSITION, // ROUND 15 FOLLOW-UP (W15): muezzin's mic
+    azanSpeakers, // ROUND 15 FOLLOW-UP (W15): horn mouths on the minarets
     walkingNPCs,
     update,
+    upgradeMosqueFigures, // R15F W2: procedural figures -> skinned rigs as NPC GLBs arrive
     setAnimationEnabled,
     setPlayerPosition,
     isInsideHall: isInsideMosqueHall,

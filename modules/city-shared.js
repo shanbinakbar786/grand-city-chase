@@ -33,6 +33,51 @@ export function canvasTexture(w, h, draw) {
 }
 
 /* ------------------------------------------------------------------ */
+/* STADIUM CROWD (R15F W18 — premium stadium rebuild)                  */
+/* ------------------------------------------------------------------ */
+// Seated crowd figures for the cricket + football stadiums: ONE torso
+// box + ONE head per figure, merged into SHARED buckets so a whole
+// stand costs 8 draw calls total (6 shirt colours + 2 skin tones),
+// not one per figure. Buckets merge per material: torso boxes (indexed)
+// go in the shirt buckets, head icosahedrons (NON-indexed) in the skin
+// buckets — never mixed, or mergeGeometries skips the bucket.
+//   addCrowdFigure(ctx, x, seatY, z, shirtIdx, skinIdx) — seatY is the
+//   TOP of the seat row; the figure sits on it (torso centre +0.25,
+//   head centre +0.62). No legs: from the field the row in front hides
+//   them, and they would double the tris (32 -> 44 per figure).
+//   crowdRand(seed) — deterministic mulberry32, so both stadiums build
+//   the same crowd every load (no layout drift between runs).
+// Cost: 32 tris / figure (torso box 12 + head icosahedron 20).
+const _crowdHeadGeo = new THREE.IcosahedronGeometry(0.13, 0);
+let _crowdMats = null;
+export function getCrowdMats() {
+  if (_crowdMats) return _crowdMats;
+  const shirtColors = [0xc02020, 0x2060c0, 0xffd23e, 0x2fae4e, 0xe8e8e8, 0xe07b28];
+  const skinColors = [0xc98d64, 0x8a5a34];
+  _crowdMats = {
+    shirt: shirtColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 })),
+    skin: skinColors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7 })),
+  };
+  return _crowdMats;
+}
+export function crowdRand(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function addCrowdFigure(ctx, x, seatY, z, shirtIdx, skinIdx) {
+  const mats = getCrowdMats();
+  ctx.bucketAdd(mats.shirt[shirtIdx % mats.shirt.length], ctx.boxGeo,
+    ctx.xform(x, seatY + 0.25, z, 0, 0.42, 0.5, 0.26));
+  ctx.bucketAdd(mats.skin[skinIdx % mats.skin.length], _crowdHeadGeo,
+    ctx.xform(x, seatY + 0.62, z));
+}
+
+/* ------------------------------------------------------------------ */
 /* REAL PHOTO TEXTURES (ROUND 4, worker B) — CC0 photos from Poly     */
 /* Haven (https://polyhaven.com — every asset CC0 1.0, licence:       */
 /* https://polyhaven.com/license), downloaded once and stored locally  */

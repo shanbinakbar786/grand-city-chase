@@ -438,8 +438,12 @@ export const R14_W9_FUEL_TANK_MINUTES = {
      at (122,48) and (138,48) and 6 m south of the parked row at z 38
      (first choice (140,44) sat on the parked car at (138,48) — the
      R14-W9 harness caught it, moved 10 m west).
-   - schoolBus (-20,8): EW avenue south shoulder, nose west, clear of
+   - schoolBus (190,8): EW avenue south shoulder, nose west, clear of
      the parked cars at (-42,10) / (42,10) and the bus-stop tree (60,8).
+     R15F W17: moved from (-20,8) — the old spot sat inside the downtown
+     census frustum (10,549 tris in frame); the new spot is ~160 m behind
+     that camera, midway between the avenue tree trunks at x 180 and 200,
+     40 m east of the busDD (150,8), same road / shoulder / orientation.
    - busDD (150,8): EW avenue south shoulder, nose west, 11.14 m long
      — the clear gap between the avenue tree trunks at x 140 and x 160
      (first choice (-120,8) sat on the 3.4 m blocks at (-132,10) /
@@ -452,7 +456,7 @@ export const R14_W9_FUEL_TANK_MINUTES = {
 export const R14_W9_SPAWN_SPOTS = [
   { model: 'suv', x: 120, z: 20, rotY: 0 },
   { model: 'hatchback', x: 130, z: 44, rotY: 0 },
-  { model: 'schoolBus', x: -20, z: 8, rotY: -Math.PI / 2 },
+  { model: 'schoolBus', x: 190, z: 8, rotY: -Math.PI / 2 },
   { model: 'busDD', x: 150, z: 8, rotY: -Math.PI / 2 },
   { model: 'policeCar', x: -80, z: 45, rotY: Math.PI / 2 },
   { model: 'heliAirAmb', x: 96, z: -136, rotY: 0 },

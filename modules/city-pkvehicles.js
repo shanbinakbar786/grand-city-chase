@@ -252,19 +252,19 @@ export const PK_GLB_MAP = {
   },
   bike70: {
     file: 'assets/vehicles/vinish-bike-70.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 21998, size: [0.758, 1.367, 1.79], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 9895, size: [0.758, 1.367, 1.79], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
     status: 'glb-ready',
   },
   bike125: {
     file: 'assets/vehicles/vinish-bike-125.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 21997, size: [0.833, 1.378, 2.045], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 7023, size: [0.833, 1.378, 2.045], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
     status: 'glb-ready',
   },
   superbike: {
     file: 'assets/vehicles/vinish-bike-super.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 21998, size: [0.81, 1.168, 2.02], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 9895, size: [0.81, 1.168, 2.02], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
     status: 'glb-ready',
   },
@@ -283,17 +283,17 @@ export const PK_GLB_MAP = {
   },
   dumper: {
     file: 'assets/vehicles/vinish-dumper.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 20275, size: [3.119, 3.203, 8.1], minY: 0.002, scale: 1, forwardAxis: '+z',
+    tris: 9886, size: [3.119, 3.203, 8.1], minY: 0.002, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right', 'Wheel_4_Left', 'Wheel_4_Right'], bed: 'Bed', tailgate: 'Tailgate', steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    note: 'CORRECTED 18:15 PKT by direct Blender inspection of the delivered file: it sits ON the ground (minY 0.002), NOT sunk — W0\'s optimize log line (minY -0.741, size 3.2/3.95/8.23) was measured on the pre-decimation source or mis-axed; trust the file. OVERSIZED though: 3.12 m wide, 8.1 m long (8 wheels, 4 axles) — use scale ~0.85 or as-is as a big truck. Forward axis +z per W0 survey, not re-verified here.',
+    note: 'CORRECTED 18:15 PKT by direct Blender inspection of the delivered file: it sits ON the ground (minY 0.002), NOT sunk — W0\'s optimize log line (minY -0.741, size 3.2/3.95/8.23) was measured on the pre-decimation source or mis-axed; trust the file. OVERSIZED though: 3.12 m wide, 8.1 m long (8 wheels, 4 axles) — use scale ~0.85 or as-is as a big truck. Forward axis +z per W0 survey, not re-verified here. R15F W5: tris corrected 21985 (measured by r15f-w5-verify-fix.mjs — the old 20275 was stale).',
   },
   tanker: {
     file: 'assets/vehicles/vinish-tanker.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 17177, size: [3.092, 3.6, 8.771], minY: 0.004, scale: 1, forwardAxis: '+z',
+    tris: 9889, size: [3.092, 3.6, 8.771], minY: 0.004, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    note: 'CORRECTED 18:15 PKT by direct Blender inspection of the delivered file: it sits ON the ground (minY 0.004), NOT sunk — W0\'s optimize log line (minY -0.693, size 4.6/4.28/8.74) was measured on the pre-decimation source or mis-axed; trust the file. OVERSIZED: 3.09 m wide, 8.77 m long — use scale ~0.85 or as-is as a big truck. Forward axis +z per W0 survey, not re-verified here.',
+    note: 'CORRECTED 18:15 PKT by direct Blender inspection of the delivered file: it sits ON the ground (minY 0.004), NOT sunk — W0\'s optimize log line (minY -0.693, size 4.6/4.28/8.74) was measured on the pre-decimation source or mis-axed; trust the file. OVERSIZED: 3.09 m wide, 8.77 m long — use scale ~0.85 or as-is as a big truck. Forward axis +z per W0 survey, not re-verified here. R15F W5: tris corrected 21997 (measured by r15f-w5-verify-fix.mjs — the old 17177 was stale).',
   },
 };
 

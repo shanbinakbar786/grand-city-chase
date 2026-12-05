@@ -10,17 +10,21 @@
 // textures (convert-fbx-to-glb-blender.py), then texture-optimised
 // (optimize-character-glb.py: >1024px -> 1024, opaque -> JPEG q85).
 //
-// FILES (assets/characters/):
+// FILES (assets/characters/ — measured 4 Dec 2026):
 //   arslan-opt.glb  5,324,312 B  35,196 tris — PLAYER Arslan (full res)
-//   sara-opt.glb    1,471,972 B   8,181 tris — PLAYER Sara (full res)
+//   sara-opt.glb    4,327,204 B  54,961 tris — PLAYER Sara (full res, Megan — replaced Claire R11)
+//   danish-opt.glb  4,454,956 B  56,258 tris — PLAYER Danish (full res, Adam)
+//   ayesha-opt.glb  3,951,524 B  52,126 tris — PLAYER Ayesha (full res, Jody)
 //   arslan-npc.glb  4,326,872 B   7,035 tris — NPC Arslan (decimated 0.2)
-//   sara-npc.glb    1,281,472 B   4,905 tris — NPC Sara (decimated 0.6)
+//   sara-npc.glb    2,571,932 B   6,918 tris — NPC Sara (decimated 0.21, R15F W2 — was 32,972, never decimated)
+//   danish-npc.glb  2,631,812 B   6,747 tris — NPC Danish (decimated)
+//   ayesha-npc.glb  2,348,232 B   6,249 tris — NPC Ayesha (decimated)
 // The player keeps full resolution (one instance, always on screen);
-// NPCs get decimated variants — 45 NPCs at full res would be ~950k
-// tris; decimated they are ~270k total, and frustum culling means
-// only the ~15 on screen are rendered (~90k). Decimation preserves
-// the skeleton + bone names, so the SAME 8 Mixamo clips play on all
-// four files (verified: 0 missing nodes in every clip, both rigs).
+// NPCs get decimated variants — 118 NPCs at full res would be ~6.5M
+// tris; decimated they are ~800k total, and frustum culling means
+// only the ~15 on screen are rendered (~100k). Decimation preserves
+// the skeleton + bone names, so the SAME 34 clips play on all
+// eight files (verified: 0 missing nodes in every clip, all rigs).
 //
 // SCALE (measured from the mesh POSITION bounds, not guessed):
 //   Remy is 3.78 m tall in the file (FBX unit difference between the
@@ -116,6 +120,7 @@ export const SKINNED_PIVOTS = Object.freeze([
 
 const _loader = new GLTFLoader();
 const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 
 // Load ONE character GLB into `out[key]`; a missing file leaves its
@@ -249,6 +254,22 @@ export function cloneCharacter(gltf, name, opts = {}) {
       o.castShadow = true;
     }
   });
+  // R15F W4d (female face fix, 4 Dec 2026): Sara/Ayesha/Danish GLBs
+  // carry metallicFactor 0.5 (effective ~0.25 via the MR map) while
+  // Arslan's is 0.04. Runtime evidence (run #6, f3): a sun-facing
+  // Sara face renders at RGB ~(56,52,51) vs Arslan skin ~(96-137) in
+  // the same shot — the metal takes 25% of the diffuse, and with
+  // three.js's /PI Lambert + the bowed head + Low-tier env 0, shaded
+  // female faces read near-black with no visible eyes/nose/mouth.
+  // Clamp mapped character materials to Arslan's proven 0.04: +28%
+  // diffuse, no hue change (metalness is not a colour), load-time
+  // only, zero draw calls / zero tris. Unmapped materials (metal
+  // accessories, metalness 0.7, no map) are left alone.
+  for (const list of materials.values()) {
+    for (const m of list) {
+      if (m && m.map && typeof m.metalness === 'number' && m.metalness > 0.04) m.metalness = 0.04;
+    }
+  }
   // Rest pose of the driven pivots, captured BEFORE any clip plays.
   // Captured for EVERY bone, not just the driven pivots: the clip
   // rotation conversion (convertClipRotations in mixamo.js) needs the
@@ -268,9 +289,13 @@ export function cloneCharacter(gltf, name, opts = {}) {
   const modelHips = measureHips(group, bones);
   // Arslan: black hair (Remy's is blond). The Hair material is
   // separate, so only the hair darkens — the face is untouched.
-  if (name === 'arslan') {
+  // R15F W2: Danish (Adam) gets the same treatment — his Ch08_hair
+  // texture is already near-black, so this is a no-op in practice,
+  // but it keeps the locked dark-hair look if the texture ever changes
+  // (and matches varyNPCAppearance, which tints Danish hair too).
+  if (name === 'arslan' || name === 'danish') {
     const hairCol = opts.hairColor !== undefined ? opts.hairColor : ARSLAN_HAIR_COLOR;
-    tintMaterials(materials, ['Hairmat', 'Hair'], hairCol);
+    tintMaterials(materials, ['Hairmat', 'Hair', 'Ch08_hair'], hairCol);
   }
   if (opts.outfitTint !== undefined && name === 'arslan') {
     tintMaterials(materials, ['Topmat', 'Bottommat', 'Shoesmat'], opts.outfitTint);
@@ -289,10 +314,12 @@ export function cloneCharacter(gltf, name, opts = {}) {
   // horizontal), which looks wrong in the ~1 s before the idle clip
   // loads. The clip player overwrites the pose as soon as a clip
   // plays, and restPose above stays the T-pose bind (the fallback +
-  // the clip player both re-base on it). Verified in the harness:
-  // rotX +1.35 on both arms points them down (0.17, -0.99, 0).
-  // Legs need nothing — they already point down in the T-pose.
-  applySkinnedProceduralPose(rig, restPose, { armL: 1.35, armR: 1.35 });
+  // the clip player both re-base on it). Procedural 0 = arms down —
+  // applySkinnedProceduralPose converts the procedural pair onto the
+  // bone-local pair (R15F W2 arm-frame fix), so 0 here means straight
+  // down, not the T-pose. Legs need nothing — they already point down
+  // in the T-pose.
+  applySkinnedProceduralPose(rig, restPose, { armL: 0, armR: 0 });
   return {
     group, bones, rig, restPose, modelHips, materials, meshes,
     name, scale: scale * jitter, skinned: true, blob,
@@ -321,11 +348,28 @@ export function tintMaterials(materials, names, hex) {
 // instance's materials. Tinting is by material NAME and no-ops when
 // a name is absent, so a future Danish/Ayesha GLB with different
 // material names simply keeps its own colours.
+// R15F W2 — the name sets below are per-RIG, measured from the GLBs
+// (not assumed): Arslan (Remy) has Topmat/Bottommat/Shoesmat/Hairmat,
+// but Danish (Adam) has Ch08_body (skin) / Ch08_body1 (shirt +
+// trousers + shoes in ONE atlas) / Ch08_hair, and Sara/Ayesha
+// (Megan/Jody) have Ch22_body/Ch38_body (skin + dress + leggings +
+// shoes in one atlas) + Ch22_hair/Ch37_hair. The old code tinted
+// only Arslan's names, so Danish/Sara/Ayesha got ZERO variety (W1:
+// "no material changed" for all three) — every Danish looked
+// identical, every Sara identical. Fixed per rig:
+//   arslan: unchanged (7 shirts x 4 trousers x 4 shoes + hair).
+//   danish: the clothes atlas gets ONE muted whole-outfit shade
+//     (a monochrome outfit, as shalwar kameez is worn) + hair tint
+//     + a skin-tone jitter on the skin atlas.
+//   sara/ayesha: hair tint (separate hair material) + a DARKEN-ONLY
+//     atlas jitter (0.82-1.0): the atlas base colour is white, so the
+//     old 0.85-1.15 range no-opped whenever it rolled above 1.0 —
+//     darkening always reads, as a different skin tone + dress shade.
 export function varyNPCAppearance(instance, rand) {
   if (!instance || !instance.materials) return;
   const r = rand || Math.random;
-  const male = instance.name === 'arslan' || instance.name === 'danish';
-  if (male) {
+  const darkHair = r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e;
+  if (instance.name === 'arslan') {
     const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0x222222,
       0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 7)]; // R13 W27 P-TINT: near-white 0xd8d8d8 removed (Danish washout)
     const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x33404d][Math.floor(r() * 4)]; // R13 W27 P-TINT: pale 0x4a3a4a/0x6b6b52 removed
@@ -334,26 +378,46 @@ export function varyNPCAppearance(instance, rand) {
     tintMaterials(instance.materials, ['Shoesmat'],
       [0x222222, 0x6b4a2f, 0xd8d8d8, 0x3a3f4a][Math.floor(r() * 4)]);
     // Hair: mostly near-black (Arslan's locked look), some dark brown.
-    tintMaterials(instance.materials, ['Hairmat', 'Hair'],
-      r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e);
-  } else {
-    // Sara / Ayesha: brightness jitter (±10%) — never a hue shift, the
-    // atlas holds skin + dress + hair together.
-    // ROUND 15 (W7 — NO ROBOTS, finding d): the atlas still limits
-    // variety, but a whisper of hue/saturation jitter (±0.02 hue,
-    // ±0.06 saturation — skin stays plausible, dresses stop reading
-    // as one flat colour) plus a wider brightness range (0.85–1.15)
-    // separates two Sara walkers at a glance. Never more: a bigger
-    // shift would tint the skin itself.
-    const b = 0.85 + r() * 0.3;
-    const dh = (r() - 0.5) * 0.04;
-    const ds = (r() - 0.5) * 0.12;
-    for (const list of instance.materials.values()) {
-      for (const m of list) {
-        if (m && m.color) {
-          m.color.multiplyScalar(b);
-          if (m.color.offsetHSL) m.color.offsetHSL(dh, ds, 0);
-        }
+    tintMaterials(instance.materials, ['Hairmat', 'Hair'], darkHair);
+    return;
+  }
+  if (instance.name === 'danish') {
+    // Whole-outfit shade on the clothes atlas (shirt + trousers +
+    // shoes share it — one muted colour reads as a monochrome outfit).
+    const outfitHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0x6b4fa3,
+      0x1f6f6f, 0xb0701f, 0x5a5a5a, 0x2c4a6b][Math.floor(r() * 8)];
+    tintMaterials(instance.materials, ['Ch08_body1'], outfitHex);
+    tintMaterials(instance.materials, ['Ch08_hair'], darkHair);
+    // Skin tone: darken-only jitter on the skin atlas (always visible).
+    const b = 0.88 + r() * 0.12;
+    for (const m of (instance.materials.get('Ch08_body') || [])) {
+      if (m && m.color) m.color.multiplyScalar(b);
+    }
+    return;
+  }
+  // Sara / Ayesha: brightness jitter (±10%) — never a hue shift, the
+  // atlas holds skin + dress + hair together.
+  // ROUND 15 (W7 — NO ROBOTS, finding d): the atlas still limits
+  // variety, but a whisper of hue/saturation jitter (±0.02 hue,
+  // ±0.06 saturation — skin stays plausible, dresses stop reading
+  // as one flat colour) plus a wider brightness range (0.85–1.15)
+  // separates two Sara walkers at a glance. Never more: a bigger
+  // shift would tint the skin itself.
+  // R15F W2: hair is a SEPARATE material (Ch22_hair / Ch37_hair) —
+  // tint it dark like the men's. The atlas jitter is DARKEN-ONLY
+  // (0.82–1.0, never above 1.0 — see the header note) and skips the
+  // hair materials, which are already tinted above.
+  tintMaterials(instance.materials, ['Hairmat', 'Hair', 'Ch22_hair', 'Ch37_hair'], darkHair);
+  const b = 0.82 + r() * 0.18;
+  const dh = (r() - 0.5) * 0.04;
+  const ds = (r() - 0.5) * 0.12;
+  const hairNames = new Set(['Hairmat', 'Hair', 'Ch22_hair', 'Ch37_hair']);
+  for (const [matName, list] of instance.materials) {
+    if (hairNames.has(matName)) continue;
+    for (const m of list) {
+      if (m && m.color) {
+        m.color.multiplyScalar(b);
+        if (m.color.offsetHSL) m.color.offsetHSL(dh, ds, 0);
       }
     }
   }
@@ -364,7 +428,8 @@ export function varyNPCAppearance(instance, rand) {
 // orientation is not identity); every angle is applied as
 // restQuaternion x RotX(angle), exactly like the retargeter's
 // rest-relative handling. spec: { legL, legR, armL, armR, headY,
-// headX, spineX } in radians.
+// headX, spineX } in radians. R15F W2: armLZ / armRZ roll the arms
+// (the mosque prayer fold brings the hands together inward).
 // ROUND 15 (W7 — NO ROBOTS): knee / elbow / torso-twist keys —
 // legLShin -> LeftLeg, legRShin -> RightLeg, armLFore ->
 // LeftForeArm, armRFore -> RightForeArm, spineY -> Spine twist.
@@ -387,17 +452,66 @@ export function applySkinnedProceduralPose(rig, restPose, spec = {}) {
     _q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle);
     bone.quaternion.copy(rest).multiply(_q);
   };
+  // R15F W2: arms can pitch AND roll in one spec (the mosque prayer
+  // fold pitches the arms forward and rolls them inward). One
+  // rest x RotX x RotZ composition — two separate setX/setZ calls
+  // would overwrite each other, since each starts from rest. Both
+  // angles undefined leaves the bone alone; a missing one counts as 0.
+  const setXZ = (key, xAngle, zAngle) => {
+    const bone = rig[key];
+    const rest = restPose[key];
+    if (!bone || !rest) return;
+    if ((xAngle === undefined || xAngle === null) && (zAngle === undefined || zAngle === null)) return;
+    const xa = (xAngle === undefined || xAngle === null) ? 0 : xAngle;
+    const za = (zAngle === undefined || zAngle === null) ? 0 : zAngle;
+    _q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), xa);
+    bone.quaternion.copy(rest).multiply(_q);
+    if (za !== 0) {
+      _q2.setFromAxisAngle(new THREE.Vector3(0, 0, 1), za);
+      bone.quaternion.multiply(_q2);
+    }
+  };
+  // R15F W2 — ARM FRAME FIX: the Mixamo rest is a T-pose (arms out
+  // horizontal), so a procedural pitch/roll pair (xp, zp) does NOT map
+  // onto the arm bones by post-multiplying the same angles — the old
+  // code raised the praying figures' arms instead of folding them
+  // (measured: fold spec (-0.55, +0.32) put the left arm at
+  // (0.81, +0.50, 0.31), up-and-out, vs the procedural (0.31, -0.81,
+  // 0.50), down-forward). The exact conversion below (verified in the
+  // harness to <1 deg on the fold, walk swing and arms-down, both
+  // sides) maps the procedural pair onto the bone-local pair.
+  // Forearms: the elbow bend is a bone-local ROLL, mirrored per side
+  // (verified at fold + walk: left (0, -xp), right (0, +xp)).
+  // Legs/spine/head keep plain post-multiply — their bone frames are
+  // aligned with the figure frame (verified: leg +0.5 swings forward,
+  // spine bow 0.55 rad pitches forward). Unspecified arm keys leave
+  // the bone alone, as before.
+  const convArm = (xp, zp, side) => {
+    const za = Math.asin(Math.max(-1, Math.min(1, -Math.cos(zp) * Math.sin(xp))));
+    const xa = Math.atan2(Math.cos(zp) * Math.cos(xp), side === 'L' ? Math.sin(zp) : -Math.sin(zp));
+    return { xa, za: side === 'L' ? za : -za };
+  };
+  const setArm = (key, xp, zp, side) => {
+    if (xp === undefined || xp === null) return;
+    const z = (zp === undefined || zp === null) ? 0 : zp;
+    const c = convArm(xp, z, side);
+    setXZ(key, c.xa, c.za);
+  };
+  const setFore = (key, xp, side) => {
+    if (xp === undefined || xp === null) return;
+    setXZ(key, 0, side === 'L' ? -xp : xp);
+  };
   setX('LeftUpLeg', spec.legL);
   setX('RightUpLeg', spec.legR);
-  setX('LeftArm', spec.armL);
-  setX('RightArm', spec.armR);
+  setArm('LeftArm', spec.armL, spec.armLZ, 'L');
+  setArm('RightArm', spec.armR, spec.armRZ, 'R');
   setX('Spine', spec.spineX);
   setX('Head', spec.headX);
   setY('Head', spec.headY);
   setX('LeftLeg', spec.legLShin);
   setX('RightLeg', spec.legRShin);
-  setX('LeftForeArm', spec.armLFore);
-  setX('RightForeArm', spec.armRFore);
+  setFore('LeftForeArm', spec.armLFore, 'L');
+  setFore('RightForeArm', spec.armRFore, 'R');
   setY('Spine', spec.spineY);
 }
 

@@ -1216,8 +1216,21 @@ export function buildBuildings(ctx) {
     { castShadow: true }); // roof slab
   hallAdd(M.sidewalkMat, boxGeo, xform(-125, 0.05, 53, 0, 32, 0.1, 16),
     { receiveShadow: true }); // floor slab
-  hallAdd(capMat, boxGeo, xform(-125, 3.8, 43.8, 0, 10, 0.3, 2),
-    { castShadow: true }); // entrance canopy
+  hallAdd(capMat, boxGeo, xform(-125, 3.8, 44.3, 0, 10, 0.35, 3),
+    { castShadow: true }); // entrance canopy — R15F W6: was a thin 2 m slab; now a 3 m deep porch roof
+  // R15F W6 — entrance reads as a real market doorway, not a dark hole:
+  // 2 canopy support posts at the porch front edge + 2 door-frame posts
+  // flanking the gap (against the front wall) + a threshold step.
+  for (const px of [-129, -121]) {
+    hallAdd(capMat, boxGeo, xform(px, 1.9, 43.0, 0, 0.25, 3.8, 0.25), { castShadow: true }); // canopy post
+  }
+  // Door-frame posts sit ON the wall ends (x -129.3 / -120.7) so they
+  // frame the gap without intruding into it (no new collider needed —
+  // they sit inside the front-wall colliders' footprints).
+  for (const px of [-129.3, -120.7]) {
+    hallAdd(houseStepMat, boxGeo, xform(px, 1.75, 44.6, 0, 0.6, 3.5, 0.6), { castShadow: true }); // door-frame post
+  }
+  hallAdd(houseStepMat, boxGeo, xform(-125, 0.2, 44.5, 0, 8, 0.3, 1.5), { castShadow: true }); // threshold step
   for (const [px, pz] of [[-140.7, 45.3], [-109.3, 45.3], [-140.7, 60.7], [-109.3, 60.7]]) {
     hallAdd(houseStepMat, boxGeo, xform(px, 4, pz, 0, 0.7, 8, 0.7), { castShadow: true });
   }
@@ -1231,6 +1244,8 @@ export function buildBuildings(ctx) {
   bazaarHallTris += 4; // two addSign planes
   addCollider(-141, -129, 44.7, 45.3); // front-left wall
   addCollider(-121, -109, 44.7, 45.3); // front-right wall
+  addCollider(-129.2, -128.8, 42.8, 43.2); // R15F W6: canopy post (west)
+  addCollider(-121.2, -120.8, 42.8, 43.2); // R15F W6: canopy post (east)
   addCollider(-141, -109, 60.7, 61.3); // back wall
   addCollider(-141.3, -140.7, 45, 61); // west wall
   addCollider(-109.3, -108.7, 45, 61); // east wall (x -109 wall)

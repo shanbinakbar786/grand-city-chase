@@ -2299,6 +2299,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     interiorZones: [...interiorsResult.zones, ...civicResult.zones, ...mosqueResult.zones], // ROUND 8 (B2) + ROUND 13 (W3) + ROUND 14 (W14): enterable interior zones for index.html prompts
     cricket: cricketResult.cricket, // ROUND 12 (W7): cricket ground data — centre, gate, NPC spots
     leisure: leisureResult.leisure, // ROUND 12 (W7): cinema + park + bazaar data — centres, doors, NPC spots
+    cinema: leisureResult.cinema, // R15F W19: Grand Star Cinema film + doors API (playFilm/stopFilm/doors/seats)
     terrain: terrainResult.terrain, // ROUND 12 (W8): beach + mountains + shops data — centres, doors, trail, NPC spots
     terrainHeight: terrainResult.terrainHeight, // ROUND 12 (W8): analytic ground height (0 outside the mountain massif)
     roads: roadCounts, // ROUND 12 (W11): trafficLights / crosswalks / roundabouts / roadSigns / dashedCentreDashes

@@ -428,28 +428,41 @@ export function buildFacades(ctx, opts = {}) {
               add(trim, boxGeo, face.at + nOut * 0.07, cy, c.minZ + mid, 0, 0.28, 0.35, runLen + 0.28);
             }
           }
-          // Windows: columns every 3.6 m from 1.8 m off the corner,
-          // rows every 3.2 m while under wallTop - 1.4. Each window is
-          // 6 tris (frame plane + glass plane + flat sill ledge).
+          // Windows: columns every 4.8 m from 2.4 m off the corner,
+          // rows every 3.6 m while under wallTop - 1.4. Each window is
+          // 3D (R15F W6): a protruding frame BOX (trim, 0.12 deep — its
+          // edges stick out around the glass and catch light/shadow;
+          // the box's protruding bottom edge also reads as the sill,
+          // so there is no separate sill box) + glass plane (shared
+          // warm window, 0.01 proud of the frame). 14 tris/window
+          // (was 6 flat). The old flat planes read as white stickers
+          // on the wall (the market hall front in the day shots); the
+          // boxes read as real windows. Still merged into one mesh per
+          // material, so no new draw calls. Spacing is 4.8 m (was 3.6)
+          // so the window count stays ~200 (was 320) — the 3D depth
+          // costs tris, and the downtown-visible tri budget (11,068
+          // headroom) is thin; fewer, deeper windows look more real
+          // than dense flat ones. Textured downtown towers are skipped
+          // here, so most dressed windows are not downtown-visible.
           const cols = [];
-          for (let a = 1.8; a <= face.len - 1.2; a += 3.6) cols.push(a);
+          for (let a = 2.4; a <= face.len - 1.2; a += 4.8) cols.push(a);
           if (!cols.length) cols.push(face.len / 2); // narrow face: one centred column
           for (const a of cols) {
             if (inKeepOut(c.cx, c.cz, face.f, a)) continue;
-            for (let wy = 2.3; wy <= wallTop - 1.4; wy += 3.2) {
+            for (let wy = 2.6; wy <= wallTop - 1.4; wy += 3.6) {
               const along = face.horizontal ? c.minX + a : c.minZ + a;
-              const wx = face.horizontal ? along : face.at + nOut * 0.05;
-              const wz = face.horizontal ? face.at + nOut * 0.05 : along;
-              const fx = face.horizontal ? along : face.at + nOut * 0.03;
-              const fz = face.horizontal ? face.at + nOut * 0.03 : along;
-              // Frame plane (trim) + glass plane (shared warm window).
-              add(trim, planeGeo, fx, wy, fz, ry, 1.34, 1.74, 1);
+              // The add() rotation ry orients local +x along the face
+              // and local +z along the outward normal on EVERY face,
+              // so the frame scale is the same for all faces: frame
+              // box 1.34 wide (along face) x 1.74 tall x 0.12 deep
+              // (outward), centred 0.06 out; glass plane 0.13 out
+              // (0.01 proud of the frame front).
+              const fx = face.horizontal ? along : face.at + nOut * 0.06;
+              const fz = face.horizontal ? face.at + nOut * 0.06 : along;
+              const wx = face.horizontal ? along : face.at + nOut * 0.13;
+              const wz = face.horizontal ? face.at + nOut * 0.13 : along;
+              add(trim, boxGeo, fx, wy, fz, ry, 1.34, 1.74, 0.12);
               add(glassMat, planeGeo, wx, wy, wz, ry, 1.1, 1.5, 1);
-              // Sill: flat ledge under the window (plane pitched flat
-              // with YXZ order so it lies along the face, 2 tris).
-              const sx = face.horizontal ? along : face.at + nOut * 0.02;
-              const sz = face.horizontal ? face.at + nOut * 0.02 : along;
-              add(trim, planeGeo, sx, wy - 0.82, sz, ry, 1.3, 0.24, 1, -Math.PI / 2, 'YXZ');
               result.windows = (result.windows || 0) + 1;
             }
           }

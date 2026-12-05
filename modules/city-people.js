@@ -14,21 +14,29 @@ import { applyPedestrianRouting, nextPedLeg } from './city-pedestrian.js'; // RO
 //   export function buildPeople(ctx) → { npcs, setPlayerPosition,
 //                                        separateNPCs }
 //
-// NPCs (118 total — headless build count, R14 W6 verified; was 54 in ROUND 8: 45 + 5 new-district adults + 4 children.
+// NPCs (118 total — headless build count, R15F W2 verified; was 54 in ROUND 8: 45 + 5 new-district adults + 4 children.
 // DENSITY, CITY-PLAN.md §9: the 28-NPC count is the floor; 17 more
 // walkers were added so every district and the outer avenue stretches
 // have people in them, not just the centre avenues):
-//   49 walking — NS avenue sidewalks x = ±6.5 (z ±160, ROUND 9 cap —
+//   53 walking — NS avenue sidewalks x = ±6.5 (z ±160, ROUND 9 cap —
 //     the old ±190 south stretch walked into the sea), EW avenue
 //     sidewalks z = ±6.5 (incl. outer stretches x ±100..190), bazaar
 //     street, beach boardwalk, mall forecourt, village paths (same
 //     from/to ranges as world.js, plus the outer stretches, which are
 //     the same sidewalks extended to the edges), + 5 new-district lines
 //     (Airport / University / Port / Stadium / Industrial, one walker
-//     each) + 4 children (University 2, Village 2) + 2 bridge walkers
-//     (ROUND 9: x=±4.5, z 162..228 — repurposed NS outer stretches).
+//     each) + 4 child walkers (University 2, Village 2) + 2 bridge walkers
+//     (ROUND 9: x=±4.5, z 162..228 — repurposed NS outer stretches)
+//     + 2 park path walkers (R12 W1).
 //    2 chatting pairs — downtown (-20, 40) and bazaar (-135, -20).
 //    1 sitting — downtown bench (-9, 30), facing the road.
+//    1 sleeper (Arslan's bed) + 5 interior placed (sofa, food-court,
+//    shopkeep, 2 browsers) + 48 W7 placed (cricket 18, cinema 6,
+//    park 5, forest 6, bazaar 19 — incl. 2 park kids, so 6 children
+//    total): 12 sit, 16 shopkeep, 32 browse, 1 sleep.
+//    R15F W2: all 118 are SKINNED Mixamo humans once the 4 NPC GLBs
+//    land (see upgradeNPCToSkinned); the procedural figure below is
+//    only the fallback while they load.
 // Look (round 2 — owner: "must look like REAL humans, not clones"):
 // sphere heads with painted faces via a LOCAL 6-variant painter
 // (paintNpcFace: male / beard / moustache / female / elder + per-face
@@ -801,9 +809,23 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
   // scaled skinned rig replaces the box child, same as adults).
   if (!npc || npc.skinned || !npc.pendingRig) return false;
   const chars = characters || {};
-  const rigName = npc.pendingRig;
-  const gltf = chars[rigName + 'Npc'];
-  if (!gltf) return false; // this rig's GLB has not arrived (yet)
+  // R15F W2 — SAME-SEX FALLBACK (mirror of the makeNPC build-time
+  // branch above): a rig whose GLB never arrives (slow/failed fetch)
+  // must NOT strand its NPCs as robots forever — the watchdog would
+  // retry for 10 minutes and never succeed, because this function
+  // used to return false whenever exactly that rig's slot was null.
+  // Fall back to the same-sex rig that DID arrive (danish -> arslan,
+  // ayesha -> sara), and only to the other sex when no same-sex rig
+  // exists at all. rigName is the rig ACTUALLY used (not pendingRig),
+  // so npcNaturalSpeed / cadence read the right stride table.
+  const pendingRig = npc.pendingRig;
+  const female = pendingRig === 'sara' || pendingRig === 'ayesha';
+  const gltf = chars[pendingRig + 'Npc']
+    || (female ? (chars.saraNpc || chars.arslanNpc) : (chars.arslanNpc || chars.saraNpc));
+  if (!gltf) return false; // no NPC GLB has arrived at all (yet)
+  const rigName = (gltf === chars.saraNpc) ? 'sara'
+    : (gltf === chars.ayeshaNpc) ? 'ayesha'
+    : (gltf === chars.danishNpc) ? 'danish' : 'arslan';
   const childScale = npc.childScale || (npc.child ? 0.65 : 1);
   let inst = null;
   try {
@@ -2028,6 +2050,13 @@ export function buildPeople(ctx) {
   addPlacedNPC('sit', 256.25, -0.04, -129.5, Math.PI, { variant: 'female' }); // moviegoer row 2 (flip)
   addPlacedNPC('sit', 241.25, -0.04, -135.5, Math.PI, { variant: 'male' }); // moviegoer row 4 (flip)
   addPlacedNPC('sit', 258.75, -0.04, -135.5, Math.PI, { variant: 'female' }); // moviegoer row 4 (flip)
+  // R15F W19 — live audience: 4 more moviegoers (row 2 outer + row 3
+  // middle). Matches TAKEN_SEATS in city-leisure.js; the front-row
+  // centre (VIP) seats stay free for the player.
+  addPlacedNPC('sit', 241.25, -0.04, -129.5, Math.PI, { variant: 'female' }); // moviegoer row 2 outer (flip)
+  addPlacedNPC('sit', 258.75, -0.04, -129.5, Math.PI, { variant: 'male' }); // moviegoer row 2 outer (flip)
+  addPlacedNPC('sit', 243.75, -0.04, -132.5, Math.PI, { variant: 'female' }); // moviegoer row 3 (flip)
+  addPlacedNPC('sit', 256.25, -0.04, -132.5, Math.PI, { variant: 'male' }); // moviegoer row 3 (flip)
   // --- PARK (5 placed + 2 walkers): bench sitters + playground kids ---
   // Bench sitters keep W7's facings (verified against the bench
   // backrests in city-leisure.js). Kids face the equipment they play

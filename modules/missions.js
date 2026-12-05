@@ -2334,6 +2334,8 @@ export function defaultSave(character) {
     achievements: [], // ROUND 13 (W7)
     achievementStats: defaultAchievementStats(), // ROUND 13 (W7)
     phoneCredit: 0, // ROUND 5: mobile-shop top-ups (fun only, no gameplay power)
+    cricketTicket: null, // R15F W23 fix: Grand City Cricket Stadium ticket — null | 'normal' | 'vip' (was missing: save() dropped it)
+    cinemaTicket: null, // R15F W19: Grand Star Cinema ticket — null | 'normal' | 'vip' (one film per ticket; a new ticket each visit)
     savedAt: new Date().toISOString(),
   };
 }
@@ -2421,6 +2423,8 @@ function normalizeSave(raw) {
     } : { quality: 'auto', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1 },
     health: typeof raw.health === 'number' ? clamp(raw.health, 0, 100) : 100,
     phoneCredit: typeof raw.phoneCredit === 'number' ? Math.max(0, Math.floor(raw.phoneCredit)) : 0,
+    cricketTicket: (raw.cricketTicket === 'normal' || raw.cricketTicket === 'vip') ? raw.cricketTicket : null, // R15F W23 fix
+    cinemaTicket: (raw.cinemaTicket === 'normal' || raw.cinemaTicket === 'vip') ? raw.cinemaTicket : null, // R15F W19: Grand Star Cinema ticket
     savedAt: raw.savedAt || new Date().toISOString(),
   };
 }
@@ -2668,6 +2672,51 @@ function ensureScreenStyle() {
     // button is hidden. Verified by cdp-r15-w1-menufit.mjs at 390x844 +
     // 360x740 (fresh + 5 leaderboard rows, daily button visible).
     '@media (max-width:640px){.gcc-menu{gap:6px;padding:6px 10px calc(56px + env(safe-area-inset-bottom,0px))}.gcc-topbar{padding:5px 10px}.gcc-avatar{width:32px;height:32px;font-size:16px}.gcc-pname{font-size:14px}.gcc-topbar .gcc-topbtn-label{display:none}.gcc-topbar .gcc-btn{padding:9px 8px}.gcc-stage img{height:clamp(60px,7.5vh,96px)}.gcc-lb{padding:8px 12px;max-height:100px;overflow-y:auto}.gcc-lb-title{margin-bottom:3px;font-size:13px}.gcc-lb-row{padding:3px 0;font-size:13px}.gcc-stats{padding:5px 12px;gap:8px}.gcc-stat b{font-size:14px}.gcc-playrow .gcc-btn.big{padding:12px 26px;font-size:20px}.gcc-menubtns{gap:4px}.gcc-menubtns .gcc-btn{padding:6px 6px;font-size:11px}.gcc-h{margin:8px 0 4px}#gccFriendsPanel{max-height:84px;overflow-y:auto}#gccFriendsPanel .gcc-h{margin:3px 0 2px}#gccFriendsPanel input{padding:6px 8px !important}#gccDailyBtn{font-size:14px !important;padding:9px 14px !important;letter-spacing:1px !important;bottom:calc(10px + env(safe-area-inset-bottom,0px)) !important;max-width:calc(100vw - 20px) !important}#gccPlayModePanel .gcc-h{font-size:13px !important;margin:6px 0 3px !important}#gccPlayModePanel .gcc-btn{font-size:13px !important;padding:8px 10px !important}#gccPlayModePanel .gcc-btn span{font-size:11px !important;line-height:1.25 !important}#gccPlayModePanel .gcc-row{gap:6px}@media (max-width:380px){.gcc-menubtns .gcc-btn{font-size:10px;padding:5px 5px}.gcc-pname{font-size:12px;letter-spacing:0}.gcc-stage img{height:clamp(40px,5vh,64px)}.gcc-lb{max-height:84px}#gccPlayModePanel .gcc-h{font-size:12px !important}#gccPlayModePanel .gcc-btn{font-size:12px !important;padding:6px 8px !important}#gccPlayModePanel .gcc-btn span{font-size:10px !important}}}',
+    // R15F W12 — LANDSCAPE MENU REDESIGN (owner order 4 Dec ~23:27 PKT):
+    // reverses R15 W14 option (c) (portrait menu + gameplay-only lock).
+    // The whole flow is landscape now, so the menu must FIT landscape
+    // height with NO page scrolling: one build, CSS adapts by
+    // orientation/height — landscape phones (844x390), desktop/laptop
+    // landscape (1280x720, 1920x1080). Two-column grid: topbar spans
+    // both columns; col 1 = stage + leaderboard + friends; col 2 =
+    // stats + PLAY/CONTINUE + play-mode panel (inside .gcc-playrow) +
+    // menu buttons. The leaderboard and friends list keep their OWN
+    // internal scroll (same pattern as portrait W1) so no menu item is
+    // ever pushed off-screen. The daily button stays fixed
+    // bottom-centre; the menu reserves bottom padding for it (same
+    // pattern as portrait). Portrait rules above are UNCHANGED.
+    // R15F W12 ROUND 4: desktop (1280x720, 5-rows) still overlapped by 7 px
+    // after round 3 — the stage/lb cuts moved nothing there, so the bottom
+    // column (stats + playrow) drives grid row 2 at desktop, not the mid
+    // column. Spread padding/gap cuts in this general rule (~-28 px):
+    // menu gap 10->6, topbar pad 8->6, stats pad 10->6, playrow gap 10->6,
+    // bottom gap 12->8. The short-landscape rule below overrides all of
+    // these at phone heights (it comes later), so the passing 844/800
+    // checks are untouched.
+    '@media (orientation:landscape){.gcc-menu-screen .gcc-menu{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:6px;align-items:start;padding-bottom:calc(72px + env(safe-area-inset-bottom,0px))}.gcc-menu-screen .gcc-menu>*{min-width:0}.gcc-menu-screen .gcc-topbar{grid-column:1/-1;grid-row:1;padding:6px 12px}.gcc-menu-screen .gcc-mid{grid-column:1;grid-row:2;display:flex;flex-direction:column;gap:10px}.gcc-menu-screen .gcc-stage img{height:clamp(110px,20vh,220px);min-height:0}.gcc-menu-screen .gcc-lb{max-height:96px;overflow-y:auto}.gcc-menu-screen .gcc-bottom{grid-column:2;grid-row:2;flex-direction:column;align-items:stretch;gap:8px}.gcc-menu-screen .gcc-stats{padding:6px 14px}.gcc-menu-screen .gcc-playrow{gap:6px}.gcc-menu-screen .gcc-menubtns{grid-column:2;grid-row:3}.gcc-menu-screen #gccFriendsPanel{grid-column:1;grid-row:3}.gcc-menu-screen #gccFriendsPanel .gcc-friends-note{display:none}.gcc-menu-screen #gccPlayModePanel{flex:1 1 100%;order:2}.gcc-menu-screen .gcc-playrow [data-act="play"],.gcc-menu-screen .gcc-playrow [data-act="continue"]{order:1;flex:1 1 auto}}',
+    // R15F W12 — short landscape (phones 844x390-class): compact
+    // everything. Stage becomes a 24 px strip; leaderboard capped at
+    // 76 px and friends list at 48 px (own scroll each — the list cap
+    // needs !important: the list carries an inline max-height:132px);
+    // friends explainer hidden in ALL landscape (general rule above —
+    // each row still says "Offline — saved on this phone"); play-mode
+    // heading hidden AND the buttons' descriptive span hidden (the
+    // labels stay — probe run 1 proved the span wraps each button to
+    // 5-6 lines, making the playrow ~250 px tall and pushing row 3
+    // below the fold); PLAY + CONTINUE share one row at 16 px; menu
+    // buttons shrink to 11 px so all 6 fit in 2 rows at 800 px wide.
+    // ROUND 3 (diag geometry, run 2): the daily pill still covered Add
+    // Friend because the playrow WRAPS in the no-save state — the
+    // play-mode panel is injected right after PLAY, so fresh DOM order
+    // is [PLAY][panel][CONTINUE] = 3 flex lines. The order fix lives in
+    // the general landscape rule (buttons order:1, panel order:2 —
+    // visual order preserved in both states). The remaining cuts here
+    // (~-34 px effective at 360 h: topbar/gaps/stats/playrow/buttons/
+    // friends-list/Add-Friend-button/daily-pill) clear the pill at
+    // 800x360, where the 5-rows state has no wrap to fix.
+    // Character select compacts too (probe run 1: 19 px overflow —
+    // portrait images + 7-line ability text push SELECT off-screen).
+    '@media (orientation:landscape) and (max-height:500px){.gcc-menu-screen .gcc-menu{gap:5px;padding:6px 10px calc(46px + env(safe-area-inset-bottom,0px))}.gcc-menu-screen .gcc-topbar{padding:3px 10px}.gcc-menu-screen .gcc-avatar{width:32px;height:32px;font-size:16px}.gcc-menu-screen .gcc-pname{font-size:14px}.gcc-menu-screen .gcc-mid{gap:4px}.gcc-menu-screen .gcc-stage img{height:24px}.gcc-menu-screen .gcc-stage-tag{padding:4px 8px 3px;font-size:11px}.gcc-menu-screen .gcc-lb{padding:6px 10px;max-height:76px;overflow-y:auto}.gcc-menu-screen .gcc-lb-title{margin-bottom:2px;font-size:12px}.gcc-menu-screen .gcc-lb-row{padding:2px 0;font-size:12px}.gcc-menu-screen .gcc-bottom{gap:6px}.gcc-menu-screen .gcc-stats{padding:2px 10px;gap:8px}.gcc-menu-screen .gcc-stat b{font-size:14px}.gcc-menu-screen .gcc-playrow{gap:4px}.gcc-menu-screen .gcc-playrow .gcc-btn{padding:7px 14px;font-size:16px}.gcc-menu-screen .gcc-menubtns{gap:4px}.gcc-menu-screen .gcc-menubtns .gcc-btn{padding:6px 5px;font-size:11px}.gcc-menu-screen #gccPlayModePanel .gcc-h{display:none}.gcc-menu-screen #gccPlayModePanel .gcc-btn{font-size:12px !important;padding:5px 9px !important;letter-spacing:0 !important}.gcc-menu-screen #gccPlayModePanel .gcc-btn span{display:none}.gcc-menu-screen #gccFriendsPanel .gcc-h{font-size:13px}.gcc-menu-screen #gccFriendsPanel [data-friends-list]{max-height:48px !important}.gcc-menu-screen #gccFriendsPanel [data-friends-status]{min-height:0}.gcc-menu-screen #gccFriendsPanel [data-friends-status]:empty{display:none}.gcc-menu-screen #gccFriendsPanel input{padding:6px 8px !important}.gcc-menu-screen #gccFriendsPanel [data-friends-add]{padding:6px 12px !important;font-size:13px !important}#gccDailyBtn{font-size:12px !important;padding:6px 14px !important;bottom:calc(8px + env(safe-area-inset-bottom,0px)) !important;letter-spacing:1px !important}.gcc-screen .gcc-logo-img{width:min(140px,32vh);margin-bottom:6px}.gcc-screen .gcc-tag{margin-top:6px}.gcc-screen .gcc-bar{margin-top:12px}.gcc-screen .gcc-logo{font-size:clamp(24px,5vw,40px)}#gcc-character-select>div{padding:4px 10px !important}#gcc-character-select>div>div{margin-top:2px !important}#gcc-character-select [data-char-card] img{height:clamp(56px,18vh,72px) !important;width:auto !important}#gcc-character-select [data-char-card]>div:nth-child(3){font-size:10px !important;line-height:1.25 !important}#gcc-character-select button[data-char]{padding:6px 12px !important;font-size:12px !important}}',
     '.gcc-story{font-size:clamp(15px,2.4vw,19px);line-height:1.9;color:#e8ecf4;text-align:left;margin:16px 0 6px}',
     '.gcc-story p{margin-bottom:10px}',
     '.gcc-story-ur{direction:rtl;font-size:clamp(15px,2.4vw,19px);line-height:2;color:#cdd6e4;text-align:right}',

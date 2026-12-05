@@ -43,7 +43,7 @@ import * as THREE from 'three';
 import { makeBlobShadow } from './world.js';
 import { tintMaterials } from './skinned.js';
 import { NEW_CHARACTER_DEFS, NEW_CHARACTER_URDU, NEW_CHARACTER_IDS } from './city-newchars.js'; // ROUND 13 (W40)
-import { prayerBowK, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing (stand folded -> bow -> stand)
+import { rakatBowK, rakatSujudK, RAKAT_DURATION, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing — ROUND 15 FOLLOW-UP (W15): the 9 s rakat (stand -> bow -> stand -> prostration); the older 6 s prayerBowK is kept by city-mosque.js for its other callers
 
 export const STORAGE_KEY = 'gcc_character';
 
@@ -1000,6 +1000,9 @@ const ACTIONS = {
   climb: { duration: 0, loop: true },
   swim: { duration: 0, loop: true },
   crouch: { duration: 0, loop: true },
+  // R15F W19: cinema seat — held looped pose (procedural, like 'pray' /
+  // 'crouch'). The skinned twin is the 'sit' Mixamo clip (sit.glb).
+  sit: { duration: 0, loop: true },
   // ROUND 14 (W14): prayer — held looped pose (the 6 s stand/bow cycle
   // is driven by state.actionTime in the 'pray' case below; no Mixamo
   // clip exists on disk, so this is a procedural pose, like 'swim').
@@ -1189,7 +1192,7 @@ export function createPlayer(scene, options = {}) {
     // Direct action request via the shared input object.
     if (input.action && input.action !== state.action) playAction(input.action);
     // Movement-driven action when no pose is held.
-    const poseHeld = ['crouch', 'cover', 'aim', 'phone', 'swim', 'climb', 'pray'].includes(state.action); // ROUND 14 (W14): 'pray' is held like 'swim' — the movement branch must never override it mid-prayer
+    const poseHeld = ['crouch', 'cover', 'aim', 'phone', 'swim', 'climb', 'pray', 'sit'].includes(state.action); // ROUND 14 (W14): 'pray' is held like 'swim' — the movement branch must never override it mid-prayer; R15F W19: 'sit' is held the same way (cinema seat)
     if (!poseHeld && ACTIONS[state.action] && ACTIONS[state.action].loop) {
       state.action = moving ? (sprint ? 'run' : 'walk') : 'idle';
     }
@@ -1331,20 +1334,33 @@ export function createPlayer(scene, options = {}) {
       }
       case 'pray': {
         // ROUND 14 (W14): prayer — standing with hands folded (qiyam),
-        // then a bow (ruku), on the shared 6 s cycle (prayerBowK).
-        // Legs stay straight; the head dips with the bow. No Mixamo
-        // clip exists for this — procedural, like 'swim' / 'crouch'.
-        // The skinned twin of this pose is the 'pray' overlay in
-        // mixamo.js (same numbers, same cycle).
-        const bowK = prayerBowK(t);
-        p.arms.L.shoulder.rotation.x = -0.55;
-        p.arms.R.shoulder.rotation.x = -0.55;
-        p.arms.L.shoulder.rotation.z = 0.32;
-        p.arms.R.shoulder.rotation.z = -0.32;
-        p.arms.L.elbow.rotation.x = -0.15;
-        p.arms.R.elbow.rotation.x = -0.15;
-        p.torsoPivot.rotation.x = PRAYER_BOW_RAD * bowK;
-        p.headPivot.rotation.x = 0.25 * bowK;
+        // then a bow (ruku), on the shared cycle. No Mixamo clip exists
+        // for this — procedural, like 'swim' / 'crouch'. The skinned
+        // twin of this pose is the 'pray' overlay in mixamo.js (same
+        // numbers, same cycle).
+        // ROUND 15 FOLLOW-UP (W15): the full farz rakat — one 9 s
+        // rakat (RAKAT_DURATION): standing 0-2.5 s, bow 2.5-4 s,
+        // standing 4-6 s, prostration (sujud) 6-9 s. The bow window is
+        // UNCHANGED (torso 0.55 / head 0.25 rad at t=3.2 s — the W6
+        // harness asserts it); the sujud is new: the body kneels and
+        // bows low, hands reaching forward to the ground, torso lowered
+        // (resetPose restores 0.92 every frame, so no leak).
+        const r = (((t % RAKAT_DURATION) + RAKAT_DURATION) % RAKAT_DURATION);
+        const bowK = rakatBowK(r);
+        const sujK = rakatSujudK(r);
+        p.arms.L.shoulder.rotation.x = -0.55 - 0.75 * sujK;
+        p.arms.R.shoulder.rotation.x = -0.55 - 0.75 * sujK;
+        p.arms.L.shoulder.rotation.z = 0.32 * (1 - sujK);
+        p.arms.R.shoulder.rotation.z = -0.32 * (1 - sujK);
+        p.arms.L.elbow.rotation.x = -0.15 - 0.25 * sujK;
+        p.arms.R.elbow.rotation.x = -0.15 - 0.25 * sujK;
+        p.torsoPivot.position.y = 0.92 - 0.30 * sujK;
+        p.torsoPivot.rotation.x = PRAYER_BOW_RAD * bowK + 0.95 * sujK;
+        p.headPivot.rotation.x = 0.25 * bowK + 0.55 * sujK;
+        p.legs.L.hip.rotation.x = -1.15 * sujK;
+        p.legs.R.hip.rotation.x = -1.15 * sujK;
+        p.legs.L.knee.rotation.x = 1.5 * sujK;
+        p.legs.R.knee.rotation.x = 1.5 * sujK;
         break;
       }
       case 'crouch': {
@@ -1365,6 +1381,23 @@ export function createPlayer(scene, options = {}) {
           p.legs.L.hip.rotation.x += cs * 0.25;
           p.legs.R.hip.rotation.x -= cs * 0.25;
         }
+        break;
+      }
+      case 'sit': {
+        // R15F W19 — cinema seat: thighs forward, shins down, torso
+        // lowered onto the seat, arms resting on the thighs. The skinned
+        // twin is the 'sit' Mixamo clip (sit.glb); the dispatch routes
+        // player.action 'sit' to animPlayer.play('sit') in index.html.
+        p.torsoPivot.position.y = 0.55;
+        p.torsoPivot.rotation.x = -0.08;
+        p.legs.L.hip.rotation.x = -1.5;
+        p.legs.R.hip.rotation.x = -1.5;
+        p.legs.L.knee.rotation.x = 1.5;
+        p.legs.R.knee.rotation.x = 1.5;
+        p.arms.L.shoulder.rotation.x = -0.55;
+        p.arms.R.shoulder.rotation.x = -0.55;
+        p.arms.L.elbow.rotation.x = -0.7;
+        p.arms.R.elbow.rotation.x = -0.7;
         break;
       }
       case 'punch': {
