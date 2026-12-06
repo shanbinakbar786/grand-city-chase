@@ -1,12 +1,17 @@
-// Grand City Chase — service worker (mobile research item 12).
-// Network-first for EVERYTHING, so a redeploy always reaches the player
-// on the next load; the cache is only the offline fallback after the
-// first successful load. No versioned cache-busting needed.
-// ROUND 2 (offline mode): CORE lists EVERY file the game needs, so the
-// first install caches the whole game (the old list had only the 5
-// original modules — the 8 city modules were cached only by the runtime
-// fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v23'; // R31 final: +12 GLBs (5 birds, 2 airport mall, 4 second-park, snowplow) // R31: bumped from gcc-v20 — 27 new GLBs in CORE, 3 old car GLBs out. CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
+// Grand City Chase — service worker.
+// Navigations are network-first (3.5 s race to the cached index); game
+// subresources are cache-first with runtime refill, and the background
+// precache fills the rest by tier. The cache is the offline fallback
+// after the first successful load. Bump CACHE on every deploy that
+// changes any cached file, or players keep the old build.
+// R32 (Dec 6 — first-load fix): activate keeps the newest previous
+// cache as a FALLBACK (the old code deleted every old cache, so after a
+// deploy the game had no offline copy of the 206 MB world until the
+// background precache finished). A stalled subresource fetch now times
+// out after 20 s and falls back to that cache instead of hanging the
+// loader forever. The old char/anim migration loop is gone — it froze
+// old-build GLBs into the new cache, where they were never revalidated.
+const CACHE = 'gcc-v24'; // R32: +DRACOLoader + 3 draco decoder files + modules/glb-loader.js (Draco wiring). CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
 const CORE = [
   './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
   // depends on the jsDelivr CDN; these files MUST stay in CORE or an
@@ -15,6 +20,10 @@ const CORE = [
   // the new entries up on the next load).
   './assets/vendor/three/build/three.module.js',
   './assets/vendor/three/examples/jsm/loaders/GLTFLoader.js',
+  './assets/vendor/three/examples/jsm/loaders/DRACOLoader.js', // R32: Draco decoder loader (three r160) — compressed GLBs need it
+  './assets/vendor/three/examples/jsm/libs/draco/draco_decoder.js', // R32: Draco decoder (JS fallback, loaded by DRACOLoader)
+  './assets/vendor/three/examples/jsm/libs/draco/draco_decoder.wasm', // R32: Draco decoder (WASM)
+  './assets/vendor/three/examples/jsm/libs/draco/draco_wasm_wrapper.js', // R32: Draco WASM wrapper (loaded by DRACOLoader)
   './assets/vendor/three/examples/jsm/loaders/RGBELoader.js',
   './assets/vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
   './assets/vendor/three/examples/jsm/utils/SkeletonUtils.js',
@@ -24,6 +33,7 @@ const CORE = [
   './modules/world.js',
   './modules/characters.js',
   './modules/skinned.js', // ROUND 7: real human character loading/cloning
+  './modules/glb-loader.js', // R32: shared Draco-capable GLTFLoader (all 10 loader sites use it)
   './modules/vehicles.js',
   './modules/missions.js',
   './modules/police.js',
@@ -548,24 +558,36 @@ self.addEventListener('install', (e) => {
   })());
 });
 
+// Fallback cache: the newest pre-update cache, kept by activate (see
+// below). Serves a cache miss when the network stalls or fails, so a
+// post-update refill window never leaves the game with nothing.
+let FALLBACK_CACHE = null;
+async function fallbackMatch(req) {
+  try {
+    if (!FALLBACK_CACHE) {
+      const keys = (await caches.keys()).filter((k) => k !== CACHE).sort();
+      FALLBACK_CACHE = keys.length ? keys[keys.length - 1] : null;
+    }
+    if (!FALLBACK_CACHE) return null;
+    return await (await caches.open(FALLBACK_CACHE)).match(req);
+  } catch (e) { return null; }
+}
+
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
-    // R30 human/perf: cache migration must not wipe the real humans.
-    // Deleting the old cache outright meant updating then going
-    // offline left NO character GLBs cached (robot player/crowd)
-    // until a full online precache finished. Copy character +
-    // animation entries into the new cache before deleting the old.
+    // R32 (Dec 6 — first-load fix): keep the NEWEST old cache as the
+    // fallback and delete only older ones. Deleting every old cache
+    // outright meant updating then going offline left NO world GLBs
+    // cached (robots / empty city) until a full online precache
+    // finished. The fallback serves misses until the new cache refills,
+    // and the old char/anim migration loop is gone (it froze old-build
+    // GLBs into the new cache forever — they were never revalidated).
     try {
-      const fresh = await caches.open(CACHE);
-      for (const key of await caches.keys()) {
-        if (key === CACHE) continue;
-        const old = await caches.open(key);
-        for (const req of await old.keys()) {
-          if (!/\/assets\/(characters|animations)\//.test(req.url)) continue;
-          if (await fresh.match(req)) continue;
-          const res = await old.match(req);
-          if (res) await fresh.put(req, res);
-        }
+      const keys = await caches.keys();
+      const olds = keys.filter((k) => k !== CACHE).sort();
+      FALLBACK_CACHE = olds.length ? olds[olds.length - 1] : null;
+      for (const key of olds) {
+        if (key === FALLBACK_CACHE) continue;
         await caches.delete(key);
       }
     } catch (err) { /* best-effort; precache/runtime refill */ }
@@ -590,6 +612,18 @@ function precacheTier(u) {
   return 8; // trees / props / furniture
 }
 let precacheRunning = false;
+// R32: report background-precache progress to the page (a tiny
+// non-blocking "Downloading city… NN%" line in Settings). Best-effort
+// only: the offline sim's mocked `self.clients` has no matchAll, so
+// guard everything — progress must never break the fill.
+async function postPrecacheProgress(done, total) {
+  try {
+    if (!self.clients || typeof self.clients.matchAll !== 'function') return;
+    const clients = await self.clients.matchAll({ includeUncontrolled: true });
+    const msg = { type: 'gcc-precache-progress', done, total, percent: total ? Math.round((done / total) * 100) : 100 };
+    for (const c of clients) { try { c.postMessage(msg); } catch (e) {} }
+  } catch (e) { /* progress is cosmetic; never break the fill */ }
+}
 self.addEventListener('message', (e) => {
   if (!e.data || e.data.type !== 'gcc-precache' || precacheRunning) return;
   precacheRunning = true;
@@ -598,19 +632,24 @@ self.addEventListener('message', (e) => {
       const cache = await caches.open(CACHE);
       const queue = CORE.filter((u) => u !== './')
         .sort((a, b) => precacheTier(a) - precacheTier(b));
+      const total = queue.length;
+      let done = 0;
       let consecutiveFailures = 0;
       for (const u of queue) {
-        if (await cache.match(u)) continue;
+        if (await cache.match(u)) { done++; continue; }
         try {
           await fetchAndPut(cache, u);
           consecutiveFailures = 0;
+          done++;
         } catch (err) {
           if (err && err.name === 'QuotaExceededError') break; // cache full: keep what we have
           if (++consecutiveFailures >= 20) break; // offline: stop, resume next ask
           continue;
         }
+        if (done % 10 === 0 || done === total) await postPrecacheProgress(done, total);
         await new Promise((r) => setTimeout(r, 150));
       }
+      await postPrecacheProgress(done, total);
     } finally {
       precacheRunning = false;
     }
@@ -684,7 +723,21 @@ self.addEventListener('fetch', (e) => {
       }
       return hit;
     }
-    const res = await fetch(req);
+    // R32 (Dec 6 — first-load fix): the old `await fetch(req)` had no
+    // timeout and no fallback — a stalled (not failed) fetch hung the
+    // game's loader forever, because GLTFLoader only falls back to
+    // procedural on *rejection*, never on a stall. Now: 20 s timeout,
+    // then the pre-update fallback cache, then rethrow.
+    let res;
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20000);
+      try { res = await fetch(req, { signal: ctrl.signal }); }
+      finally { clearTimeout(timer); }
+    } catch (e) {
+      res = await fallbackMatch(req);
+      if (!res) throw e;
+    }
     // Never cache partial (206) or error responses.
     if (res && (res.ok || res.type === 'opaque') && res.status !== 206) {
       const copy = res.clone();
