@@ -183,6 +183,34 @@ export const ROAD_EDGE_FILL = '#f4f4f4';
 export const ROAD_CENTRE_FILL = '#ffd21f';
 export const SIDEWALK_BASE_FILL = '#8a8a92';
 
+// R31 (owner 6 Dec 00:13 PKT: "roads too few, too big, not real — more
+// real city roads/streets"): 15 narrower LOCAL streets (6 m carriageway
+// + 1.8 m footpaths each side, vs 8-10 m avenues/ring) forming real
+// city blocks between the avenues, ring roads and districts. Every
+// corridor below was audited against the full built world's 2321
+// colliders (gcc-r5-harness/check-r31-roads.mjs): 0 building/venue
+// overlaps, clear of Minar park, City Park, cricket, stadium, cinema,
+// lake, river, sea/beach sand, runways + approach bands. Exported as
+// [x1, z1, x2, z2] centrelines so the red-route graph
+// (modules/city-route.js) can mirror them exactly.
+export const R31_LOCAL_STREETS = [
+  [84, -300, 84, -78],    // north ring -> northern ring -> mosque east road
+  [84, -78, 300, -78],    // mosque north road extended east to east ring
+  [270, -100, 270, 0],    // NE inner vertical (northern ring -> EW avenue)
+  [170, 0, 170, 130],     // SE vertical (EW avenue -> beach-side street)
+  [90, 68, 300, 68],      // SE horizontal (cul-de-sac west -> east ring)
+  [170, 130, 300, 130],   // beach-side street -> east ring
+  [-190, -100, -190, 125],// west inner vertical (northern ring -> SW street)
+  [-190, -80, -40, -80],  // NW horizontal (cul-de-sac east, downtown edge)
+  [-190, 80, -50, 80],    // SW horizontal (cul-de-sac east)
+  [-190, 125, -105, 125],  // SW beach-side street (cul-de-sac east)
+  [-260, -100, -260, 80], // west-of-river vertical
+  [-300, -80, -260, -80], // west ring -> west-of-river street (north)
+  [-300, 80, -260, 80],   // west ring -> west-of-river street (south)
+  [-28, 252, -28, 300],   // South Airport link extended north to south ring
+  [-28, 252, 236, 252],   // south street (airport link -> stadium west side)
+];
+
 /**
  * Own lighter road texture (ROUND 3: 1024x1024 — the size cap is lifted,
  * and the road is the surface the player stares at most, so it gets the
@@ -1188,6 +1216,155 @@ export function buildRoads(ctx) {
   addRoadSign(-294, 273.5, Math.PI / 2, 'stop'); // industrial stub approach
 
   /* ------------------------------------------------------------------ */
+  /* R31 — LOCAL STREETS (owner: roads too few / too big / not real).   */
+  /* 15 narrower streets (6 m carriageway, 1.8 m footpaths, curbs,      */
+  /* edge lines, zebras, lamps) forming real blocks between the         */
+  /* avenues / ring roads / districts — see R31_LOCAL_STREETS above     */
+  /* for the audited corridors. Perf: every carriageway + cul-de-sac    */
+  /* circle shares ONE material bucket (UV-scaled per street instead    */
+  /* of a texture clone per road) = 1 added draw call; footpaths /      */
+  /* curbs / markings / lamps reuse the existing shared buckets.        */
+  /* No carriageway colliders (paint, like every other road); only      */
+  /* lamp / sign / traffic-light poles carry small colliders, all on    */
+  /* footpaths. Traffic itself still runs the avenue/ring lanes —       */
+  /* these streets are drivable/walkable and route-graph ready.         */
+  /* ------------------------------------------------------------------ */
+  let localStreetLengthM = 0, localStreetLamps = 0, localZebras = 0;
+  {
+    const localTex = roadTexBase.clone();
+    localTex.needsUpdate = true;
+    const localRoadMat = new THREE.MeshStandardMaterial({
+      map: localTex, normalMap: roadNormalFor(localTex),
+      roughness: 0.9, metalness: 0.05,
+    });
+    mats.roadMats.push(localRoadMat); // wet-road lerp, like addRoad()
+    // breaks: [axisPos, gapHalf] junction mouths where footpaths/curbs
+    // stop (cross-road half width + a step). lampSkip: [from, to] axis
+    // band with no lamps (airport approach corridor on the x=84 street).
+    const streets = [
+      { s: R31_LOCAL_STREETS[0], breaks: [[-300, 6], [-100, 6], [-78, 5]], lampSkip: [-172, -128] },
+      { s: R31_LOCAL_STREETS[1], breaks: [[84, 5], [270, 5], [300, 6]] },
+      { s: R31_LOCAL_STREETS[2], breaks: [[-100, 6], [-78, 5], [0, 6]] },
+      { s: R31_LOCAL_STREETS[3], breaks: [[0, 6], [68, 5], [130, 5]] },
+      { s: R31_LOCAL_STREETS[4], breaks: [[170, 5], [300, 6]] },
+      { s: R31_LOCAL_STREETS[5], breaks: [[170, 5], [300, 6]] },
+      { s: R31_LOCAL_STREETS[6], breaks: [[-100, 6], [-80, 5], [0, 6], [80, 5], [125, 5]] },
+      { s: R31_LOCAL_STREETS[7], breaks: [[-190, 5]] },
+      { s: R31_LOCAL_STREETS[8], breaks: [[-190, 5]] },
+      { s: R31_LOCAL_STREETS[9], breaks: [[-190, 5]] },
+      { s: R31_LOCAL_STREETS[10], breaks: [[-100, 6], [-80, 5], [0, 6], [80, 5]] },
+      { s: R31_LOCAL_STREETS[11], breaks: [[-300, 6], [-260, 5]] },
+      { s: R31_LOCAL_STREETS[12], breaks: [[-300, 6], [-260, 5]] },
+      { s: R31_LOCAL_STREETS[13], breaks: [[252, 5], [300, 6]] },
+      { s: R31_LOCAL_STREETS[14], breaks: [[-28, 5], [0, 6]] },
+    ];
+    streets.forEach(({ s, breaks, lampSkip }, idx) => {
+      const [x1, z1, x2, z2] = s;
+      const vertical = x1 === x2;
+      const len = Math.abs(x2 - x1) + Math.abs(z2 - z1);
+      localStreetLengthM += len;
+      const cx = (x1 + x2) / 2, cz = (z1 + z2) / 2;
+      const a0 = vertical ? Math.min(z1, z2) : Math.min(x1, x2);
+      const a1 = vertical ? Math.max(z1, z2) : Math.max(x1, x2);
+      // Carriageway: y staggered per street so junction overlaps of
+      // two local streets never z-fight (all above the 0.02-0.023
+      // avenues, below the 0.0395 markings).
+      const geo = new THREE.PlaneGeometry(6, len);
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * Math.max(1, Math.round(len / 14)));
+      bucketAdd(localRoadMat, geo,
+        xform(cx, 0.024 + idx * 0.0004, cz, 0, 1, 1, 1, -Math.PI / 2, vertical ? 0 : Math.PI / 2),
+        { receiveShadow: true });
+      // Edge lines (the texture already paints the double-yellow centre).
+      for (const side of [-1, 1]) {
+        if (vertical) hStrip(markWhiteMat, cx + side * 2.7, cz, 0.35, len, true);
+        else hStrip(markWhiteMat, cx, cz + side * 2.7, 0.35, len, false);
+      }
+      // Footpaths (1.8 m) + curbs, segmented at every junction mouth.
+      const cuts = [[a0, a0]];
+      for (const [pos, gap] of breaks) cuts.push([pos - gap, pos + gap]);
+      cuts.push([a1, a1]);
+      cuts.sort((p, q) => p[0] - q[0]);
+      const intervals = [];
+      for (let i = 0; i + 1 < cuts.length; i++) {
+        const from = Math.max(a0, cuts[i][1]), to = Math.min(a1, cuts[i + 1][0]);
+        if (to - from > 2) intervals.push([from, to]);
+      }
+      for (const [from, to] of intervals) {
+        const mid = (from + to) / 2, runLen = to - from;
+        for (const side of [-1, 1]) {
+          const fx = vertical ? cx + side * 3.9 : mid;
+          const fz = vertical ? mid : cz + side * 3.9;
+          bucketAdd(sidewalkMat, new THREE.PlaneGeometry(1.8, runLen),
+            xform(fx, 0.015, fz, 0, 1, 1, 1, -Math.PI / 2, vertical ? 0 : Math.PI / 2),
+            { receiveShadow: true });
+          if (vertical) addCurbRun(cx + side * 3.15, mid, runLen, true);
+          else addCurbRun(mid, cz + side * 3.15, runLen, false);
+        }
+      }
+      // Street lamps every ~40 m, alternating footpaths, clear of
+      // junction mouths (and of the airport approach band where set).
+      let lampSide = idx % 2 ? 1 : -1;
+      for (let a = a0 + 20; a < a1 - 8; a += 40) {
+        lampSide = -lampSide;
+        if (breaks.some(([pos]) => Math.abs(a - pos) < 9)) continue;
+        if (lampSkip && a > lampSkip[0] && a < lampSkip[1]) continue;
+        const lx = vertical ? cx + lampSide * 4.4 : a;
+        const lz = vertical ? a : cz + lampSide * 4.4;
+        bucketAdd(mats.lampPoleMat, boxGeo, xform(lx, 2.1, lz, 0, 0.15, 4.2, 0.15),
+          { castShadow: true });
+        bucketAdd(mats.lampHeadMat, boxGeo, xform(lx, 4.28, lz, 0, 0.5, 0.15, 0.3));
+        addCollider(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+        localStreetLamps++;
+      }
+    });
+    // Cul-de-sac turning circles at the 5 dead ends (same bucket).
+    for (const [tx, tz] of [[-40, -80], [-50, 80], [-105, 125], [90, 68], [236, 252]]) {
+      bucketAdd(localRoadMat, new THREE.CircleGeometry(5, 20),
+        xform(tx, 0.031, tz, 0, 1, 1, 1, -Math.PI / 2), { receiveShadow: true });
+    }
+    // Zebras across the 6 m streets at internal junctions (5 stripes;
+    // avenue/ring crossings use the full crosswalk() below).
+    const zebraGeo = new THREE.PlaneGeometry(0.7, 2.6);
+    zebraGeo.rotateX(-Math.PI / 2);
+    function localZebra(cx, cz, alongX) {
+      localZebras++;
+      for (let i = -2; i <= 2; i++) {
+        bucketAdd(markWhiteMat, zebraGeo,
+          xform(cx + (alongX ? i * 1.1 : 0), 0.04, cz + (alongX ? 0 : i * 1.1),
+            alongX ? 0 : Math.PI / 2));
+      }
+    }
+    localZebra(84, -72, true);    // mosque east road, south of z=-78 junction
+    localZebra(264, -78, false);  // east of x=270 junction approach
+    localZebra(170, 62, true); localZebra(170, 124, true);
+    localZebra(-190, -74, true); localZebra(-190, 74, true); localZebra(-190, 119, true);
+    localZebra(-260, -74, true); localZebra(-260, 74, true);
+    localZebra(-28, 246, true);   // south street junction, north approach
+    // Full crosswalks where local streets meet avenues / ring roads
+    // (roadfixes mirrors their stop lines automatically via the list).
+    crosswalk(84, -300, false); crosswalk(84, -100, false);
+    crosswalk(270, -100, false); crosswalk(270, 0, false);
+    crosswalk(170, 0, false);
+    crosswalk(-190, -100, false); crosswalk(-190, 0, false);
+    crosswalk(-260, -100, false); crosswalk(-260, 0, false);
+    crosswalk(300, -78, true); crosswalk(300, 68, true); crosswalk(300, 130, true);
+    crosswalk(-300, -80, true); crosswalk(-300, 80, true);
+    crosswalk(-28, 300, false); crosswalk(0, 252, false);
+    // Traffic lights at the 4 busiest new avenue junctions (shared
+    // phase-group materials, cycle with the existing 12).
+    addTrafficLight(276.8, -6.8, -Math.PI / 2); // x=270 x EW avenue
+    addTrafficLight(176.8, -6.8, -Math.PI / 2); // x=170 x EW avenue
+    addTrafficLight(-183.2, 6.8, 0);            // x=-190 x EW avenue
+    addTrafficLight(90.8, -106.8, Math.PI);     // x=84 x northern ring
+    // Speed signs on the new footpaths.
+    addRoadSign(88.5, -200, Math.PI, 'speed');
+    addRoadSign(-185.5, -40, 0, 'speed');
+    addRoadSign(174.5, 95, Math.PI, 'speed');
+    addRoadSign(120, 63.5, Math.PI / 2, 'speed');
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Street-name signs at the avenue corners (via ctx.addSign, same as  */
   /* the district signs). Corners face the junction diagonally; all sit */
   /* clear of the roads, crossings and the spawn sightline.             */
@@ -1205,6 +1382,11 @@ export function buildRoads(ctx) {
   addSign('EAST RING RD', '#ffffff', 308.2, 3.4, -8.2, -Math.PI / 4, 4);
   addSign('CRICKET GROUND', '#ffd27a', 293.5, 3.4, -232, Math.PI / 2, 4);
   addSign('CITY PARK', '#21e04c', 175, 3.4, -291, Math.PI, 4);
+  // R31 local-street names (footpath corners, clear of the carriageways).
+  addSign('AIRPORT RD', '#ffffff', 90.2, 3.4, -93.8, -Math.PI / 4, 4);
+  addSign('EAST ST', '#ffffff', 276.2, 3.4, -8.2, -Math.PI / 4, 4);
+  addSign('RIVER RD', '#ffffff', -253.8, 3.4, 8.2, Math.PI / 4, 4);
+  addSign('STADIUM RD', '#ffffff', -21.8, 3.4, 258.2, Math.PI / 4, 4);
 
   /* ------------------------------------------------------------------ */
   /* ROUND 12 (W11) — MINI-ROUNDABOUTS at (-300,-100) and (145,-300).  */
@@ -1603,6 +1785,11 @@ export function buildRoads(ctx) {
       roundabouts: roundaboutCount,
       roadSigns: roadSignCount,
       dashedCentreDashes: dashedDashes,
+      // R31 local streets (see R31_LOCAL_STREETS).
+      localStreets: R31_LOCAL_STREETS.length,
+      localStreetLengthM,
+      localStreetLamps,
+      localZebras,
     },
   };
 }

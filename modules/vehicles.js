@@ -127,7 +127,8 @@ import { buildBicycle, BICYCLE_NODE_NAMES } from './city-bicycle.js';
 import { FLEET_GLB_MAP, wireFleetGLBNodes } from './city-glb-fleet.js';
 import { PK_VEHICLE_TYPES, PK_GLB_MAP, PK_VEHICLE_STATS, PK_VEHICLE_HANDLING,
   PK_VEHICLE_GEARS, PK_FUEL_TANK_MINUTES, PK_BLOB_SIZE, registerPKVehicles,
-  buildPKVehicle, wirePKVehicleGLBNodes } from './city-pkvehicles.js';
+  buildPKVehicle, wirePKVehicleGLBNodes,
+  SEMI_FUEL_TANK_MINUTES, SEMI_BLOB_SIZE, registerSemiVehicles } from './city-pkvehicles.js'; // R31 semis (worker 12 in-place tables — W02 P0/P1 NOT applied, they duplicate these)
 // ROUND 13 (W15/W19/W20): ambulance / fire + garbage trucks / tractor + crane.
 import { buildAmbulanceMeshes } from './city-rescue.js';
 import { buildFireTruckMeshes, buildGarbageTruckMeshes } from './city-utility.js';
@@ -317,9 +318,26 @@ export const VEHICLE_STATS = {
     topSpeed: 190, accel: 16, handling: 0.85, price: 600,
   },
   coupe: {
-    name: 'Street Coupe', model: 'coupe',
-    color: 0xff7a00, // orange — the "Faster Car" (800 coins) from the plan
-    topSpeed: 220, accel: 19, handling: 0.9, price: 800,
+    name: 'Grand Tourer', model: 'coupe',
+    color: 0x0f8a9d, // teal — matches the R31 teal GLB (was orange 0xff7a00)
+    topSpeed: 220, accel: 19, handling: 0.9, price: 800, // "Faster Car" from the plan
+  },
+  // R31 (owner car refs 6 Dec 00:35 PKT): three new real-GLB cars, free
+  // public (PUBLIC_VEHICLES + R14_W9_SPAWN_SPOTS below) — cars-notes §6.
+  evWhite: {
+    name: 'White Futuristic Sports', model: 'evWhite',
+    color: 0xf2f2ee, // pearl white futuristic sports (ref: white i8-like)
+    topSpeed: 200, accel: 17, handling: 0.85, price: 0,
+  },
+  evBlue: {
+    name: 'Blue Futuristic Sports', model: 'evBlue',
+    color: 0x1a5cff, // bright blue futuristic sports (ref: blue i8-like)
+    topSpeed: 200, accel: 17, handling: 0.85, price: 0,
+  },
+  boxySuv: {
+    name: 'Orange Off-Road SUV', model: 'boxySuv',
+    color: 0xe86a10, // orange boxy off-road SUV (ref: Bronco-like)
+    topSpeed: 150, accel: 11, handling: 0.6, price: 0,
   },
   truck: {
     name: 'Cargo Truck', model: 'truck',
@@ -410,6 +428,8 @@ export const VEHICLE_STATS = {
     color: 0xf2f2ee, // white + red air ambulance
     topSpeed: 95, accel: 6, handling: 0.8, price: 0,
   },
+  heliWhite: { name: 'White Helicopter', model: 'heliWhite', color: 0xf2f2ee, topSpeed: 95, accel: 6, handling: 0.8, price: 0 },
+  heliRed: { name: 'Red Rescue Helicopter', model: 'heliRed', color: 0xc40000, topSpeed: 90, accel: 6, handling: 0.8, price: 0 },
 };
 
 /* ================= ROUND 14 (W9) — helicopter models ====================
@@ -418,7 +438,7 @@ export const VEHICLE_STATS = {
    'helicopter' (vinish-heli.glb) and 'heliAirAmb' (vinish-heli-airamb.glb).
    Every `model === 'helicopter'` check in this file goes through
    isHeliModel() so the second heli flies exactly like the first. */
-export const HELI_MODELS = new Set(['helicopter', 'heliAirAmb']);
+export const HELI_MODELS = new Set(['helicopter', 'heliAirAmb', 'heliWhite', 'heliRed']);
 export function isHeliModel(model) { return HELI_MODELS.has(model); }
 
 /* ROUND 14 (W9) — fuel tank minutes for the new ground vehicles
@@ -426,6 +446,7 @@ export function isHeliModel(model) { return HELI_MODELS.has(model); }
    the PK table: cars/vans 10 min, buses 12 min). */
 export const R14_W9_FUEL_TANK_MINUTES = {
   suv: 10, hatchback: 10, policeCar: 10, schoolBus: 12, busDD: 12,
+  evWhite: 10, evBlue: 10, boxySuv: 10, // R31 new cars (cars-notes §6)
 };
 
 /* ================= ROUND 14 (W9) — new-vehicle spawn spots ==============
@@ -460,6 +481,11 @@ export const R14_W9_SPAWN_SPOTS = [
   { model: 'busDD', x: 150, z: 8, rotY: -Math.PI / 2 },
   { model: 'policeCar', x: -80, z: 45, rotY: Math.PI / 2 },
   { model: 'heliAirAmb', x: 96, z: -136, rotY: 0 },
+  // R31 new cars (cars-notes §6): mall lot, clear of parked rows z 28/38/48
+  // and of the suv spot (120,20) / hatchback (130,44).
+  { model: 'evWhite', x: 140, z: 20, rotY: 0 },
+  { model: 'evBlue', x: 150, z: 20, rotY: 0 },
+  { model: 'boxySuv', x: 140, z: 44, rotY: 0 },
 ];
 
 /* ================= Manual gears (ROUND 9, Worker W) =================
@@ -525,14 +551,22 @@ export const VEHICLE_HANDLING = {
   craneTruck: { ...CRANE_TRUCK_HANDLING },
   // ROUND 14 (W9): bus-heavy / car-nimble, same feel as their class.
   suv:        { turnScale: 1.00, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
+  // R31 new cars (cars-notes §6): sports-car feel for the EVs, SUV feel for the boxy 4x4.
+  evWhite:    { turnScale: 1.15, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
+  evBlue:     { turnScale: 1.15, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
+  boxySuv:    { turnScale: 0.95, capScale: 0.95, steerEase: 5.5, suspension: 0.030, steerWheelMax: 0.9 },
   hatchback:  { turnScale: 1.05, capScale: 1.00, steerEase: 6.0, suspension: 0.025, steerWheelMax: 0.9 },
   schoolBus:  { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
   busDD:      { turnScale: 0.55, capScale: 0.55, steerEase: 3.5, suspension: 0.045, steerWheelMax: 1.2 },
   policeCar:  { turnScale: 1.15, capScale: 1.10, steerEase: 6.5, suspension: 0.020, steerWheelMax: 0.9 },
   heliAirAmb: { turnScale: 1.00, capScale: 1.00, steerEase: 5.0, suspension: 0.010, steerWheelMax: 0 },
+  heliWhite: { turnScale: 1.00, capScale: 1.00, steerEase: 5.0, suspension: 0.010, steerWheelMax: 0 },
+  heliRed: { turnScale: 1.00, capScale: 1.00, steerEase: 5.0, suspension: 0.010, steerWheelMax: 0 },
 };
 // ROUND 13 (W16 P1): merge the 11 Pakistani-roster entries into the live tables.
 registerPKVehicles(VEHICLE_STATS, VEHICLE_HANDLING, VEHICLE_GEARS);
+// R31 (worker 12 in-place SEMI_* tables): merge the 5 semi rigs the same way.
+registerSemiVehicles(VEHICLE_STATS, VEHICLE_HANDLING, VEHICLE_GEARS);
 export function handlingProfile(model) {
   return VEHICLE_HANDLING[model] || VEHICLE_HANDLING.sedan;
 }
@@ -2188,7 +2222,13 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
   });
   // ROUND 13 (W27 P-CAR): cars/bikes wire with the fleet wirer (the W1
   // wirer only knows helicopter/bicycle); the car branch below re-wires.
-  const isBikeModel = model === 'bike' || model === 'bike70' || model === 'bike125' || model === 'superbike';
+  // R31 P-VEHICLES (bikes-notes): the six new PK bikes/scooters are
+  // two-wheelers too — they must wire + ride like bike70/bike125
+  // (rider + lean), not cars.
+  const isBikeModel = model === 'bike' || model === 'bike70' || model === 'bike125' || model === 'superbike'
+    || model === 'bike125Black' || model === 'eBikeRed' || model === 'eBikeBlack'
+    || model === 'scooterBlue' || model === 'scooterRed'
+    || model === 'bike125Red' || model === 'sportBlack' || model === 'eBikeEnduroBlue'; // R31 APPROVED bikes
   const refs = (isHeliModel(model) || model === 'bicycle')
     ? wireVehicleGLBNodes(model, group, entry.nodes || {})
     : isBikeModel
@@ -2218,7 +2258,12 @@ function buildVehicleFromGLB(model, entry, characterGLBs) {
   // ROUND 13 (W27 P-CAR): CAR / TRUCK / BUS branch — real GLB cars: no
   // bike rider, no bike lean, headlight beam at the nose. (Helicopter
   // returns earlier; bicycle + PK bikes keep the rider branch below.)
-  if (model !== 'bicycle' && model !== 'bike70' && model !== 'bike125' && model !== 'superbike' && model !== 'bike') {
+  // R31 P-VEHICLES (bikes-notes): the six new PK bikes/scooters skip
+  // the car branch so they fall through to the rider/lean branch below.
+  if (model !== 'bicycle' && model !== 'bike70' && model !== 'bike125' && model !== 'superbike' && model !== 'bike'
+    && model !== 'bike125Black' && model !== 'eBikeRed' && model !== 'eBikeBlack'
+    && model !== 'scooterBlue' && model !== 'scooterRed'
+    && model !== 'bike125Red' && model !== 'sportBlack' && model !== 'eBikeEnduroBlue') {
     let carRefs = PK_VEHICLE_TYPES.includes(model)
       ? wirePKVehicleGLBNodes(model, group, entry.nodes || {})
       : wireFleetGLBNodes(group, entry.nodes || {});
@@ -2391,7 +2436,8 @@ export function createVehicle(scene, options = {}) {
 
   // HD: blob contact shadow under the car/bike (grounds it off the map).
   // ROUND 13 (W16 P3 / W27 d / W20 g): per-model blob sizes (PK table first).
-  const blobSize = PK_BLOB_SIZE[model] || (isHeliModel(model) ? [1.8, 4.2]
+  // R31: SEMI_BLOB_SIZE next (14 m rigs need the long blob, not the default).
+  const blobSize = PK_BLOB_SIZE[model] || SEMI_BLOB_SIZE[model] || (isHeliModel(model) ? [1.8, 4.2]
     : model === 'bicycle' ? [0.5, 1.1]
     : model === 'bike' ? [0.5, 1.1]
     : model === 'truck' ? [1.2, 2.8]
@@ -2454,6 +2500,7 @@ export function createVehicle(scene, options = {}) {
     get speedKmh() { return Math.abs(speed) * 3.6; },
     get lightsOn() { return lightsOn; }, // ROUND 12 (W10)
     get bodyGroup() { return bodyGroup; }, // ROUND 12 (W10): suspension group
+    get leanGroup() { return leanGroup; }, // R31 P-VEHICLES: two-wheelers lean in this group (null on cars)
     get steerWheel() { return steerWheelSpin; }, // ROUND 12 (W10)
     get handlingProfile() { return handlingProfile(model); }, // ROUND 12 (W10)
     // ROUND 12 (W10): bus doors open 0 (shut) … 1 (open); -1 when the
@@ -2871,6 +2918,13 @@ export function createVehicle(scene, options = {}) {
       for (const p of frontPivots) p.rotation.y = steerAngle;
       // ROUND 13 (W20): the crane arm animates from the drive input.
       if (crane) crane.update(dt, input);
+      // R31 semis: drive the trailer articulation (no-op for every other
+      // vehicle — only semis carry group.userData.semiTrailer, attached
+      // at wire time by city-glb-fleet.js; without this the trailer
+      // stays locked rigid behind the tractor).
+      if (group.userData.semiTrailer) {
+        try { group.userData.semiTrailer.update(); } catch (e) { /* trailer stays rigid — never break the drive */ }
+      }
 
       // --- ROUND 12 (W10) animation: steering wheel, suspension, doors ---
       // Steering wheel turns with the steering (up to steerWheelMax at
@@ -2953,6 +3007,8 @@ export function createVehicle(scene, options = {}) {
   // buses — same as their class in the PK table). Helicopters carry no
   // fuel state, exactly like the base helicopter.
   if (R14_W9_FUEL_TANK_MINUTES[model]) vehicle.fuelTankMinutes = R14_W9_FUEL_TANK_MINUTES[model];
+  // R31 semis: 12 min (tractorCab 10) — same class values as the PK table.
+  if (SEMI_FUEL_TANK_MINUTES[model]) vehicle.fuelTankMinutes = SEMI_FUEL_TANK_MINUTES[model];
   // ROUND 12 (W10): lights start OFF — lenses dim, beam 0. (The lens
   // materials are built bright; without this the car reads as
   // headlights-on while parked.)
@@ -2992,7 +3048,12 @@ export function enterVehicle(player, vehicle) {
   // was built, so recolour on every entry, not at build time).
   // ROUND 13 (W1): the BICYCLE shows the same real skinned rider
   // (pose 'sit', pedalling) — same code path as the motorbike.
-  if ((vehicle.model === 'bike' || vehicle.model === 'bicycle' || vehicle.model === 'bike70' || vehicle.model === 'bike125' || vehicle.model === 'superbike') && vehicle.rider) {
+  // R31 P-VEHICLES (bikes-notes): recolour/show the rider on entry for
+  // the six new PK bikes/scooters as well.
+  if ((vehicle.model === 'bike' || vehicle.model === 'bicycle' || vehicle.model === 'bike70' || vehicle.model === 'bike125' || vehicle.model === 'superbike'
+    || vehicle.model === 'bike125Black' || vehicle.model === 'eBikeRed' || vehicle.model === 'eBikeBlack'
+    || vehicle.model === 'scooterBlue' || vehicle.model === 'scooterRed'
+    || vehicle.model === 'bike125Red' || vehicle.model === 'sportBlack' || vehicle.model === 'eBikeEnduroBlue') && vehicle.rider) {
     let name = 'arslan';
     try { name = localStorage.getItem('gcc_character') || 'arslan'; } catch (e) {}
     // ROUND 10: showRider() (re)builds the REAL skinned rider clone

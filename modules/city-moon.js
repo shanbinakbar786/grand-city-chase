@@ -15,6 +15,9 @@
  *      `isDay ? 1 : 0` ternary, so the sun/moon POP at t=0.25/0.85.
  *      crossfade(nightLevel) drives both opacities off the same smooth
  *      lamps ramp, so the swap takes the whole ~2.5 min dusk/dawn.
+ *      R31 DUSK 3: the DISCS now swap on discCrossfade() (0.70..1.00)
+ *      so the low sun stays visible at dusk while the moon rises;
+ *      crossfade() (0.15..0.85) stays the LIGHT-intensity blend.
  *   2. MOONLIGHT — pure helpers the world.js patch applies to the
  *      existing single sunMoon light (that light IS the moon at night;
  *      no second shadow light — a second shadow map would double the
@@ -243,10 +246,36 @@ function smoothstep(a, b, x) {
  * at a single t: sun + moon == 1 always, both monotonic, endpoints
  * (1, 0) at full day and (0, 1) at full night. This REPLACES the
  * world.js `isDay ? 1 : 0` ternary (the pop) — see patch spec P-M2.
+ * This is the LIGHT-intensity blend (world.js sunMoon.intensity) —
+ * it is NOT the disc blend: the W26 light-pop fix depends on this
+ * shape, so it stays exactly as it is.
  */
 export function crossfade(nightLevel) {
   const n = THREE.MathUtils.clamp(typeof nightLevel === 'number' ? nightLevel : 0, 0, 1);
   const moon = smoothstep(0.15, 0.85, n);
+  return { sun: 1 - moon, moon };
+}
+
+/**
+ * R31 DUSK DESIGN 3 (owner-selected 6 Dec 01:36 PKT — park at dusk
+ * with warm lamp posts): the DISC blend — what the eye sees in the
+ * sky. The light blend above fades the sun out by lamps 0.85, but
+ * Design 3 shows the sun STILL VISIBLE low on the horizon at dusk
+ * while the moon is already rising beside it. So the discs swap on
+ * a LATER, SHORTER band, 0.70..1.00:
+ *   lamps 0.45 (golden hour): sun 1.00, moon 0.00 — sun still full
+ *   lamps 0.77 (t=0.82):      sun 0.70, moon 0.30 — moon rising
+ *   lamps 0.85 (dusk keyframe): sun 0.50, moon 0.50 — both visible
+ *   lamps 1.00 (night):       sun 0.00, moon 1.00 — moon only
+ * Endpoints are identical to crossfade() (noon and midnight look
+ * unchanged); only the dusk/dawn overlap changes. Dawn is the
+ * mirror: the sun is half up while the moon is half down.
+ * moon.update() + getMoonInfo() use THIS for disc opacities;
+ * world.js keeps crossfade() for the sunMoon light intensity.
+ */
+export function discCrossfade(nightLevel) {
+  const n = THREE.MathUtils.clamp(typeof nightLevel === 'number' ? nightLevel : 0, 0, 1);
+  const moon = smoothstep(0.70, 1.00, n);
   return { sun: 1 - moon, moon };
 }
 
@@ -766,7 +795,7 @@ export function createMoon(opts = {}) {
 
     /** Debug snapshot for the harness + CDP probe. */
     getMoonInfo() {
-      const cf = crossfade(nightLevel);
+      const cf = discCrossfade(nightLevel); // R31 DUSK 3: disc blend — sun lingers at dusk
       return {
         season,
         dayMinutes: seasonCycle(season).dayMinutes,
@@ -812,7 +841,7 @@ export function createMoon(opts = {}) {
       // can never pop in. The real lamps ramp (~150 s) is slower,
       // so this never lags a real dusk/dawn.
       nightLevel += THREE.MathUtils.clamp(nightTarget - nightLevel, -step / 45, step / 45);
-      const cf = crossfade(nightLevel);
+      const cf = discCrossfade(nightLevel); // R31 DUSK 3: discs swap 0.70..1.00 (sun lingers at dusk); light blend keeps crossfade()
 
       // Sun <-> moon crossfade (replaces the world.js isDay ternary).
       if (extSunDisc) extSunDisc.material.opacity = cf.sun;

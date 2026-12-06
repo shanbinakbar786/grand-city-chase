@@ -74,12 +74,16 @@ export function buildParkedVehicles(ctx) {
   // ROUND 14 (W5, P-PARKED): real-GLB bake (see header). One bake per
   // (species, tint); the GEOMETRY is shared across cars of the same
   // species+tint, each placement getting its own Mesh (1 dc each).
-  const PARKED_SPECIES = ['sedan', 'taxi', 'sports', 'suv', 'van', 'pickup'];
+  const PARKED_SPECIES = ['sedan', 'taxi', 'sports', 'suv', 'van', 'pickup', 'coupe', 'evWhite', 'evBlue', 'boxySuv']; // R31: + 4 new cars (P-PARKED)
   const PARKED_GLB_FILES = {
     sedan: 'assets/vehicles/vinish-sedan.glb',
     taxi: 'assets/vehicles/vinish-taxi.glb',
-    sports: 'assets/vehicles/vinish-sports.glb',
-    suv: 'assets/vehicles/vinish-suv.glb',
+    sports: 'assets/vehicles/vinish-car-gt-red-traffic.glb', // R31: GT red traffic variant
+    suv: 'assets/vehicles/vinish-car-ev-suv-blue-traffic.glb', // R31: EV SUV blue traffic variant
+    coupe: 'assets/vehicles/vinish-car-gt-teal-traffic.glb', // R31: coupe rides the GT red body
+    evWhite: 'assets/vehicles/vinish-car-ev-white-traffic.glb', // R31: white futuristic sports
+    evBlue: 'assets/vehicles/vinish-car-ev-blue-traffic.glb', // R31: blue futuristic sports
+    boxySuv: 'assets/vehicles/vinish-car-boxy-orange-traffic.glb', // R31: orange off-road SUV (owner-approved 6 Dec 01:09)
     van: 'assets/vehicles/vinish-van.glb',
     pickup: 'assets/vehicles/vinish-pickup.glb',
   };
@@ -467,7 +471,19 @@ export function buildParkedVehicles(ctx) {
   const parkedBikeLightGeo = new THREE.SphereGeometry(0.08, 8, 6);
   const parkedBikeLightMat = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
 
-  function addParkedBike(x, z, rotY) {
+  // R31 (P-PARKED): optional body colour — one cached material per hex.
+  const parkedBikeBodyMats = new Map();
+  function parkedBikeBodyMatFor(hex) {
+    if (!hex) return parkedBikeBodyMat;
+    let m = parkedBikeBodyMats.get(hex);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0.5 });
+      parkedBikeBodyMats.set(hex, m);
+    }
+    return m;
+  }
+  function addParkedBike(x, z, rotY, bodyHex) {
+    const bodyMat = parkedBikeBodyMatFor(bodyHex);
     parkedBikeSpecs.push({ x, z, rotY });
     for (const wz of [-0.85, 0.85]) {
       bucketAdd(parkedBikeTyreMat, parkedBikeWheelGeo,
@@ -475,13 +491,35 @@ export function buildParkedVehicles(ctx) {
       bucketAdd(parkedBikeRimMat, parkedBikeRimGeo,
         place(x, z, rotY, 1, 0, 0.34, wz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
     }
-    bucketAdd(parkedBikeBodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.62, 0, 0, 0.12, 0.12, 1.5),
+    bucketAdd(bodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.62, 0, 0, 0.12, 0.12, 1.5),
       { castShadow: true });
     bucketAdd(parkedBikeTyreMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, -0.45, 0, 0.3, 0.08, 0.55));
-    bucketAdd(parkedBikeBodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, 0.15, 0, 0.34, 0.22, 0.5));
+    bucketAdd(bodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.78, 0.15, 0, 0.34, 0.22, 0.5));
     bucketAdd(parkedBikeTyreMat, parkedBikeBarGeo,
       place(x, z, rotY, 1, 0, 0.95, 0.8, 0, 1, 1, 1, 0, Math.PI / 2));
     bucketAdd(parkedBikeLightMat, parkedBikeLightGeo, place(x, z, rotY, 1, 0, 0.78, 1.0));
+  }
+  // R31 (W10, owner 6 Dec 01:09): parked SCOOTER — step-through
+  // silhouette (floorboard + legshield + low seat) in the approved blue,
+  // not a motorcycle shape. Same footprint/collider as a parked bike.
+  const parkedScooterWheelGeo = new THREE.TorusGeometry(0.3, 0.08, 8, 14);
+  function addParkedScooter(x, z, rotY, bodyHex) {
+    const bodyMat = parkedBikeBodyMatFor(bodyHex || 0x2563eb);
+    parkedBikeSpecs.push({ x, z, rotY });
+    for (const wz of [-0.75, 0.75]) {
+      bucketAdd(parkedBikeTyreMat, parkedScooterWheelGeo,
+        place(x, z, rotY, 1, 0, 0.3, wz, Math.PI / 2), { castShadow: true });
+      bucketAdd(parkedBikeRimMat, parkedBikeRimGeo,
+        place(x, z, rotY, 1, 0, 0.3, wz, 0, 1, 1, 1, 0, Math.PI / 2), { castShadow: true });
+    }
+    bucketAdd(parkedBikeTyreMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.18, -0.05, 0, 0.34, 0.05, 0.7)); // floorboard
+    bucketAdd(bodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.45, 0.55, 0, 0.34, 0.5, 0.08)); // legshield
+    bucketAdd(bodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.55, 0.78, 0, 0.3, 0.28, 0.3)); // front cowl
+    bucketAdd(bodyMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.55, -0.45, 0, 0.3, 0.22, 0.5)); // rear body
+    bucketAdd(parkedBikeTyreMat, ctx.boxGeo, place(x, z, rotY, 1, 0, 0.7, -0.35, 0, 0.3, 0.08, 0.55)); // seat
+    bucketAdd(parkedBikeTyreMat, parkedBikeBarGeo,
+      place(x, z, rotY, 1, 0, 0.95, 0.72, 0, 1, 1, 1, 0, Math.PI / 2)); // handlebar
+    bucketAdd(parkedBikeLightMat, parkedBikeLightGeo, place(x, z, rotY, 1, 0, 0.62, 0.95)); // headlight
   }
 
   addParkedBike(-20, 110, 0.4);   // beach boardwalk (as in world.js)
@@ -492,6 +530,23 @@ export function buildParkedVehicles(ctx) {
   // NEW: bazaar edge — between the bazaar side street (road edge x = -121)
   // and the shop-building column at x = -110, clear of the stalls (z = 13).
   addParkedBike(-118, 20, 0.5);
+  // R31 (P-PARKED): red e-bike on the boardwalk + blue scooters of the
+  // approved design in the mall lot and on the village path. All spots
+  // collider-checked headless (probe-r31-semi-spots.mjs): (124,30) was
+  // BLOCKED, so the second mall scooter sits at (128,30) instead.
+  addParkedBike(-24, 106, 0.4, 0xc40000); // red e-bike, boardwalk
+  addParkedScooter(118, 30, -0.3); // blue scooter, mall lot aisle
+  addParkedScooter(128, 30, -0.3); // blue scooter, mall lot aisle
+  addParkedScooter(-30, 106, 0.4); // blue scooter, boardwalk
+  addParkedScooter(12, -132, 0.5); // blue scooter, village dirt path
+  // R31 APPROVED bikes (owner 6 Dec 01:14, P-PARKED per
+  // r31-approved-bikes-notes.md): the notes' red-125 spot (118,30) is
+  // already the blue scooter above — one bike per rect — so the red 125
+  // sits at (133,30), the next free aisle gap; (108,30), (112,30) and
+  // (138,30) were all BLOCKED by parked-car colliders (probe
+  // probe-r31-approved-parked.mjs / probe-r31-red125-parked.mjs).
+  addParkedBike(133, 30, -0.3, 0xc40000); // red 125, mall lot aisle
+  addParkedBike(-34, 106, -0.4, 0x2563eb); // blue e-enduro, boardwalk (CLEAR)
 
   /* ================= ROUND 8 — district motorcycles + rickshaw ================
      LIVING WORLD (expansion 4): 2–3 parked MOTORCYCLES in the new

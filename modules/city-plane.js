@@ -139,12 +139,19 @@ export function planeEnterDistance(plane) {
   return plane && plane.visual === 'glb-airliner' ? 12 : PLANE_ENTER_DISTANCE;
 }
 
-// ROUND 14 (W17) — cargo plane: the Vinish airliner GLB, used as the
-// flyable plane when index.html preloaded it (opts.glbScene). CC BY
-// 4.0 (Vinish), already credited. Nose +Z (nose gear z +12.32),
-// Fan_L/Fan_R spin about local Z, Wheel_* about local X, Gear_*
-// fold aft (rotation.x +90°). No door nodes — the cargo door is a
-// procedural panel added on the fuselage in createPlane.
+// R31 (owner airplane refs 6 Dec): the flyable plane is the Vinish
+// "Narrow-Body Jet" (passenger-jets pack, CC BY 4.0) — large modern
+// white twin-engine passenger jet, recoloured white/dark-green
+// (fictional, NO airline name/logo/livery), decimated 29,440 ->
+// 14,922 tris and scaled x0.82 to 30.64 m long x 29.48 m span x
+// 9.60 m tall (same footprint class as the old 30.68 m airliner, so
+// park spot / flight / camera are unchanged). It REPLACES the old
+// "Airliner" model inside the SAME file path, so index.html's boot
+// preload and sw.js CORE keep working with no wiring change
+// (coordinator: bump the SW cache version so phones fetch the new
+// bytes). Nose +Z, Fan_1/Fan_2 spin about local Z, Wheel_* about
+// local X, Gear_* fold aft (rotation.x +90°). Passenger jet now —
+// the old procedural blue cargo-door panel is gone.
 export const AIRLINER_GLB_FILE = 'assets/vehicles/vinish-airliner.glb';
 
 // Flight tuning (arcade — feels like flying, not a sim).
@@ -790,32 +797,13 @@ export function createPlane(THREE, scene, opts = {}) {
     group.add(glb);
     const byName = (n) => glb.getObjectByName(n);
     glbParts = {
-      fans: [byName('Fan_L'), byName('Fan_R')].filter(Boolean),
+      // R31 Narrow-Body Jet fans are Fan_1/Fan_2 (old Airliner: Fan_L/R).
+      fans: [byName('Fan_1'), byName('Fan_2'), byName('Fan_L'), byName('Fan_R')].filter(Boolean),
       gears: [byName('Gear_L'), byName('Gear_Nose'), byName('Gear_R')].filter(Boolean),
       wheels: [byName('Wheel_L'), byName('Wheel_Nose'), byName('Wheel_R')].filter(Boolean),
     };
-    // Cargo-door panel on the left (port, -X) fuselage side, forward
-    // of the wing — visual only, the GLB has no door nodes. The
-    // fuselage is the mesh with the longest Z extent; the door sits
-    // flush on its side at its vertical centre.
-    let fusBox = null;
-    glb.traverse((o) => {
-      if (!o.isMesh) return;
-      const b = new THREE.Box3().setFromObject(o);
-      if (b.isEmpty()) return;
-      if (!fusBox || (b.max.z - b.min.z) > (fusBox.max.z - fusBox.min.z)) fusBox = b;
-    });
-    const doorGeo = new THREE.BoxGeometry(0.08, 2.4, 3.4);
-    glbTris += triCount(doorGeo);
-    glbDrawCalls += 1;
-    const door = new THREE.Mesh(doorGeo, new THREE.MeshStandardMaterial({
-      color: 0x1e3a5f, roughness: 0.5, metalness: 0.4,
-    }));
-    const doorX = fusBox ? fusBox.min.x - 0.02 : -2.4;
-    const doorY = fusBox ? (fusBox.min.y + fusBox.max.y) / 2 : 3.5;
-    door.position.set(doorX, doorY, 6.0);
-    door.castShadow = true;
-    group.add(door);
+    // R31: no cargo-door panel — this is a passenger jet (cabin
+    // windows + door lines are in the GLB itself).
   }
 
   let tris = 0;
@@ -1509,3 +1497,157 @@ export function getActivePlane() {
      /tmp/gcc-r5/check-d-plane.mjs (real three@0.160.0, no mocks for
      physics; stubbed AudioContext only for the sound graph check).
    ======================================================================= */
+
+/* ================= R31 — AIRPORT TERMINAL FLOW (Design 1) =============
+   Owner order 6 Dec 00:59 PKT: the full airport experience — the
+   player enters the terminal, checks in (ticket), goes through
+   security, boards, and walks to the plane. Pure logic, no THREE,
+   no DOM, no audio: the zones live in city-airdestinations.js
+   (AIRPORT_TERMINAL_FLOW) and the coordinator wires ONE update call
+   per frame in index.html (see the wiring block below) — no world.js
+   edit, no change to the flight model above. Steps must be visited
+   IN ORDER: standing in the security zone without a ticket does
+   nothing (the prompt keeps pointing at check-in); the plane step
+   completes at the flyable jet (A1, 12 m — same radius as
+   planeEnterDistance) or at any parked stand (8.5 m). After the
+   plane step the flow is done and the player can board the flyable
+   jet with the normal plane-enter key. A2's zones are a real
+   interior (hollow walls + door gaps); A1's are exterior
+   (walkway/forecourt) until the terminal collider is split — see
+   r31-airport-notes.md for the exact city-newdistricts.js patch.
+
+   Coordinator wiring (index.html only, after `const plane =
+   world.plane;` — world.js already returns airDestResult as
+   `world.airDestinations`, no world.js edit needed):
+     import { createTerminalFlow } from './modules/city-plane.js';
+     const flowA1 = createTerminalFlow(world.airDestinations.terminalFlow.airport1);
+     const flowA2 = createTerminalFlow(world.airDestinations.terminalFlow.airport2);
+     // per frame, on foot, near an airport (cheap rect pre-check):
+     for (const flow of [flowA1, flowA2]) {
+       const ev = flow.update(player.group.position.x, player.group.position.z);
+       if (ev && ev.advanced) showToast(ev.textEn + ' — ' + ev.textUr, 2600);
+       else if (ev && ev.prompt) setTerminalPrompt(ev.prompt); // next step
+     }
+   (setTerminalPrompt is a suggested one-line HUD prompt; if the
+   coordinator prefers toasts only, the `prompt` field can be
+   ignored — the advance toasts already name the next step.)
+   ======================================================================= */
+
+// Step completion lines (EN + UR), shown when the player ENTERS a step zone.
+export const TERMINAL_FLOW_STEP_TEXT = {
+  entry: { textEn: 'Welcome to the airport — go to Check-in', textUr: 'ایئرپورٹ میں خوش آمدید — چیک ان کی طرف جائیں' },
+  checkin: { textEn: 'Ticket shown — now go through Security', textUr: 'ٹکٹ دکھا دیا — اب سیکیورٹی سے گزریں' },
+  security: { textEn: 'Security clear — go to Boarding', textUr: 'سیکیورٹی کلیئر — اب بورڈنگ کی طرف جائیں' },
+  boarding: { textEn: 'Boarding pass accepted — walk to your plane', textUr: 'بورڈنگ پاس منظور — اپنے جہاز کی طرف چلیں' },
+  plane: { textEn: 'You are at the plane — ready to fly!', textUr: 'آپ جہاز کے پاس ہیں — اڑنے کے لیے تیار!' },
+};
+
+export function pointInTerminalZone(rect, x, z) {
+  if (!rect || typeof x !== 'number' || typeof z !== 'number') return false;
+  return x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ;
+}
+
+// True when (x, z) is at the flow's plane: the main target
+// ({x, z, r}) and/or any stand ({x, z}, standR).
+export function terminalPlaneNear(flow, x, z) {
+  if (!flow || !flow.plane) return false;
+  const p = flow.plane;
+  if (typeof p.x === 'number' && typeof p.z === 'number') {
+    const dx = x - p.x, dz = z - p.z;
+    if (dx * dx + dz * dz <= (p.r || 6.5) * (p.r || 6.5)) return true;
+  }
+  const sr = p.standR || 8.5;
+  for (const s of (p.stands || [])) {
+    const dx = x - s.x, dz = z - s.z;
+    if (dx * dx + dz * dz <= sr * sr) return true;
+  }
+  return false;
+}
+
+/**
+ * Terminal passenger-flow state machine (one per airport).
+ * @param {Object} flowDef — one AIRPORT_TERMINAL_FLOW entry
+ *   { id, name, exteriorOnly, steps: [{id,label,labelUr,rect}...],
+ *     plane: {x?, z?, r?, stands?, standR?} }
+ * @returns {{ id, name, exteriorOnly, stepIndex, stepId, ticket,
+ *   done, update(x, z), reset(), state(), nextStep() }}
+ *   update(x, z): advances when the player stands in the CURRENT
+ *     step's zone (or at the plane for the last step). Returns
+ *     { advanced, step, done, prompt, textEn, textUr, event } or
+ *     null when nothing changed. `prompt` always names the next
+ *     step ({ label, labelUr }); `event` is set only on advance
+ *     ({ type:'terminal-flow', step, done, ticket, textEn, textUr }).
+ *   reset(): back to entry, ticket cleared (e.g. the player flew away).
+ */
+export function createTerminalFlow(flowDef) {
+  const def = flowDef || { id: 'unknown', name: '', steps: [], plane: null };
+  const steps = Array.isArray(def.steps) ? def.steps : [];
+  // Step ids are the 4 zones + the plane step (always last).
+  const ids = [...steps.map((s) => s.id), 'plane'];
+  let stepIndex = 0;
+  let ticket = false;
+  let done = false;
+
+  function stepText(id) {
+    return TERMINAL_FLOW_STEP_TEXT[id] || { textEn: '', textUr: '' };
+  }
+  function currentPrompt() {
+    if (done) return null;
+    const id = ids[stepIndex];
+    if (id === 'plane') return { id: 'plane', label: 'Walk to your plane', labelUr: 'اپنے جہاز تک چلیں' };
+    const s = steps[stepIndex];
+    return s ? { id: s.id, label: s.label, labelUr: s.labelUr } : null;
+  }
+  function state() {
+    return {
+      id: def.id, name: def.name, exteriorOnly: !!def.exteriorOnly,
+      stepIndex, stepId: done ? 'done' : ids[stepIndex], ticket, done,
+      next: currentPrompt(),
+    };
+  }
+
+  return {
+    id: def.id,
+    name: def.name,
+    exteriorOnly: !!def.exteriorOnly,
+    get stepIndex() { return stepIndex; },
+    get stepId() { return done ? 'done' : ids[stepIndex]; },
+    get ticket() { return ticket; },
+    get done() { return done; },
+
+    update(x, z) {
+      if (done) return null;
+      const id = ids[stepIndex];
+      let inside = false;
+      if (id === 'plane') {
+        inside = terminalPlaneNear(def, x, z);
+      } else {
+        const s = steps[stepIndex];
+        inside = s ? pointInTerminalZone(s.rect, x, z) : false;
+      }
+      if (!inside) return { advanced: false, step: id, done: false, prompt: currentPrompt(), textEn: '', textUr: '', event: null };
+      if (id === 'checkin') ticket = true;
+      const t = stepText(id);
+      stepIndex += 1;
+      if (stepIndex >= ids.length) done = true;
+      const event = {
+        type: 'terminal-flow', airport: def.id, step: id,
+        done, ticket, textEn: t.textEn, textUr: t.textUr,
+      };
+      return {
+        advanced: true, step: id, done,
+        prompt: currentPrompt(), textEn: t.textEn, textUr: t.textUr, event,
+      };
+    },
+
+    reset() {
+      stepIndex = 0;
+      ticket = false;
+      done = false;
+      return state();
+    },
+
+    state,
+    nextStep: currentPrompt,
+  };
+}

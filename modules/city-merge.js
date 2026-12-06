@@ -25,11 +25,17 @@
 //     tagged userData.windSway (nature sway shader is local-space —
 //     merging would break it) or userData.noMerge.
 //   * Meshes tagged userData.noMerge.
-// Buckets key on (material uuid, castShadow, receiveShadow, attribute
-// signature) so merged meshes keep exactly the same material and shadow
-// behaviour as the originals. World transforms are baked into cloned
-// geometries; merged meshes are frustumCulled=false (their bounds span
-// the map, so culling would never help anyway).
+// R31 (owner hang on deployed R30): buckets key on (material signature,
+// castShadow, receiveShadow, attribute signature, 128 m spatial cell).
+// Plain MeshStandardMaterials (no maps, black emissive, no custom shader)
+// merge across duplicate instances with identical rendering properties —
+// 2,478 material instances defeated the old uuid key. Anything animated
+// or textured (facade emissive, traffic lenses, beacons, signs) keeps the
+// exact uuid key, so per-material animation can never be merged away.
+// Spatial cells restore frustum culling (merged meshes were
+// frustumCulled=false with map-wide bounds: every merged tri submitted
+// from everywhere). Non-indexed geometry now merges too (attribute
+// signature still separates indexed/non-indexed buckets).
 // Source geometries are disposed ONLY when no other live mesh references
 // them (refcount 1) — shared geometries (GLB fleet cache, shared box
 // geo) are never freed out from under a live mesh. Materials are never
@@ -64,6 +70,22 @@ export function collectMovingMeshes(group, updateFn, frames = 24) {
     }
   });
   return moving;
+}
+
+const _defaultOnBeforeCompile = THREE.Material.prototype.onBeforeCompile;
+function materialKey(mat) {
+  const plain = mat.isMeshStandardMaterial && !mat.map && !mat.emissiveMap &&
+    !mat.normalMap && !mat.roughnessMap && !mat.metalnessMap && !mat.aoMap &&
+    !mat.bumpMap && !mat.alphaMap && !mat.lightMap && !mat.envMap &&
+    mat.emissive && mat.emissive.getHex() === 0 &&
+    mat.onBeforeCompile === _defaultOnBeforeCompile && !mat.wireframe;
+  if (!plain) return 'u:' + mat.uuid;
+  return 's:' + [mat.color.getHex(), mat.roughness, mat.metalness,
+    mat.envMapIntensity, mat.flatShading ? 1 : 0, mat.side,
+    mat.vertexColors ? 1 : 0, mat.opacity, mat.alphaTest,
+    mat.depthWrite ? 1 : 0, mat.depthTest ? 1 : 0, mat.fog ? 1 : 0,
+    mat.toneMapped ? 1 : 0, mat.polygonOffset ? 1 : 0,
+    mat.polygonOffsetFactor, mat.polygonOffsetUnits].join(',');
 }
 
 function attributeSignature(geo) {
@@ -118,7 +140,6 @@ export function mergeStaticGeometry(group, opts = {}) {
     if (!o.isMesh) { if (o.isSkinnedMesh) skipped.skinned++; return; }
     if (o.isInstancedMesh) { skipped.instanced++; return; }
     if (!o.geometry) { skipped.noGeo++; return; }
-    if (!o.geometry.index) { skipped.nonIndexed++; return; }
     if (o.geometry.morphAttributes && (o.geometry.morphAttributes.position || o.geometry.morphAttributes.normal)) { skipped.morph++; return; }
     if (excludeMeshes.has(o)) { skipped.moving++; return; }
     if (underExcludedRoot(o)) { skipped.root++; return; }
@@ -128,7 +149,9 @@ export function mergeStaticGeometry(group, opts = {}) {
     if (!mat || Array.isArray(mat)) { skipped.multi++; return; }
     if (mat.transparent) { skipped.transparent++; return; }
     if (mat.userData && (mat.userData.windSway || mat.userData.noMerge)) { skipped.wind++; return; }
-    const key = `${mat.uuid}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${attributeSignature(o.geometry)}`;
+    const e = o.matrixWorld.elements;
+    const cell = Math.floor(e[12] / 128) + ',' + Math.floor(e[14] / 128);
+    const key = `${materialKey(mat)}|${o.castShadow ? 1 : 0}|${o.receiveShadow ? 1 : 0}|${attributeSignature(o.geometry)}|${cell}`;
     let b = buckets.get(key);
     if (!b) {
       b = { mat, castShadow: !!o.castShadow, receiveShadow: !!o.receiveShadow, meshes: [], geoms: [] };
@@ -145,7 +168,11 @@ export function mergeStaticGeometry(group, opts = {}) {
   let bucketsUsed = 0;
   let mergeFailures = 0;
   for (const b of buckets.values()) {
-    if (b.meshes.length < 2) continue; // a bucket of 1 saves no draw call
+    if (b.meshes.length < 2) {
+      // Proven-static candidate: freeze its local matrix compose.
+      if (!dryRun) { b.meshes[0].matrixAutoUpdate = false; b.meshes[0].updateMatrix(); }
+      continue; // a bucket of 1 saves no draw call
+    }
     bucketsUsed++;
     if (dryRun) { mergedInto++; mergedMeshes += b.meshes.length; continue; }
     let merged = null;
@@ -154,7 +181,9 @@ export function mergeStaticGeometry(group, opts = {}) {
     const m = new THREE.Mesh(merged, b.mat);
     m.castShadow = b.castShadow;
     m.receiveShadow = b.receiveShadow;
-    m.frustumCulled = false;
+    m.frustumCulled = true; // R31: 128 m cell bounds cull properly
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
     m.name = 'merged-static';
     group.add(m);
     mergedInto++;

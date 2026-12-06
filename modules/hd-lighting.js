@@ -175,6 +175,7 @@ export const RECOMMENDED_SKY = Object.freeze({
   daySunBand: '#ffbe78', // warmer golden-hour band
   duskZenith: '#2a2a55',
   duskHorizon: '#ff9a52', // warm orange dusk horizon
+  duskSunBand: '#ffb066', // R31 DUSK 3 — low-sun band in the dusk env
   nightZenith: '#04060f',
   nightHorizon: '#131a30',
   moonGlow: 'rgba(200,210,255,0.55)',
@@ -273,7 +274,18 @@ export const RECOMMENDED = Object.freeze({
 // THREE.Texture with EquirectangularReflectionMapping, which r160
 // accepts as scene.environment. No document access at import time;
 // document is touched only inside this function, guarded.
-function makeEquirectFallbackTexture(night = false) {
+//
+// R31 DUSK DESIGN 3 (owner-selected 6 Dec 01:36 PKT — park at dusk
+// with warm lamp posts): the painter takes a MODE now — 'day' |
+// 'dusk' | 'night' (booleans kept for compat: false = day, true =
+// night). The dusk canvas is the Design 3 sky: purple zenith,
+// warm orange horizon, low orange sun blob. paintSkyCanvas() returns
+// the raw canvas so buildEnvironment() can PMREM-bake it in the
+// browser; makeEquirectFallbackTexture() wraps it as a texture.
+export function paintSkyCanvas(mode = 'day') {
+  const m = mode === true ? 'night' : mode === false ? 'day' : mode;
+  const night = m === 'night';
+  const dusk = m === 'dusk';
   if (typeof document === 'undefined' || !document.createElement) return null;
   const c = document.createElement('canvas');
   c.width = 64; c.height = 32;
@@ -286,6 +298,12 @@ function makeEquirectFallbackTexture(night = false) {
     grad.addColorStop(0.52, '#232a44'); // faint moon band
     grad.addColorStop(0.58, '#0c0a10');
     grad.addColorStop(1.0, '#050408');
+  } else if (dusk) {
+    grad.addColorStop(0.0, RECOMMENDED_SKY.duskZenith); // purple dusk zenith
+    grad.addColorStop(0.45, RECOMMENDED_SKY.duskHorizon); // warm orange horizon
+    grad.addColorStop(0.52, RECOMMENDED_SKY.duskSunBand); // low-sun band
+    grad.addColorStop(0.58, '#3a2a22'); // warm ground haze
+    grad.addColorStop(1.0, '#171008');
   } else {
     grad.addColorStop(0.0, RECOMMENDED_SKY.dayZenith); // deeper blue — ROUND 8
     grad.addColorStop(0.45, RECOMMENDED_SKY.dayHorizon);
@@ -308,24 +326,53 @@ function makeEquirectFallbackTexture(night = false) {
     g.fillStyle = 'rgba(200,210,255,0.18)';
     g.beginPath(); g.arc(48, 13, 7, 0, Math.PI * 2); g.fill();
   }
-  g.fillStyle = night ? RECOMMENDED_SKY.moonGlow : 'rgba(255,244,200,0.95)';
+  if (dusk) {
+    // Warm halo around the low sun, so the dusk env glows orange
+    // instead of reading as one flat purple gradient.
+    g.fillStyle = 'rgba(255,150,60,0.25)';
+    g.beginPath(); g.arc(48, 13, 7, 0, Math.PI * 2); g.fill();
+  }
+  g.fillStyle = night ? RECOMMENDED_SKY.moonGlow : dusk ? 'rgba(255,150,60,0.95)' : 'rgba(255,244,200,0.95)';
   g.beginPath(); g.arc(48, 13, 3.5, 0, Math.PI * 2); g.fill();
+  return c;
+}
+
+function makeEquirectFallbackTexture(night = false) {
+  const c = paintSkyCanvas(night);
+  if (!c) return null;
   const tex = new THREE.CanvasTexture(c);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
+/** PMREM-bake one painted sky canvas into an env texture (browser
+ *  only — the caller guards renderer). The canvas texture is
+ *  disposed after the bake; the PMREMGenerator is disposed too.
+ *  One bake at startup (~50 ms), 0 per frame after. */
+function pmremFromSkyCanvas(renderer, mode) {
+  const c = paintSkyCanvas(mode);
+  if (!c) return null;
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromEquirectangular(tex);
+  tex.dispose();
+  pmrem.dispose();
+  return envRT.texture;
+}
+
 /**
- * Build the day + night environment maps, ONCE at startup.
+ * Build the day + dusk + night environment maps, ONCE at startup.
  *
  *   const env = buildEnvironment(renderer, scene, {
  *     hdrUrl: './assets/textures/kloppenheim_06_puresky_1k.hdr', // default
  *     darkness: world.getDarkness(),   // 0 = day env active, 1 = night
- *     onReady: ({ day, night, source }) => { /* 'hdri' | 'procedural' *\/ },
+ *     onReady: ({ day, dusk, night, source }) => { /* 'hdri' | 'procedural' *\/ },
  *     onError: (err) => {},
  *   });
- *   const { day, night, source } = await env.ready;
+ *   const { day, dusk, night, source } = await env.ready;
  *
  * Behaviour:
  *  - Procedural day+night envs are built FIRST (PMREM via city-shared.js
@@ -346,9 +393,11 @@ function makeEquirectFallbackTexture(night = false) {
  *    browser, 0 per frame after). The HDRI file is 1.1 MB / 1K — the
  *    mobile cap. Nothing here runs per frame.
  *
- * Returns { day, night, ready, source, dispose }.
- *  - day / night: the CURRENT env textures (day is swapped for the HDRI
- *    texture if/when it loads — read them after `await env.ready`).
+ * Returns { day, dusk, night, ready, source, dispose }.
+ *  - day / dusk / night: the CURRENT env textures (day is swapped for
+ *    the HDRI texture if/when it loads — read them after `await
+ *    env.ready`). dusk is the R31 Design 3 warm-orange env; the HDRI
+ *    never replaces it (the HDRI is a day sky).
  *  - source: 'procedural' until the HDRI lands, then 'hdri'.
  *  - dispose(): frees the PMREM render targets / textures this call made.
  *    Call it only when tearing the scene down, never per frame.
@@ -366,24 +415,36 @@ export function buildEnvironment(renderer, scene, opts = {}) {
   const track = (t) => { if (t) owned.push(t); return t; };
 
   // --- Step 1: procedural envs immediately (never without an env). ---
+  // R31 DUSK 3: THREE envs now — day + dusk + night. The dusk env is
+  // the Design 3 sky (purple zenith, warm orange horizon, low sun),
+  // so reflections stay warm through the whole dusk instead of
+  // flipping from bright day sky to dark night sky mid-dusk at the
+  // old lamps > 0.5 threshold. One extra PMREM bake at startup
+  // (~50 ms), 0 per frame after. Headless: equirect canvas fallback.
   let day = null;
+  let dusk = null;
   let night = null;
   if (renderer) {
     try { day = track(makeEnvironment(renderer, scene, false)); } catch (e) { day = null; }
+    try { dusk = track(pmremFromSkyCanvas(renderer, 'dusk')); } catch (e) { dusk = null; }
     try { night = track(makeEnvironment(renderer, scene, true)); } catch (e) { night = null; }
   }
   // Headless, or PMREM failed (no GL context): equirect canvas fallback.
   if (!day) day = track(makeEquirectFallbackTexture(false));
+  if (!dusk) dusk = track(makeEquirectFallbackTexture('dusk'));
   if (!night) night = track(makeEquirectFallbackTexture(true));
   if (scene) {
-    try { scene.environment = darkness > 0.5 && night ? night : day; } catch (e) { /* keep going */ }
+    try {
+      const side = envSideForDarkness(darkness, !!dusk);
+      scene.environment = side === 'day' ? day : side === 'dusk' ? dusk : night;
+    } catch (e) { /* keep going */ }
   }
 
   let resolveReady;
   const ready = new Promise((resolve) => { resolveReady = resolve; });
   const finish = (src) => {
     source = src;
-    const result = { day, night, source };
+    const result = { day, dusk, night, source };
     if (onReady) { try { onReady(result); } catch (e) { /* callback must never break the game */ } }
     resolveReady(result);
   };
@@ -417,7 +478,7 @@ export function buildEnvironment(renderer, scene, opts = {}) {
             hdrTex.dispose();
             const oldDay = day;
             day = track(envRT.texture);
-            if (scene && darkness <= 0.5) { try { scene.environment = day; } catch (e) {} }
+            if (scene && envSideForDarkness(darkness, !!dusk) === 'day') { try { scene.environment = day; } catch (e) {} }
             if (oldDay && oldDay.dispose) { try { oldDay.dispose(); } catch (e) {} }
             finish('hdri');
           } catch (e) {
@@ -445,6 +506,7 @@ export function buildEnvironment(renderer, scene, opts = {}) {
 
   return {
     get day() { return day; },
+    get dusk() { return dusk; },
     get night() { return night; },
     get source() { return source; },
     ready,
@@ -457,21 +519,174 @@ export function buildEnvironment(renderer, scene, opts = {}) {
 }
 
 /**
+ * R31 DUSK DESIGN 3 — which env side a darkness value belongs to.
+ * With a dusk env the warm orange reflections cover the whole dusk:
+ * day below 0.25 (lamps barely on), dusk 0.25..0.85 (golden hour
+ * through the dusk keyframe), night at 0.85 and above (the night
+ * keyframe). Without a dusk env the LEGACY binary rule applies
+ * (night above 0.5) — a 4-arg setEnvironmentForTimeOfDay() call
+ * behaves EXACTLY as before, so existing wiring never changes.
+ */
+export const DUSK_ENV_BAND = Object.freeze({
+  dayBelow: 0.25, // lamps barely on — still day env
+  nightAt: 0.85, // dusk keyframe — night env from here
+  legacyNightAbove: 0.5, // binary threshold when no dusk env is passed
+});
+export function envSideForDarkness(darkness, hasDusk = false) {
+  const d = THREE.MathUtils.clamp(darkness ?? 0, 0, 1);
+  if (hasDusk) return d < DUSK_ENV_BAND.dayBelow ? 'day' : d < DUSK_ENV_BAND.nightAt ? 'dusk' : 'night';
+  return d > DUSK_ENV_BAND.legacyNightAbove ? 'night' : 'day';
+}
+
+/**
  * Swap the scene env map for the time of day. Same threshold world.js
  * already uses (world.js L677: lamps > 0.5 -> night env) — darkness is
  * world.getDarkness(), i.e. the lamp level, so this stays in lock-step
  * with the sky/fog/lamp cycle instead of inventing a second clock.
- * Returns 'day' | 'night' | null (null = no envs supplied, scene left
- * alone). No per-frame cost beyond one assignment when the side changes.
+ * Pass the dusk env as the 5th argument to get the R31 3-way swap
+ * (day -> dusk -> night); omit it and the call is the old binary swap.
+ * Returns 'day' | 'dusk' | 'night' | null (null = no envs supplied,
+ * scene left alone). No per-frame cost beyond one assignment when
+ * the side changes.
  */
-export function setEnvironmentForTimeOfDay(scene, envDay, envNight, darkness) {
+export function setEnvironmentForTimeOfDay(scene, envDay, envNight, darkness, envDusk = null) {
   if (!scene) return null;
-  const d = THREE.MathUtils.clamp(darkness ?? 0, 0, 1);
-  const wantNight = d > 0.5;
-  const next = wantNight ? envNight : envDay;
+  const side = envSideForDarkness(darkness, !!envDusk);
+  const next = side === 'day' ? envDay : side === 'dusk' ? envDusk : envNight;
   if (!next) return null;
   if (scene.environment !== next) scene.environment = next;
-  return wantNight ? 'night' : 'day';
+  return side;
+}
+
+/* ------------------------------------------------------------------ */
+/* 3b. DUSK LAMP GLOW — R31 DUSK DESIGN 3 (warm lamp posts)           */
+/* ------------------------------------------------------------------ */
+
+// Design 3's lamps are not just lit heads + ground pools — each
+// lantern wears a warm halo. The head sphere (0.22 m, world.js) is
+// too small to read as a glow at street distance, and the pool disc
+// only lights the ground. The cheap fix is ONE THREE.Points cloud:
+// every lamp head gets one soft additive sprite, all in a single
+// draw call, opacity driven by the same lamps ramp as everything
+// else. No new lights, no new passes, no per-frame allocation —
+// update() writes two scalars (opacity + visible).
+//
+// Lamp posts live in six modules (city-decor, city-nature,
+// city-leisure, city-secondpark, city-cricket, city-newdistricts)
+// with no central registry, so this controller takes positions in:
+// the coordinator collects them (patch spec P-D2 in
+// r31-dusk-notes.md) — one array of { x, y, z } head positions
+// (heads sit at y ≈ 5.15 m, see the lampHeadGeo placements).
+// Until the coordinator wires it, the game is unchanged: the heads
+// + pools already exist; this only ADDS the halo.
+
+/** Warm radial halo texture for one lamp head (64x64, procedural). */
+export function lampGlowTexture(opts = {}) {
+  const doc = (opts && opts.document) || globalThis.document;
+  if (!doc || typeof doc.createElement !== 'function') return null;
+  const c = doc.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,220,150,0.95)'); // hot gold core
+  grad.addColorStop(0.30, 'rgba(255,186,96,0.55)'); // warm mid
+  grad.addColorStop(0.65, 'rgba(255,160,60,0.18)'); // soft edge
+  grad.addColorStop(1, 'rgba(255,160,60,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * Pure lamp-glow state for a darkness (lamps) value 0..1.
+ * The halo comes on WITH the lamps — 0 in daylight, ramping
+ * 0.10 -> 0.85 (the lamps band), full at the dusk keyframe and
+ * through the night — and grows ~15% as it gets darker, like a
+ * lantern reading bigger against a dark sky. poolOpacity repeats
+ * the world.js pool rule (0.85 * lamps) so a caller can check the
+ * head + pool stay in step; headLerp is the lampHeadMat colour
+ * lerp amount (world.js L702 equivalent).
+ */
+export function lampGlowFor(darkness) {
+  const d = THREE.MathUtils.clamp(darkness ?? 0, 0, 1);
+  return {
+    haloOpacity: THREE.MathUtils.smoothstep(d, 0.10, 0.85),
+    haloScale: 1 + 0.15 * d,
+    poolOpacity: 0.85 * d,
+    headLerp: d,
+  };
+}
+
+/** Default halo size in world metres (sizeAttenuation: true). */
+export const LAMP_GLOW_SIZE = 2.2;
+
+/**
+ * createLampGlow(THREE, opts)
+ *   opts.positions  [{ x, y, z }] lamp-head positions (y ≈ 5.15)
+ *   opts.size       halo diameter in metres (default 2.2)
+ *   opts.texture    prebuilt glow texture (default lampGlowTexture())
+ *   opts.document   DOM document for the canvas texture (harness)
+ *   opts.group      THREE.Group to add the Points to (default new Group)
+ *
+ * update(darkness) per frame: one opacity write + visible flag.
+ * setPositions(list) rebuilds the geometry (coordinator calls once
+ * at build; positions are static). One Points, one material, one
+ * draw call whatever the lamp count — the whole city's halos cost
+ * the same as one sprite.
+ */
+export function createLampGlow(THREE, opts = {}) {
+  const group = opts.group || new THREE.Group();
+  const size = typeof opts.size === 'number' && opts.size > 0 ? opts.size : LAMP_GLOW_SIZE;
+  const tex = opts.texture || lampGlowTexture(opts);
+  const mat = new THREE.PointsMaterial({
+    size, map: tex || null, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+    sizeAttenuation: true, fog: true, color: 0xffffff,
+  });
+  let geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  const points = new THREE.Points(geo, mat);
+  points.visible = false;
+  points.frustumCulled = false; // heads span the whole map; never cull mid-frame
+  group.add(points);
+  let count = 0;
+
+  function setPositions(positions) {
+    const list = Array.isArray(positions) ? positions : [];
+    const arr = new Float32Array(list.length * 3);
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i] || {};
+      arr[i * 3] = typeof p.x === 'number' ? p.x : 0;
+      arr[i * 3 + 1] = typeof p.y === 'number' ? p.y : 5.15;
+      arr[i * 3 + 2] = typeof p.z === 'number' ? p.z : 0;
+    }
+    const old = geo;
+    geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    points.geometry = geo;
+    if (old && old.dispose) old.dispose();
+    count = list.length;
+    return count;
+  }
+  if (Array.isArray(opts.positions) && opts.positions.length) setPositions(opts.positions);
+
+  return {
+    group,
+    points,
+    material: mat,
+    setPositions,
+    getCount() { return count; },
+    /** Per-frame step. Returns { opacity, visible, count }. */
+    update(darkness) {
+      const s = lampGlowFor(darkness);
+      mat.opacity = s.haloOpacity;
+      points.visible = count > 0 && s.haloOpacity > 0.02;
+      return { opacity: +s.haloOpacity.toFixed(4), visible: points.visible, count };
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -629,8 +844,11 @@ export function updateNeon(dt, darkness) { return neonPulse.update(dt, darkness)
  *       darkness: 0, // start = day (createWorld is called with startTimeOfDay 0.4375)
  *       onReady: ({ source }) => { if (source === 'hdri') { dayEnv = hdEnv.day; } },
  *     });
- *     dayEnv = hdEnv.day; nightEnv = hdEnv.night;
+ *     dayEnv = hdEnv.day; duskEnv = hdEnv.dusk; nightEnv = hdEnv.night;
  *     // scene.environment is already set by buildEnvironment().
+ *   R31 DUSK 3 (patch P-D1): keep duskEnv and pass it as the 5th arg
+ *   of setEnvironmentForTimeOfDay (day -> dusk -> night); until then
+ *   the 4-arg call keeps the old binary swap.
  *   Keep the try/catch shape: if buildEnvironment throws, dayEnv/nightEnv
  *   stay null and the game runs exactly as today (procedural envs are
  *   built inside buildEnvironment, so this is belt-and-braces only).
@@ -641,6 +859,9 @@ export function updateNeon(dt, darkness) { return neonPulse.update(dt, darkness)
  *   if (dayEnv && nightEnv) scene.environment = k.lamps > 0.5 ? nightEnv : dayEnv;
  *   becomes (same threshold, now via the helper — behaviour identical):
  *     setEnvironmentForTimeOfDay(scene, dayEnv, nightEnv, k.lamps);
+ *   R31 DUSK 3 (patch P-D1): with the dusk env built above, pass it:
+ *     setEnvironmentForTimeOfDay(scene, dayEnv, nightEnv, k.lamps, duskEnv);
+ *   (day < 0.25, dusk 0.25..0.85, night >= 0.85 — see DUSK_ENV_BAND.)
  *   OPTIONAL (golden-hour fog only): in the fog line at L670, replace the
  *   lerp with fogDensityFor(weather, k.lamps). ROUND 8 values are day
  *   0.0042 / golden 0.0050 / night 0.0060 / rain 0.011 — thinner than

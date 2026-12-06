@@ -86,9 +86,77 @@
 
 import { brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture } from './city-shared.js';
 // R15F W18 (premium stadium rebuild): shared seated-crowd figures
-// (same 8 materials as the cricket ground — one crowd bucket set for
+// (same crowd bucket set as the cricket ground — one bucket set for
 // both stadiums, not two).
-import { addCrowdFigure, crowdRand, getCrowdMats } from './city-shared.js';
+// R31 (football crowd rebuild): the OLD addCrowdFigure (torso+arms+
+// head only, no legs) is NO LONGER used here — same two defects as
+// the cricket crowd had (notes r31-stadium-crowd-notes.md): no hips /
+// thighs / shins / shoes, AND its neck box + head icosahedra shared
+// the skin buckets, so world.js flushMerges dropped the whole skin
+// bucket (mergeGeometries -> null on mixed indexed-ness) and the crowd
+// rendered HEADLESS. The full seated figure now comes from
+// city-cricket.js (addFullSeatedCrowdFigure: 13 parts, 180 tris,
+// icosahedra ONLY in the skin/hair buckets). This module owns ONLY
+// the football crowd rows + the deck-A variant below.
+import { crowdRand, getCrowdMats } from './city-shared.js';
+import {
+  addFullSeatedCrowdFigure, getSeatedCrowdParts,
+  SEATED_CROWD_TRIS_PER_FIGURE, SEATED_CROWD_BUCKETS,
+} from './city-cricket.js';
+
+/* ------------------------------------------------------------------ */
+/* R31 — DECK-A SEATED FIGURE (football only). The cricket builder   */
+/* cannot be used verbatim on the football deck-A rows: the football  */
+/* deck slab (y 3.6..3.95) sticks 0.85 m toward the pitch from the    */
+/* deck-A row, while the cricket slab sticks only 0.25 m — so a      */
+/* full-length leg dangles INTO the slab (proven headless: both      */
+/* shoes y 3.66..3.76 sit fully inside the slab, shins buried to     */
+/* y 3.95). Deck-A spectators instead rest their feet ON the slab    */
+/* top, 0.58 m below the seat: same 13 parts, same shared geometries */
+/* and materials (same 15 buckets, same 180 tris), only the shins    */
+/* are shorter (ly -0.25, sy 0.48: span -0.49..-0.01) and the shoes   */
+/* sit on the slab (ly -0.535: span -0.58..-0.49). Thigh bottom      */
+/* (-0.01) meets shin top (-0.01), shin bottom (-0.49) meets shoe    */
+/* top (-0.49) — one continuous leg, feet visibly on the deck.      */
+/* Lower rows + deck-B rows use the cricket builder unchanged:       */
+/* their feet hover ~0.11 m over the step / deck-A block below and   */
+/* clear every block face (verified in check-r31-football-crowd).    */
+/* ------------------------------------------------------------------ */
+export function addDeckASeatedFigure(ctx, x, seatY, z, ry, shirtIdx, skinIdx, bottomIdx, hairIdx) {
+  const T = ctx.THREE;
+  const parts = getSeatedCrowdParts(T);
+  const cm = getCrowdMats();
+  const shirt = cm.shirt[shirtIdx % cm.shirt.length];
+  const skin = cm.skin[skinIdx % cm.skin.length];
+  const bottom = parts.bottoms[bottomIdx % parts.bottoms.length];
+  const hair = parts.hairs[hairIdx % parts.hairs.length];
+  const fx = Math.sin(ry), fz = Math.cos(ry);
+  const rx = Math.cos(ry), rz = -Math.sin(ry);
+  const hx = x + fx * 0.20, hz = z + fz * 0.20;
+  const part = (mat, geo, lx, ly, lz, sx, sy, sz) => {
+    ctx.bucketAdd(mat, geo, ctx.xform(
+      hx + rx * lx + fx * lz, seatY + ly, hz + rz * lx + fz * lz,
+      ry, sx, sy, sz));
+  };
+  const B = ctx.boxGeo, H = parts.headGeo;
+  part(bottom, B, 0, 0.10, 0, 0.42, 0.18, 0.34);          // hips / seat
+  part(shirt, B, 0, 0.38, -0.03, 0.44, 0.46, 0.28);       // torso (chest)
+  part(shirt, B, -0.28, 0.32, 0.02, 0.12, 0.44, 0.14);    // left arm
+  part(shirt, B, 0.28, 0.32, 0.02, 0.12, 0.44, 0.14);     // right arm
+  part(skin, H, 0, 0.66, 0, 0.55, 0.55, 0.55);            // neck (icosa — same bucket as head)
+  part(skin, H, 0, 0.82, 0, 0.92, 1.08, 0.98);            // head
+  part(hair, H, 0, 0.88, -0.01, 0.98, 0.72, 1.02);        // hair cap
+  part(bottom, B, -0.11, 0.06, 0.23, 0.13, 0.14, 0.46);   // left thigh
+  part(bottom, B, 0.11, 0.06, 0.23, 0.13, 0.14, 0.46);   // right thigh
+  part(bottom, B, -0.11, -0.25, 0.46, 0.12, 0.48, 0.13);  // left shin (short: feet on slab)
+  part(bottom, B, 0.11, -0.25, 0.46, 0.12, 0.48, 0.13);   // right shin (short: feet on slab)
+  part(parts.shoes, B, -0.11, -0.535, 0.51, 0.13, 0.09, 0.28); // left shoe (on slab top)
+  part(parts.shoes, B, 0.11, -0.535, 0.51, 0.13, 0.09, 0.28);  // right shoe (on slab top)
+  return {
+    shirt: shirtIdx % cm.shirt.length, skin: skinIdx % cm.skin.length,
+    bottom: bottomIdx % parts.bottoms.length, hair: hairIdx % parts.hairs.length,
+  };
+}
 
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, cone(n) 2n,
 // sphere(w,h) ~2*w*h, icosahedron(0) 20, prism (3-seg cyl) 12.
@@ -569,8 +637,8 @@ export function buildNewDistricts(ctx) {
   // R15F W18 (premium rebuild, owner order 5 Dec): GRAND CITY FOOTBALL
   // STADIUM — the R9 bowl now has a second-tier deck over the lower
   // stands on all four sides (slab y 3.6..3.95, so the lower rows'
-  // crowd heads clear it), a seated crowd on every row (merged
-  // figures, 32 tris each), 24 m floodlight towers with head clusters,
+  // crowd heads clear it), a seated crowd on every row (merged full
+  // figures, 180 tris each, R31 — was 32-tris legless/headless figures),
   // a big scoreboard on the north wall, a grandstand roof over the west
   // stand, and the two missing corner towers (SW/SE). Design model:
   // National Stadium Karachi / Islamabad (inspiration ONLY — no real
@@ -694,44 +762,62 @@ export function buildNewDistricts(ctx) {
       add(concreteMat, boxGeo, xform(colX, 1.8, 286.6, 0, 0.4, 3.6, 0.4), { castShadow: true });
     }
   }
-  // R15F W18 — CROWD: seated figures on every stand row (lower + deck),
-  // merged into the 8 shared crowd buckets — ~250 figures, 32 tris
-  // each, 8 draw calls. Spacing 1.4 m, ~65% fill (seeded rand).
+  // R31 — CROWD: FULL seated figures on every stand row (lower +
+  // deck), same builder as the cricket ground (see
+  // r31-stadium-crowd-notes.md): hips, torso, arms, neck, head, hair,
+  // thighs, shins, shoes — 13 parts, 180 tris each, 15 shared buckets.
+  // Facing is toward the pitch: east rows face west (-PI/2), west
+  // rows east (PI/2), north rows south (0), south rows north (PI), so
+  // legs project toward the pitch. Deck-A rows use
+  // addDeckASeatedFigure (same parts, feet resting on the deck-slab
+  // top — the full-length leg would bury both shoes in the slab, see
+  // the note above that builder). Spacing 1.4 m, ~65% fill (seeded
+  // rand, stable layout — same seed 9876 as the old crowd).
+  const crowdStats = { count: 0, deckA: 0, shirts: new Set(), skins: new Set(), bottoms: new Set(), hairs: new Set(), combos: new Set() };
   {
     const rnd = crowdRand(9876);
     let crowdCount = 0;
-    const crowdRow = (x0, z0, x1, z1, seatY) => {
+    const crowdRow = (x0, z0, x1, z1, seatY, ry, deckA = false) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const n = Math.floor(len / 1.4);
       for (let i = 0; i <= n; i++) {
         const t = n === 0 ? 0 : i / n;
         if (rnd() > 0.65) continue;
-        addCrowdFigure(ctx, x0 + (x1 - x0) * t, seatY, z0 + (z1 - z0) * t,
-          Math.floor(rnd() * 6), Math.floor(rnd() * 2));
+        const build = deckA ? addDeckASeatedFigure : addFullSeatedCrowdFigure;
+        const v = build(ctx, x0 + (x1 - x0) * t, seatY, z0 + (z1 - z0) * t, ry,
+          Math.floor(rnd() * 6), Math.floor(rnd() * 2),
+          Math.floor(rnd() * 4), Math.floor(rnd() * 2));
+        crowdStats.shirts.add(v.shirt); crowdStats.skins.add(v.skin);
+        crowdStats.bottoms.add(v.bottom); crowdStats.hairs.add(v.hair);
+        crowdStats.combos.add(`${v.shirt}/${v.skin}/${v.bottom}/${v.hair}`);
+        if (deckA) crowdStats.deckA++;
         crowdCount++;
       }
     };
     for (let k = 0; k < 3; k++) {
-      crowdRow(282.25 + k * 1.8, 249, 282.25 + k * 1.8, 283, 0.9 * (k + 1) + 0.08); // east lower
-      crowdRow(249.75 - k * 1.8, 249, 249.75 - k * 1.8, 283, 0.9 * (k + 1) + 0.08); // west lower
+      crowdRow(282.25 + k * 1.8, 249, 282.25 + k * 1.8, 283, 0.9 * (k + 1) + 0.08, -Math.PI / 2); // east lower
+      crowdRow(249.75 - k * 1.8, 249, 249.75 - k * 1.8, 283, 0.9 * (k + 1) + 0.08, Math.PI / 2); // west lower
       for (const sx of [247, 275]) {
-        crowdRow(sx, 249.75 - k * 1.8, sx + 10, 249.75 - k * 1.8, 0.9 * (k + 1) + 0.08); // north lower
-        crowdRow(sx, 282.25 + k * 1.8, sx + 10, 282.25 + k * 1.8, 0.9 * (k + 1) + 0.08); // south lower
+        crowdRow(sx, 249.75 - k * 1.8, sx + 10, 249.75 - k * 1.8, 0.9 * (k + 1) + 0.08, 0); // north lower
+        crowdRow(sx, 282.25 + k * 1.8, sx + 10, 282.25 + k * 1.8, 0.9 * (k + 1) + 0.08, Math.PI); // south lower
       }
     }
-    crowdRow(284.45, 249, 284.45, 283, 4.53); // east deck A
-    crowdRow(286.05, 249, 286.05, 283, 5.43); // east deck B
-    crowdRow(247.55, 249, 247.55, 283, 4.53); // west deck A
-    crowdRow(245.95, 249, 245.95, 283, 5.43); // west deck B
+    crowdRow(284.45, 249, 284.45, 283, 4.53, -Math.PI / 2, true); // east deck A (feet on slab)
+    crowdRow(286.05, 249, 286.05, 283, 5.43, -Math.PI / 2); // east deck B
+    crowdRow(247.55, 249, 247.55, 283, 4.53, Math.PI / 2, true); // west deck A (feet on slab)
+    crowdRow(245.95, 249, 245.95, 283, 5.43, Math.PI / 2); // west deck B
     for (const sx of [247, 275]) {
-      crowdRow(sx, 247.95, sx + 10, 247.95, 4.53); // north deck A
-      crowdRow(sx, 246.35, sx + 10, 246.35, 5.43); // north deck B
-      crowdRow(sx, 284.45, sx + 10, 284.45, 4.53); // south deck A
-      crowdRow(sx, 286.05, sx + 10, 286.05, 5.43); // south deck B
+      crowdRow(sx, 247.95, sx + 10, 247.95, 4.53, 0, true); // north deck A (feet on slab)
+      crowdRow(sx, 246.35, sx + 10, 246.35, 5.43, 0); // north deck B
+      crowdRow(sx, 284.45, sx + 10, 284.45, 4.53, Math.PI, true); // south deck A (feet on slab)
+      crowdRow(sx, 286.05, sx + 10, 286.05, 5.43, Math.PI); // south deck B
     }
-    tris.stadium += crowdCount * 32; // crowd figures bypass add()
+    tris.stadium += crowdCount * SEATED_CROWD_TRIS_PER_FIGURE; // crowd figures bypass add()
     const cm = getCrowdMats();
-    for (const m of [...cm.shirt, ...cm.skin]) bucketMats.stadium.add(m);
+    for (const m of [...cm.shirt, ...cm.skin, cm.hair]) bucketMats.stadium.add(m);
+    const parts = getSeatedCrowdParts(T);
+    for (const m of [...parts.bottoms, parts.shoes, ...parts.hairs]) bucketMats.stadium.add(m);
+    crowdStats.count = crowdCount;
   }
   // R15F W18 — GRANDSTAND ROOF over the west stand (cantilevered from
   // columns at the back, x 244.5, so no post stands in the field).
@@ -881,6 +967,16 @@ export function buildNewDistricts(ctx) {
     facadeMats,
     update,
     getLibraryClock, // ROUND 13 (W47): library-clock reading (harness/debug)
+    // R31: full seated football crowd — count / tris / variety (harness check).
+    crowd: {
+      count: crowdStats.count,
+      deckA: crowdStats.deckA,
+      trisPerFigure: SEATED_CROWD_TRIS_PER_FIGURE,
+      buckets: SEATED_CROWD_BUCKETS,
+      shirts: crowdStats.shirts.size, skins: crowdStats.skins.size,
+      bottoms: crowdStats.bottoms.size, hairs: crowdStats.hairs.size,
+      combos: crowdStats.combos.size,
+    },
   };
   // Same function, reachable as districts.update for the coordinator.
   districts.update = update;

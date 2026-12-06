@@ -345,87 +345,259 @@ export function tintMaterials(materials, names, hex) {
   }
 }
 
-// NPC variety: NPCs share 2-4 models. Male NPCs (Arslan / Danish)
-// get varied shirt / trouser / shoe tints + varied hair tints; female
-// NPCs (Sara / Ayesha) share one body atlas (tinting it would tint
-// the skin), so they get scale jitter (applied at clone) + a subtle
-// brightness jitter only. Called after cloneCharacter with the
-// instance's materials. Tinting is by material NAME and no-ops when
-// a name is absent, so a future Danish/Ayesha GLB with different
-// material names simply keeps its own colours.
-// R15F W2 — the name sets below are per-RIG, measured from the GLBs
-// (not assumed): Arslan (Remy) has Topmat/Bottommat/Shoesmat/Hairmat,
-// but Danish (Adam) has Ch08_body (skin) / Ch08_body1 (shirt +
-// trousers + shoes in ONE atlas) / Ch08_hair, and Sara/Ayesha
-// (Megan/Jody) have Ch22_body/Ch38_body (skin + dress + leggings +
-// shoes in one atlas) + Ch22_hair/Ch37_hair. The old code tinted
-// only Arslan's names, so Danish/Sara/Ayesha got ZERO variety (W1:
-// "no material changed" for all three) — every Danish looked
-// identical, every Sara identical. Fixed per rig:
-//   arslan: unchanged (7 shirts x 4 trousers x 4 shoes + hair).
-//   danish: the clothes atlas gets ONE muted whole-outfit shade
-//     (a monochrome outfit, as shalwar kameez is worn) + hair tint
-//     + a skin-tone jitter on the skin atlas.
-//   sara/ayesha: hair tint (separate hair material) + a DARKEN-ONLY
-//     atlas jitter (0.82-1.0): the atlas base colour is white, so the
-//     old 0.85-1.15 range no-opped whenever it rolled above 1.0 —
-//     darkening always reads, as a different skin tone + dress shade.
+// ============================================================================
+// R31 — NPC CLOTHING VARIETY (owner 6 Dec 2026: "many people identical,
+// all same clothes"). ROOT CAUSE of the old look, measured from the GLBs:
+// only 4 NPC rigs exist (arslan/danish/sara/ayesha), and the old
+// varyNPCAppearance tinted by MATERIAL NAME via material.color, which
+// MULTIPLIES the texture map. Arslan's Topmat map is a near-black
+// t-shirt, so his 7 "shirt colours" all rendered near-black; Danish's
+// hoodie+pants+sneakers share ONE material (Ch08_body1), so he got one
+// whole-outfit shade; Sara/Ayesha's shirt+pants+sneakers share the body
+// atlas with their skin, so they got only a darken-only brightness
+// jitter — every woman wore the same baked outfit. Random picks also
+// let neighbours collide.
+//
+// FIX: the GARMENTS are separate MESHES even where they share a material
+// (verified in the loader: Tops/Bottoms/Shoes, Ch08_Hoodie/Pants/
+// Sneakers, Ch22/Ch37_Shirt/Pants/Sneakers + Ch37_Zipper), and
+// cloneCharacter already clones the material per mesh. So each garment
+// mesh is recoloured individually: material.color = the outfit colour
+// and a tiny onBeforeCompile patch replaces the map's RGB with the
+// map's LUMINANCE (folds/shading survive, hue comes from the outfit —
+// a black tee can become a white kurta, which a multiply tint can
+// never do). Skin/eyes/eyelash meshes are never recoloured; the body
+// mesh gets only a warm skin-tone multiplier. One shared shader
+// program (customProgramCacheKey), no new textures, materials were
+// already per-instance clones — zero extra texture/program cost.
+// Accessories (men's topi, women's dupatta/hijab dome + back drape)
+// share ONE geometry set and a per-colour material cache.
+//
+// DEALING: 48 outfit cards per sex (16 tops x 12 bottoms combined by
+// coprime strides, + shoes/accent/accessory/hair/skin), dealt
+// SEQUENTIALLY without replacement — consecutive spawns (neighbours)
+// always differ in top AND bottom colour, and no card repeats until
+// all 48 are dealt. The first call's rand() only chooses the starting
+// offset, so each load starts at a different card but the neighbour
+// guarantee holds. Player characters never pass through here, so the
+// 8 locked playable outfits are untouched. Mosque figures still call
+// this, then dressMosqueFigure overrides to cream (its map-drop still
+// works: with no map the recolour patch compiles out and the cream
+// diffuse renders truly); the men's topi dome is sized to hide under
+// the mosque's white prayer cap.
+// ============================================================================
+export const NPC_SKINNED_PALETTES = Object.freeze({
+  menTop: [0xf5f2ea, 0xe8dcc3, 0x9db8d2, 0x2c4a6b, 0x1f6f6f, 0x3a7d44,
+    0x7a2e2e, 0xb05a2e, 0xc9a227, 0x6b7a4a, 0x8a8f98, 0x3c4148,
+    0x1f1f1f, 0x6b4a2f, 0x5e2438, 0x3a6ea8],
+  menBottom: [0x2c3e50, 0x1f1f1f, 0x3c4148, 0x6e7278, 0xa89878, 0x5a4230,
+    0x55603e, 0xf0ead8, 0x33506e, 0x4a2430, 0x24484a, 0xc9b896],
+  menShoes: [0x222222, 0x6b4a2f, 0xe8e8e8, 0x3a3f4a, 0x7a2e2e, 0x2c4a6b],
+  menAccent: [0xf8f6ef, 0x2c4a6b, 0x1f1f1f, 0x3a5a3a, 0x7a2e2e, 0xc9a227,
+    0x6b4a2f, 0x8a8f98],
+  womenTop: [0xe8a0b4, 0xd96a8a, 0x8c2f3e, 0x1f7a7a, 0x2e7d4f, 0x2c5fa3,
+    0x6b4fa3, 0xd9a441, 0xe07856, 0xa8d0b8, 0xc9b8d9, 0xf5efe0,
+    0x8ab6d9, 0xa85a38, 0x6e2438, 0x77824e],
+  womenBottom: [0xf0ead8, 0x1f1f1f, 0x2c3e50, 0x5e2438, 0x24484a, 0x6b4fa3,
+    0xa89878, 0x8c2f3e, 0x3c4148, 0xd9c9a8, 0x33506e, 0x55603e],
+  womenShoes: [0x222222, 0xe8e8e8, 0x8c2f3e, 0x6b4a2f, 0x2c4a6b, 0xc97a9a],
+  womenAccent: [0xa83232, 0x7a2e2e, 0x3a7d44, 0x2c5fa3, 0xc97a9a, 0xc98a2e,
+    0x6b4fa3, 0xc9a227, 0xf5efe0, 0x1f7a7a, 0xd96a8a, 0x2c4a6b],
+  hair: [0x17110c, 0x241610, 0x33200f, 0x4a3220, 0x6e625a],
+  skin: [0xffffff, 0xf6e3d3, 0xecc9ab, 0xdbaf8a, 0xc8946c],
+});
+
+// Build the 48 cards for one sex. Coprime strides over the palettes
+// make every (top, bottom) pair unique across the 48 and guarantee
+// adjacent cards differ in top, bottom, shoes and accent.
+function buildSkinnedOutfitCards(sex) {
+  const P = NPC_SKINNED_PALETTES;
+  const tops = sex === 'f' ? P.womenTop : P.menTop;
+  const bottoms = sex === 'f' ? P.womenBottom : P.menBottom;
+  const shoes = sex === 'f' ? P.womenShoes : P.menShoes;
+  const accents = sex === 'f' ? P.womenAccent : P.menAccent;
+  // Accessory rhythm: men — topi on 1 in 3; women — dupatta/hijab on
+  // half (dupatta 1/3, hijab 1/6), bare hair on the rest.
+  const accCycle = sex === 'f'
+    ? ['dupatta', 'none', 'hijab', 'none', 'dupatta', 'none']
+    : ['topi', 'none', 'none', 'topi', 'none', 'none'];
+  const cards = [];
+  for (let i = 0; i < 48; i++) {
+    cards.push(Object.freeze({
+      sex,
+      top: tops[(i * 5) % tops.length],
+      bottom: bottoms[(i * 7 + 3) % bottoms.length],
+      shoes: shoes[(i * 5 + 1) % shoes.length],
+      accent: accents[(i * 5 + 1) % accents.length],
+      accessory: accCycle[i % accCycle.length],
+      hair: P.hair[(i * 2 + 1) % P.hair.length],
+      skin: P.skin[(i * 3) % P.skin.length],
+    }));
+  }
+  return Object.freeze(cards);
+}
+export const NPC_SKINNED_OUTFITS = Object.freeze({
+  male: buildSkinnedOutfitCards('m'),
+  female: buildSkinnedOutfitCards('f'),
+});
+export function npcSkinnedOutfitKey(card, rig) {
+  if (!card) return 'none';
+  const h = (v) => (v || 0).toString(16).padStart(6, '0');
+  return `skinned:${rig || '?'}|${h(card.top)}|${h(card.bottom)}|${h(card.shoes)}|${h(card.accent)}|${card.accessory}`;
+}
+// Deal state: one sequential pointer per sex (null until the first
+// call seeds the offset from the caller's rand).
+const _outfitDeal = { m: null, f: null };
+export function resetNPCOutfitDeck() { _outfitDeal.m = null; _outfitDeal.f = null; }
+function dealSkinnedOutfit(sex, rand) {
+  const deck = sex === 'f' ? NPC_SKINNED_OUTFITS.female : NPC_SKINNED_OUTFITS.male;
+  if (_outfitDeal[sex] === null) {
+    const r = typeof rand === 'function' ? rand() : Math.random();
+    _outfitDeal[sex] = Math.floor(Math.min(0.999999, Math.max(0, r)) * deck.length);
+  }
+  const card = deck[_outfitDeal[sex] % deck.length];
+  _outfitDeal[sex]++;
+  return card;
+}
+
+// Recolour ONE garment material to a true outfit colour (see header).
+// Idempotent: the shader patch is installed once per material clone.
+function recolorGarmentMaterial(mat, hex) {
+  if (!mat || !mat.color) return;
+  mat.color.setHex(hex);
+  if (mat.map && !(mat.userData && mat.userData.gccRecolor)) {
+    mat.userData = mat.userData || {};
+    mat.userData.gccRecolor = true;
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 gccTexel = texture2D( map, vMapUv );
+          float gccLum = dot( gccTexel.rgb, vec3( 0.299, 0.587, 0.114 ) );
+          diffuseColor.rgb *= clamp( 0.55 + 0.85 * gccLum, 0.55, 1.18 );
+          diffuseColor.a *= gccTexel.a;
+        #endif`);
+    };
+    // One program for every recoloured garment in the game.
+    mat.customProgramCacheKey = () => 'gcc-npc-garment-recolor-v1';
+    mat.needsUpdate = true;
+  }
+}
+
+// Shared accessory geometry/materials (created lazily, once).
+let _accDomeGeo = null;
+let _accDrapeGeo = null;
+const _accMats = new Map();
+function accessoryMaterial(hex) {
+  let m = _accMats.get(hex);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color: hex, roughness: 0.9, side: THREE.DoubleSide,
+    });
+    _accMats.set(hex, m);
+  }
+  return m;
+}
+// Topi (men) / dupatta / hijab (women): a dome on the Head bone,
+// fitted from the bone's real world scale (Mixamo bones carry ~0.01
+// world scale — metre numbers would render millimetres; same fit as
+// city-mosque.js fitPrayerCapToHead). Head local +Y is up and +Z is
+// forward on all four rigs (measured), so the drape's theta gap can
+// leave the face open. Never throws — cosmetic only.
+function addOutfitAccessory(instance, card) {
+  try {
+    const head = instance.bones && instance.bones.Head;
+    if (!head || !card || card.accessory === 'none') return;
+    if (!_accDomeGeo) {
+      _accDomeGeo = new THREE.SphereGeometry(0.5, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+      // Back/side drape: theta gap of ±0.7 rad around +Z (the face).
+      _accDrapeGeo = new THREE.CylinderGeometry(0.115, 0.17, 1, 12, 1, true,
+        0.7, Math.PI * 2 - 1.4);
+    }
+    instance.group.updateMatrixWorld(true);
+    const hs = head.getWorldScale(_v).y;
+    if (!hs || !Number.isFinite(hs)) return;
+    const mat = accessoryMaterial(card.accent);
+    // radius / centre height above Head bone / flatten, in metres.
+    const fit = card.accessory === 'topi'
+      ? { r: 0.102, up: 0.215, flat: 0.55, drape: 0 }
+      : card.accessory === 'hijab'
+        ? { r: 0.128, up: 0.195, flat: 0.9, drape: 0.30 }
+        : { r: 0.122, up: 0.205, flat: 0.8, drape: 0.20 }; // dupatta
+    const dome = new THREE.Mesh(_accDomeGeo, mat);
+    dome.name = 'gccOutfitAccessory';
+    dome.scale.set((fit.r * 2) / hs, (fit.r * 2 * fit.flat) / hs, (fit.r * 2) / hs);
+    dome.position.set(0, fit.up / hs, 0);
+    dome.castShadow = true;
+    head.add(dome);
+    if (fit.drape > 0) {
+      const drape = new THREE.Mesh(_accDrapeGeo, mat);
+      drape.name = 'gccOutfitAccessory';
+      drape.scale.set(1 / hs, fit.drape / hs, 1 / hs);
+      drape.position.set(0, (fit.up - 0.04 - fit.drape / 2) / hs, 0);
+      drape.castShadow = true;
+      head.add(drape);
+    }
+  } catch (e) { /* accessory is cosmetic — never break the NPC */ }
+}
+
+// Garment role by mesh NAME (measured from the four NPC GLBs).
+function garmentRole(meshName) {
+  const n = meshName || '';
+  if (/(^|_)(Tops|Shirt|Hoodie)$/.test(n)) return 'top';
+  if (/(^|_)(Bottoms|Pants)$/.test(n)) return 'bottom';
+  if (/(^|_)(Shoes|Sneakers)$/.test(n)) return 'shoes';
+  if (/(^|_)Zipper$/.test(n)) return 'accent';
+  if (/(^|_)(Hair|Beard)$/.test(n)) return 'hair';
+  if (/(^|_)Body$/.test(n)) return 'skin';
+  return null; // Eyes / Eyelashes / unknown: never touched
+}
+
+// NPC variety entry point (signature unchanged for all callers).
+// Deals the next outfit card for the rig's sex and applies it per
+// garment mesh. Records instance.outfit / instance.outfitKey so
+// callers (city-people.js) can report the ACTUAL worn outfit.
+// Idempotent per instance: a second call never re-deals.
 export function varyNPCAppearance(instance, rand) {
   if (!instance || !instance.materials) return;
-  const r = rand || Math.random;
-  const darkHair = r() < 0.7 ? ARSLAN_HAIR_COLOR : 0x2a1a0e;
-  if (instance.name === 'arslan') {
-    const shirtHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0x222222,
-      0x6b4fa3, 0x1f6f6f, 0xb0701f][Math.floor(r() * 7)]; // R13 W27 P-TINT: near-white 0xd8d8d8 removed (Danish washout)
-    const pantsHex = [0x3a3f4a, 0x5a4a35, 0x2a2f38, 0x33404d][Math.floor(r() * 4)]; // R13 W27 P-TINT: pale 0x4a3a4a/0x6b6b52 removed
-    tintMaterials(instance.materials, ['Topmat'], shirtHex);
-    tintMaterials(instance.materials, ['Bottommat'], pantsHex);
-    tintMaterials(instance.materials, ['Shoesmat'],
-      [0x222222, 0x6b4a2f, 0xd8d8d8, 0x3a3f4a][Math.floor(r() * 4)]);
-    // Hair: mostly near-black (Arslan's locked look), some dark brown.
-    tintMaterials(instance.materials, ['Hairmat', 'Hair'], darkHair);
-    return;
-  }
-  if (instance.name === 'danish') {
-    // Whole-outfit shade on the clothes atlas (shirt + trousers +
-    // shoes share it — one muted colour reads as a monochrome outfit).
-    const outfitHex = [0x2e5fa3, 0x3a7d44, 0x8c2f2f, 0x6b4fa3,
-      0x1f6f6f, 0xb0701f, 0x5a5a5a, 0x2c4a6b][Math.floor(r() * 8)];
-    tintMaterials(instance.materials, ['Ch08_body1'], outfitHex);
-    tintMaterials(instance.materials, ['Ch08_hair'], darkHair);
-    // Skin tone: darken-only jitter on the skin atlas (always visible).
-    const b = 0.88 + r() * 0.12;
-    for (const m of (instance.materials.get('Ch08_body') || [])) {
-      if (m && m.color) m.color.multiplyScalar(b);
-    }
-    return;
-  }
-  // Sara / Ayesha: brightness jitter (±10%) — never a hue shift, the
-  // atlas holds skin + dress + hair together.
-  // ROUND 15 (W7 — NO ROBOTS, finding d): the atlas still limits
-  // variety, but a whisper of hue/saturation jitter (±0.02 hue,
-  // ±0.06 saturation — skin stays plausible, dresses stop reading
-  // as one flat colour) plus a wider brightness range (0.85–1.15)
-  // separates two Sara walkers at a glance. Never more: a bigger
-  // shift would tint the skin itself.
-  // R15F W2: hair is a SEPARATE material (Ch22_hair / Ch37_hair) —
-  // tint it dark like the men's. The atlas jitter is DARKEN-ONLY
-  // (0.82–1.0, never above 1.0 — see the header note) and skips the
-  // hair materials, which are already tinted above.
-  tintMaterials(instance.materials, ['Hairmat', 'Hair', 'Ch22_hair', 'Ch37_hair'], darkHair);
-  const b = 0.82 + r() * 0.18;
-  const dh = (r() - 0.5) * 0.04;
-  const ds = (r() - 0.5) * 0.12;
-  const hairNames = new Set(['Hairmat', 'Hair', 'Ch22_hair', 'Ch37_hair']);
-  for (const [matName, list] of instance.materials) {
-    if (hairNames.has(matName)) continue;
-    for (const m of list) {
-      if (m && m.color) {
-        m.color.multiplyScalar(b);
-        if (m.color.offsetHSL) m.color.offsetHSL(dh, ds, 0);
+  if (instance._gccOutfitApplied) return;
+  const female = instance.name === 'sara' || instance.name === 'ayesha'
+    || instance.name === 'hina';
+  const card = dealSkinnedOutfit(female ? 'f' : 'm', rand);
+  instance._gccOutfitApplied = true;
+  instance.outfit = card;
+  instance.outfitKey = npcSkinnedOutfitKey(card, instance.name);
+  let garments = 0;
+  for (const mesh of (instance.meshes || [])) {
+    const role = garmentRole(mesh.name);
+    if (!role) continue;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat || !mat.color) continue;
+      if (role === 'skin') {
+        // Warm skin-tone multiplier only — the atlas (face included)
+        // keeps its painted detail, just a different tone.
+        mat.color.setHex(card.skin);
+      } else if (role === 'hair') {
+        mat.color.setHex(card.hair);
+      } else {
+        recolorGarmentMaterial(mat, card[role]);
+        garments++;
       }
     }
   }
+  if (garments === 0) {
+    // Unknown future rig with no recognised garment meshes: fall back
+    // to the known clothes-only material names (never the female
+    // body atlas — that would tint skin).
+    tintMaterials(instance.materials, ['Topmat'], card.top);
+    tintMaterials(instance.materials, ['Bottommat'], card.bottom);
+    tintMaterials(instance.materials, ['Shoesmat'], card.shoes);
+    tintMaterials(instance.materials, ['Ch08_body1'], card.top);
+    tintMaterials(instance.materials,
+      ['Hairmat', 'Hair', 'Ch08_hair', 'Ch22_hair', 'Ch37_hair'], card.hair);
+  }
+  addOutfitAccessory(instance, card);
 }
 
 // Rest-relative procedural pose for a skinned rig. Direct

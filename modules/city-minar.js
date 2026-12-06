@@ -241,8 +241,19 @@ export function buildMinar(ctx) {
   }
   const marbleDoubleMat = marbleMat.clone();
   marbleDoubleMat.side = T.DoubleSide;
+  marbleDoubleMat.emissive = new T.Color(0x24211b);
+  marbleDoubleMat.emissiveIntensity = 0.28;
   const inscriptionMat = new T.MeshStandardMaterial({ color: 0x35413a, roughness: 0.75 });
-  const darkPanelMat = new T.MeshStandardMaterial({ color: 0x1d252b, roughness: 0.42, metalness: 0.25 });
+  // Pale cream shaft body: the real tower reads white/pale marble from
+  // distance. A whisper of emissive keeps the shaded side from crushing
+  // to black under the game's day lighting without looking self-lit.
+  const shaftMat = new T.MeshStandardMaterial({
+    color: 0xece4d3, roughness: 0.62, metalness: 0,
+    emissive: 0x211e18, emissiveIntensity: 0.3, envMapIntensity: 0.3,
+  });
+  // Recessed patterned panels only — narrow, muted grey-brown strips
+  // between the marble ribs, never the whole shaft surface.
+  const darkPanelMat = new T.MeshStandardMaterial({ color: 0x4b4a44, roughness: 0.72, metalness: 0.05 });
   const darkDomeMat = new T.MeshStandardMaterial({ color: 0x20262d, roughness: 0.38, metalness: 0.55 });
   const hedgeMat = new T.MeshStandardMaterial({ color: 0x1f6b35, roughness: 1 });
   const playSurfaceMat = new T.MeshStandardMaterial({ color: 0xb7654d, roughness: 1 });
@@ -279,17 +290,24 @@ export function buildMinar(ctx) {
     return g;
   }
 
+  // Petal centre-line radius at height fraction v (shared by the petal
+  // sheet and its raised rib so the rib always sits on the sheet).
+  // R31 refine: feet spread wide, waist pinches in, then the upper lip
+  // curls outward much more strongly (tip r ~8.15) like the reference.
+  function petalBow(v) {
+    return 7.2 - 3.0 * Math.sin(Math.PI * Math.min(1, v * 0.92)) + 1.7 * v * v * v;
+  }
   // Curved, tapered flower petal: narrow at the foot, broad through the
   // middle, pointed at the tip and bowed outward like the real base.
   function petalGeometry() {
-    const rows = 9, cols = 7, pos = [], uv = [], idx = [];
+    const rows = 13, cols = 7, pos = [], uv = [], idx = [];
     for (let j = 0; j < rows; j++) {
       const v = j / (rows - 1);
-      const halfW = 0.55 + 2.35 * Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86));
+      const halfW = 0.5 + 2.1 * Math.sin(Math.PI * Math.min(1, 0.08 + v * 0.86));
       const y = v * MINAR.petalH;
       // Owner reference: broad arched calyx — feet spread wide, waist
       // curves inward, upper lip flares out again.
-      const bow = 7.0 - 3.1 * Math.sin(Math.PI * Math.min(1, v * 0.92)) + 1.15 * v * v;
+      const bow = petalBow(v);
       for (let i = 0; i < cols; i++) {
         const u = i / (cols - 1) * 2 - 1;
         pos.push(u * halfW, y, bow - Math.abs(u) * Math.abs(u) * 0.85);
@@ -375,41 +393,86 @@ export function buildMinar(ctx) {
     const m = new T.Matrix4().makeRotationY(a);
     m.setPosition(cx, 3.05, cz);
     addPart(marbleDoubleMat, petalGeo, m);
-    // Raised central rib on each petal, following its outward bow.
-    const rib = new T.Matrix4().makeRotationY(a);
-    rib.multiply(new T.Matrix4().makeRotationX(-0.18));
-    rib.multiply(new T.Matrix4().makeScale(0.18, 8.7, 0.18));
-    rib.setPosition(cx + Math.sin(a) * 5.15, 7.45, cz + Math.cos(a) * 5.15);
-    addPart(marbleMat, boxGeo, rib);
+    // Raised central rib on each petal, in 4 segments that follow the
+    // petalBow curve exactly (foot -> waist -> flared lip).
+    for (let s = 0; s < 4; s++) {
+      const v0 = s / 4, v1 = (s + 1) / 4;
+      const dy = (v1 - v0) * MINAR.petalH;
+      const dr = petalBow(v1) - petalBow(v0);
+      const rMid = (petalBow(v0) + petalBow(v1)) / 2 + 0.05;
+      const rib = new T.Matrix4().makeRotationY(a);
+      rib.multiply(new T.Matrix4().makeRotationX(Math.atan2(dr, dy)));
+      rib.multiply(new T.Matrix4().makeScale(0.17, Math.hypot(dy, dr) + 0.18, 0.17));
+      rib.setPosition(cx + Math.sin(a) * rMid,
+        3.05 + (v0 + v1) / 2 * MINAR.petalH, cz + Math.cos(a) * rMid);
+      addPart(marbleMat, boxGeo, rib);
+    }
   }
   addPart(marbleMat, new T.CylinderGeometry(4.9, 6.1, 1.5, 20), matAt(cx, 3.65, cz));
 
   /* ---------- Minar: fluted tapering shaft + restrained balconies ---------- */
   // Lathe profile gives the real tower's concave, flower-to-shaft taper
   // instead of a plain traffic-cone silhouette.
+  // R31 refine: slightly slimmer concave taper, and the shaft now ends
+  // at the big upper ring (y ~50.2) so the narrower lantern above it
+  // is actually visible, as in the reference (it was buried inside
+  // the lathe before).
   const shaftProfile = [
-    [4.65, 0], [4.45, 3], [4.05, 9], [3.62, 17], [3.18, 26],
-    [2.76, 35], [2.34, 43], [1.98, 48.5], [1.66, 51.2], [1.45, 52],
+    [4.65, 0], [4.38, 3], [3.92, 9], [3.48, 17], [3.05, 26],
+    [2.64, 35], [2.24, 43], [1.98, 47],
   ].map(([r, y]) => new T.Vector2(r, y));
-  // Owner reference shows an OPEN ribbed shaft: dark patterned inner
-  // panels visible between pale structural ribs, not a solid cone.
-  addPart(darkPanelMat, new T.LatheGeometry(shaftProfile, 36), matAt(cx, MINAR.shaftBaseY, cz));
-  // Ten vertical marble ribs/fins run up the shaft between the petals.
+  // Owner reference shows an OPEN ribbed shaft, but the tower still
+  // reads WHITE/pale marble overall: pale shaft body + broad marble
+  // ribs, with only narrow muted patterned panels recessed between.
+  addPart(shaftMat, new T.LatheGeometry(shaftProfile, 36), matAt(cx, MINAR.shaftBaseY, cz));
+  // Segmented strips follow the lathe taper exactly (the old straight
+  // ribs were buried at the base and floated proud at the top).
+  const shaftPts = [
+    [4.65, 0], [4.38, 3], [3.92, 9], [3.48, 17], [3.05, 26],
+    [2.64, 35], [2.24, 43], [1.98, 47],
+  ];
+  function shaftStrip(mat, a, widthScale, minW, depth, radialOff) {
+    const ux = Math.sin(a), uz = Math.cos(a);       // radial
+    const tx = Math.cos(a), tz = -Math.sin(a);      // tangent
+    for (let s = 0; s < shaftPts.length - 1; s++) {
+      const [r0, y0] = shaftPts[s];
+      const [r1, y1] = shaftPts[s + 1];
+      const rMid = (r0 + r1) / 2;
+      const dy = y1 - y0, dr = r1 - r0;
+      const len = Math.hypot(dy, dr);
+      // Basis: x = tangent*width, y = along-slope*(len+overlap),
+      // z = surface normal*depth.
+      const yx = ux * dr / len, yy = dy / len, yz = uz * dr / len;
+      let zx = yy * tz - yz * 0, zy = yz * tx - yx * tz, zz = yx * 0 - yy * tx;
+      const zl = Math.hypot(zx, zy, zz) || 1;
+      zx /= zl; zy /= zl; zz /= zl;
+      if (zx * ux + zz * uz < 0) { zx = -zx; zy = -zy; zz = -zz; }
+      const w = Math.max(minW, rMid * widthScale);
+      const m = new T.Matrix4().makeBasis(
+        new T.Vector3(tx * w, 0, tz * w),
+        new T.Vector3(yx * (len + 0.1), yy * (len + 0.1), yz * (len + 0.1)),
+        new T.Vector3(zx * depth, zy * depth, zz * depth));
+      m.setPosition(cx + ux * (rMid + radialOff),
+        MINAR.shaftBaseY + (y0 + y1) / 2, cz + uz * (rMid + radialOff));
+      addPart(mat, boxGeo, m);
+    }
+  }
   for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2 + Math.PI / 10;
-    const m = new T.Matrix4().makeRotationY(a);
-    m.multiply(new T.Matrix4().makeRotationX(0.06));
-    m.multiply(new T.Matrix4().makeScale(0.62, 49, 0.62));
-    m.setPosition(cx + Math.sin(a) * 3.05, 27.8, cz + Math.cos(a) * 3.05);
-    addPart(marbleMat, boxGeo, m);
+    // Narrow muted panel strip centred between each pair of ribs.
+    shaftStrip(darkPanelMat, i / 10 * Math.PI * 2, 0.11, 0.3, 0.1, 0.035);
+    // Broad pale marble rib/fin (reference: wide white fins dominate).
+    shaftStrip(marbleMat, i / 10 * Math.PI * 2 + Math.PI / 10, 0.19, 0.42, 0.34, 0.1);
   }
   // Circular balcony/ring levels visible in the owner reference.
-  for (const [by, br] of [[22.5, 3.75], [34, 3.05], [50.5, 2.15]]) {
-    addPart(marbleMat, new T.CylinderGeometry(br, br - 0.22, 0.38, 36), matAt(cx, by, cz));
-    addPart(trimMat, new T.TorusGeometry(br, 0.06, 6, 36),
-      (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, by + 0.2, cz); return m; })());
+  // R31 refine: radii follow the slimmer shaft; the top ring is the
+  // prominent balcony the lantern rises from (thicker, caps the lathe);
+  // ring trim is marble now — the real tower has no gold rings.
+  for (const [by, br, th] of [[22.5, 3.62, 0.34], [34, 2.98, 0.34], [50.45, 2.3, 0.52]]) {
+    addPart(marbleMat, new T.CylinderGeometry(br, br - 0.24, th, 36), matAt(cx, by, cz));
+    addPart(marbleMat, new T.TorusGeometry(br, 0.05, 6, 36),
+      (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, by + th / 2, cz); return m; })());
   }
-  for (const [by, br] of [[12.4, 5.0], [16.4, 4.35], [44, 2.85]]) {
+  for (const [by, br] of [[12.4, 4.85], [16.4, 4.2], [44, 2.8]]) {
     addPart(marbleMat, new T.CylinderGeometry(br, br - 0.28, 0.42, 36), matAt(cx, by, cz));
     addPart(steelMat, new T.TorusGeometry(br - 0.08, 0.045, 6, 36),
       (() => { const m = new T.Matrix4().makeRotationX(Math.PI / 2); m.setPosition(cx, by + 0.78, cz); return m; })());
@@ -421,26 +484,34 @@ export function buildMinar(ctx) {
   }
 
   /* ---------- Minar: upper lantern + dark dome/finial + flag pole ---------- */
-  addPart(darkPanelMat, new T.CylinderGeometry(1.18, 1.35, 4.7, 24), matAt(cx, 52.85, cz));
+  // Lantern: near-vertical narrow section above the big ring, pale
+  // columns round muted panels, crown ring under the dome.
+  addPart(darkPanelMat, new T.CylinderGeometry(1.22, 1.32, 4.7, 24), matAt(cx, 52.85, cz));
   for (let i = 0; i < 10; i++) {
     const a = i / 10 * Math.PI * 2;
-    addBox(marbleMat, cx + Math.sin(a) * 1.38, 52.85, cz + Math.cos(a) * 1.38,
-      0.3, 4.7, 0.3, a);
+    addBox(marbleMat, cx + Math.sin(a) * 1.4, 52.85, cz + Math.cos(a) * 1.4,
+      0.34, 4.7, 0.34, a);
   }
-  addPart(marbleMat, new T.CylinderGeometry(1.72, 1.55, 0.42, 28), matAt(cx, 55.15, cz));
+  addPart(marbleMat, new T.CylinderGeometry(1.56, 1.48, 0.3, 28), matAt(cx, 54.62, cz));
+  addPart(marbleMat, new T.CylinderGeometry(1.66, 1.52, 0.42, 28), matAt(cx, 55.15, cz));
   {
+    // Dome narrowed to lantern width (x/z scale 0.82, height kept so
+    // domeTipY is unchanged) — no more mushroom cap wider than lantern.
     const dome = new T.SphereGeometry(MINAR.domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2);
-    addPart(darkDomeMat, dome, matAt(cx, MINAR.domeY, cz));
+    const dm = new T.Matrix4().makeScale(0.82, 1, 0.82);
+    dm.setPosition(cx, MINAR.domeY, cz);
+    addPart(darkDomeMat, dome, dm);
   }
   for (let i = 0; i < 12; i++) {
     const a = i / 12 * Math.PI * 2;
     const m = new T.Matrix4().makeRotationY(a);
     m.multiply(new T.Matrix4().makeRotationX(0.62));
-    m.multiply(new T.Matrix4().makeScale(0.07, 2.0, 0.07));
-    m.setPosition(cx + Math.sin(a) * 1.02, MINAR.domeY + 0.82, cz + Math.cos(a) * 1.02);
+    m.multiply(new T.Matrix4().makeScale(0.07, 1.75, 0.07));
+    m.setPosition(cx + Math.sin(a) * 0.88, MINAR.domeY + 0.82, cz + Math.cos(a) * 0.88);
     addPart(darkDomeMat, boxGeo, m);
   }
-  addPart(darkDomeMat, new T.ConeGeometry(0.22, 1.15, 8), matAt(cx, MINAR.domeY + MINAR.domeR + 0.55, cz));
+  // Slim finial spike (reference: thin pinnacle, not a chunky cone).
+  addPart(darkDomeMat, new T.ConeGeometry(0.13, 1.35, 8), matAt(cx, MINAR.domeY + MINAR.domeR + 0.62, cz));
   // Flag pole: slim steel pole from the dome to y 56.3.
   addPart(steelMat,
     new T.CylinderGeometry(0.09, 0.12, MINAR.poleTopY - MINAR.domeY, 8),

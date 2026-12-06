@@ -1279,3 +1279,280 @@ export function createSnowVillage(ctx = {}) {
   };
 }
 
+
+/* ==================================================================
+ * R31 — MARGALLA TOWN (Worker 13, 6 Dec 2026, owner refs 00:46 PKT)
+ * ------------------------------------------------------------------
+ * Mountain town in the flat valley between the two Margalla massifs
+ * (x -18..56, z -360..-312), at the foot of the hills: 9 pitched-
+ * roof houses, paved streets, green fields, pines, lamps and signs.
+ * The white-dome mosque (45,-320) and green-dome mosque (-5,-350)
+ * from city-mosque.js stand inside the town bounds — the house
+ * table below is surveyed clear of both mosque plots (harness:
+ * every house AABB vs both mosque hall AABBs + minaret colliders).
+ *
+ *   export const MARGALLA_TOWN_BOUNDS / MARGALLA_TOWN_HOUSES /
+ *     MARGALLA_TOWN_ROADS / MARGALLA_TOWN_FIELDS / MARGALLA_TOWN_PINES
+ *   export function createMargallaTown(ctx) -> { colliders, counts,
+ *     tris, houses, roads }
+ *   export function getMargallaMissionSpec() -> 3 mission definitions
+ *     (pure data for the coordinator to append to MISSIONS in
+ *     modules/missions.js — missions.js is NOT owned by this worker)
+ *
+ * MODELS: none. Procedural, same pitched-roof pattern as the snow
+ * village above (pitchedRoofParams / houseAABB). No download, no
+ * CREDITS line. Streets are flat asphalt boxes (y top 0.03, like
+ * the mosque ring roads); NO road colliders — drivable/walkable.
+ * ================================================================== */
+import { margallaHeight, MARGALLA_PASS } from './city-hills.js';
+
+export const MARGALLA_TOWN_BOUNDS = Object.freeze({ minX: -18, maxX: 56, minZ: -360, maxZ: -312 });
+/** Houses — { x, z, ry, w, d, h, rise, wall }. ry: 0 door +z, PI door -z, PI/2 door +x. */
+export const MARGALLA_TOWN_HOUSES = Object.freeze([
+  Object.freeze({ x: -10, z: -326, ry: Math.PI, w: 7, d: 6.5, h: 3.4, rise: 2.1, wall: 0xd8b878 }),
+  Object.freeze({ x: 5, z: -326, ry: Math.PI, w: 7, d: 6.5, h: 3.4, rise: 2.1, wall: 0xc9a06a }),
+  Object.freeze({ x: 13, z: -326, ry: Math.PI, w: 8, d: 7, h: 3.6, rise: 2.3, wall: 0xb98d5f }),
+  Object.freeze({ x: 30, z: -326, ry: Math.PI, w: 6, d: 6, h: 3.3, rise: 2.0, wall: 0xd8c0a0 }),
+  Object.freeze({ x: 12, z: -344, ry: 0, w: 7.5, d: 6.5, h: 3.5, rise: 2.1, wall: 0xa87848 }),
+  Object.freeze({ x: 27, z: -344, ry: 0, w: 7, d: 6.5, h: 3.4, rise: 2.1, wall: 0xd8b878 }),
+  Object.freeze({ x: 42, z: -344, ry: 0, w: 7, d: 6.5, h: 3.4, rise: 2.1, wall: 0xc9a06a }),
+  Object.freeze({ x: 52, z: -344, ry: 0, w: 7, d: 6.5, h: 3.4, rise: 2.1, wall: 0xd8c0a0 }),
+  Object.freeze({ x: -14, z: -326, ry: Math.PI / 2, w: 6.5, d: 6, h: 3.3, rise: 2.0, wall: 0xb98d5f }),
+]);
+/** Paved streets — { id, cx, cz, w, d } rects. */
+export const MARGALLA_TOWN_ROADS = Object.freeze([
+  Object.freeze({ id: 'town-main', cx: 20, cz: -336, w: 70, d: 6 }),       // main street x -15..55 (2 m north of the white-dome minarets)
+  Object.freeze({ id: 'town-cross', cx: 20, cz: -335, w: 5, d: 40 }),      // cross street z -355..-315
+  Object.freeze({ id: 'town-connector', cx: 20, cz: -308, w: 5, d: 16 }),  // to the north ring road
+  Object.freeze({ id: 'town-link', cx: -42, cz: -316, w: 126, d: 6 }),     // west to the Faisal approach
+]);
+/** Green fields (flat green pads, walkable, no collider). */
+export const MARGALLA_TOWN_FIELDS = Object.freeze([
+  Object.freeze({ id: 'field-west', cx: -30, cz: -348, w: 24, d: 14 }),
+  Object.freeze({ id: 'field-south', cx: -28, cz: -365, w: 30, d: 10 }),
+]);
+/** Street pines — [x, z, scale], all >= 3.5 m clear of roads/houses. */
+export const MARGALLA_TOWN_PINES = Object.freeze([
+  Object.freeze([-16, -320, 1.1]), Object.freeze([58, -326, 1.2]),
+  Object.freeze([58, -344, 1.0]), Object.freeze([-16, -352, 1.15]),
+  Object.freeze([24, -358, 1.25]), Object.freeze([-2, -330, 1.0]),
+]);
+/** Street lamps — [x, z] (post + warm head). */
+export const MARGALLA_TOWN_LAMPS = Object.freeze([
+  Object.freeze([-14, -339.5]), Object.freeze([10, -339.5]),
+  Object.freeze([30, -339.5]), Object.freeze([50, -339.5]),
+]);
+
+export function createMargallaTown(ctx = {}) {
+  const THREE = ctx.THREE || globalThis.THREE;
+  if (!THREE) throw new Error('city-murree: createMargallaTown needs ctx.THREE');
+  const group = ctx.group || new THREE.Group();
+  const bucketAdd = typeof ctx.bucketAdd === 'function' ? ctx.bucketAdd : null;
+  const addSign = typeof ctx.addSign === 'function' ? ctx.addSign : null;
+  const _e = new THREE.Euler();
+  const _q = new THREE.Quaternion();
+  function placeMat(gx, gz, gry, gs, lx, ly, lz, lry = 0, sx = 1, sy = 1, sz = 1, lrx = 0, lrz = 0) {
+    const g = new THREE.Matrix4().compose(
+      new THREE.Vector3(gx, 0, gz),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0, gry, 0)),
+      new THREE.Vector3(gs, gs, gs));
+    _e.set(lrx, lry, lrz);
+    _q.setFromEuler(_e);
+    const l = new THREE.Matrix4().compose(
+      new THREE.Vector3(lx, ly, lz), _q.clone(), new THREE.Vector3(sx, sy, sz));
+    return g.multiply(l);
+  }
+  function xformMat(x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
+    _e.set(rx, ry, rz);
+    _q.setFromEuler(_e);
+    return new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), _q.clone(), new THREE.Vector3(sx, sy, sz));
+  }
+  const colliders = [];
+  const counts = { houses: 0, pitchedRoofs: 0, roads: 0, roadDashes: 0, pines: 0, lamps: 0, fields: 0, chimneys: 0, windows: 0, signs: 0 };
+  let tris = 0;
+  const triOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  function addCol(minX, maxX, minZ, maxZ) {
+    colliders.push({
+      minX: Math.round(minX * 100) / 100, maxX: Math.round(maxX * 100) / 100,
+      minZ: Math.round(minZ * 100) / 100, maxZ: Math.round(maxZ * 100) / 100,
+    });
+  }
+  function add(mat, geo, matrix, opts = {}) {
+    tris += triOf(geo);
+    if (bucketAdd) { bucketAdd(mat, geo, matrix, opts); return null; }
+    const m = new THREE.Mesh(geo.clone().applyMatrix4(matrix), mat);
+    m.castShadow = !!opts.castShadow;
+    m.receiveShadow = !!opts.receiveShadow;
+    group.add(m);
+    return m;
+  }
+
+  const wallMats = {};
+  for (const h of MARGALLA_TOWN_HOUSES) {
+    if (!wallMats[h.wall]) wallMats[h.wall] = new THREE.MeshStandardMaterial({ color: h.wall, roughness: 0.95 });
+  }
+  const roofMats = [
+    new THREE.MeshStandardMaterial({ color: 0x7a3a2a, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.85 }),
+  ];
+  const gableMat = new THREE.MeshStandardMaterial({ color: 0xe8dcc8, roughness: 0.95, side: THREE.DoubleSide });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.85 });
+  const windowMat = new THREE.MeshStandardMaterial({ color: 0xffd27a, roughness: 0.4, emissive: 0xffb347, emissiveIntensity: 0.9 });
+  const chimneyMat = new THREE.MeshStandardMaterial({ color: 0x8a6a5a, roughness: 1 });
+  const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x3a3a42, roughness: 0.95 });
+  const dashMat = new THREE.MeshStandardMaterial({ color: 0xd8c25a, roughness: 0.8 });
+  const fieldMat = new THREE.MeshStandardMaterial({ color: 0x5da244, roughness: 1 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a2e18, roughness: 1 });
+  const pineMat = new THREE.MeshStandardMaterial({ color: 0x2a5a2a, roughness: 0.95, flatShading: true });
+  const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x20242e, roughness: 0.7, metalness: 0.3 });
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffe9a8, roughness: 0.4, emissive: 0xffc95a, emissiveIntensity: 1.0 });
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const coneGeo = new THREE.ConeGeometry(1, 1, 8);
+  const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-1, 0); gableShape.lineTo(1, 0); gableShape.lineTo(0, 1); gableShape.closePath();
+  const gableGeo = new THREE.ShapeGeometry(gableShape);
+
+  /* ---------- Houses (pitched roofs, warm windows, chimneys) ---------- */
+  MARGALLA_TOWN_HOUSES.forEach((h, i) => {
+    const wallMat = wallMats[h.wall];
+    const roofMat = roofMats[i % roofMats.length];
+    const rp = pitchedRoofParams(h.w, h.d, h.rise);
+    add(wallMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, 0, h.h / 2, 0, 0, h.w, h.h, h.d), { castShadow: true, receiveShadow: true });
+    for (const s of [1, -1]) {
+      const a = rp.slopeAngle * s;
+      add(roofMat, boxGeo,
+        placeMat(h.x, h.z, h.ry, 1, 0, h.h + rp.slabY, s * rp.slabZ, 0, h.w + 0.8, 0.18, rp.slopeLen, a, 0),
+        { castShadow: true });
+    }
+    add(roofMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, 0, h.h + h.rise + 0.05, 0, 0, h.w + 0.9, 0.16, 0.7), { receiveShadow: true });
+    for (const s of [1, -1]) {
+      add(gableMat, gableGeo,
+        placeMat(h.x, h.z, h.ry, 1, 0, h.h, s * (h.d / 2 - 0.01), s > 0 ? 0 : Math.PI, h.w / 2, h.rise, 1),
+        { castShadow: true });
+    }
+    add(woodMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, 0, 1.1, h.d / 2 + 0.04, 0, 1.1, 2.2, 0.08), { castShadow: true });
+    const winAt = (ax, az, lry) => {
+      add(woodMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, ax, 1.7, az, lry, 1.1, 1.2, 0.04));
+      add(windowMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, ax, 1.7, az, lry, 0.9, 1.0, 0.06));
+      counts.windows++;
+    };
+    for (const wx of [-h.w / 4, h.w / 4]) winAt(wx, h.d / 2 + 0.02, 0);
+    winAt(0, -h.d / 2 - 0.02, 0);
+    for (const s of [1, -1]) winAt(s * (h.w / 2 + 0.02), 0, Math.PI / 2);
+    add(chimneyMat, boxGeo, placeMat(h.x, h.z, h.ry, 1, h.w * 0.28, h.h + h.rise + 0.25, 0, 0, 0.5, 1.1, 0.5), { castShadow: true });
+    counts.chimneys++;
+    const bb = houseAABB(h);
+    addCol(bb.minX, bb.maxX, bb.minZ, bb.maxZ);
+    counts.houses++;
+    counts.pitchedRoofs++;
+  });
+
+  /* ---------- Streets + centre dashes ---------- */
+  for (const r of MARGALLA_TOWN_ROADS) {
+    add(asphaltMat, boxGeo, xformMat(r.cx, 0.03, r.cz, 0, r.w, 0.06, r.d), { receiveShadow: true });
+    counts.roads++;
+  }
+  function dashes(cx, cz, len, horizontal) {
+    for (let d = -len / 2 + 4; d < len / 2 - 2; d += 8) {
+      if (horizontal) add(dashMat, boxGeo, xformMat(cx + d, 0.065, cz, 0, 2.5, 0.02, 0.3));
+      else add(dashMat, boxGeo, xformMat(cx, 0.065, cz + d, 0, 0.3, 0.02, 2.5));
+      counts.roadDashes++;
+    }
+  }
+  dashes(20, -336, 70, true);   // main street
+  dashes(20, -335, 40, false);  // cross street
+  dashes(-42, -316, 126, true); // link road
+
+  /* ---------- Fields (green pads) ---------- */
+  for (const f of MARGALLA_TOWN_FIELDS) {
+    add(fieldMat, boxGeo, xformMat(f.cx, 0.02, f.cz, 0, f.w, 0.04, f.d), { receiveShadow: true });
+    counts.fields++;
+  }
+
+  /* ---------- Pines + lamps ---------- */
+  for (const [px, pz, s] of MARGALLA_TOWN_PINES) {
+    add(trunkMat, cylGeo, xformMat(px, 1.1 * s, pz, 0, 0.26, 2.2 * s, 0.26), { castShadow: true });
+    add(pineMat, coneGeo, xformMat(px, 3.4 * s, pz, 0, 1.5 * s, 3.2 * s, 1.5 * s), { castShadow: true });
+    add(pineMat, coneGeo, xformMat(px, 5.2 * s, pz, 0, 1.05 * s, 2.2 * s, 1.05 * s), { castShadow: true });
+    addCol(px - 0.4, px + 0.4, pz - 0.4, pz + 0.4);
+    counts.pines++;
+  }
+  for (const [lx, lz] of MARGALLA_TOWN_LAMPS) {
+    add(lampPoleMat, cylGeo, xformMat(lx, 1.6, lz, 0, 0.12, 3.2, 0.12), { castShadow: true });
+    add(lampHeadMat, new THREE.SphereGeometry(0.22, 10, 8), xformMat(lx, 3.35, lz, 0, 1, 1, 1));
+    addCol(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+    counts.lamps++;
+  }
+
+  /* ---------- Signs ---------- */
+  if (addSign) {
+    addSign('MARGALLA TOWN', '#ffd27a', 20, 3.0, -313.5, 0, 7, 'MOUNTAIN TOWN');
+    counts.signs++;
+    addSign('MARGALLA ROAD', '#7dffce', -42, 3.0, -313.5, 0, 6, 'TO FAISAL MOSQUE');
+    counts.signs++;
+  }
+
+  return {
+    colliders,
+    counts,
+    tris: Math.round(tris),
+    houses: MARGALLA_TOWN_HOUSES,
+    roads: MARGALLA_TOWN_ROADS,
+  };
+}
+
+/**
+ * Mission definitions for the Margalla area — PURE DATA for the
+ * coordinator to append to MISSIONS in modules/missions.js (that file
+ * is not owned by this worker, so no mission is wired yet — see the
+ * patch spec in r31-mountains-mosques-notes.md §6). Targets use the
+ * real heights: viewpoint y = margallaHeight at the road end, so the
+ * marker sits on the deck, not at y=0. Shape mirrors the existing
+ * mountain missions (mission-9 / mission-11 in missions.js).
+ */
+export function getMargallaMissionSpec() {
+  // R31 (W10, owner 6 Dec 01:14): the drive mission follows the
+  // Margalla Pass end to end — the spiral roads are gone. Summit is
+  // MARGALLA_PASS[18] (-146.6, 7, -386.4); saddle midpoint (10,-394).
+  const summit = MARGALLA_PASS[18];
+  const summitY = Math.round(margallaHeight(summit.x, summit.z) * 10) / 10;
+  return Object.freeze([
+    Object.freeze({
+      id: 'mission-margalla-drive', name: 'Margalla Mountain Drive', nameUr: 'مارگلہ پہاڑی ڈرائیو',
+      location: 'mountains',
+      description: 'Drive the Margalla Pass end to end: enter at the west gate, climb the contour road to the 7 m summit viewpoint, cross the saddle above Margalla Town, and descend the east flank to the east gate.',
+      unlocks: Object.freeze({ locations: ['mountains'], bonusCoins: 300 }),
+      phases: Object.freeze([
+        Object.freeze({ id: 'drive-pass-west', label: 'Drive to the Margalla Pass west gate', labelUr: 'مارگلہ پاس مغربی گیٹ تک گاڑی چلائیں', location: 'mountains', markerKey: 'margalla-pass-west', target: Object.freeze({ x: -280, y: 0, z: -312 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'climb-pass-view', label: 'Climb the pass road to the summit viewpoint', labelUr: 'پاس سڑک سے چوٹی نظارہ گاہ تک چڑھیں', location: 'mountains', markerKey: 'margalla-pass-view', target: Object.freeze({ x: summit.x, y: summitY, z: summit.z }), radius: 6, requiresCar: true, stageCoins: 300 }),
+        Object.freeze({ id: 'cross-pass-saddle', label: 'Cross the saddle above Margalla Town', labelUr: 'مارگلہ ٹاؤن کے اوپر سے گزریں', location: 'mountains', markerKey: 'margalla-pass-saddle', target: Object.freeze({ x: 10, y: 3, z: -399 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'descend-pass-east', label: 'Descend the east flank to the east gate', labelUr: 'مشرقی ڈھلوان سے مشرقی گیٹ تک اتریں', location: 'mountains', markerKey: 'margalla-pass-east', target: Object.freeze({ x: 282, y: 0, z: -312 }), radius: 6, requiresCar: true, stageCoins: 300 }),
+      ]),
+    }),
+    Object.freeze({
+      id: 'mission-mosque-tour', name: 'Three Mosques Tour', nameUr: 'تین مسجدوں کا دورہ',
+      location: 'mountains',
+      description: 'Visit all three new mosques: Faisal Mosque at the foot of the Margalla Hills, then the White Dome Mosque and the Green Dome Mosque in Margalla Town.',
+      unlocks: Object.freeze({ locations: ['mountains'], bonusCoins: 250 }),
+      phases: Object.freeze([
+        Object.freeze({ id: 'visit-faisal', label: 'Visit Faisal Mosque', labelUr: 'فیصل مسجد جائیں', location: 'mountains', markerKey: 'mosque-faisal', target: Object.freeze({ x: -105, y: 0, z: -326 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'visit-white-dome', label: 'Visit the White Dome Mosque', labelUr: 'سفید گنبد مسجد جائیں', location: 'mountains', markerKey: 'mosque-white-dome', target: Object.freeze({ x: 45, y: 0, z: -315 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'visit-green-dome', label: 'Visit the Green Dome Mosque', labelUr: 'سبز گنبد مسجد جائیں', location: 'mountains', markerKey: 'mosque-green-dome', target: Object.freeze({ x: -5, y: 0, z: -344 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+      ]),
+    }),
+    Object.freeze({
+      id: 'mission-town-delivery', name: 'Margalla Town Delivery', nameUr: 'مارگلہ ٹاؤن ڈیلیوری',
+      location: 'mountains',
+      description: 'Deliver supplies to Margalla Town: the main street, the green fields by the Green Dome Mosque, and back to Faisal Mosque.',
+      unlocks: Object.freeze({ locations: ['mountains'], bonusCoins: 200 }),
+      phases: Object.freeze([
+        Object.freeze({ id: 'deliver-town', label: 'Deliver to Margalla Town main street', labelUr: 'مارگلہ ٹاؤن مین سٹریٹ پر سامان پہنچائیں', location: 'mountains', markerKey: 'margalla-town', target: Object.freeze({ x: 20, y: 0, z: -336 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'deliver-fields', label: 'Deliver to the green fields', labelUr: 'سبز کھیتوں تک سامان پہنچائیں', location: 'mountains', markerKey: 'margalla-fields', target: Object.freeze({ x: -30, y: 0, z: -348 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+        Object.freeze({ id: 'deliver-faisal', label: 'Finish at Faisal Mosque', labelUr: 'فیصل مسجد پر ختم کریں', location: 'mountains', markerKey: 'mosque-faisal', target: Object.freeze({ x: -105, y: 0, z: -326 }), radius: 6, requiresCar: true, stageCoins: 200 }),
+      ]),
+    }),
+  ]);
+}

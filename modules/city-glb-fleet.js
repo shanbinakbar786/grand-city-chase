@@ -42,8 +42,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadFurnitureGLB } from './city-furniture.js'; // ROUND 15 (W12 — JOINT D1/D4): the shared GLB cache is the single loader
 import { registerVehicleGLB } from './vehicles.js';
-import { cloneCharacter, applySkinnedProceduralPose, tintMaterials } from './skinned.js';
-import { PK_GLB_MAP } from './city-pkvehicles.js';
+import { cloneCharacter, applySkinnedProceduralPose, tintMaterials, varyNPCAppearance } from './skinned.js';
+import { PK_GLB_MAP, wireGLBBusDoor, createSemiTrailerUpdater, SEMI_WHEEL_NAMES } from './city-pkvehicles.js';
 
 /* ================= Fleet map =================
    One entry per drivable model (VEHICLE_STATS + PK roster) + the
@@ -72,18 +72,20 @@ export const FLEET_GLB_MAP = Object.freeze({
     trafficVariant: 'assets/vehicles/mint-taxi.glb',
   },
   sports: {
-    file: 'assets/vehicles/vinish-sports.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 2510, size: [1.92, 1.245, 4.49], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
+    file: 'assets/vehicles/vinish-car-gt-red.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 18336, size: [2.07, 1.33, 4.78], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    trafficVariant: 'assets/vehicles/mint-sports.glb',
+    trafficVariant: 'assets/vehicles/vinish-car-gt-red-traffic.glb',
+    note: 'R31 (owner car refs 6 Dec 00:35 PKT): Vinish "Grand Tourer" (realistic-cars pack, CC BY 4.0, dark-red long-bonnet 2-door, chrome mesh grille, bonnet vents, cream leather cabin, full interior, separate wheels/steering) recoloured bright red 0xc40000 to match the locked starter colour, decimated 108,706 -> 18,336 tris, textures downscaled to 512px. Replaces the 2,510-tri low-poly Vinish "Sports Car 01" (vinish-sports.glb) — the old file stays on disk as the fallback only. Doors are shut lines in the Body (Vinish: doors do not open on any realistic car) — no fake door panels are attached.',
   },
   coupe: {
-    file: 'assets/vehicles/mint-sedan-spoiler.glb', source: 'Mint', licence: 'CC0 1.0',
-    tris: 2088, size: [2.294, 1.941, 4.5], minY: 0.0, scale: 1.7647, forwardAxis: '+z',
-    nodes: { wheels: ['wheel-front-left', 'wheel-front-right', 'wheel-back-left', 'wheel-back-right'] },
+    file: 'assets/vehicles/vinish-car-gt-teal.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 17973, size: [2.07, 1.33, 4.78], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    note: 'No true 2-door coupe GLB exists on Mint/Vinish. The orange Kenney spoiler sedan is the closest read: orange matches the coupe\'s locked colour (0xff7a00), spoiler reads "fast", and unlike the Mint realistic cars its wheels ARE separate nodes so they spin. Known nit: 4-door sedan silhouette, not a true coupe.',
+    trafficVariant: 'assets/vehicles/vinish-car-gt-teal-traffic.glb',
+    note: 'R31 (owner car refs 6 Dec 00:35 PKT): Vinish "V12 Grand Coupe" (sports-cars pack, CC BY 4.0, steel-blue long-bonnet coupe, black roof) recoloured teal 0x0f8a9d, decimated 107,690 -> 17,973 tris. TRUE 2-door coupe at last — replaces the Mint spoiler sedan (mint-sedan-spoiler.glb, 4-door silhouette, known nit). VEHICLE_STATS patch (P-VEHICLES) renames it "Grand Tourer" and repaints the shop colour teal; the old orange 0xff7a00 no longer matches the GLB.',
   },
   truck: {
     file: 'assets/vehicles/vinish-boxtruck.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
@@ -100,12 +102,12 @@ export const FLEET_GLB_MAP = Object.freeze({
     note: 'Drivable "bike" is CG125-style — the 125 GLB. Rider = the existing skinned buildBikeRider (vehicles.js), attached by buildVehicleFromGLB for bike models.',
   },
   bus: {
-    file: 'assets/ets2/3dassets-34194.glb', source: '3DAssets', licence: 'CC0',
-    tris: 956, size: [2.58, 2.89, 12.14], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: { wheels: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'], doors: ['door-1', 'door-2'] },
+    file: 'assets/vehicles/vinish-bus-city.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 18410, size: [2.74, 2.94, 11.19], minY: 0.0, scale: 0.92, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], doors: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    trafficVariant: 'assets/vehicles/mint-bus.glb',
-    note: 'ROUND 13 (W44-2): 3DAssets City Bus is the default drivable bus — 956 tris + door/roll anims (beats Vinish 3,093, no anims). ROUND 15 (W7): the Vinish bus GLB is RETIRED for PK busAC too — the premium procedural rebuild (interior + passengers) is the bus now. Unbranded blue/yellow livery (MAN badge forbidden).',
+    trafficVariant: 'assets/vehicles/vinish-bus-city-traffic.glb',
+    note: 'R31 (owner: buses robot/not changed, wants latest real 2026 buses): Vinish "City Bus" (vinish.dev/free-3d-models/buses, CC BY 4.0, 12 m low-floor, blue/white swoosh livery unbranded, two double doors, tinted glass, full interior seats, separate wheels/doors/steering, RHD) decimated 135,654 tris + material-consolidated in Blender. Replaces 3DAssets 34194 (956-tri boxy). No box passengers. Real door leaves wired by wireGLBBusDoor.',
   },
   rickshaw: {
     file: 'assets/vehicles/mint-rickshaw.glb', source: 'Mint', licence: 'CC0 1.0',
@@ -137,6 +139,17 @@ export const FLEET_GLB_MAP = Object.freeze({
   bike70: PK_GLB_MAP.bike70,
   bike125: PK_GLB_MAP.bike125,
   superbike: PK_GLB_MAP.superbike,
+  // R31 bikes/scooters (owner refs 6 Dec 00:39 PKT) — single source of
+  // truth stays PK_GLB_MAP in city-pkvehicles.js.
+  bike125Black: PK_GLB_MAP.bike125Black,
+  eBikeRed: PK_GLB_MAP.eBikeRed,
+  eBikeBlack: PK_GLB_MAP.eBikeBlack,
+  scooterBlue: PK_GLB_MAP.scooterBlue,
+  scooterRed: PK_GLB_MAP.scooterRed,
+  // R31 APPROVED bikes (owner 6 Dec 01:14 PKT — all 3 approved).
+  bike125Red: PK_GLB_MAP.bike125Red,
+  sportBlack: PK_GLB_MAP.sportBlack,
+  eBikeEnduroBlue: PK_GLB_MAP.eBikeEnduroBlue,
   pickup: PK_GLB_MAP.pickup,
   cargoTruck: PK_GLB_MAP.cargoTruck,
   dumper: { ...PK_GLB_MAP.dumper, scale: 0.85 },
@@ -151,10 +164,43 @@ export const FLEET_GLB_MAP = Object.freeze({
   // no wheel nodes, so vehicles.js adds procedural wheels for it
   // (nodes: {} below is deliberate — see addProceduralWheelsForGLB).
   suv: {
-    file: 'assets/vehicles/vinish-suv.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 2712, size: [1.95, 1.88, 4.89], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'] },
+    file: 'assets/vehicles/vinish-car-ev-suv-blue.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 21454, size: [1.99, 1.57, 4.49], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-car-ev-suv-blue-traffic.glb',
+    note: 'R31 (owner car refs 6 Dec 00:35 PKT): Vinish "Three-Row SUV" (pickups-and-suvs pack, CC BY 4.0, bronze 7-seat SUV, chrome mesh grille, tall tail lamps on a light bar, cream seats, full interior) recoloured bright blue 0x1e7bd8 — the EV9-like boxy electric SUV in the refs, decimated 133,090 -> 21,454 tris. SCALE IS BAKED IN THE FILE (0.85 — the Blender process scaled the Body node, so fleet scale stays 1; do NOT set 0.9 here or the car shrinks twice). Replaces the 2,712-tri low-poly Vinish "SUV 01".',
+  },
+  // ---- R31 (owner car refs 6 Dec 00:35 PKT) — three NEW drivable types.
+  // All Vinish realistic/sports packs, CC BY 4.0, unbranded (Vinish:
+  // "original designs, no makes, model names, badges or logos; number
+  // plates are made up"). All need P-VEHICLES (VEHICLE_STATS +
+  // R14_W9_SPAWN_SPOTS + PUBLIC_VEHICLES) and P-INDEX (_fleetModels)
+  // before they are drivable in game; the fleet map alone only lets the
+  // harness spawn them via createVehicle + registerFleetGLB.
+  evWhite: {
+    file: 'assets/vehicles/vinish-car-ev-white.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 18022, size: [2.09, 1.41, 4.60], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-car-ev-white-traffic.glb',
+    note: 'R31: Vinish "Electric Fastback" (realistic-cars pack, CC BY 4.0, teal battery saloon, closed nose, thin light bar, aero wheels, glass roof, full-width tail lamp, pale cabin + big screen) recoloured pearl white 0xf2f2ee — the white futuristic sports car in the refs (BMW i8 shape: closed nose + light bar + glass roof). Decimated 99,804 -> 18,022 tris.',
+  },
+  evBlue: {
+    file: 'assets/vehicles/vinish-car-ev-blue.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 18022, size: [2.09, 1.41, 4.60], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-car-ev-blue-traffic.glb',
+    note: 'R31: same Vinish "Electric Fastback" base as evWhite, recoloured bright blue 0x1a5cff — the blue futuristic sports car in the refs (same model as the white one, different paint, exactly like the two owner images). Same 18,022 tris. Interior shown in the refs (white seats, dash + screen) is in the hero GLB; the traffic variant strips it.',
+  },
+  boxySuv: {
+    file: 'assets/vehicles/vinish-car-boxy-orange.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 24219, size: [2.30, 2.21, 4.85], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-car-boxy-orange-traffic.glb',
+    note: 'R31: Vinish "Boxy Off-Roader" (realistic-cars pack, CC BY 4.0, sand 4x4 with white roof, round lamps, winch bumper, snorkel, light bar, roof box, ladder, rock sliders, block-tread tyres, spare wheel on the back, tan leather seats) recoloured orange 0xe86a10 — the orange boxy off-road SUV in the refs. White roof kept (two-tone, like the ref Bronco). Decimated 136,908 -> 24,219 tris; 2.21 m tall WITH the roof rack/box (tallest car in the fleet). Spare_Wheel node is a spare, never spun.',
   },
   hatchback: {
     file: 'assets/vehicles/vinish-hatchback.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
@@ -163,18 +209,19 @@ export const FLEET_GLB_MAP = Object.freeze({
     status: 'glb-ready',
   },
   schoolBus: {
-    file: 'assets/vehicles/mint-schoolbus.glb', source: 'Mint', licence: 'CC0 1.0',
-    tris: 10011, size: [2.412, 3.017, 8.0], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: {},
+    file: 'assets/vehicles/vinish-bus-schoolbus.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 14446, size: [2.89, 2.98, 9.04], minY: 0.0, scale: 0.95, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], doors: ['Door_a', 'Door_b'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    note: 'Realistic Mint bus (textured single mesh, no wheel nodes) — procedural wheels added by vehicles.js. Vinish vinish-bus-school.glb rejected: 1 cartoon node, no wheels, cartoon style.',
+    note: 'R31: Vinish "School Bus" (CC BY 4.0, long-nose yellow, black rub rails, warning lamps, folding door, bench seats, separate wheels/doors/steering) decimated + consolidated; stop/crossing arms removed (stuck out while driving). Replaces Mint single-mesh school bus (no wheel nodes, overlay wheels). Tinted glass, no box passengers.',
   },
   busDD: {
-    file: 'assets/ets2/3dassets-34196.glb', source: '3DAssets', licence: 'CC0',
-    tris: 1096, size: [2.58, 4.42, 11.14], minY: 0.0, scale: 1, forwardAxis: '+z',
-    nodes: { wheels: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'], doors: ['door-1', 'door-2'] },
+    file: 'assets/vehicles/vinish-bus-doubledecker.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 19351, size: [2.80, 4.13, 10.57], minY: 0.0, scale: 0.95, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], doors: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b'], steering: 'Steering_Wheel' },
     status: 'glb-ready',
-    note: 'W44 traffic variety (ring bus) extended to drivable by R14 W9: GLB door nodes hidden, procedural kerb doors attached (same W5 solution as traffic).',
+    trafficVariant: 'assets/vehicles/vinish-bus-doubledecker-traffic.glb',
+    note: 'R31: Vinish "Double-Decker Bus" (CC BY 4.0, modern green/white, two glazed decks, stairs, seats both decks, separate wheels/doors/steering) decimated + consolidated. Replaces 3DAssets 34196 (1,096-tri boxy). Real door leaves wired by wireGLBBusDoor; tinted glass, no box passengers.',
   },
   policeCar: {
     file: 'assets/vehicles/vinish-police.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
@@ -190,6 +237,8 @@ export const FLEET_GLB_MAP = Object.freeze({
     status: 'glb-ready',
     note: 'Second drivable helicopter (air ambulance); the drivable helicopter keeps vinish-heli.glb. Same +z forward, same rotor node names.',
   },
+  heliWhite: { file: 'assets/vehicles/vinish-heli-white.glb', source: 'Vinish.dev', licence: 'CC BY 4.0', tris: 9732, size: [8.11, 3.34, 11.21], minY: 0.0, scale: 1, forwardAxis: '+z', nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' }, status: 'glb-ready', note: 'R31 white/blue skid heli (Vinish News Helicopter, decimated).' },
+  heliRed: { file: 'assets/vehicles/vinish-heli-red.glb', source: 'Vinish.dev', licence: 'CC BY 4.0', tris: 11397, size: [17.22, 5.60, 20.67], minY: 0.0, scale: 0.58, forwardAxis: '+z', nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' }, status: 'glb-ready', note: 'R31 red rescue heli on wheels (Vinish Sea Rescue, decimated, scale 0.58).' },
   // ---- R13 service/special vehicles (W15/W19/W20 — no Mint/Vinish GLB
   // exists for any of them; procedural models are the real models).
   ambulance: {
@@ -222,10 +271,80 @@ export const FLEET_GLB_MAP = Object.freeze({
   },
   craneTruck: {
     file: 'assets/vehicles/vinish-crane.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
-    tris: 9771, size: [3.119, 5.014, 8.932], minY: 0.0, scale: 1, forwardAxis: '+z',
+    tris: 17470, size: [3.092, 5.002, 8.897], minY: -0.008, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], steering: 'Steering_Wheel', craneColumn: 'Crane_Column', boom1: 'Boom_1', boom2: 'Boom_2', boomExtension: 'Boom_Extension', hook: 'Hook' },
     status: 'glb-ready', owner: 'W26C',
-    note: 'R26 (owner order 5 Dec 19:21 PKT): the Vinish Crane Truck GLB was on disk all along (MANIFEST W20) — the old note here was wrong. Knuckle-boom loader crane, fully articulated (Crane_Column -> Boom_1 -> Boom_2 -> Boom_Extension -> Hook); attachCraneGLB (city-special.js) preserves the slew/luff/telescope/hook API + added vertical cable, procedural truck stays the fallback. Decimated 21,989 -> 9,771 tris (Body+wheels only; boom/hook/steering exact), 114 meshes. No credit line needed (already in CREDITS.md\'s 43-model Vinish list). Coordinator: add craneTruck to index.html _fleetPreload + sw.js CORE.',
+    note: 'R31 Crane Design 1 (owner selected 6 Dec 01:36 PKT — yellow mobile truck crane): new file replaces the R26 one — source 146,772 tris decimated to 17,470 tris, 112 prims, 1,343,372 B, 22 images, boom recoloured orange -> yellow (Crane_Yellow, matches the cab). Knuckle-boom loader crane, fully articulated (Crane_Column -> Boom_1 -> Boom_2 -> Boom_Extension -> Hook); attachCraneGLB (city-special.js) preserves the slew/luff/telescope/hook API + added vertical cable, procedural truck stays the fallback. Old R26 file was 9,771 tris / 114 meshes / 1,116,740 B (decimated 21,989 -> 9,771, Body+wheels only). No credit line needed (already in CREDITS.md\'s 43-model Vinish list + R31 Crane Design 1 line).',
+  },
+  // ---- R31 SEMI TRUCKS (owner refs 6 Dec 00:43 PKT — worker 12) ----
+  // Vinish "Semi Trucks" pack (https://vinish.dev/free-3d-models/semi-trucks,
+  // CC BY 4.0, generic unbranded designs, made-up plates REMOVED in
+  // processing). 4 full rigs + day-cab tractor. Each rig: 10 wheels
+  // (6 tractor + 4 trailer, all spin; front pair steers), steering
+  // wheel, full cab interior, TrailerPivot empty at the kingpin so the
+  // trailer articulates (nodes.trailer carries the game-scale kingpin
+  // + kingpin->trailer-axle distance for createSemiTrailerUpdater).
+  // Files stay at REAL scale; `scale` is the game scale. Sizes below
+  // are file [W, H, L] metres; game length = L * scale.
+  semiContainer: {
+    file: 'assets/vehicles/vinish-semi-container.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 21996, size: [3.12, 4.00, 16.13], minY: 0.0, scale: 0.85, forwardAxis: '+z',
+    nodes: { wheels: SEMI_WHEEL_NAMES, steering: 'Steering_Wheel', trailer: { kingpinZ: -0.31, axleDistance: 9.91 } },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-semi-container-traffic.glb',
+    note: 'R31: Vinish "Container Semi" (sky-blue day cab + 40 ft ribbed container, CC BY 4.0) decimated 205,504 -> 21,996 tris, images <=512. Game 2.65x3.40x13.71 m.',
+  },
+  semiTanker: {
+    file: 'assets/vehicles/vinish-semi-tanker.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 22513, size: [2.69, 3.89, 17.32], minY: 0.0, scale: 0.80, forwardAxis: '+z',
+    nodes: { wheels: SEMI_WHEEL_NAMES, steering: 'Steering_Wheel', trailer: { kingpinZ: -0.47, axleDistance: 8.99 } },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-semi-tanker-traffic.glb',
+    note: 'R31: Vinish "Tanker Semi" (red long-nose day cab + polished 13 m tank trailer, CC BY 4.0) decimated 212,961 -> 22,513 tris, images <=512. Game 2.15x3.11x13.86 m. Replaces nothing — the rigid vinish-tanker.glb stays as the small tanker.',
+  },
+  semiCurtain: {
+    file: 'assets/vehicles/vinish-semi-curtain.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 22241, size: [3.12, 4.02, 17.96], minY: 0.0, scale: 0.80, forwardAxis: '+z',
+    nodes: { wheels: SEMI_WHEEL_NAMES, steering: 'Steering_Wheel', trailer: { kingpinZ: -0.65, axleDistance: 10.29 } },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-semi-curtain-traffic.glb',
+    note: 'R31: Vinish "Curtainside Semi" (teal cab-over sleeper + blue folded curtains, CC BY 4.0) decimated 214,185 -> 22,241 tris, images <=512. Game 2.50x3.22x14.37 m. The curtain/box trailer type from the owner refs.',
+  },
+  semiDryVan: {
+    file: 'assets/vehicles/vinish-semi-dryvan.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 22749, size: [2.69, 4.11, 21.77], minY: 0.0, scale: 0.70, forwardAxis: '+z',
+    nodes: { wheels: SEMI_WHEEL_NAMES, steering: 'Steering_Wheel', trailer: { kingpinZ: -1.43, axleDistance: 9.73 } },
+    status: 'glb-ready',
+    trafficVariant: 'assets/vehicles/vinish-semi-dryvan-traffic.glb',
+    note: 'R31: Vinish "Dry Van Semi" (navy long-nose sleeper + 16 m white dry-van trailer, CC BY 4.0) decimated 217,161 -> 22,749 tris, images <=512. Game 1.88x2.88x15.24 m — the longest rig; scale 0.70 keeps it turnable on city roads. The box-trailer type from the owner refs.',
+  },
+  tractorCab: {
+    file: 'assets/vehicles/vinish-tractor-cab.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 13315, size: [3.12, 3.09, 6.44], minY: 0.0, scale: 0.90, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    note: 'R31: Vinish "Day Cab Tractor" (red cab-over 6x4 tractor, fifth wheel, no trailer, CC BY 4.0) decimated 133,101 -> 13,315 tris, images <=512. Game 2.81x2.78x5.80 m. The tractor-cab type from the owner refs.',
+  },
+  // ---- R31 WINTER (owner 6 Dec 01:33 PKT — snowplow / clearing machine
+  // on roads). Vinish "Snowplow Truck" (snow-vehicles pack, CC BY 4.0,
+  // orange cab + angled yellow plough on a push frame + dark salt body
+  // heaped with grit + spinner at the back, amber roof beacons, 6
+  // wheels incl. rear duals). Source is ONE mesh (34,538 tris, 0
+  // images, 12 plain materials, real size 3.17 x 8.04 x 3.23 m,
+  // front +Z verified by render + Paint_Yellow bbox); processed in
+  // Blender (r31-winter/r31-process-snowplow.py): plough split out
+  // (all Paint_Yellow faces) as 'Plough', wheels split out as
+  // Wheel_1/2/3_Left/Right (tread blocks clustered to their wheel
+  // centre), decimated 34,538 -> 21,689 tris, copyright re-stamped
+  // into the JSON chunk (Blender drops it). No plates, no brands, no
+  // text anywhere (brand scan 0 hits). Driven by createCitySnowplow
+  // (city-snow.js) on the two main avenues — NOT a drivable / traffic
+  // vehicle, so no role-map entry and no VEHICLE_STATS wiring.
+  snowplow: {
+    file: 'assets/vehicles/vinish-snowplow.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 21689, size: [3.17, 3.23, 8.04], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right'], plough: 'Plough' },
+    status: 'glb-ready',
   },
 });
 
@@ -234,18 +353,64 @@ export const FLEET_GLB_MAP = Object.freeze({
 // cars reuse the Mint realistic traffic variants (single mesh, cheap);
 // the police pool uses the police GLB (Vinish low-poly, wheels spin).
 export const FLEET_ROLE_MAP = Object.freeze({
-  trafficCar: { sedan: 'sedan', taxi: 'taxi', sports: 'sports', suv: 'vinish-suv.glb' },
-  trafficBus: { bus: 'bus' },
+  // R31: traffic cars bake the -traffic variants (no textures, interior
+  // stripped, glass opaque — bakeGLBVehicle rejects textured models).
+  // The bake tint (traffic spec paint) recolours the Paint material, so
+  // a red GT traffic car can also run as a blue one; the file paint is
+  // the default. Drivable heroes are the textured files in FLEET_GLB_MAP.
+  trafficCar: {
+    sedan: 'sedan', taxi: 'taxi',
+    sports: 'assets/vehicles/vinish-car-gt-red-traffic.glb',
+    coupe: 'assets/vehicles/vinish-car-gt-teal-traffic.glb',
+    evWhite: 'assets/vehicles/vinish-car-ev-white-traffic.glb',
+    evBlue: 'assets/vehicles/vinish-car-ev-blue-traffic.glb',
+    boxySuv: 'assets/vehicles/vinish-car-boxy-orange-traffic.glb',
+    suv: 'assets/vehicles/vinish-car-ev-suv-blue-traffic.glb',
+  },
+  trafficBus: {
+    bus: 'bus',
+    // R31 ring-road traffic variants: vertex-colour-only, opaque tinted
+    // glass, no interior/passengers — bakeable by city-glb-bake.js
+    // (textured models cannot bake). city-traffic.js patch in
+    // r31-buses-notes.md points the 6 ring buses at these.
+    city: 'assets/vehicles/vinish-bus-city-traffic.glb',
+    electric: 'assets/vehicles/vinish-bus-electric-traffic.glb',
+    coach: 'assets/vehicles/vinish-bus-coach-traffic.glb',
+    doubleDecker: 'assets/vehicles/vinish-bus-doubledecker-traffic.glb',
+    minibus: 'assets/vehicles/vinish-bus-minibus-traffic.glb',
+    school: 'assets/vehicles/vinish-bus-schoolbus-traffic.glb', // R31: 7th ring bus (owner 6 Dec 01:02 — school bus drives too)
+  },
   parkedCar: {
     sedan: 'assets/vehicles/mint-sedan.glb',
     taxi: 'assets/vehicles/mint-taxi.glb',
-    sports: 'assets/vehicles/mint-sports.glb',
-    suv: 'assets/vehicles/mint-suv.glb',
+    sports: 'assets/vehicles/vinish-car-gt-red-traffic.glb',
+    coupe: 'assets/vehicles/vinish-car-gt-teal-traffic.glb',
+    evWhite: 'assets/vehicles/vinish-car-ev-white-traffic.glb',
+    evBlue: 'assets/vehicles/vinish-car-ev-blue-traffic.glb',
+    boxySuv: 'assets/vehicles/vinish-car-boxy-orange-traffic.glb',
+    suv: 'assets/vehicles/vinish-car-ev-suv-blue-traffic.glb',
     muscle: 'assets/vehicles/mint-muscle.glb',
     police: 'assets/vehicles/mint-police.glb',
   },
   policePool: { police: 'assets/vehicles/vinish-police.glb' },
   policeTraffic: { police: 'assets/vehicles/vinish-police.glb' },
+  // R31 semis: traffic uses the texture-free variants (bakeable to ~5
+  // draw calls, like the R31 bus traffic variants); parked/drivable use
+  // the textured heroes. city-traffic.js patch spec P-TRAFFIC wires the
+  // three traffic species; parked semis spawn from SEMI_SPAWN_SPOTS.
+  trafficSemi: {
+    semiContainer: 'assets/vehicles/vinish-semi-container-traffic.glb',
+    semiTanker: 'assets/vehicles/vinish-semi-tanker-traffic.glb',
+    semiCurtain: 'assets/vehicles/vinish-semi-curtain-traffic.glb',
+    semiDryVan: 'assets/vehicles/vinish-semi-dryvan-traffic.glb',
+  },
+  parkedSemi: {
+    semiContainer: 'assets/vehicles/vinish-semi-container.glb',
+    semiTanker: 'assets/vehicles/vinish-semi-tanker.glb',
+    semiCurtain: 'assets/vehicles/vinish-semi-curtain.glb',
+    semiDryVan: 'assets/vehicles/vinish-semi-dryvan.glb',
+    tractorCab: 'assets/vehicles/vinish-tractor-cab.glb',
+  },
 });
 
 // Vinish CC BY 4.0 credit lines for every Vinish file in the fleet map
@@ -317,10 +482,16 @@ export function wireFleetGLBNodes(root, nodeSpec = {}) {
     // Front = max local z (forward is +z, verified per model above).
     const sorted = [...wheelNodes].sort((a, b) => (b.position.z - a.position.z));
     const frontZ = sorted[0].position.z;
-    const rearZ = sorted[sorted.length - 1].position.z;
-    const span = Math.max(0.001, frontZ - rearZ);
     refs.wheels = sorted;
-    refs.frontPivots = sorted.filter((w) => (frontZ - w.position.z) < span * 0.25);
+    // R31 (semis): front pivots are ONLY the wheels on the foremost
+    // axle — the old rule (within 25% of the wheelbase span) steered
+    // the second axle too on a 14 m semi (Wheel_2 sits 2.8 m behind
+    // Wheel_1 but inside 25% of a 13.6 m span). A drive axle must
+    // never steer. Axles on one vehicle are metres apart, so a 0.5 m
+    // absolute tolerance off the foremost z is exact for every fleet
+    // model (cars, buses, trucks, semis: the steer pair always shares
+    // one z). Positions here are local (unscaled) file coords.
+    refs.frontPivots = sorted.filter((w) => (frontZ - w.position.z) < 0.5);
     if (refs.frontPivots.length === 0) refs.frontPivots = [sorted[0]];
     try {
       const box = new THREE.Box3().setFromObject(sorted[0]);
@@ -336,6 +507,21 @@ export function wireFleetGLBNodes(root, nodeSpec = {}) {
     else if (low.includes('door')) refs.doors.push(o);
   });
   if (!refs.steering) refs.glbMissing.push('steering');
+  // R31: createVehicle reads steerWheelSpin/busDoor off group.userData.
+  if (refs.steering) root.userData.steerWheelSpin = refs.steering;
+  wireGLBBusDoor(root);
+  // R31 semis: attach the trailer articulation updater (no-op for every
+  // other vehicle — only semis carry a TrailerPivot node + nodes.trailer).
+  // The updater is lazy (first update() reads the live transform), so it
+  // is safe to create here at wire time; vehicles.js update() drives it
+  // with one line (patch spec P-VEHICLES-2 in r31-trucks-notes.md).
+  const tSpec = nodeSpec.trailer;
+  if (tSpec && tSpec.kingpinZ !== undefined) {
+    try {
+      const updater = createSemiTrailerUpdater(root, tSpec.kingpinZ, tSpec.axleDistance);
+      if (updater) root.userData.semiTrailer = updater;
+    } catch (e) { /* trailer stays rigid — never break the vehicle */ }
+  }
   return refs;
 }
 
@@ -513,6 +699,9 @@ export function buildTrafficBikeRider(characterGLBs, rigName = 'arslan') {
   if (!found) return null;
   const inst = cloneCharacter(found.gltf, found.rig, { npc: true, scaleJitter: 1 });
   if (!inst || !inst.rig || !inst.restPose) return null;
+  // R31 clothing add-on: riders must not all match — same dealt-outfit
+  // variety as city-people NPCs (guards/police stay uniform by design).
+  try { varyNPCAppearance(inst, Math.random); } catch (e) { /* cosmetic */ }
   const { rig, restPose } = inst;
   const q = new THREE.Quaternion();
   const q2 = new THREE.Quaternion();

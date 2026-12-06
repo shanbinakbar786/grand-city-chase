@@ -226,12 +226,12 @@ function npcNaturalSpeed(n, clipName) {
 // forearm, pant-shirt styles only — kurtas and dresses stay long-
 // sleeved, as in real life).
 //
-// The procedural fallback is the ONLY place outfits are built: a
-// skinned NPC wears its Mixamo GLB's baked clothes + the
-// varyNPCAppearance tints (male 7 shirts x 4 trousers x 4 shoes;
-// female brightness jitter only — a known limit, see the W23 notes).
-// A skinned record still carries its dealt card as `outfitCard`
-// (the intent, not the look) and `outfit: 'skinned:<rig>'` (the look).
+// The procedural fallback builds outfits from the decks above; a
+// skinned NPC wears its Mixamo GLB recoloured per garment mesh by
+// varyNPCAppearance (R31: 48 dealt cards per sex — top/bottom/shoes/
+// accent/accessory — dealt without replacement so neighbours differ).
+// A skinned record carries its procedural card as `outfitCard` and
+// the ACTUAL worn outfit as `outfit` (inst.outfitKey).
 // The mosque prayer cap + tasbih (city-mosque.js) is an OVERLAY added
 // on top of a praying NPC's base outfit — it never replaces clothing,
 // so nothing here conflicts with it.
@@ -735,6 +735,22 @@ function updateNPCActivity(n, dt) {
 
 export function updateNPCClips(npcs, dt, playerPos) {
   for (const n of npcs || []) {
+    // R31 perf: NPC shadow casters only within 35 m of the player
+    // (792+ shadow calls map-wide was the biggest shadow-pass cost).
+    // Original casters are collected once per group (blob shadows and
+    // other non-casters stay off); toggles only on threshold crossing.
+    if (playerPos && n.group) {
+      const sdx = n.group.position.x - playerPos.x, sdz = n.group.position.z - playerPos.z;
+      const shadowNear = (sdx * sdx + sdz * sdz) < 1225; // 35 m
+      if (n._shadowGroup !== n.group) {
+        n._shadowGroup = n.group; n._shadowMeshes = []; n._shadowNear = true;
+        n.group.traverse((o) => { if (o.isMesh && o.castShadow) n._shadowMeshes.push(o); });
+      }
+      if (n._shadowNear !== shadowNear) {
+        n._shadowNear = shadowNear;
+        for (const m of n._shadowMeshes) m.castShadow = shadowNear;
+      }
+    }
     let edt = dt;
     // R29: distance-throttle far NPC mixers (122/frame -> near only).
     // Far NPCs accumulate dt and update at half/quarter rate with the
@@ -871,11 +887,11 @@ export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
     npc.rig = inst.rig; npc.skinned = true; npc._restPose = inst.restPose;
     npc.modelHips = inst.modelHips; npc._clipPlayer = null;
     npc.rigName = rigName;
-    // ROUND 14 (W23): the procedural outfit is gone with the old
-    // group — the visible clothes are now the GLB + its tints. Keep
-    // the dealt card as the intent, never as the claim.
+    // R31: the visible clothes are now the GLB recoloured per garment
+    // by varyNPCAppearance — record the ACTUAL worn outfit key, keep
+    // the dealt procedural card as outfitCard.
     npc.outfitCard = npc.outfit; // the dealt procedural key, before overwrite
-    npc.outfit = 'skinned:' + rigName;
+    npc.outfit = inst.outfitKey || ('skinned:' + rigName);
     // ROUND 12 (W1): move the hand prop to the new rig's hand (the old
     // procedural arm pivot is disposed with the old group), and
     // re-apply a placed NPC's intended transform (sleeper lying pose,
@@ -1496,11 +1512,10 @@ export function buildPeople(ctx) {
           modelHips: inst.modelHips, _clipPlayer: null,
           rigName: charName, // ROUND 9: which NPC GLB this walker uses
           pendingRig,
-          // ROUND 14 (W23): the visible clothes are the GLB + the
-          // varyNPCAppearance tints — the dealt card is the intent,
-          // kept so the upgrade path can re-apply it if a skinned
-          // outfit system ever lands (see the W23 notes).
-          outfit: 'skinned:' + charName, outfitCard: outfitKey,
+          // R31: outfit = the ACTUAL worn skinned outfit key
+          // (varyNPCAppearance dealt card); outfitCard = the dealt
+          // procedural card, kept for the fallback/upgrade paths.
+          outfit: inst.outfitKey || ('skinned:' + charName), outfitCard: outfitKey,
           outfitStyle: outfit.style,
         };
         attachProp(rec, inst.bones.RightHand || inst.bones.RightForeArm, opts.prop, true);

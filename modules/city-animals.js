@@ -54,6 +54,17 @@
 //   1 primitive each, Fly + Glide clips; crows = dark-tinted pigeon):
 //     bird-pigeon-flock 1,821 tris — park + downtown pigeons, bazaar crows
 //     bird-gull-flock   1,827 tris — beach gulls (flap/glide)
+//   Flock GLBs (R31 — owner-selected Set 3 + sparrow/crow/koel, 6 Dec:
+//   Vinish "Birds" pack sources decimated 0.04 in Blender, Fly + Glide
+//   only, 1 primitive / 1 material / 1 texture each; myna + koel are
+//   PROXIES — no exact Vinish/Mint model exists, so myna = sparrow
+//   model under a shared brown tint, koel = crow model under a shared
+//   blue-black tint at 0.8x scale):
+//     bird-owl-flock     2,070 tris — park owls, NIGHT ONLY, glide
+//     bird-parrot-flock  2,176 tris — park parrots (scarlet macaw)
+//     bird-eagle-flock   2,412 tris — high eagles (bald eagle), glide
+//     bird-crow-flock    2,079 tris — bazaar + city crows (real crow)
+//     bird-sparrow-flock 1,871 tris — downtown roof sparrows (+ myna proxy)
 //   Procedural (built here, vertex-coloured, 3 meshes per bird):
 //     flock fallback birds — shown until the flock GLB loads, and kept
 //     if that load fails (the game never breaks).
@@ -80,6 +91,7 @@
 //   - Birds fly ABOVE everything (18-55 m) — they can never collide with
 //     the player or a vehicle. At night most flocks + the hawks + the
 //     Vinish flyers roost (hidden); perched birds and sitters stay.
+//     EXCEPTION (R31): owls are nightOnly — hidden by day, flying at night.
 //   - Fish swim at the surface of the sea (z 165..225) and the river
 //     (channel x -236..-224) in slow circles, tails wiggling; they stay
 //     at night (underwater, out of sight in the dark anyway).
@@ -147,6 +159,20 @@ export const ANIMAL_GLB_MAP = Object.freeze({
   // first-frame / load-failure fallback (see flock spawn below).
   'bird-pigeon-flock': { file: 'assets/animals/bird-pigeon-flock.glb', tris: 1821, kind: 'bird', walk: false, scale: 1.15, fly: true, skinned: true },
   'bird-gull-flock': { file: 'assets/animals/bird-gull-flock.glb', tris: 1827, kind: 'bird', walk: false, scale: 0.85, fly: true, skinned: true },
+  // R31 — owner-selected Set 3 + sparrow/crow/koel (6 Dec 2026):
+  // Vinish "Birds" pack (https://vinish.dev/free-3d-models/birds),
+  // CC BY 4.0, sources 47,279–60,783 tris decimated 0.04 in Blender
+  // (make-r26-flock-bird.py, Fly + Glide only, 1 prim / 1 mat / 1 tex).
+  // Sparrow scale 1.8 is a VISIBILITY scale: the real model is 0.22 m
+  // and would be invisible at 20–30 m altitude. Myna reuses the
+  // sparrow model (brown tint, code-side); koel reuses the crow model
+  // (blue-black tint, 0.8x — see FLOCKS). No exact myna/koel model
+  // exists on Vinish or Mint (checked 6 Dec 2026).
+  'bird-owl-flock': { file: 'assets/animals/bird-owl-flock.glb', tris: 2070, kind: 'bird', walk: false, scale: 1, fly: true, skinned: true },
+  'bird-parrot-flock': { file: 'assets/animals/bird-parrot-flock.glb', tris: 2176, kind: 'bird', walk: false, scale: 1.1, fly: true, skinned: true },
+  'bird-eagle-flock': { file: 'assets/animals/bird-eagle-flock.glb', tris: 2412, kind: 'bird', walk: false, scale: 1, fly: true, skinned: true },
+  'bird-crow-flock': { file: 'assets/animals/bird-crow-flock.glb', tris: 2079, kind: 'bird', walk: false, scale: 1, fly: true, skinned: true },
+  'bird-sparrow-flock': { file: 'assets/animals/bird-sparrow-flock.glb', tris: 1871, kind: 'bird', walk: false, scale: 1.8, fly: true, skinned: true },
   // ROUND 14 (W10) — Vinish Sea Life (https://vinish.dev/free-3d-models/sea-life),
   // CC BY 4.0. Node-animated (no skinning — plain clone, each with its
   // own mixer), real metres, nose +Z, lowest point y 0, all <=25k tris
@@ -162,18 +188,25 @@ export const ANIMAL_GLB_MAP = Object.freeze({
 
 // --- Counts per quality tier (animals visible at that tier) ---
 //   Low:    4 dogs, 3 walk cats, 1 sit cat, 0 sit dog, 2 perched, 0 hawks,
-//           1 flock x 5, 0 crow flock, 0 Vinish flyers, 2 sea + 1 river + 2 lake fish,
+//           2 flock centres (park pigeons + beach gulls = 6 birds),
+//           0 Vinish flyers, 2 sea + 1 river + 2 lake fish,
 //           2 sea creatures (dolphin, shark)
 //   Medium: 8 dogs, 6 walk cats, 2 sit cats, 1 sit dog, 4 perched, 1 hawk,
-//           2 flocks x 6 + 5 crows, 2 Vinish gulls, 4 sea + 2 river + 3 lake fish,
+//           4 flock centres (Low + downtown sparrows + bazaar crows;
+//           parrots share the park centre = 15 birds),
+//           2 Vinish gulls, 4 sea + 2 river + 3 lake fish,
 //           4 sea creatures (+ turtle, whale)
 //   High:   12 dogs, 7 walk cats, 3 sit cats, 1 sit dog, 5 perched, 2 hawks,
-//           3 flocks x 6 + 5 crows, 2 gulls + 1 pigeon, 6 sea + 4 river + 4 lake fish,
+//           7 flock centres (9 flocks; parrots + owls share the park
+//           centre = 24 birds, 22 by day as owls roost),
+//           2 gulls + 1 pigeon, 6 sea + 4 river + 4 lake fish,
 //           6 sea creatures (+ octopus, jellyfish)
+// NOTE: `flocks` counts DISTINCT FLOCK CENTRES (the R14 harness
+// counts centres, not flocks), while `flockBirds` caps birds per flock.
 export const ANIMAL_TIER_COUNTS = Object.freeze({
-  0: { dogs: 4, walkCats: 3, sitCats: 1, sitDogs: 0, perched: 2, hawks: 0, flocks: 1, flockBirds: 5, crowBirds: 0, vinish: 0, fishSea: 2, fishRiver: 1, fishLake: 2 },
-  1: { dogs: 8, walkCats: 6, sitCats: 2, sitDogs: 1, perched: 4, hawks: 1, flocks: 3, flockBirds: 6, crowBirds: 5, vinish: 2, fishSea: 4, fishRiver: 2, fishLake: 3 },
-  2: { dogs: 12, walkCats: 7, sitCats: 3, sitDogs: 1, perched: 5, hawks: 2, flocks: 4, flockBirds: 6, crowBirds: 5, vinish: 3, fishSea: 6, fishRiver: 4, fishLake: 4 },
+  0: { dogs: 4, walkCats: 3, sitCats: 1, sitDogs: 0, perched: 2, hawks: 0, flocks: 2, flockBirds: 3, crowBirds: 0, vinish: 0, fishSea: 2, fishRiver: 1, fishLake: 2 },
+  1: { dogs: 8, walkCats: 6, sitCats: 2, sitDogs: 1, perched: 4, hawks: 1, flocks: 4, flockBirds: 3, crowBirds: 3, vinish: 2, fishSea: 4, fishRiver: 2, fishLake: 3 },
+  2: { dogs: 12, walkCats: 7, sitCats: 3, sitDogs: 1, perched: 5, hawks: 2, flocks: 7, flockBirds: 3, crowBirds: 3, vinish: 3, fishSea: 6, fishRiver: 4, fishLake: 4 },
 });
 
 // Walker paths: [axis, fixed, from, to, model, tier, follow?]
@@ -238,16 +271,29 @@ const HAWKS = [
   [0, 145, 35, 52, 0.08, 2],    // beach
 ];
 // Flocks: [centreX, centreZ, radius, altitude, colour, tier, count,
-// model, tint?, glide?]
+// model, tint?, glide?, nightOnly?, flockScale?]
 // R26 W26B: real flock GLBs (bird-*-flock, Fly/Glide flap) swap in when
 // loaded; `colour` is only the procedural fallback bird's body colour.
-// R14 W3: 4th flock is the bazaar crow flock (near-black birds — the
-// pigeon flock model under a shared dark tint, slightly larger).
+// R31 (owner-selected Set 3 + sparrow/crow/koel, 6 Dec): 9 flocks,
+// 24 birds at High, 7 new types + the R26 pigeon/gull flocks kept
+// (owner never asked to remove them). Habitats — owl: park trees,
+// NIGHT ONLY (roosts by day, flies at night); parrot: Park 1;
+// myna: Second Park (-150, 329); eagle: high sky over downtown-north
+// (alt 55, glide); sparrow: downtown roofs; crow: bazaar (REAL crow
+// model now, replaces the R14 pigeon-tint crows); koel: forest trees
+// (crow model, blue-black tint, 0.8x — proxy, see map comment).
+// `tint` is a shared material tint (one material per tint hex, geometry
+// + texture stay shared); `flockScale` overrides the map scale.
 const FLOCKS = [
-  [175, -265, 22, 24, 0x5a5a66, 0, 6, 'bird-pigeon-flock'], // park pigeons
-  [0, 150, 28, 20, 0xe8e8e8, 1, 6, 'bird-gull-flock', null, true], // beach gulls (flap/glide)
-  [0, 0, 32, 34, 0x5a5a66, 2, 6, 'bird-pigeon-flock'],      // downtown pigeons
-  [-125, 0, 18, 26, 0x1a1a22, 1, 5, 'bird-pigeon-flock', 0x2e2e38], // bazaar crows (R14 W3)
+  [175, -265, 22, 24, 0x5a5a66, 0, 3, 'bird-pigeon-flock'], // park pigeons
+  [0, 150, 28, 20, 0xe8e8e8, 0, 3, 'bird-gull-flock', null, true], // beach gulls (flap/glide)
+  [0, 0, 32, 30, 0x8a6a4a, 1, 3, 'bird-sparrow-flock'], // downtown roof sparrows
+  [-125, 0, 18, 26, 0x1a1a22, 1, 3, 'bird-crow-flock'], // bazaar crows (real crow)
+  [175, -265, 24, 30, 0xd23c2a, 1, 3, 'bird-parrot-flock'], // park parrots (macaw)
+  [-150, 329, 18, 20, 0x4a3527, 2, 3, 'bird-sparrow-flock', 0x7a5230], // 2nd-park mynas (sparrow proxy, brown tint)
+  [105, 367, 30, 22, 0x1e2233, 2, 2, 'bird-crow-flock', 0x232838, false, false, 0.8], // forest koels (crow proxy, blue-black tint)
+  [175, -265, 20, 18, 0x8a7a5a, 2, 2, 'bird-owl-flock', null, true, true], // park owls — NIGHT ONLY (glide)
+  [0, -60, 45, 55, 0x3a2e22, 2, 2, 'bird-eagle-flock', null, true], // high eagles (glide)
 ];
 
 // --- Flying GLB birds (R14 W3 — Vinish Fly/Glide clips, real flap) ---
@@ -453,10 +499,12 @@ export function buildAnimals(ctx) {
     } catch (e) { mixer = null; }
     return { mixer, actions };
   }
-  // R26 W26B: one shared tinted material for the crow flock (cloned
-  // once from the pigeon flock material, colour multiplied near-black;
-  // geometry + texture stay shared with every other flock bird).
-  let crowFlockMat = null;
+  // R26 W26B / R31: one shared tinted material PER TINT HEX (cloned
+  // once from the flock model's material, colour multiplied by the
+  // tint; geometry + texture stay shared). R26 used a single
+  // near-black crow tint; R31 adds the myna brown + koel blue-black
+  // proxy tints, so the cache is a Map keyed by tint hex.
+  const tintFlockMats = new Map();
   // Place every record that uses `model` once its GLB has arrived.
   function placeModel(model) {
     for (const a of animals) {
@@ -466,21 +514,23 @@ export function buildAnimals(ctx) {
         // fallback). Swap in the real GLB once it arrives; if the load
         // failed, placeModel never runs and the procedural bird stays.
         if (a.glbGroup) continue;
-        const g = spawnGLB(model, a.x, a.y, a.z, a.rotY || 0, a.tint ? 1.25 : undefined);
+        const g = spawnGLB(model, a.x, a.y, a.z, a.rotY || 0, a.flockScale);
         if (!g) continue;
         // High-altitude scenery: no shadow casting (the procedural
         // birds never cast either) — saves a skinned shadow pass.
         g.traverse((o) => { if (o.isMesh) o.castShadow = false; });
         if (a.tint) {
-          if (!crowFlockMat) {
+          let tintMat = tintFlockMats.get(a.tint);
+          if (!tintMat) {
             g.traverse((o) => {
-              if (!crowFlockMat && o.isMesh && o.material && o.material.clone) {
-                crowFlockMat = o.material.clone();
-                if (crowFlockMat.color) crowFlockMat.color.setHex(a.tint);
+              if (!tintMat && o.isMesh && o.material && o.material.clone) {
+                tintMat = o.material.clone();
+                if (tintMat.color) tintMat.color.setHex(a.tint);
+                tintFlockMats.set(a.tint, tintMat);
               }
             });
           }
-          if (crowFlockMat) g.traverse((o) => { if (o.isMesh) o.material = crowFlockMat; });
+          if (tintMat) g.traverse((o) => { if (o.isMesh) o.material = tintMat; });
         }
         const att = attachClip(g, model, ['Fly', 'Glide']);
         a.mixer = att.mixer; a.flyAction = att.actions.Fly || null; a.glideAction = att.actions.Glide || null;
@@ -664,7 +714,7 @@ export function buildAnimals(ctx) {
     return { group: g, wingL, wingR };
   }
   const flocks = [];
-  for (const [cx, cz, r, alt, colour, tier, count, model, tint, glide] of FLOCKS) {
+  for (const [cx, cz, r, alt, colour, tier, count, model, tint, glide, nightOnly, flockScale] of FLOCKS) {
     const flock = { cx, cz, r, alt, colour, tier, model, birds: [] };
     for (let i = 0; i < count; i++) {
       const b = makeFlockBird(colour);
@@ -675,6 +725,7 @@ export function buildAnimals(ctx) {
         // fallback until placeModel swaps glbGroup in).
         glbGroup: null, mixer: null, flyAction: null, glideAction: null,
         tint: tint || null, glide: !!glide, flyT: 4 + rand() * 4, _clip: 'fly',
+        nightOnly: !!nightOnly, flockScale: flockScale || null,
         flockSeq: flockBirds.length,
         cx, cz,
         r: r * (0.75 + 0.25 * ((i * 37) % 10) / 10),
@@ -801,7 +852,12 @@ export function buildAnimals(ctx) {
   function nightOk(a) {
     if (a.mode === 'hawk') return false;                 // hawks roost
     if (a.mode === 'fly') return false;                  // Vinish flyers roost
-    if (a.mode === 'flock') return a.tier === 0 && a.flockIndex < 3; // 3 park birds only
+    // R31: owls are nightOnly — they FLY at night (nightOk true) and
+    // are hidden by day by the update loop below. Only the Park 1
+    // pigeon flock stays out at night (3 birds) — checked by model +
+    // centre, NOT by tier, because the beach gulls are tier 0 too
+    // (Low shows pigeons + gulls) and must still roost at night.
+    if (a.mode === 'flock') return a.nightOnly ? true : (a.model === 'bird-pigeon-flock' && a.cx === 175 && a.cz === -265 && a.flockIndex < 3);
     return true; // sitters, perched, walkers and fish stay
   }
   function applyDensity(a) {
@@ -844,7 +900,9 @@ export function buildAnimals(ctx) {
     animals._wasNight = night;
     for (const a of animals) {
       if (a.mode === 'hawk' || a.mode === 'flock' || a.mode === 'fly') {
-        const shouldHide = nightNow && !nightOk(a);
+        // R31: nightOnly (owls) also hide by DAY — they roost in the
+        // trees while the sun is up and only fly after dark.
+        const shouldHide = (nightNow && !nightOk(a)) || (!!a.nightOnly && !nightNow);
         if (shouldHide !== !!a._nightHidden) {
           a._nightHidden = shouldHide;
           if (a.group) a.group.visible = a._densityVisible && !shouldHide;
@@ -990,7 +1048,7 @@ export function buildAnimals(ctx) {
     // R26 W26B: GLB birds flap with the real Fly clip (gulls alternate
     // Fly/Glide like the Vinish flyers); procedural fallback birds flap
     // their wing pivots. Mixers step at half rate, staggered by bird
-    // (dt doubled) — 23 skinned birds never all update in one frame,
+    // (dt doubled) — 24 skinned birds never all update in one frame,
     // and at flock distance 30 Hz flap is indistinguishable.
     flockFrame++;
     for (const b of flockBirds) {

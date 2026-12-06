@@ -19,8 +19,9 @@
  * R15F W18 (premium rebuild, owner order 5 Dec): the plain R12 ground
  * is now GRAND CITY CRICKET STADIUM — stands RING the field (new east
  * stands flanking the gate + a second-tier deck on all four sides),
- * a seated crowd in the stands (merged figures, 32 tris each, 8 draw
- * calls), 24 m floodlight towers with head clusters, a big scoreboard
+ * a seated crowd in the stands (R31: FULL seated figures — torso,
+ * arms, head + hair, hips, thighs, shins, shoes; 180 tris each,
+ * 15 shared buckets), 24 m floodlight towers with head clusters, a big scoreboard
  * on the north side (structure here; the LIVE score is painted by
  * modules/city-cricket-match.js), a two-storey pavilion with a balcony,
  * a grandstand roof over the west stand, flags on the walls, and a
@@ -48,10 +49,108 @@
 // Tri counts: box 12, plane 2, cylinder(n seg) 4n, circle(n) n,
 // ring(n) 2n, icosahedron(0) 20.
 import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W29 Phase 1): real GLB trees
-// R15F W18 (premium stadium rebuild): shared seated-crowd figures +
-// deterministic crowd random (city-shared.js — same mats as the
-// football stadium, so the crowd costs 8 draw calls TOTAL, not 16).
-import { addCrowdFigure, crowdRand, getCrowdMats } from './city-shared.js';
+// R15F W18 (premium stadium rebuild): deterministic crowd random
+// (city-shared.js) + the shared shirt/skin mats, so the crowd shares
+// buckets with the football stadium. The seated FIGURE itself is built
+// HERE (addFullSeatedCrowdFigure, R31) — NOT by city-shared.js
+// addCrowdFigure, which is torso+arms+head only (no legs/feet) AND
+// mixes an indexed neck box with non-indexed head icosahedra in the
+// skin buckets, so world.js flushMerges drops the whole skin bucket
+// (mergeGeometries returns null on mixed indexed-ness) and the crowd
+// renders HEADLESS. The R31 builder keeps every bucket single
+// indexed-ness (boxes in box buckets, icosahedra in icosa buckets).
+import { crowdRand, getCrowdMats } from './city-shared.js';
+
+/* ------------------------------------------------------------------ */
+/* R31 — FULL SEATED CROWD FIGURE (owner verdict 6 Dec 01:07 PKT:    */
+/* street NPCs approved, stadium crowd NOT — seated figures looked    */
+/* incomplete/cropped). A seated person must show chest, legs,       */
+/* varied colours, all parts distinct. One figure, all parts:        */
+/*   hips + torso + 2 arms (shirt) | neck + head (skin, ICOSAHEDRA   */
+/*   only — never a box in a skin bucket, see above) | hair cap       */
+/*   (icosahedron) | 2 thighs + 2 shins (bottoms) | 2 shoes.          */
+/* 180 tris / figure (boxes 120 + icosahedra 60), shared unit-box +   */
+/* shared head geometry, 15 shared material buckets TOTAL for the    */
+/* whole stand (6 shirt + 2 skin + 4 bottoms + 1 shoe + 2 hair).     */
+/* No skinned Mixamo humans: ~450 of those would cost ~700 draw      */
+/* calls + ~1M tris (122 street NPCs already cost ~830k tris) — the  */
+/* simple articulated figure is the perf-safe form, and every part   */
+/* is a real 3D volume, not a cropped torso. Per-figure LOD is not   */
+/* possible inside merged buckets; the perf lever is shared geo/mats */
+/* + city-merge.js 128 m spatial cells (frustum-culled per cell).    */
+/*                                                                     */
+/* SEAT GEOMETRY — why the figure sits 0.20 m forward of the row     */
+/* centre: stand blocks are 1.6 m deep, spaced 1.8 m, riser 0.9 m.    */
+/* Hips sit near the front edge of the seat strip (strip is 1.2 m     */
+/* deep, hips at +0.55 from the block centre, inside it); thighs run  */
+/* forward 0.46 m so the knees clear the block's front face (+0.80);  */
+/* shins drop 0.84 m to shoes that rest just above the step below     */
+/* (front-row feet touch the ground, upper rows hover ~0.1 m over    */
+/* the tread — invisible at stand-viewing distance). Shins/feet      */
+/* NEVER intersect the block they sit on or the row in front.        */
+/*   addFullSeatedCrowdFigure(ctx, x, seatY, z, ry, shirtIdx,        */
+/*   skinIdx, bottomIdx, hairIdx) — (x, z) is the ROW position (as    */
+/*   passed by crowdRow), seatY the seat-strip top, ry the facing     */
+/*   (rotY 0 = +z/south, PI/2 = +x/east, PI = -z/north, -PI/2 =       */
+/*   -x/west). Returns the resolved variety indices.                  */
+/* ------------------------------------------------------------------ */
+let _seatedCrowdParts = null;
+export function getSeatedCrowdParts(T) {
+  if (_seatedCrowdParts) return _seatedCrowdParts;
+  const cm = getCrowdMats();
+  _seatedCrowdParts = {
+    headGeo: new T.IcosahedronGeometry(0.13, 0), // non-indexed: ONLY icosahedra share its buckets
+    // Bottoms (trousers / shalwar): navy, charcoal, brown, cream.
+    bottoms: [0x22304f, 0x3a3a3a, 0x5a3a22, 0xe6ddc8].map(
+      (c) => new T.MeshStandardMaterial({ color: c, roughness: 0.9 })),
+    shoes: new T.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.8 }),
+    // Hair: shared black (same bucket as the football crowd's hair) +
+    // grey (older spectators). Both buckets hold icosahedra only.
+    hairs: [cm.hair, new T.MeshStandardMaterial({ color: 0x8f8f8f, roughness: 0.9 })],
+  };
+  return _seatedCrowdParts;
+}
+export function addFullSeatedCrowdFigure(ctx, x, seatY, z, ry, shirtIdx, skinIdx, bottomIdx, hairIdx) {
+  const T = ctx.THREE;
+  const parts = getSeatedCrowdParts(T);
+  const cm = getCrowdMats();
+  const shirt = cm.shirt[shirtIdx % cm.shirt.length];
+  const skin = cm.skin[skinIdx % cm.skin.length];
+  const bottom = parts.bottoms[bottomIdx % parts.bottoms.length];
+  const hair = parts.hairs[hairIdx % parts.hairs.length];
+  // Local frame: +Z forward (toward the pitch), +X right.
+  const fx = Math.sin(ry), fz = Math.cos(ry);
+  const rx = Math.cos(ry), rz = -Math.sin(ry);
+  // Hips sit 0.20 m forward of the row position (see SEAT GEOMETRY).
+  const hx = x + fx * 0.20, hz = z + fz * 0.20;
+  // part(mat, geo, localX, localY, localZ, sx, sy, sz): local offsets
+  // are rotated into world space by the facing (ry).
+  const part = (mat, geo, lx, ly, lz, sx, sy, sz) => {
+    ctx.bucketAdd(mat, geo, ctx.xform(
+      hx + rx * lx + fx * lz, seatY + ly, hz + rz * lx + fz * lz,
+      ry, sx, sy, sz));
+  };
+  const B = ctx.boxGeo, H = parts.headGeo;
+  part(bottom, B, 0, 0.10, 0, 0.42, 0.18, 0.34);          // hips / seat
+  part(shirt, B, 0, 0.38, -0.03, 0.44, 0.46, 0.28);       // torso (chest)
+  part(shirt, B, -0.28, 0.32, 0.02, 0.12, 0.44, 0.14);    // left arm
+  part(shirt, B, 0.28, 0.32, 0.02, 0.12, 0.44, 0.14);     // right arm
+  part(skin, H, 0, 0.66, 0, 0.55, 0.55, 0.55);            // neck (icosa — same bucket as head)
+  part(skin, H, 0, 0.82, 0, 0.92, 1.08, 0.98);            // head
+  part(hair, H, 0, 0.88, -0.01, 0.98, 0.72, 1.02);        // hair cap
+  part(bottom, B, -0.11, 0.06, 0.23, 0.13, 0.14, 0.46);   // left thigh
+  part(bottom, B, 0.11, 0.06, 0.23, 0.13, 0.14, 0.46);    // right thigh
+  part(bottom, B, -0.11, -0.40, 0.46, 0.12, 0.88, 0.13);  // left shin
+  part(bottom, B, 0.11, -0.40, 0.46, 0.12, 0.88, 0.13);   // right shin
+  part(parts.shoes, B, -0.11, -0.82, 0.51, 0.13, 0.09, 0.28); // left shoe
+  part(parts.shoes, B, 0.11, -0.82, 0.51, 0.13, 0.09, 0.28);  // right shoe
+  return {
+    shirt: shirtIdx % cm.shirt.length, skin: skinIdx % cm.skin.length,
+    bottom: bottomIdx % parts.bottoms.length, hair: hairIdx % parts.hairs.length,
+  };
+}
+export const SEATED_CROWD_TRIS_PER_FIGURE = 180; // 10 boxes x 12 + 3 icosahedra x 20
+export const SEATED_CROWD_BUCKETS = 15; // 6 shirt + 2 skin + 4 bottoms + 1 shoes + 2 hair
 
 export function buildCricketGround(ctx) {
   const T = ctx.THREE;
@@ -257,18 +356,22 @@ export function buildCricketGround(ctx) {
     }
   }
 
-  /* ================= CROWD (R15F W18) ================= */
-  // Seated figures on every stand row (lower + deck), merged into the
-  // 8 shared crowd buckets (city-shared.js) — ~450 figures, 32 tris
-  // each, 8 draw calls for the whole ground. Spacing 1.4 m, ~65% fill
-  // (seeded rand, stable layout). Figures sit on the seat-strip top
-  // (row h + 0.08) at the row's front edge (toward the pitch). The
-  // west deck's back row skips the 4 grandstand-roof columns (x 202.5,
-  // z -268/-252/-228/-212) so no figure is swallowed by a column.
+  /* ================= CROWD (R15F W18, figures rebuilt R31) ================= */
+  // FULL seated figures on every stand row (lower + deck) — see
+  // addFullSeatedCrowdFigure above: hips, torso, arms, neck, head,
+  // hair, thighs, shins, shoes, all distinct 3D parts. Spacing 1.4 m,
+  // ~65% fill (seeded rand, stable layout). Figures sit on the
+  // seat-strip top (row h + 0.08) at the row's front edge (toward the
+  // pitch) — crowdRow passes the row position + the facing toward the
+  // pitch (west rows face east, east rows west, north rows south,
+  // south rows north). The west deck's back row skips the 4
+  // grandstand-roof columns (x 202.5, z -268/-252/-228/-212) so no
+  // figure is swallowed by a column.
+  const crowdStats = { count: 0, shirts: new Set(), skins: new Set(), bottoms: new Set(), hairs: new Set(), combos: new Set() };
   {
     const rnd = crowdRand(1234);
     let crowdCount = 0;
-    const crowdRow = (x0, z0, x1, z1, seatY, skipZs) => {
+    const crowdRow = (x0, z0, x1, z1, seatY, ry, skipZs) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const n = Math.floor(len / 1.4);
       for (let i = 0; i <= n; i++) {
@@ -277,32 +380,39 @@ export function buildCricketGround(ctx) {
         const z = z0 + (z1 - z0) * t;
         if (skipZs && skipZs.some((sz) => Math.abs(z - sz) < 0.7)) continue;
         if (rnd() > 0.65) continue;
-        addCrowdFigure(ctx, x, seatY, z,
-          Math.floor(rnd() * 6), Math.floor(rnd() * 2));
+        const v = addFullSeatedCrowdFigure(ctx, x, seatY, z, ry,
+          Math.floor(rnd() * 6), Math.floor(rnd() * 2),
+          Math.floor(rnd() * 4), Math.floor(rnd() * 2));
+        crowdStats.shirts.add(v.shirt); crowdStats.skins.add(v.skin);
+        crowdStats.bottoms.add(v.bottom); crowdStats.hairs.add(v.hair);
+        crowdStats.combos.add(`${v.shirt}/${v.skin}/${v.bottom}/${v.hair}`);
         crowdCount++;
       }
     };
     for (const cz of [-264, -216]) {
-      for (let k = 0; k < 3; k++) crowdRow(208.85 - k * 1.8, cz - 9.5, 208.85 - k * 1.8, cz + 9.5, 0.9 * (k + 1) + 0.08);
-      crowdRow(204.35, cz - 9.5, 204.35, cz + 9.5, 3.93);
-      crowdRow(202.75, cz - 9.5, 202.75, cz + 9.5, 4.83, [-268, -252, -228, -212]);
+      for (let k = 0; k < 3; k++) crowdRow(208.85 - k * 1.8, cz - 9.5, 208.85 - k * 1.8, cz + 9.5, 0.9 * (k + 1) + 0.08, Math.PI / 2);
+      crowdRow(204.35, cz - 9.5, 204.35, cz + 9.5, 3.93, Math.PI / 2);
+      crowdRow(202.75, cz - 9.5, 202.75, cz + 9.5, 4.83, Math.PI / 2, [-268, -252, -228, -212]);
     }
     for (let k = 0; k < 3; k++) {
-      crowdRow(215, -279.25 - k * 1.7, 277, -279.25 - k * 1.7, 0.9 * (k + 1) + 0.08);
-      crowdRow(215, -200.75 + k * 1.7, 277, -200.75 + k * 1.7, 0.9 * (k + 1) + 0.08);
+      crowdRow(215, -279.25 - k * 1.7, 277, -279.25 - k * 1.7, 0.9 * (k + 1) + 0.08, 0);
+      crowdRow(215, -200.75 + k * 1.7, 277, -200.75 + k * 1.7, 0.9 * (k + 1) + 0.08, Math.PI);
     }
-    crowdRow(215, -281.95, 277, -281.95, 3.93);
-    crowdRow(215, -283.55, 277, -283.55, 4.83);
-    crowdRow(215, 197.15, 277, 197.15, 3.93);
-    crowdRow(215, 195.75, 277, 195.75, 4.83);
+    crowdRow(215, -281.95, 277, -281.95, 3.93, 0);
+    crowdRow(215, -283.55, 277, -283.55, 4.83, 0);
+    crowdRow(215, 197.15, 277, 197.15, 3.93, Math.PI);
+    crowdRow(215, 195.75, 277, 195.75, 4.83, Math.PI);
     for (const cz of [-255, -225]) {
-      for (let k = 0; k < 3; k++) crowdRow(283.15 + k * 1.8, cz - 8.5, 283.15 + k * 1.8, cz + 8.5, 0.9 * (k + 1) + 0.08);
-      crowdRow(289.25, cz - 8.5, 289.25, cz + 8.5, 3.93);
-      crowdRow(287.65, cz - 8.5, 287.65, cz + 8.5, 4.83);
+      for (let k = 0; k < 3; k++) crowdRow(283.15 + k * 1.8, cz - 8.5, 283.15 + k * 1.8, cz + 8.5, 0.9 * (k + 1) + 0.08, -Math.PI / 2);
+      crowdRow(289.25, cz - 8.5, 289.25, cz + 8.5, 3.93, -Math.PI / 2);
+      crowdRow(287.65, cz - 8.5, 287.65, cz + 8.5, 4.83, -Math.PI / 2);
     }
-    tris += crowdCount * 32; // crowd figures are bucket-merged, not counted by add()
-    const cm = getCrowdMats(); // the 8 crowd materials are real buckets too
-    for (const m of [...cm.shirt, ...cm.skin]) bucketMats.add(m);
+    tris += crowdCount * SEATED_CROWD_TRIS_PER_FIGURE; // crowd figures are bucket-merged, not counted by add()
+    const cm = getCrowdMats(); // the shared crowd materials are real buckets too
+    for (const m of [...cm.shirt, ...cm.skin, cm.hair]) bucketMats.add(m);
+    const parts = getSeatedCrowdParts(T);
+    for (const m of [...parts.bottoms, parts.shoes, ...parts.hairs]) bucketMats.add(m);
+    crowdStats.count = crowdCount;
   }
 
   /* ================= GRANDSTAND ROOF (R15F W18) ================= */
@@ -452,6 +562,15 @@ export function buildCricketGround(ctx) {
     tris,
     meshes: { bucketMaterials: meshCount, separate: separateMeshes },
     facadeMats: [], // no own emissive facades (shared warmWindowMat only)
+    // R31: full seated crowd — count / tris / variety (harness check).
+    crowd: {
+      count: crowdStats.count,
+      trisPerFigure: SEATED_CROWD_TRIS_PER_FIGURE,
+      buckets: SEATED_CROWD_BUCKETS,
+      shirts: crowdStats.shirts.size, skins: crowdStats.skins.size,
+      bottoms: crowdStats.bottoms.size, hairs: crowdStats.hairs.size,
+      combos: crowdStats.combos.size,
+    },
     cricket,
     npcSpots: CRICKET_NPC_SPOTS,
   };

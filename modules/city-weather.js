@@ -82,7 +82,7 @@
  * @module city-weather
  */
 import * as THREE from 'three';
-import { SNOW_TIERS } from './city-snow.js';
+import { SNOW_TIERS, LIGHT_SNOW_TARGET } from './city-snow.js';
 
 /* ------------------------------------------------------------------ */
 /* Modes, values, intensities (pure)                                   */
@@ -209,6 +209,43 @@ export function seasonSunFactor(season, isDay) {
 }
 
 /* ------------------------------------------------------------------ */
+/* R31 winter — light snowfall + snow floor (owner 6 Dec 01:33 PKT)    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Winter snow floor (R28F W-5, now a pure rule here): in winter the
+ * ground/roofs/roads stay at least lightly snow-dusted (0.4) even
+ * between snowfall phases — winter reads as winter all season, not
+ * only during the ~3 min snow phase. The floor applies to the COVER
+ * only (snowCover.applySnow / murree / season tint), never to the
+ * falling flakes: `effSnow = Math.max(snowAmount, winterSnowFloor(season))`.
+ * Non-winter seasons: 0 (no floor — snow melts away completely).
+ */
+export const WINTER_SNOW_FLOOR = 0.4;
+export function winterSnowFloor(season) {
+  return normalizeSeason(season) === 'winter' ? WINTER_SNOW_FLOOR : 0;
+}
+
+/**
+ * Light snowfall target for a season + AUTO phase (pure, harness-
+ * provable). Winter: light snow (0.35) falls through the sun and
+ * rainbow phases — snow visibly falling from the sky like rain,
+ * lightly accumulating, between the heavy snow phases — and full snow
+ * (1) during the snow phase. Any other season: 0 (Auto snow is
+ * winter-only; manual Snow still works any season via setWeather).
+ * Returns the snow target the world should drive: 0, LIGHT_SNOW_TARGET
+ * (0.35) or 1. The coordinator patch (r31-winter-notes.md P-WINTER-2)
+ * feeds it to snow.setSnowing / snow.setLightSnow + the world's own
+ * snowTarget so flakes AND cover agree.
+ */
+export function winterLightSnowTarget(season, phase) {
+  if (normalizeSeason(season) !== 'winter') return 0;
+  if (phase === 'snow') return 1;
+  if (phase === 'sun' || phase === 'rainbow') return LIGHT_SNOW_TARGET;
+  return 0; // 'rain' phase — rain, not snow
+}
+
+/* ------------------------------------------------------------------ */
 /* Sunshine (pure factors — applied in world.js applyTimeOfDay)        */
 /* ------------------------------------------------------------------ */
 
@@ -219,15 +256,40 @@ export const SUNSHINE_CLOUD_FACTOR = 0.4; // mostly-clear sky (day only)
 export const SUNSHINE_WARM_COLOR = 0xfff6d8; // warm noon sun tint
 export const SUNSHINE_WARM_LERP = 0.35; // how far the keyframe sun colour warms
 
-/** Sunshine boost factors for a weather value + day flag (1.0 = no boost). */
-export function sunshineFactors(weather, isDay) {
+/**
+ * R31 DUSK DESIGN 3 (owner-selected 6 Dec 01:36 PKT): the dusk fade.
+ * Sunshine is a DAY look — a 1.35x sun, thinned fog and a mostly-clear
+ * sky. Left at full strength it would wash out the sunset: at the
+ * dusk keyframe the sun is 0.60 and the sky is already purple-orange,
+ * so a 1.35x boost + 0.7x fog + 0.4x clouds reads as a second noon.
+ * duskFade() is 0 in daylight and 1 from mid-dusk on (lamps/darkness
+ * 0.25 -> 0.60 — the golden-hour band), so sunshineFactors() fades
+ * every boost back to 1.0 across the dusk instead of cutting it at
+ * the day/night boundary. Pure; darkness is world.getDarkness()
+ * (k.lamps) — the same ramp the sky keys already use.
+ */
+export const DUSK_FADE_START = 0.25;
+export const DUSK_FADE_END = 0.60;
+export function duskFade(darkness) {
+  const d = THREE.MathUtils.clamp(typeof darkness === 'number' && isFinite(darkness) ? darkness : 0, 0, 1);
+  return THREE.MathUtils.smoothstep(d, DUSK_FADE_START, DUSK_FADE_END);
+}
+
+/** Sunshine boost factors for a weather value + day flag (1.0 = no boost).
+ *  R31: optional 3rd arg `darkness` (world.getDarkness()) fades the
+ *  boosts out across dusk via duskFade(); omitted it behaves EXACTLY
+ *  as before (all 2-arg call sites are unchanged). */
+export function sunshineFactors(weather, isDay, darkness) {
   const on = weather === 'sunshine' && isDay;
+  if (!on) return { on: false, sun: 1, hemi: 1, fog: 1, clouds: 1 };
+  const fade = typeof darkness === 'number' && isFinite(darkness) ? duskFade(darkness) : 0;
+  const lerp = THREE.MathUtils.lerp;
   return {
     on,
-    sun: on ? SUNSHINE_SUN_BOOST : 1,
-    hemi: on ? SUNSHINE_HEMI_BOOST : 1,
-    fog: on ? SUNSHINE_FOG_FACTOR : 1,
-    clouds: on ? SUNSHINE_CLOUD_FACTOR : 1,
+    sun: lerp(SUNSHINE_SUN_BOOST, 1, fade),
+    hemi: lerp(SUNSHINE_HEMI_BOOST, 1, fade),
+    fog: lerp(SUNSHINE_FOG_FACTOR, 1, fade),
+    clouds: lerp(SUNSHINE_CLOUD_FACTOR, 1, fade),
   };
 }
 

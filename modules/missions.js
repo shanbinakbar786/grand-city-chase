@@ -151,24 +151,62 @@ function formatTime(seconds) {
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
 
-// Resolve a mission target: world-supplied position wins, fallback is
-// the coordinate baked into the mission definition.
+// Resolve a mission target. R31 (red route): the EXACT objective point
+// must win — the old order let a district CENTRE override the baked
+// phase target for every phase without a markerKey (all side-task
+// phases + ~80 mission phases), so the marker / red route ended at a
+// generic centre (e.g. taxi pickup and bus boarding both routed to
+// Downtown centre 0,0 instead of the passenger / bus stop), and a
+// world.markers[mission.id] entry would have pinned EVERY phase to
+// one point. Order now: per-phase world marker > baked phase target >
+// district centre > per-mission marker (last-resort fallback only).
+function finitePos(p) {
+  return p && Number.isFinite(p.x) && Number.isFinite(p.z) ? p : null;
+}
 function resolveTarget(mission, phase, world) {
-  if (world) {
-    if (world.markers && world.markers[mission.id]) return world.markers[mission.id];
-    if (phase && phase.markerKey && world.markers && world.markers[phase.markerKey]) {
-      return world.markers[phase.markerKey];
-    }
-    if (phase && phase.location && world.districts && world.districts[phase.location]) {
-      const d = world.districts[phase.location];
-      // world.js districts carry `center`; other worlds may use
-      // `position` / `pos`. Return the actual Vector3 either way —
-      // returning the whole district object would make distances NaN
-      // and the mission could never complete.
-      return d.position || d.pos || d.center || d;
-    }
+  if (world && phase && phase.markerKey && world.markers) {
+    const marked = finitePos(world.markers[phase.markerKey]);
+    if (marked) return marked;
   }
-  return phase ? phase.target : null;
+  const baked = phase ? finitePos(phase.target) : null;
+  if (baked) return baked;
+  if (world && phase && phase.location && world.districts && world.districts[phase.location]) {
+    const d = world.districts[phase.location];
+    // world.js districts carry `center`; other worlds may use
+    // `position` / `pos`. Return the actual Vector3 either way —
+    // returning the whole district object would make distances NaN
+    // and the mission could never complete.
+    const centre = finitePos(d.position || d.pos || d.center || d);
+    if (centre) return centre;
+  }
+  if (world && mission && world.markers) {
+    const whole = finitePos(world.markers[mission.id]);
+    if (whole) return whole;
+  }
+  return phase ? (phase.target || null) : null;
+}
+
+// R31 (red route on SELECT, not only on start): the destination the
+// red route should point at the moment a mission is selected — before
+// the brief ends and MissionSystem.start() fires showMarker. Pure
+// read: starts nothing, shows no marker. Returns
+// { x, z, name, nameUr, missionId, phaseIndex } or null. Side tasks
+// have no preview: their first point is picked at start, so a preview
+// could point at the wrong passenger/stop — they route from start.
+export function previewMissionDestination(id, world, character) {
+  const mission = MISSIONS.find((m) => m.id === id);
+  if (!mission || !mission.phases || !mission.phases.length) return null;
+  const phase = mission.phases[0];
+  const pos = (phase && phase.rest)
+    ? resolveRestBed(character || 'arslan')
+    : resolveTarget(mission, phase, world || null);
+  if (!finitePos(pos)) return null;
+  return {
+    x: pos.x, z: pos.z,
+    name: (phase && phase.label) || mission.name || 'Mission',
+    nameUr: (phase && phase.labelUr) || mission.nameUr || '',
+    missionId: mission.id, phaseIndex: 0,
+  };
 }
 
 function showMarker(world, pos, opts) {
@@ -565,12 +603,15 @@ export function getUnlockedAbilities(missionsDone, character) {
 }
 
 // ---------------------------------------------------------------------------
-// MISSIONS — 23 missions, unlock one by one (plan §6 + ROUND 8; +2 in
+// MISSIONS — 26 missions, unlock one by one (plan §6 + ROUND 8; +2 in
 // ROUND 12 W9: mission-9 Mountain Peak Run, mission-10 Rainy Night Rest;
 // +1 in ROUND 13 W9: mission-11 Grand Peak Summit, the real-trail climb;
 // +1 in ROUND 14 W10: mission-16 Sea Rescue; +4 in ROUND 14 W17:
 // mission-17..20 airplane cargo; +2 in ROUND 14 W29: mission-21..22 bank;
-// +1 in ROUND 15 W8: mission-23 Spain / Barcelona airplane cargo).
+// +1 in ROUND 15 W8: mission-23 Spain / Barcelona airplane cargo;
+// +3 in R31: mission-24 Margalla Pass drive, mission-25 Three Mosques
+// Tour, mission-26 Margalla Town Delivery (Margalla Pass through-road,
+// owner order 6 Dec 01:14 — the spiral roads were rejected).
 // ROUND 13 (W35): mission timers are sized per mission: small 5 min, big
 // 10–15 min (see MISSION_TIMER_TABLE in missions-r13b.js). Finish before
 // the timer runs out = WIN;
@@ -613,7 +654,12 @@ function missionStart(mission, runtime) {
     ? resolveRestBed(runtime.character)
     : resolveTarget(mission, phase, runtime.world);
   runtime.targetLabel = phase ? phase.label : '';
-  showMarker(runtime.world, runtime.target, { missionId: mission.id, phase: 0 });
+  // R31: label rides with the marker so the red-route pin can name the
+  // destination even before/without the HUD objective line updating.
+  showMarker(runtime.world, runtime.target, {
+    missionId: mission.id, phase: 0,
+    label: phase ? phase.label : '', labelUr: phase ? (phase.labelUr || '') : '',
+  });
   emitMissionAnim(runtime, mission, phase, 0);
   // ROUND 12 (W9): rain missions start in the rain.
   applyMissionWeather(mission, runtime);
@@ -674,7 +720,10 @@ function missionAdvance(mission, runtime, gameState) {
     : resolveTarget(mission, phase, runtime.world);
   runtime.targetLabel = phase.label;
   runtime.restTimer = 0;
-  showMarker(runtime.world, runtime.target, { missionId: mission.id, phase: runtime.phaseIndex });
+  showMarker(runtime.world, runtime.target, {
+    missionId: mission.id, phase: runtime.phaseIndex,
+    label: phase.label, labelUr: phase.labelUr || '',
+  });
   if (gameState && typeof gameState.onObjective === 'function') {
     gameState.onObjective(phase.label, phase.labelUr);
   }
@@ -1706,6 +1755,79 @@ export const MISSIONS = [
     complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
     fail(runtime, reason) { return missionFail(this, runtime, reason); },
   },
+  {
+    id: 'mission-24',
+    name: 'Margalla Mountain Drive',
+    nameUr: 'مارگلہ پہاڑی ڈرائیو',
+    reward: 2000,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'mountains',
+    unlockAfter: 'mission-23',
+    unlocks: { locations: ['mountains'], bonusCoins: 300 },
+    description: 'Drive the Margalla Pass end to end: enter at the west gate, climb the contour road to the 7 m summit viewpoint, cross the saddle above Margalla Town, and descend the east flank to the east gate.',
+    descriptionUr: 'مارگلہ پاس کو ایک سرے سے دوسرے سرے تک چلائیں: مغربی گیٹ سے داخل ہوں، پہاڑی سڑک سے 7 میٹر اونچی چوٹی نظارہ گاہ تک چڑھیں، مارگلہ ٹاؤن کے اوپر گزرگاہ سے گزریں، اور مشرقی ڈھلوان سے مشرقی گیٹ تک اتریں۔',
+    objective: 'West gate → summit viewpoint → saddle → east gate.',
+    objectiveUr: 'مغربی گیٹ ← چوٹی نظارہ گاہ ← گزرگاہ ← مشرقی گیٹ۔',
+    phases: [
+      { id: 'drive-pass-west', label: 'Drive to the Margalla Pass west gate', labelUr: 'مارگلہ پاس مغربی گیٹ تک گاڑی چلائیں', location: 'mountains', markerKey: 'margalla-pass-west', target: new Vector3(-280, 0, -312), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'climb-pass-view', label: 'Climb the pass road to the summit viewpoint', labelUr: 'پاس سڑک سے چوٹی نظارہ گاہ تک چڑھیں', location: 'mountains', markerKey: 'margalla-pass-view', target: new Vector3(-146.6, 7, -386.4), radius: 6, requiresCar: true, stageCoins: 300 },
+      { id: 'cross-pass-saddle', label: 'Cross the saddle above Margalla Town', labelUr: 'مارگلہ ٹاؤن کے اوپر سے گزریں', location: 'mountains', markerKey: 'margalla-pass-saddle', target: new Vector3(10, 3, -399), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'descend-pass-east', label: 'Descend the east flank to the east gate', labelUr: 'مشرقی ڈھلوان سے مشرقی گیٹ تک اتریں', location: 'mountains', markerKey: 'margalla-pass-east', target: new Vector3(282, 0, -312), radius: 6, requiresCar: true, stageCoins: 300 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-25',
+    name: 'Three Mosques Tour',
+    nameUr: 'تین مسجدوں کا دورہ',
+    reward: 1500,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'mountains',
+    unlockAfter: 'mission-24',
+    unlocks: { locations: ['mountains'], bonusCoins: 250 },
+    description: 'Visit all three new mosques: Faisal Mosque at the foot of the Margalla Hills, then the White Dome Mosque and the Green Dome Mosque in Margalla Town.',
+    descriptionUr: 'تینوں نئی مسجدوں جائیں: مارگلہ پہاڑیوں کے دامن میں فیصل مسجد، پھر مارگلہ ٹاؤن میں سفید گنبد مسجد اور سبز گنبد مسجد۔',
+    objective: 'Faisal Mosque → White Dome Mosque → Green Dome Mosque.',
+    objectiveUr: 'فیصل مسجد ← سفید گنبد مسجد ← سبز گنبد مسجد۔',
+    phases: [
+      { id: 'visit-faisal', label: 'Visit Faisal Mosque', labelUr: 'فیصل مسجد جائیں', location: 'mountains', markerKey: 'mosque-faisal', target: new Vector3(-105, 0, -326), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'visit-white-dome', label: 'Visit the White Dome Mosque', labelUr: 'سفید گنبد مسجد جائیں', location: 'mountains', markerKey: 'mosque-white-dome', target: new Vector3(45, 0, -315), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'visit-green-dome', label: 'Visit the Green Dome Mosque', labelUr: 'سبز گنبد مسجد جائیں', location: 'mountains', markerKey: 'mosque-green-dome', target: new Vector3(-5, 0, -344), radius: 6, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
+  {
+    id: 'mission-26',
+    name: 'Margalla Town Delivery',
+    nameUr: 'مارگلہ ٹاؤن ڈیلیوری',
+    reward: 1500,
+    timer: 'medium',
+    timerSeconds: 600,
+    location: 'mountains',
+    unlockAfter: 'mission-25',
+    unlocks: { locations: ['mountains'], bonusCoins: 200 },
+    description: 'Deliver supplies to Margalla Town: the main street, the green fields by the Green Dome Mosque, and back to Faisal Mosque.',
+    descriptionUr: 'مارگلہ ٹاؤن سامان پہنچائیں: مین سٹریٹ، سبز گنبد مسجد کے پاس سبز کھیت، اور فیصل مسجد واپس۔',
+    objective: 'Main street → green fields → Faisal Mosque.',
+    objectiveUr: 'مین سٹریٹ ← سبز کھیت ← فیصل مسجد۔',
+    phases: [
+      { id: 'deliver-town', label: 'Deliver to Margalla Town main street', labelUr: 'مارگلہ ٹاؤن مین سٹریٹ پر سامان پہنچائیں', location: 'mountains', markerKey: 'margalla-town', target: new Vector3(20, 0, -336), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-fields', label: 'Deliver to the green fields', labelUr: 'سبز کھیتوں تک سامان پہنچائیں', location: 'mountains', markerKey: 'margalla-fields', target: new Vector3(-30, 0, -348), radius: 6, requiresCar: true, stageCoins: 200 },
+      { id: 'deliver-faisal', label: 'Finish at Faisal Mosque', labelUr: 'فیصل مسجد پر ختم کریں', location: 'mountains', markerKey: 'mosque-faisal', target: new Vector3(-105, 0, -326), radius: 6, requiresCar: true, stageCoins: 200 },
+    ],
+    start(runtime) { return missionStart(this, runtime); },
+    update(dt, gameState, runtime) { return missionUpdate(this, dt, gameState, runtime); },
+    complete(runtime, gameState) { return missionComplete(this, runtime, gameState); },
+    fail(runtime, reason) { return missionFail(this, runtime, reason); },
+  },
 ];
 
 export function getMission(id) {
@@ -2025,7 +2147,12 @@ export class SideTaskSystem {
     this.active = runtime;
     this.activeRun = run;
     if (gameState && typeof gameState.onObjective === 'function') {
-      gameState.onObjective(task.objective);
+      // R31: first-phase label (real pickup/stop destination), not the
+      // generic task objective — see MissionSystem.start.
+      const first = run.phases && run.phases[0];
+      gameState.onObjective(
+        (first && first.label) || task.objective,
+        (first && first.labelUr) || task.objectiveUr);
     }
     return { ok: true, status: 'active', taskId: id, runtime };
   }
@@ -3497,7 +3624,13 @@ export class MissionSystem {
     mission.start(runtime);
     this.active = runtime;
     if (gameState && typeof gameState.onObjective === 'function') {
-      gameState.onObjective(mission.objective, mission.objectiveUr);
+      // R31: report the FIRST PHASE label (the actual destination the
+      // red route points at), not the generic mission objective —
+      // the route pin/HUD name the place from this label.
+      const first = mission.phases && mission.phases[0];
+      gameState.onObjective(
+        (first && first.label) || mission.objective,
+        (first && first.labelUr) || mission.objectiveUr);
     }
     return { ok: true, status: 'active', missionId: id, runtime };
   }

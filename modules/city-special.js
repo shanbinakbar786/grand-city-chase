@@ -790,12 +790,24 @@ export function buildCraneTruck(mats) {
    CC BY 4.0, already credited in CREDITS.md) replaces the procedural
    truck above when the fleet loader registers it; buildCraneTruck stays
    the fallback when the GLB has not loaded. Measured from the GLB
-   (21,989 tris -> decimated 9,771, R26): a knuckle-boom loader crane
-   behind the cab — Crane_Column (0,1.5,1.95) -> Boom_1 (pivot y 2.86,
-   rest rot.x +0.802) -> Boom_2 (rest rot.x -1.082, net -0.280) ->
-   Boom_Extension -> Hook, 6 road wheels (Wheel_1/2/3 L/R, r 0.52,
-   front axle z +3.0), Steering_Wheel, Stabiliser_Left/Right. Size
-   3.119 x 5.001 x 8.897 m (mirrors widest; cab top 3.21, boom top
+   (R31 Design 1, owner-selected 6 Dec 01:36 PKT — yellow mobile
+   knuckle-boom crane truck): the current Vinish Trucks-pack release
+   of the SAME model, 146,772 tris -> decimated 17,470, 112 prims,
+   6,054,436 B source -> 1,343,372 B installed. Same 15-node tree,
+   same rest pose and same bounds as the R26 file it replaces
+   (R26 file backed up harness/backup/vinish-crane-r26.glb;
+   original 21,989-tri source in backup/vinish-crane-orig.glb).
+   Design 1 change: the boom was ORANGE in the Vinish model — recoloured
+   to the cab yellow (Crane_Orange material -> Crane_Yellow, same
+   linear base colour as Paint_Yellow; Vinish licence explicitly
+   allows recolouring, credit notes it). Plate/Plate_Back faces
+   removed (owner: no plates) and invisible Bolt/Nut/Drum/Disc
+   detail removed; images downscaled to <=512. A knuckle-boom loader
+   crane behind the cab — Crane_Column (0,1.5,1.95) -> Boom_1 (pivot
+   y 2.86, rest rot.x +0.802) -> Boom_2 (rest rot.x -1.082, net
+   -0.280) -> Boom_Extension -> Hook, 6 road wheels (Wheel_1/2/3 L/R,
+   r 0.52, front axle z +3.0), Steering_Wheel, Stabiliser_Left/Right.
+   Size 3.092 x 5.002 x 8.897 m (mirrors widest; cab top 3.21, boom top
    5.00), nose +z. No cable mesh and no separate beacon node in the
    GLB (beacon geometry is baked into Body) — the adapter adds the
    cable and reports beacon: null.

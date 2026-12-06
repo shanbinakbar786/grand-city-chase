@@ -44,6 +44,28 @@ export const ROAD_SEGMENTS = [
   [-300, 280, -280, 280],  // industrial stub
   [-28, 300, -28, 350],    // South Airport link (built z 308..350; extended
                            // to the z=300 ring centreline so the graph connects)
+  // R31: 15 local streets (city-roads.js R31_LOCAL_STREETS, 6 m class).
+  [84, -300, 84, -78], [84, -78, 300, -78], [270, -100, 270, 0],
+  [170, 0, 170, 130], [90, 68, 300, 68], [170, 130, 300, 130],
+  [-190, -100, -190, 125], [-190, -80, -40, -80], [-190, 80, -50, 80],
+  [-190, 125, -105, 125], [-260, -100, -260, 80], [-300, -80, -260, -80],
+  [-300, 80, -260, 80], [-28, 252, -28, 300], [-28, 252, 236, 252],
+  // R31: pre-existing mosque local roads (city-mosque.js), also real in 3D.
+  [84, -78, 84, -30], [45, -78, 84, -78], [46, -78, 46, -30],
+  [45, -30, 84, -30], [68, -30, 68, 0], [65, -100, 65, -78],
+  // R31 Margalla (r31-mountains-mosques-notes.md §6): flat approach /
+  // town streets / pass entries — each mirrors a real 3D road rect
+  // (city-mosque.js FAISAL_MOSQUE_ROADS, city-murree.js
+  // MARGALLA_TOWN_ROADS, city-hills.js pass entry connectors). The
+  // pass itself is a contour road and cannot be represented, so pass
+  // targets beyond the gates still go direct.
+  [-105, -300, -105, -320], // Faisal approach (ring N -> forecourt)
+  [-15, -336, 55, -336],    // Margalla Town main street
+  [20, -355, 20, -315],     // Margalla Town cross street
+  [20, -316, 20, -300],     // town connector (link -> north ring road)
+  [-105, -316, 21, -316],   // town link (Faisal approach -> town cross)
+  [-280, -300, -280, -312], // Margalla Pass west entry
+  [282, -300, 282, -312],   // Margalla Pass east entry
 ];
 
 const EPS = 1e-6;
@@ -220,6 +242,45 @@ export function pickRouteDestinations(mission, waypoint) {
   if (m && w && Math.hypot(m.x - w.x, m.z - w.z) < 5) return { primary: m, secondary: null };
   if (m) return { primary: m, secondary: w };
   return { primary: w, secondary: null };
+}
+
+// R31: ONE place for how thick/visible the red route is drawn, so the
+// minimap, large map and 3D ribbon cannot drift apart. Widths are
+// canvas px at backing-store size. The minimap is a 140 px canvas
+// shown at ~104 CSS px on a phone (whole 860 m city), so the old
+// 3 px line rendered ~2.2 CSS px and a nearby objective's line was
+// only a few px long — effectively invisible. 5 px backing (~3.7 CSS
+// px) + white casing reads clearly without covering the map.
+export const ROUTE_STYLE = {
+  color: '#e8112d',
+  casingColor: 'rgba(255,255,255,.95)',
+  playerArrow: '#ff7a00', // R31 satellite maps: orange player arrow
+  // R31 satellite redesign: thicker line + BIG red pin (owner refs).
+  minimap: { width: 6, dashedWidth: 4, pinR: 10, arrowEvery: 22 },
+  bigMap: { width: 8, dashedWidth: 5, pinR: 16, arrowEvery: 52 },
+  ribbon: { halfWidthM: 1.3, opacity: 0.8, y: 0.12 },
+};
+
+/**
+ * R31: build both drawable route entries in one call — the single
+ * trigger path every surface (minimap / large map / 3D ribbon / HUD)
+ * should share. `from` is the tracked position {x,z}; `missionDest`
+ * is the active OR merely selected objective {x,z,name}|null;
+ * `waypoint` the player waypoint {x,z,name}|null. Returns
+ * { primary, secondary } where each entry is
+ * { x, z, name, kind, route } or null (null = draw nothing / cleared).
+ */
+export function buildRouteEntries(from, missionDest, waypoint) {
+  if (!from || !Number.isFinite(from.x) || !Number.isFinite(from.z)) {
+    return { primary: null, secondary: null };
+  }
+  const dests = pickRouteDestinations(missionDest, waypoint);
+  const mk = (d) => {
+    if (!d) return null;
+    const route = planRoute(from.x, from.z, d.x, d.z);
+    return route ? { ...d, route } : null;
+  };
+  return { primary: mk(dests.primary), secondary: mk(dests.secondary) };
 }
 
 export function formatDistance(m) {

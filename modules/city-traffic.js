@@ -145,28 +145,52 @@ import { buildTrafficBikeRider, syncTrafficBikeRider } from './city-glb-fleet.js
 const TRAFFIC_GLB_FILES = {
   sedan: 'assets/vehicles/vinish-sedan.glb',
   taxi: 'assets/vehicles/vinish-taxi.glb',
-  sports: 'assets/vehicles/vinish-sports.glb',
-  suv: 'assets/vehicles/vinish-suv.glb',
+  sports: 'assets/vehicles/vinish-car-gt-red-traffic.glb', // R31: GT red traffic variant (no textures)
+  suv: 'assets/vehicles/vinish-car-ev-suv-blue-traffic.glb', // R31: EV SUV blue traffic variant
+  coupe: 'assets/vehicles/vinish-car-gt-teal-traffic.glb', // R31: coupe rides the GT red body
+  evWhite: 'assets/vehicles/vinish-car-ev-white-traffic.glb', // R31: white futuristic sports
+  evBlue: 'assets/vehicles/vinish-car-ev-blue-traffic.glb', // R31: blue futuristic sports
+  boxySuv: 'assets/vehicles/vinish-car-boxy-orange-traffic.glb', // R31: orange off-road SUV (owner-approved 6 Dec 01:09)
+  semiContainer: 'assets/vehicles/vinish-semi-container-traffic.glb', // R31: container semi traffic
+  semiTanker: 'assets/vehicles/vinish-semi-tanker-traffic.glb', // R31: tanker semi traffic
+  semiCurtain: 'assets/vehicles/vinish-semi-curtain-traffic.glb', // R31: curtainside semi traffic
+  semiDryVan: 'assets/vehicles/vinish-semi-dryvan-traffic.glb', // R31: dry-van semi traffic
+  busSchool: 'assets/vehicles/vinish-bus-schoolbus-traffic.glb', // R31: school bus traffic variant
   hiRoof: 'assets/vehicles/vinish-van.glb',
   pickup: 'assets/vehicles/vinish-pickup.glb',
   cargoTruck: 'assets/vehicles/vinish-boxtruck.glb',
   boxtruck3d: 'assets/ets2/3dassets-box-truck.glb',
-  busDD: 'assets/ets2/3dassets-34196.glb',
-  busMini: 'assets/ets2/3dassets-34198.glb',
+  busCity: 'assets/vehicles/vinish-bus-city-traffic.glb',
+  busElectric: 'assets/vehicles/vinish-bus-electric-traffic.glb',
+  busCoach: 'assets/vehicles/vinish-bus-coach-traffic.glb',
+  busDD: 'assets/vehicles/vinish-bus-doubledecker-traffic.glb',
+  busMini: 'assets/vehicles/vinish-bus-minibus-traffic.glb',
 };
 const TRAFFIC_GLB_WHEELS = {
   sedan: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   taxi: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   sports: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   suv: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
+  coupe: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: coupe wheels
+  evWhite: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: EV white wheels
+  evBlue: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: EV blue wheels
+  boxySuv: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: boxy SUV wheels
+  semiContainer: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'], // R31: semi 6 tractor + 4 trailer wheels
+  semiTanker: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
+  semiCurtain: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
+  semiDryVan: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
+  busSchool: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], // R31: school bus wheels
   hiRoof: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   pickup: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   cargoTruck: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   boxtruck3d: ['wheel-left-front', 'wheel-right-front', 'wheel-left-rear', 'wheel-right-rear'],
-  busDD: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'],
-  busMini: ['wheel-front-l', 'wheel-front-r', 'wheel-rear-l', 'wheel-rear-r'],
+  busCity: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'],
+  busElectric: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'],
+  busCoach: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R', 'Wheel_Drive_L', 'Wheel_Drive_R', 'Wheel_Tag_L', 'Wheel_Tag_R'],
+  busDD: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'],
+  busMini: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'],
 };
-const TRAFFIC_GLB_SCALE = { boxtruck3d: 1, busDD: 1, busMini: 1 }; // Vinish traffic cars bake at scale 1 (their GLB is already car-sized)
+const TRAFFIC_GLB_SCALE = { boxtruck3d: 1, busCity: 1, busElectric: 1, busCoach: 1, busDD: 1, busMini: 1, busSchool: 0.95, semiContainer: 0.85, semiTanker: 0.80, semiCurtain: 0.80, semiDryVan: 0.70 }; // R31: school bus fleet scale 0.95; semi fleet scales // R31 bus traffic GLBs are pre-scaled in file // Vinish traffic cars bake at scale 1 (their GLB is already car-sized)
 
 export function createTraffic(ctx, opts = {}) {
   const { THREE, group } = ctx;
@@ -238,6 +262,7 @@ export function createTraffic(ctx, opts = {}) {
       bus.bakedRadius = built.wheelRadius;
       bus.baked = true;
       if (bus.procBody) bus.procBody.visible = false;
+      bus.group.traverse((o) => { if (/^bus-(glass|seats|handrails|ceiling-light|passenger|driver)$/.test(o.name)) o.visible = false; });
       if (bus.wheelPivots) bus.wheelPivots.forEach((p) => { p.visible = false; });
       bus.wheelPivots = built.wheelPivots;
       bus.wheelRadius = built.wheelRadius;
@@ -475,10 +500,10 @@ export function createTraffic(ctx, opts = {}) {
     { lane: 'NS-north', x: 2.5, z: -260, dx: 0, dz: -1, rotY: Math.PI, paint: 0xe8e8e8, cruiseKmh: 36, glb: 'sports', tint: true }, // ROUND 8: 7th car
     // NS southbound (x = -2.5, toward +z / Beach), nose +z => rotY 0.
     { lane: 'NS-south', x: -2.5, z: -120, dx: 0, dz: 1, rotY: 0, paint: 0xffc400, cruiseKmh: 43, glb: 'suv', tint: true },
-    { lane: 'NS-south', x: -2.5, z: 30, dx: 0, dz: 1, rotY: 0, paint: 0x00e5ff, cruiseKmh: 31, glb: 'sedan', tint: true },
+    { lane: 'NS-south', x: -2.5, z: 30, dx: 0, dz: 1, rotY: 0, paint: 0x1a5cff, cruiseKmh: 31, glb: 'evBlue', tint: true }, // R31: blue futuristic sports on NS-south
     { lane: 'NS-south', x: -2.5, z: 260, dx: 0, dz: 1, rotY: 0, paint: 0x7a4a21, cruiseKmh: 39, glb: 'taxi', tint: true }, // ROUND 8: 8th car
     // EW eastbound (z = +2.5, toward +x / Mall), nose +x => rotY PI/2.
-    { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xff2d95, cruiseKmh: 38, glb: 'sports', tint: true },
+    { lane: 'EW-east', x: -80, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xe86a10, cruiseKmh: 38, glb: 'boxySuv', tint: true }, // R31: orange off-road SUV on EW-east (owner-approved 6 Dec 01:09)
     // EW westbound (z = -2.5, toward -x / Bazaar), nose -x => rotY -PI/2.
     { lane: 'EW-west', x: 60, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x21e04c, cruiseKmh: 34, glb: 'suv', tint: true },
     // ROUND 13 (W16 P6): Pakistani traffic variants — same merged-mesh
@@ -495,6 +520,17 @@ export function createTraffic(ctx, opts = {}) {
     // avoid each other, lanes are separate).
     { lane: 'NS-north', x: 2.5, z: -100, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.0, glb: 'boxtruck3d' },
     { lane: 'EW-east', x: -140, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.0, glb: 'boxtruck3d' },
+    // R31 (W10): 4 semi-trailer trucks on the EW lanes ONLY — they
+    // teleport at the map edge like the bikes (never NS U-turns: a
+    // 14 m rig cannot take the 2.5 m U-turn arc). circleOffsets /
+    // halfLen drive the multi-circle player collision + the nose-aware
+    // player brake below (a single small circle would let the 7 m nose
+    // reach the player before anything triggers). No tint — the traffic
+    // variants keep their own paint. Total cars: 20.
+    { lane: 'EW-east', x: -320, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.5, glb: 'semiContainer', circleOffsets: [-5, 0, 5], halfLen: 6.86 },
+    { lane: 'EW-east', x: 100, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 32, radius: 2.5, glb: 'semiCurtain', circleOffsets: [-5, 0, 5], halfLen: 7.19 },
+    { lane: 'EW-west', x: -160, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.5, glb: 'semiTanker', circleOffsets: [-5, 0, 5], halfLen: 6.93 },
+    { lane: 'EW-west', x: 320, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.5, glb: 'semiDryVan', circleOffsets: [-5, 0, 5], halfLen: 7.62 },
   ];
 
   // ROUND 13 (W10) — wheel-detail gate (P2): `wheelsSplit` is the
@@ -535,6 +571,7 @@ export function createTraffic(ctx, opts = {}) {
     const car = {
       mesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius,
       lane: s.lane, paint: s.paint, kind: 'car', radius: s.radius || 1.6, // ROUND 13 (W16 P6): PK trucks radius 2.0
+      circleOffsets: s.circleOffsets || null, halfLen: s.halfLen || 0, // R31: semis — multi-circle collision + nose-aware brake
       x: s.x, z: s.z, dx: s.dx, dz: s.dz, rotY: s.rotY,
       cruiseSpeed, speed: cruiseSpeed,
       stoppedUntil: 0, // sim-seconds; car brakes to a stop while now < this
@@ -627,6 +664,73 @@ export function createTraffic(ctx, opts = {}) {
       if (r) { group.add(r.group); b.rider = r; }
     }
   }
+  // R31 (W10): traffic SCOOTER — step-through silhouette (legshield +
+  // floorboard + low seat) matching the approved blue scooter design.
+  // Same merged-mesh / split-wheel pattern as buildBike, same lane and
+  // rider plumbing (the skinned rider sits upright on the low seat).
+  function scooterBodyParts(bodyHex) {
+    const parts = [];
+    const FRAME = 0x22242c, BODY = bodyHex || 0x2563eb;
+    // Floorboard (low, flat) + legshield (vertical, front) + front cowl.
+    parts.push(part(new THREE.BoxGeometry(0.34, 0.05, 0.7), FRAME, xlate(0, 0.18, -0.05)));
+    parts.push(part(new THREE.BoxGeometry(0.34, 0.5, 0.08), BODY, xlate(0, 0.45, 0.55)));
+    parts.push(part(new THREE.BoxGeometry(0.3, 0.28, 0.3), BODY, xlate(0, 0.55, 0.78)));
+    // Rear body + long seat + handlebar + lights.
+    parts.push(part(new THREE.BoxGeometry(0.3, 0.22, 0.5), BODY, xlate(0, 0.55, -0.45)));
+    parts.push(part(new THREE.BoxGeometry(0.3, 0.08, 0.55), 0x111111, xlate(0, 0.7, -0.35)));
+    parts.push(part(new THREE.BoxGeometry(0.56, 0.05, 0.05), FRAME, xlate(0, 0.95, 0.72)));
+    parts.push(part(new THREE.BoxGeometry(0.16, 0.12, 0.06), 0xfff6c8, xlate(0, 0.62, 0.95)));
+    parts.push(part(new THREE.BoxGeometry(0.2, 0.1, 0.06), 0xff2020, xlate(0, 0.55, -0.72)));
+    return parts;
+  }
+  function buildScooter(bodyHex) {
+    const group = new THREE.Group();
+    const bodyParts = scooterBodyParts(bodyHex);
+    const bodyGeo = mergeGeometries(bodyParts);
+    for (const g of bodyParts) g.dispose();
+    const bodyMesh = new THREE.Mesh(bodyGeo, trafficMat);
+    bodyMesh.castShadow = true;
+    // Merged mesh (Low) = body + wheels merged, like buildBikeMesh.
+    const mergedParts = scooterBodyParts(bodyHex);
+    for (const wz of [0.75, -0.75]) {
+      const m = new THREE.Matrix4().makeTranslation(0, 0.3, wz)
+        .multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2));
+      mergedParts.push(part(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 12), TYRE, m));
+    }
+    const mergedGeo = mergeGeometries(mergedParts);
+    for (const g of mergedParts) g.dispose();
+    const mergedMesh = new THREE.Mesh(mergedGeo, trafficMat);
+    mergedMesh.castShadow = true;
+    group.add(mergedMesh);
+    group.add(bodyMesh);
+    const wheelPivots = [];
+    for (const wz of [0.75, -0.75]) {
+      const pivot = buildWheelPivot(0.3, 0.1, 0.12, 0);
+      pivot.position.set(0, 0.3, wz);
+      group.add(pivot);
+      wheelPivots.push(pivot);
+    }
+    return { group, mergedMesh, bodyMesh, wheelPivots, wheelRadius: 0.3 };
+  }
+  function addScooter(x, z, cruiseKmh, bodyHex, riderRig) {
+    const { group: scooterMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildScooter(bodyHex);
+    scooterMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
+    scooterMesh.position.set(x, 0, z);
+    group.add(scooterMesh);
+    const scooter = {
+      mesh: scooterMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius,
+      lane: 'EW-east', paint: bodyHex || 0x2563eb, kind: 'scooter', radius: 1.2,
+      x, z, dx: 1, dz: 0, rotY: Math.PI / 2,
+      cruiseSpeed: cruiseKmh / 3.6, speed: cruiseKmh / 3.6, stoppedUntil: 0,
+      turning: null, // scooters never U-turn (EW lane teleports at the edge)
+    };
+    applyWheelDetail(scooter);
+    cars.push(scooter);
+    scooter.riderRig = riderRig || 'arslan';
+    _riderBikes.push(scooter); // same lazy skinned-rider plumbing as the bikes
+    tryBuildTrafficRiders();
+    return scooter;
+  }
   function addBike(x, z, cruiseKmh, tankHex, riderRig) {
     const { group: bikeMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildBike(tankHex);
     bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
@@ -650,6 +754,26 @@ export function createTraffic(ctx, opts = {}) {
   addBike(-120, 2.5, PK_TRAFFIC.bike70.cruiseKmh, 0x1a1a1a, 'danish'); // bike70
   addBike(40, 2.5, PK_TRAFFIC.bike125.cruiseKmh, 0x8f0f0f, 'arslan'); // bike125
   addBike(180, 2.5, PK_TRAFFIC.superbike.cruiseKmh, 0xc40000, 'danish'); // superbike
+  // R31 (W10, P-TRAFFIC): the new drivable bikes also ride the EW lane.
+  // bike70Red was REMOVED 6 Dec 01:09 PKT (owner: reads as a bicycle).
+  addBike(100, 2.5, PK_TRAFFIC.bike125Black.cruiseKmh, 0x1a1a1a, 'ayesha'); // black 125
+  addBike(-60, 2.5, PK_TRAFFIC.eBikeRed.cruiseKmh, 0xc40000, 'danish'); // red e-bike
+  addBike(220, 2.5, PK_TRAFFIC.eBikeBlack.cruiseKmh, 0x1a1a1a, 'sara'); // black e-bike
+  // R31 APPROVED bikes (owner 6 Dec 01:14) — same procedural traffic
+  // silhouette, right colour + cruise speed (red 125 / black sport /
+  // blue electric enduro). x per r31-approved-bikes-notes.md P-TRAFFIC
+  // (-200/140/260 — free: bikes use -260/-120/40/180/100/-60/220,
+  // scooters -320/-180/20/300; no two traffic bikes share an x).
+  addBike(-200, 2.5, PK_TRAFFIC.bike125Red.cruiseKmh, 0xc40000, 'sara'); // red 125
+  addBike(140, 2.5, PK_TRAFFIC.sportBlack.cruiseKmh, 0x1a1a1a, 'ayesha'); // black sport
+  addBike(260, 2.5, PK_TRAFFIC.eBikeEnduroBlue.cruiseKmh, 0x2563eb, 'danish'); // blue electric
+  // R31 (W10, owner 6 Dec 01:09): 4 road scooters of the APPROVED blue
+  // scooter design (3 blue + 1 red, same design) — a real step-through
+  // scooter mesh (legshield + floorboard), not a motorcycle silhouette.
+  addScooter(-320, 2.5, PK_TRAFFIC.scooterBlue.cruiseKmh, 0x2563eb, 'sara');
+  addScooter(-180, 2.5, PK_TRAFFIC.scooterBlue.cruiseKmh, 0x2563eb, 'ayesha');
+  addScooter(20, 2.5, PK_TRAFFIC.scooterBlue.cruiseKmh, 0x2563eb, 'danish');
+  addScooter(300, 2.5, PK_TRAFFIC.scooterRed.cruiseKmh, 0xc40000, 'sara');
 
   // --- city buses (ROUND 12, W10) --------------------------------------
   // Two buses that ACTUALLY RUN, on the square ring-road loop (±300):
@@ -924,22 +1048,31 @@ export function createTraffic(ctx, opts = {}) {
       circleOffsets: glbSpec ? glbSpec.circleOffsets : [3.3, 0, -3.3],
     };
     buses.push(bus);
-    if (glbSpec) swapBusToBaked(bus, glbSpec.key, ['door-1', 'door-2']);
+    if (glbSpec) swapBusToBaked(bus, glbSpec.key, glbSpec.exclude || ['door-1', 'door-2']);
     return bus;
   }
-  addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1);  // city blue, north side eastbound
-  addBus(0x0e7a5f, 0, RING_H, -Math.PI / 2, 3);  // teal, south side westbound
+  addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1, 'ac',
+    { key: 'busCity', doorZ0: 4.08, doorZ1: 4.68, doorX: -1.18, circleOffsets: [4.2, 0, -4.2], exclude: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b'] });
+  addBus(0x0e7a5f, 0, RING_H, -Math.PI / 2, 3, 'nonac',
+    { key: 'busElectric', doorZ0: 3.82, doorZ1: 4.38, doorX: -1.09, circleOffsets: [3.9, 0, -3.9], exclude: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b', 'Door_3a', 'Door_3b'] });
   // ROUND 13 (W16 P6): 2 more PK buses on the loop — AC (blue, north side)
   // + non-AC (green, south side). 4 buses total on the ring road.
-  addBus(0x1e5fd6, 100, -RING_H, Math.PI / 2, 1, 'ac');
-  addBus(0x0e7a5f, -100, RING_H, -Math.PI / 2, 3, 'nonac');
+  addBus(0x1e5fd6, 100, -RING_H, Math.PI / 2, 1, 'ac',
+    { key: 'busCoach', doorZ0: 4.05, doorZ1: 4.61, doorX: -1.06, circleOffsets: [4.1, 0, -4.1], exclude: ['Door_1'] });
+  addBus(0x0e7a5f, -100, RING_H, -Math.PI / 2, 3, 'nonac',
+    { key: 'busCity', doorZ0: 4.08, doorZ1: 4.68, doorX: -1.18, circleOffsets: [4.2, 0, -4.2], exclude: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b'] });
   // ROUND 14 (W5, W44-5): 2 GLB ring buses — double-decker (3DAssets
   // 34196, 11.14 m, door-1 centre z 3.00) and minibus (3DAssets 34198,
   // 7.14 m, door-1 centre z 1.10). 6 buses total on the ring road.
   addBus(0x1e5fd6, -150, -RING_H, Math.PI / 2, 1, 'ac',
-    { key: 'busDD', doorZ0: 2.625, doorZ1: 3.375, doorX: -1.28, circleOffsets: [4, 0, -4] });
+    { key: 'busDD', doorZ0: 3.80, doorZ1: 4.36, doorX: -1.20, circleOffsets: [4, 0, -4], exclude: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b'] });
   addBus(0x0e7a5f, 150, RING_H, -Math.PI / 2, 3, 'nonac',
-    { key: 'busMini', doorZ0: 0.725, doorZ1: 1.475, doorX: -1.10, circleOffsets: [2, 0, -2] });
+    { key: 'busMini', doorZ0: 0.10, doorZ1: 0.66, doorX: -1.00, circleOffsets: [2.2, 0, -2.2], exclude: ['Sliding_Door'] });
+  // R31 (W10, owner 6 Dec 01:02): 7th ring bus — the SCHOOL bus drives
+  // too (Vinish school bus, 9.46 m, door leaves centre z 1.33/1.73).
+  // Yellow paint so the procedural fallback matches the GLB livery.
+  addBus(0xf2c200, -250, -RING_H, Math.PI / 2, 1, 'ac',
+    { key: 'busSchool', doorZ0: 1.33, doorZ1: 1.73, doorX: -1.18, circleOffsets: [3.5, 0, -3.5], exclude: ['Door_a', 'Door_b'] });
   // "BUS STOP" signs at the 4 stops, on the kerb (inner) side of the road.
   if (typeof ctx.addSign === 'function') {
     for (const s of BUS_STOPS) {
@@ -1200,8 +1333,12 @@ export function createTraffic(ctx, opts = {}) {
         const relZ = player.z - car.z;
         const ahead = relX * car.dx + relZ * car.dz;
         const lateral = Math.abs(relX * -car.dz + relZ * car.dx);
-        if (ahead > 0 && ahead < DETECT_RANGE && lateral <= LANE_HALF_WIDTH) {
-          desired = car.cruiseSpeed * Math.max(0, Math.min(1, (ahead - STOP_GAP) / 8));
+        // R31: nose-aware — a semi's nose is halfLen ahead of its
+        // centre, so brake on the nose distance (ordinary cars:
+        // halfLen 0, behaviour unchanged).
+        const noseAhead = ahead - (car.halfLen || 0);
+        if (noseAhead > 0 && noseAhead < DETECT_RANGE && lateral <= LANE_HALF_WIDTH) {
+          desired = car.cruiseSpeed * Math.max(0, Math.min(1, (noseAhead - STOP_GAP) / 8));
         }
       }
       // ROUND 5: NEVER drive through a pedestrian — brake for any NPC
@@ -1210,7 +1347,7 @@ export function createTraffic(ctx, opts = {}) {
       if (now >= car.stoppedUntil) {
         desired = Math.min(desired,
           npcDesiredSpeed(car.x, car.z, car.dx, car.dz, car.cruiseSpeed));
-        desired = Math.min(desired, pedYield.forVehicle(car, pedestrians(), now, { nose: 2 })); // ROUND 13 (W33)
+        desired = Math.min(desired, pedYield.forVehicle(car, pedestrians(), now, { nose: 2 + (car.halfLen || 0) })); // ROUND 13 (W33); R31: semis yield from their nose
       }
       // Tram crossing: EW cars brake for the tram at the (0, +/-2.5)
       // crossings — but only when the car itself is near the crossing
@@ -1495,6 +1632,19 @@ export function createTraffic(ctx, opts = {}) {
   }
   function checkPlayerCollision(px, pz, r) {
     for (const car of cars) {
+      // R31: semis use the bus-style multi-circle test along their
+      // heading (a single circle lets the 7 m nose/tail ghost through).
+      if (car.circleOffsets) {
+        for (const off of car.circleOffsets) {
+          const cx = car.x + car.dx * off, cz = car.z + car.dz * off;
+          const hit = circlePush(px, pz, cx, cz, car.dx, car.dz, 2.0 + r);
+          if (hit) {
+            car.stoppedUntil = now + 1;
+            return { hit: true, car, x: hit.x, z: hit.z };
+          }
+        }
+        continue;
+      }
       const minDist = (car.radius || TRAFFIC_RADIUS) + r;
       const hit = circlePush(px, pz, car.x, car.z, car.dx, car.dz, minDist);
       if (hit) {

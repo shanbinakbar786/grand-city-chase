@@ -214,15 +214,106 @@ export function buildHelicopter(mats) {
   };
 }
 
+/* ======================================================================
+   R31 (owner 6 Dec 00:21 PKT) — RED + WHITE helicopters, airport pads,
+   rooftop pads. The two NEW flyable models are real GLBs from
+   vinish.dev (CC BY 4.0, no login, generic unbranded designs — NO
+   LAPD / registration / coast-guard markings anywhere):
+     heliWhite = Vinish "News Helicopter" — white + blue light heli,
+       glass cockpit, skids, tail rotor (owner's white/blue Bell-style
+       reference), decimated 12,949 -> 9,732 tris (body only; both
+       rotor nodes exact), 16 prims/draws, scale 1 (9.3 m long).
+     heliRed = Vinish "Sea Rescue Helicopter" — red + white rescue
+       heli on wheels (sponsons + tyres, winch; owner's red rescue
+       reference), decimated 20,385 -> 11,397 tris, 17 prims/draws,
+       flown at scale 0.58 (19.3 m -> 11.2 m long, rotor ~10.4 m).
+   The EXISTING helicopters stay exactly as they are: 'helicopter'
+   (vinish-heli.glb, pad 118,-136) + 'heliAirAmb' (96,-136).
+   Spawning the two new models needs the coordinator patch in
+   r31-helicopters-notes.md (vehicles.js HELI_MODELS/stats/spawns +
+   index.html fleet/public/prompt lists + sw.js CORE) — this module
+   owns the pads, the landing-height helper and the model spec. */
+export const HELI_R31_MODELS = Object.freeze({
+  heliWhite: Object.freeze({
+    model: 'heliWhite', name: 'White Helicopter',
+    file: 'assets/vehicles/vinish-heli-white.glb', scale: 1,
+    nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' },
+    spawn: { x: 74, z: -136, rotY: 0 }, tris: 9732, draws: 16,
+    source: 'Vinish "News Helicopter" (vinish.dev/free-3d-models/helicopters), CC BY 4.0, decimated',
+  }),
+  heliRed: Object.freeze({
+    model: 'heliRed', name: 'Red Rescue Helicopter',
+    file: 'assets/vehicles/vinish-heli-red.glb', scale: 0.58,
+    nodes: { mainRotor: 'Main_Rotor', tailRotor: 'Tail_Rotor' },
+    spawn: { x: 48, z: -136, rotY: 0 }, tris: 11397, draws: 17,
+    source: 'Vinish "Sea Rescue Helicopter" (vinish.dev/free-3d-models/helicopters), CC BY 4.0, decimated',
+  }),
+});
+
+/* Every landing pad. y = pad surface height (the heli's skids/wheels
+   rest there); r = pad disc radius. Airport row z=-136 sits south of
+   the A1 runway (z -156..-144) beside the parked-plane apron
+   (stands z=-165): 48 red (nearest collider 6.5 m, harness-proven;
+   52 was rejected — a pole collider sits inside that disc), 74 white, 96 air ambulance, 118 existing.
+   South Airport pad (-8,382) is on the A2 apron beside its parked
+   planes. Rooftop pads sit ON the real flat roofs (heights read from
+   city-buildings.js / city-civic.js, offset clear of plant rooms,
+   water tanks and beacons):
+     GRAND tower (-24,-24) 16x16 h32, parapet cap top 32.5,
+       plant room (-28,-24), tank (-20,-28) -> pad (-21,-21) r4.5
+     CITY tower (24,24) 14x14 h28, cap top 28.5,
+       plant room (20.5,24), tank (27.5,20.5) -> pad (26.5,26.5) r4
+     Mall roof slab top 14.6 (x102..158, z-45..-15) -> (145,-30) r5.5
+     Hospital upper roof slab top 9.125 at (94,18.2),
+       plant (90,20), tank (99,14), beacon (88,13) -> (94,15.5) r3.6 */
+export const HELI_PADS = Object.freeze([
+  { id: 'airport-red', kind: 'airport', x: 48, z: -136, y: 0.08, r: 5 },
+  { id: 'airport-white', kind: 'airport', x: 74, z: -136, y: 0.08, r: 5 },
+  { id: 'airport-airamb', kind: 'airport', x: 96, z: -136, y: 0.08, r: 5 },
+  { id: 'airport-existing', kind: 'airport', x: 118, z: -136, y: 0.08, r: 5 },
+  { id: 'airport-south', kind: 'airport', x: -8, z: 382, y: 0.08, r: 4.5 },
+  { id: 'roof-grand', kind: 'rooftop', x: -21, z: -21, y: 32.62, r: 4.5 },
+  { id: 'roof-city', kind: 'rooftop', x: 26.5, z: 26.5, y: 28.62, r: 4 },
+  { id: 'roof-mall', kind: 'rooftop', x: 145, z: -30, y: 14.72, r: 5.5 },
+  { id: 'roof-hospital', kind: 'rooftop', x: 94, z: 15.5, y: 9.25, r: 3.6 },
+]);
+
+/** Pad surface height at (x,z), or -Infinity when not over a pad. */
+export function heliPadHeight(x, z) {
+  let best = -Infinity;
+  for (const pad of HELI_PADS) {
+    const dx = x - pad.x, dz = z - pad.z;
+    if (dx * dx + dz * dz <= pad.r * pad.r && pad.y > best) best = pad.y;
+  }
+  return best;
+}
+
 /**
- * Static helipad at HELI_PAD (118,-136): dark asphalt disc + white ring +
- * yellow H. Same builder shape as buildAirstrip (frozen ctx: THREE, group,
- * bucketAdd, xform, mats). The pad itself is walkable (no collider); only
- * the 4 rim posts get colliders (so a driving car notices the pad edge).
- * @returns {{ colliders, tris, meshes, update }}
+ * Ground height for a helicopter: terrain, raised to the pad surface
+ * over any pad — this is what makes the ROOFTOP pads landable (the
+ * flight model floors altitude at groundHeight(x,z); terrain alone
+ * would sink the heli through the building to the street).
+ * Coordinator wiring (index.html spawn): groundHeight for heli
+ * models = (x,z) => heliGroundHeight(x, z, world.terrainHeight).
+ * Approach rooftop pads from above pad height, then descend.
+ */
+export function heliGroundHeight(x, z, terrainFn) {
+  const t = typeof terrainFn === 'function' ? terrainFn(x, z) : 0;
+  const pad = heliPadHeight(x, z);
+  return pad > t ? pad : t;
+}
+
+/**
+ * Static helipads (R31: all HELI_PADS — 5 airport + 4 rooftop; the
+ * original single pad at 118,-136 is unchanged in place and look).
+ * Dark asphalt disc + white ring + yellow H per pad, all bucketed
+ * into the SAME three materials, so the extra pads cost tris only
+ * (~0.5k each), no extra draw calls. Pads are walkable/landable
+ * (no colliders); only the original pad's 4 rim posts keep theirs.
+ * @returns {{ colliders, tris, meshes, update, pads, counts }}
  */
 export function buildHelipad(ctx) {
-  const { THREE, group, bucketAdd, xform } = ctx;
+  const { THREE, bucketAdd, xform } = ctx;
   const mats = ctx.mats;
   let tris = 0;
   const colliders = [];
@@ -234,22 +325,29 @@ export function buildHelipad(ctx) {
     bucketAdd(material, geo, matrix, opts || {});
     tris += triCount(geo);
   }
-  // Pad disc (radius 5 m) + white ring (torus, flat) + yellow H bars.
   const padMat = mats.roadMaterial ? mats.roadMaterial() : new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.9 });
-  const discGeo = new THREE.CylinderGeometry(5, 5, 0.08, 24);
-  add(padMat, discGeo, xform(118, 0.04, -136, 0, 1, 1, 1), { receiveShadow: true });
   const ringMat = new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.9 });
-  const ringGeo = new THREE.TorusGeometry(4.4, 0.12, 6, 32);
-  ringGeo.rotateX(Math.PI / 2);
-  add(ringMat, ringGeo, xform(118, 0.1, -136, 0, 1, 1, 1), { receiveShadow: true });
   const hMat = new THREE.MeshStandardMaterial({ color: 0xffc400, roughness: 0.9 });
-  add(hMat, ctx.boxGeo, xform(118 - 1.1, 0.1, -136, 0, 0.5, 0.04, 3.4), { receiveShadow: true });
-  add(hMat, ctx.boxGeo, xform(118 + 1.1, 0.1, -136, 0, 0.5, 0.04, 3.4), { receiveShadow: true });
-  add(hMat, ctx.boxGeo, xform(118, 0.1, -136, 0, 1.7, 0.04, 0.5), { receiveShadow: true });
-  // 4 low rim posts (the only colliders — the pad disc itself is flat).
+  for (const pad of HELI_PADS) {
+    const k = pad.r / 5; // H bars scale with the pad
+    const discGeo = new THREE.CylinderGeometry(pad.r, pad.r, 0.12, 20);
+    add(padMat, discGeo, xform(pad.x, pad.y - 0.06, pad.z, 0, 1, 1, 1), { receiveShadow: true });
+    const ringGeo = new THREE.TorusGeometry(pad.r - 0.6, 0.12, 5, 24);
+    ringGeo.rotateX(Math.PI / 2);
+    add(ringMat, ringGeo, xform(pad.x, pad.y + 0.02, pad.z, 0, 1, 1, 1), { receiveShadow: true });
+    add(hMat, ctx.boxGeo, xform(pad.x - 1.1 * k, pad.y + 0.02, pad.z, 0, 0.5 * k, 0.04, 3.4 * k), { receiveShadow: true });
+    add(hMat, ctx.boxGeo, xform(pad.x + 1.1 * k, pad.y + 0.02, pad.z, 0, 0.5 * k, 0.04, 3.4 * k), { receiveShadow: true });
+    add(hMat, ctx.boxGeo, xform(pad.x, pad.y + 0.02, pad.z, 0, 1.7 * k, 0.04, 0.5 * k), { receiveShadow: true });
+  }
+  // 4 low rim posts on the original pad (the only colliders).
   for (const [px, pz] of [[113, -131], [123, -131], [113, -141], [123, -141]]) {
     add(mats.poleMat, ctx.boxGeo, xform(px, 0.4, pz, 0, 0.15, 0.8, 0.15), { castShadow: true });
     colliders.push({ minX: px - 0.15, maxX: px + 0.15, minZ: pz - 0.15, maxZ: pz + 0.15 });
   }
-  return { colliders, tris: Math.round(tris), meshes: 1, update() {} };
+  const counts = {
+    pads: HELI_PADS.length,
+    airport: HELI_PADS.filter((p) => p.kind === 'airport').length,
+    rooftop: HELI_PADS.filter((p) => p.kind === 'rooftop').length,
+  };
+  return { colliders, tris: Math.round(tris), meshes: 1, update() {}, pads: HELI_PADS, counts };
 }

@@ -97,7 +97,7 @@ import { buildStreetProps } from './city-streetprops.js'; // ROUND 14 (W5, W32 P
 import { buildParkedVehicles } from './city-parked.js';
 import { buildPeople, upgradeNPCToSkinned, updateNpcBlink } from './city-people.js'; // ROUND 15 (W7): blink driver for the procedural NPC fallback
 import { createTraffic } from './city-traffic.js';
-import { buildHills } from './city-hills.js';
+import { buildHills, buildMargallaHills, combinedTerrainHeight } from './city-hills.js'; // R31: Margalla Hills + pass (owner refs 00:46 + pass rebuild 01:14)
 // ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
 import { buildAirstrip, createPlane, AIRLINER_GLB_FILE } from './city-plane.js';
 import { buildAirDestinations } from './city-airdestinations.js'; // ROUND 14 (W17): airplane cargo destinations (M17–M20)
@@ -121,7 +121,7 @@ import { createUtilitySystem } from './city-utility.js'; // ROUND 13 (W19)
 import { buildFarm } from './city-special.js'; // ROUND 13 (W20)
 import { buildRiver } from './city-river.js'; // ROUND 13 (W21)
 import { buildLake } from './city-lake.js'; // ROUND 14 (W10): Grand Lake (-120,268) — 70x34 m, fish, jetty
-import { buildMosque } from './city-mosque.js'; // ROUND 14 (W14): Jamia Masjid Grand City (65,-60) — mosque + prayer
+import { buildMosque, buildFaisalMosque, buildWhiteDomeMosque, buildGreenDomeMosque } from './city-mosque.js'; // ROUND 14 (W14): Jamia Masjid Grand City (65,-60) — mosque + prayer; R31: 3 Margalla mosques
 import { buildMinar } from './city-minar.js'; // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan (-150,-220) — tower + Pakistani flag
 import { buildSecondPark } from './city-secondpark.js'; // R28 W28A: Airport Family Park (-150,329) near South Airport
 import { collectMovingMeshes, mergeStaticGeometry } from './city-merge.js'; // ROUND 15 (W7): deep geometry merge (draw-call cut)
@@ -130,13 +130,15 @@ import { buildBeachLife } from './city-beachlife.js'; // ROUND 13 (W30)
 import { buildForest } from './city-forest.js'; // ROUND 13 (W31)
 import { buildPedestrian } from './city-pedestrian.js'; // ROUND 13 (W33)
 import { buildAnimals } from './city-animals.js'; // ROUND 13 (W39)
-import { createSnow, createSnowCover } from './city-snow.js'; // ROUND 13 (W41)
+import { createSnow, createSnowCover, createCitySnowplow, CITY_PLOW_ROUTES, LIGHT_SNOW_TARGET } from './city-snow.js'; // ROUND 13 (W41); R31 winter: light snow + city plows
+import { loadFleetGLB } from './city-glb-fleet.js'; // R31 winter: lazy snowplow GLB (never at boot)
+
 import { createMoon, seasonCycle, seasonSkyKeys, seasonLight, crossfade, moonlightFor, wetSheenFor, MOON_SHADOW_TIERS, shadowUpdateThisFrame, moonDiscTexture as buildMoonDiscTexture, nextSeason } from './city-moon.js'; // ROUND 14 (W7): moon + night sky + seasons (normalizeSeason already imported from city-weather.js — same rule, not re-imported)
-import { createMurreeSnow, createSnowVillage } from './city-murree.js'; // ROUND 14 (W1): Murree mountain snow — static wire per r14-w1-notes.md §3 (file present since 3 Dec ~10:10 PKT); ROUND 15 (W5): snow village
+import { createMurreeSnow, createSnowVillage, createMargallaTown } from './city-murree.js'; // ROUND 14 (W1): Murree mountain snow — static wire per r14-w1-notes.md §3 (file present since 3 Dec ~10:10 PKT); ROUND 15 (W5): snow village; R31: Margalla Town
 import { createRainbow, createSeasonTint,
   resolveWeatherSelectionExt, normalizeRainIntensity,
   normalizeQualityLevel, normalizeSeason, rainDrawCount, snowDrawCounts,
-  sunshineFactors, seasonSunFactor, nextAutoPhase, cyclePhaseWeather,
+  sunshineFactors, seasonSunFactor, nextAutoPhase, cyclePhaseWeather, winterSnowFloor, winterLightSnowTarget,
   cyclePhaseDurationRange, RAIN_OPACITY, RAIN_WET, RAINBOW_FADE_SECONDS,
   SUNSHINE_WARM_COLOR, SUNSHINE_WARM_LERP,
 } from './city-weather.js'; // ROUND 14 (W2): rain Light/Heavy, sunshine, rainbow, AUTO cycle, seasons
@@ -399,8 +401,10 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   sunMoon.shadow.mapSize.set(opts.shadowMapSize || 2048, opts.shadowMapSize || 2048);
   // HD: tight ±60 m frustum that FOLLOWS the player (setFocus) — ~17 px
   // per metre instead of ~8.5, and shadows exist everywhere on the map.
-  sunMoon.shadow.camera.left = -60; sunMoon.shadow.camera.right = 60;
-  sunMoon.shadow.camera.top = 60; sunMoon.shadow.camera.bottom = -60;
+  // R31 perf: ortho +-60 -> +-45 m (NPC casters now stop at 35 m;
+  // tighter frustum = sharper shadows for the same map size).
+  sunMoon.shadow.camera.left = -45; sunMoon.shadow.camera.right = 45;
+  sunMoon.shadow.camera.top = 45; sunMoon.shadow.camera.bottom = -45;
   sunMoon.shadow.camera.near = 1; sunMoon.shadow.camera.far = 320;
   sunMoon.shadow.bias = -0.002;
   sunMoon.shadow.normalBias = 0.02; // ROUND 4 (E): facade acne fix
@@ -1064,6 +1068,32 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   const secondParkResult = buildSecondPark(ctx);
   allColliders.push(...secondParkResult.colliders);
   yield WORLD_BUILD_SLICE;
+  // R31: Margalla Hills + Pass (north strip z -410..-300) — big green
+  // mountains, the 724 m continuous through-road (owner order 6 Dec
+  // 01:14 — the spiral roads were rejected as undrivable), Margalla
+  // Town, and the three mosques (Faisal + white/green dome). Colliders
+  // merged, same as the park above. The exposed terrainHeight below
+  // is combinedTerrainHeight (Grand Peak + Margalla) so cars/players
+  // ride the pass; the snow village + Murree snow above keep the
+  // Grand-Peak-only height (they sit on Grand Peak, not Margalla).
+  const margallaResult = buildMargallaHills(ctx);
+  allColliders.push(...margallaResult.colliders);
+  yield WORLD_BUILD_SLICE;
+  const margallaTownResult = createMargallaTown(ctx);
+  allColliders.push(...margallaTownResult.colliders);
+  yield WORLD_BUILD_SLICE;
+  const faisalMosqueResult = buildFaisalMosque(ctx);
+  allColliders.push(...faisalMosqueResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...faisalMosqueResult.facadeMats];
+  yield WORLD_BUILD_SLICE;
+  const whiteDomeMosqueResult = buildWhiteDomeMosque(ctx);
+  allColliders.push(...whiteDomeMosqueResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...whiteDomeMosqueResult.facadeMats];
+  yield WORLD_BUILD_SLICE;
+  const greenDomeMosqueResult = buildGreenDomeMosque(ctx);
+  allColliders.push(...greenDomeMosqueResult.colliders);
+  dayNightFacadeMats = [...dayNightFacadeMats, ...greenDomeMosqueResult.facadeMats];
+  yield WORLD_BUILD_SLICE;
   // ROUND 13 (W30): Sea View promenade + beach life (benches, lamps,
   // signs, snack cart, café set, umbrellas + 8 beachgoers).
   const beachLifeResult = buildBeachLife(ctx);
@@ -1252,6 +1282,32 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
   if (roadBuild.farGroundMat) snowCover.register(roadBuild.farGroundMat, 'ground');
   if (roadBuild.sidewalkMats) for (const m of roadBuild.sidewalkMats) snowCover.register(m, 'sidewalk');
   if (roadBuild.groundPadMats) for (const m of roadBuild.groundPadMats) snowCover.register(m, 'pad');
+  // R31 winter P-WINTER-1: roads dust (map swap), curbs dust as objects,
+  // downtown tower caps (capMat 0x2a2a33, not in roofMats) register as roofs.
+  for (const m of ctx.mats.roadMats) snowCover.register(m, 'road');
+  if (ctx.mats.curbMat) snowCover.register(ctx.mats.curbMat, 'object');
+  {
+    const seen = new Set(); const box = new THREE.Box3();
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.material || !o.material.color) return;
+      const m = o.material;
+      if (m.color.getHex() !== 0x2a2a33 || m.map || seen.has(m)) return;
+      let isCap = false;
+      if (m.roughness === 0.9) {
+        box.setFromObject(o);
+        isCap = (box.max.x - box.min.x) < 400 && (box.max.z - box.min.z) < 400;
+      }
+      if (!isCap && m.roughness !== 0.8) return;
+      seen.add(m);
+      snowCover.register(m, 'roof');
+    });
+  }
+  // R31 winter P-WINTER-4: city snowplows (lazy GLB; procedural fallback if load fails).
+  let cityPlowA = null, cityPlowB = null;
+  loadFleetGLB('snowplow').then((scene) => {
+    cityPlowA = createCitySnowplow({ THREE, group, glbScene: scene, route: CITY_PLOW_ROUTES[0] });
+    cityPlowB = createCitySnowplow({ THREE, group, glbScene: scene, route: CITY_PLOW_ROUTES[1], phase: 160 });
+  }).catch(() => { /* procedural fallback plows below */ });
   // ROUND 14 (W2): rainbow — 7 arc ribbons, built ONCE, reused forever (never rebuilt per rain / per switch).
   const rainbow = createRainbow(THREE, {});
   group.add(rainbow.group);
@@ -1389,7 +1445,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     sunDirVec.set(Math.cos(angle) * 120, 6 + elevation * 44, 60).normalize();
     // HD: the shadow light follows the player (texel-snapped focus), so
     // shadows exist at the map edge too — not just at the centre.
-    const texel = 120 / (sunMoon.shadow.mapSize.x || 2048);
+    const texel = 90 / (sunMoon.shadow.mapSize.x || 2048); // R31: 2*45 m ortho span
     const fx = Math.round(focusX / texel) * texel;
     const fz = Math.round(focusZ / texel) * texel;
     sunMoon.target.position.set(fx, 0, fz);
@@ -1500,22 +1556,25 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     // internal lerp; the world-level snowAmount below drives the cover.
     snowAmount += THREE.MathUtils.clamp(snowTarget - snowAmount, -dt * 0.7, dt * 0.7);
     snow.update(dt, { x: focusX, z: focusZ }); // anchor = player (setFocus target)
-    snowCover.applySnow(snowAmount);
+    const effSnow = Math.max(snowAmount, winterSnowFloor(season)); // R31 winter P-WINTER-3: winter cover floor 0.4
+    snowCover.applySnow(effSnow);
     // ROUND 14 (W1 Murree): mountain snowfall + coverage + mist + cold
     // light, all driven by the same lerped snowAmount. Anchor = player
     // (focusX/focusZ — the chase camera sits ~15 m from the player, so
     // the 60→180 m proximity fade is unaffected by the difference).
-    murree.setSnowfall(snowAmount);
-    murree.setMountainSnow(snowAmount);
+    murree.setSnowfall(effSnow);
+    murree.setMountainSnow(effSnow);
     murree.update(dt, { x: focusX, z: focusZ });
     // ROUND 15 (W5): snow village — plows drive, beacons flash, chimney
     // smoke rises. Runs on wall-clock elapsed, like the other updates.
     if (villageResult.update) villageResult.update(dt, elapsed, getDarkness()); // R28F W-4: village lamps dim by day
+    if (cityPlowA) cityPlowA.update(dt, elapsed, effSnow); // R31 winter P-WINTER-4: city snowplows
+    if (cityPlowB) cityPlowB.update(dt, elapsed, effSnow);
     // ROUND 14 (W2): season ground tint — Summer greens the far ground
     // + grass pad; snow hands the ground back to the white cover
     // (seasonTint skips its write while snowAmount > 0.02). Runs AFTER
     // snowCover so the tint is never overwritten by the cover each frame.
-    seasonTint.applySeason(season, snowAmount);
+    seasonTint.applySeason(season, effSnow);
     // ROUND 14 (W2): rainbow — rises fast when rain ends, then fades
     // over ~75 s. Day only: at night it fades out fast instead of
     // lingering over a dark sky. The arc faces the sun (antisolar).
@@ -1587,6 +1646,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     if (w === 'rain') rainToNight = false; // ROUND 12 (W9): fresh rain cancels a pending rain→night drift
     if (w === 'snow') rainToNight = false; // snow is not a rain mission either
     if (snow) snow.setSnowing(r.snowTarget === 1);
+    if (w !== 'snow') snow.setLightSnow(false); // R31 winter P-WINTER-2: manual pick clears light snow; Auto re-arms it
     if (scene.fog) scene.fog.density = w === 'rain' ? 0.011 : fogDensityFor('clear', lastK ? lastK.lamps : 0) * fogScale; // ROUND 13 (W23): applyTimeOfDay re-sets it next frame anyway
     return weather;
   }
@@ -1614,6 +1674,8 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
       autoCycleTimeLeft = Math.max(60, Math.min(900, nextRainDeadline - elapsed));
     }
     applyWeatherPick(cyclePhaseWeather(next));
+    const _ls = winterLightSnowTarget(season, autoCyclePhase); // R31 winter P-WINTER-2: light snow between heavy snow phases
+    snow.setLightSnow(_ls === LIGHT_SNOW_TARGET);
     return autoCyclePhase;
   }
 
@@ -1909,7 +1971,10 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     const shTier = MOON_SHADOW_TIERS[moonQualityLevel];
     sunMoon.castShadow = shadowsEnabled && shTier.shadows;
     if (sunMoon.castShadow) {
-      sunMoon.shadow.autoUpdate = shadowUpdateThisFrame(moonFrameCount, moonQualityLevel);
+      // R31 perf: Medium refreshes every 3rd frame (was 2nd); High 2nd, Ultra every frame (tier table).
+      sunMoon.shadow.autoUpdate = moonQualityLevel === 1
+        ? (moonFrameCount % 3) === 0
+        : shadowUpdateThisFrame(moonFrameCount, moonQualityLevel);
       if (sunMoon.shadow.autoUpdate) sunMoon.shadow.needsUpdate = true;
     }
 
@@ -2103,6 +2168,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     // ROUND 12 (W14): ceiling fans + TV flicker (interiors), chimney
     // smoke (buildings), cinema screen flicker (leisure).
     if (interiorsResult && interiorsResult.update) interiorsResult.update(step, elapsed);
+    if (airDestResult.update) airDestResult.update(step, elapsed); // R31 airport interior mall: escalator steps, lift car, walkers
     if (mosqueResult && mosqueResult.update) mosqueResult.update(step, elapsed); // ROUND 14 (W14): hanging lamps + prayer cycle + mosque walkers
     if (minarResult && minarResult.update) minarResult.update(step, elapsed); // ROUND 14 (W28): Pakistani flag wave
     if (natureResult && natureResult.update) natureResult.update(step, elapsed); // ROUND 13 (W10): tree/palm wind sway clock
@@ -2365,7 +2431,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     leisure: leisureResult.leisure, // ROUND 12 (W7): cinema + park + bazaar data — centres, doors, NPC spots
     cinema: leisureResult.cinema, // R15F W19: Grand Star Cinema film + doors API (playFilm/stopFilm/doors/seats)
     terrain: terrainResult.terrain, // ROUND 12 (W8): beach + mountains + shops data — centres, doors, trail, NPC spots
-    terrainHeight: terrainResult.terrainHeight, // ROUND 12 (W8): analytic ground height (0 outside the mountain massif)
+    terrainHeight: combinedTerrainHeight, // R31: Grand Peak + Margalla (the pass road is drivable only on the combined height; 0 outside both massifs)
     roads: roadCounts, // ROUND 12 (W11): trafficLights / crosswalks / roundabouts / roadSigns / dashedCentreDashes
     decor: decorResult, // ROUND 12 (W11): decoration counts + update + billboards/flags (harness/debug)
     streetProps: streetPropsResult, // ROUND 14 (W5, W32 PS-10): real prop GLBs — counts + placed list + ready (harness/debug)
@@ -2385,6 +2451,11 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     mosque: mosqueResult, // ROUND 14 (W14): Jamia Masjid Grand City — .mosque (site/name), .domeSource() ('glb'|'procedural'), .prayingNPCs/.walkingNPCs, .update (lamps + prayer cycle + walkers)
     minar: minarResult, // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan — .minar/.park (site/name/dimensions), .flag (mesh/geometry/texture), .update (flag wave)
     secondPark: secondParkResult, // R28 W28A: Airport Family Park — .park/.poi/.counts/.npcSpots
+    margalla: margallaResult, // R31: Margalla Hills + Pass — .counts/.tris/.roadLengthM/.roads/.viewpoints/.peaks (harness/debug)
+    margallaTown: margallaTownResult, // R31: Margalla Town — .counts/.tris/.houses/.roads (harness/debug)
+    faisalMosque: faisalMosqueResult, // R31: Faisal Mosque — .site/.counts/.colliders (harness/debug)
+    whiteDomeMosque: whiteDomeMosqueResult, // R31: White Dome Mosque (harness/debug)
+    greenDomeMosque: greenDomeMosqueResult, // R31: Green Dome Mosque (harness/debug)
     infill: infillResult, // R28B: empty-place infill — .counts/.spots
     beachLife: beachLifeResult, // ROUND 13 (W30): promenade / POIs / beachgoers (harness/debug)
     forest: forestResult, // ROUND 13 (W31): Green Forest — .forest (rect/trails/signs/NPC spots), .loadHeroes(), .addHeroes(), .tris, .counts

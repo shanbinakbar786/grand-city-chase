@@ -1727,3 +1727,446 @@ export function buildMosque(ctx) {
     isInsideHall: isInsideMosqueHall,
   };
 }
+
+/* ==================================================================
+ * R31 — ADDITIONAL MOSQUE VARIANTS (Worker 13, 6 Dec 2026, owner
+ * refs 00:46 PKT: Faisal-style + big white dome + green dome)
+ * ------------------------------------------------------------------
+ * These are ADDITIONAL landmarks. The grand mosque above (Jamia
+ * Masjid Grand City, buildMosque) and its whole prayer/azan system
+ * are UNTOUCHED — nothing here edits buildMosque, MOSQUE, the prayer
+ * times, the azan audio or any of its NPCs. The variants are
+ * exterior landmarks with a walk-in empty hall (door gap, no
+ * interior zone, no prayer NPCs — prayer stays at Jamia Masjid).
+ *
+ *   export function buildFaisalMosque(ctx)  -> variant result
+ *   export function buildWhiteDomeMosque(ctx)
+ *   export function buildGreenDomeMosque(ctx)
+ *   buildMosqueVariant(ctx, spec) — shared builder (not exported)
+ *   FAISAL_MOSQUE / WHITE_DOME_MOSQUE / GREEN_DOME_MOSQUE — sites
+ *   FAISAL_MOSQUE_POI / WHITE_DOME_MOSQUE_POI / GREEN_DOME_MOSQUE_POI
+ *
+ * SITES (surveyed 6 Dec 2026, flat terrainHeight 0.0 everywhere —
+ * harness-checked; see r31-mountains-mosques-notes.md §2):
+ *   FAISAL (tent roof, NO dome): (-105,-335), hall 24x18, door
+ *     faces SOUTH (+z) to its tree-lined approach road (x=-105,
+ *     z -300..-320) from the north ring road. West Margalla massif
+ *     rises behind it to the north-west, central ridge to the
+ *     north-east — the ref-1/ref-2 view (mosque + hills behind).
+ *   WHITE DOME: (45,-320), hall 16x14, big white dome r 4.2,
+ *     4 minarets h 17 — east edge of Margalla Town.
+ *   GREEN DOME: (-5,-350), hall 14x12, green dome r 3.6,
+ *     4 minarets h 15 — south-west of Margalla Town, fields around.
+ *   All three clear of the Margalla spiral roads (harness: min
+ *   distance from every hall AABB to either road polyline >= 5 m),
+ *   of the town houses/streets and of each other.
+ *
+ * FAISAL ROOF — the real Faisal Mosque has NO dome: a folded white
+ * tent shell. Built here as explicit BufferGeometry: two sloped
+ * rectangular planes meeting at an E-W ridge + two triangular
+ * gable ends (separate mesh, never bucketed — like the arches
+ * above). Four tall slender minarets (h 26) at the hall corners.
+ *
+ * MODELS: none. Everything procedural (boxes, cylinders, cones,
+ * spheres, one BufferGeometry tent). No download, no CREDITS line.
+ * ================================================================== */
+
+// R32 (owner 6 Dec 01:14 — "make it more beautiful like the real one"):
+// the real Faisal Mosque (Vedat Dalokay, 1986): an 8-sided white-marble
+// Bedouin-tent shell, NO dome, four 88 m pencil-slim minarets (the
+// tallest in South Asia, ~1:28 diameter:height), a 40 m ceiling, a
+// raised marble platform, a circular entrance pond leading to a larger
+// pond, stairs to the hall, porticoes around the courtyard, and the
+// Margalla Hills right behind. Scaled to the game: hall 30x22 (was
+// 24x18), minarets h 34 and slim (shaft r 0.55, ~1:31) — the old ones
+// were h 26 and fat (r 0.7-0.95, ~1:15). Proportions now track the
+// real 88:40 minaret:ceiling ratio (34:14 ~ 2.4x, real 2.2x).
+export const FAISAL_MOSQUE = Object.freeze({
+  id: 'mosque-faisal', name: 'Faisal Mosque', nameUr: 'فیصل مسجد',
+  cx: -105, cz: -335, w: 30, d: 22, wallH: 6, roof: 'tent',
+  minaretH: 34, minaretR: 0.55, minarets: 4, domes: 0, courtD: 12, lampDy: -3,
+  trees: Object.freeze([[-125, -335], [-85, -335], [-119.5, -351], [-90.5, -351]]),
+  door: Object.freeze({ x: -105, z: -324, gapX: [-107, -103], gapW: 4, doorH: 3.4 }),
+});
+export const WHITE_DOME_MOSQUE = Object.freeze({
+  id: 'mosque-white-dome', name: 'White Dome Mosque', nameUr: 'سفید گنبد مسجد',
+  cx: 45, cz: -322, w: 16, d: 14, wallH: 5, roof: 'white-dome',
+  domeR: 4.2, minaretH: 17, minarets: 4, domes: 1, courtD: 6,
+  trees: Object.freeze([[34.5, -320], [55.5, -320]]),
+  door: Object.freeze({ x: 45, z: -315, gapX: [43, 47], gapW: 4, doorH: 3.2 }),
+});
+export const GREEN_DOME_MOSQUE = Object.freeze({
+  id: 'mosque-green-dome', name: 'Green Dome Mosque', nameUr: 'سبز گنبد مسجد',
+  cx: -5, cz: -350, w: 14, d: 12, wallH: 4.5, roof: 'green-dome',
+  domeR: 3.6, minaretH: 15, minarets: 4, domes: 1, courtD: 6,
+  trees: Object.freeze([[-14.5, -350], [4.5, -350], [-14.5, -360], [4.5, -360]]),
+  door: Object.freeze({ x: -5, z: -344, gapX: [-7, -3], gapW: 4, doorH: 3.2 }),
+});
+export const FAISAL_MOSQUE_POI = Object.freeze({
+  id: 'mosque-faisal', name: 'Faisal Mosque', nameUr: 'فیصل مسجد',
+  x: -105, z: -335, icon: '🕌',
+});
+export const WHITE_DOME_MOSQUE_POI = Object.freeze({
+  id: 'mosque-white-dome', name: 'White Dome Mosque', nameUr: 'سفید گنبد مسجد',
+  x: 45, z: -322, icon: '🕌',
+});
+export const GREEN_DOME_MOSQUE_POI = Object.freeze({
+  id: 'mosque-green-dome', name: 'Green Dome Mosque', nameUr: 'سبز گنبد مسجد',
+  x: -5, z: -350, icon: '🕌',
+});
+/** Approach / forecourt roads for the variants (flat asphalt rects, no colliders). */
+export const FAISAL_MOSQUE_ROADS = Object.freeze([
+  Object.freeze({ id: 'faisal-approach', cx: -105, cz: -310, w: 8, d: 20, vertical: true }), // ring road -> forecourt
+  Object.freeze({ id: 'faisal-forecourt', cx: -105, cz: -321, w: 30, d: 7, vertical: false }),
+]);
+export const WHITE_DOME_MOSQUE_ROADS = Object.freeze([
+  Object.freeze({ id: 'white-dome-forecourt', cx: 45, cz: -309, w: 20, d: 6, vertical: false }),
+]);
+export const GREEN_DOME_MOSQUE_ROADS = Object.freeze([
+  Object.freeze({ id: 'green-dome-forecourt', cx: -5, cz: -341, w: 18, d: 6, vertical: false }),
+]);
+
+function buildMosqueVariant(ctx, spec, poi, roads) {
+  const T = ctx.THREE;
+  const group = ctx.group;
+  const boxGeo = ctx.boxGeo;
+  const xform = ctx.xform;
+  const bucketAdd = typeof ctx.bucketAdd === 'function' ? ctx.bucketAdd : null;
+  const addSign = typeof ctx.addSign === 'function' ? ctx.addSign : null;
+  const colliders = [];
+  let boxes = 0, tris = 0, signs = 0;
+  const triOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  function addCol(minX, maxX, minZ, maxZ) {
+    colliders.push({
+      minX: Math.round(minX * 100) / 100, maxX: Math.round(maxX * 100) / 100,
+      minZ: Math.round(minZ * 100) / 100, maxZ: Math.round(maxZ * 100) / 100,
+    });
+  }
+  function add(mat, geo, matrix, opts = {}) {
+    tris += triOf(geo);
+    if (bucketAdd) { bucketAdd(mat, geo, matrix, opts); return null; }
+    const m = new T.Mesh(geo.clone().applyMatrix4(matrix), mat);
+    m.castShadow = !!opts.castShadow;
+    m.receiveShadow = !!opts.receiveShadow;
+    group.add(m);
+    return m;
+  }
+  function addBox(mat, x, y, z, sx, sy, sz, ry = 0) {
+    boxes++;
+    return add(mat, boxGeo, xform(x, y, z, ry, sx, sy, sz), { castShadow: true, receiveShadow: true });
+  }
+  function separate(geo, mat, x = 0, y = 0, z = 0) {
+    const m = new T.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    group.add(m);
+    tris += triOf(geo);
+    return m;
+  }
+  function sign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
+    if (!addSign) return;
+    addSign(text, color, x, y, z, rotY, w, subText);
+    signs++;
+  }
+
+  const { cx, cz, w, d, wallH } = spec;
+  const wt = 0.4; // wall thickness
+  const x0 = cx - w / 2, x1 = cx + w / 2, z0 = cz - d / 2, z1 = cz + d / 2; // outer faces
+  const marbleMat = new T.MeshStandardMaterial({ color: 0xf2ede0, roughness: 0.6, envMapIntensity: 0.3 });
+  const goldMat = new T.MeshStandardMaterial({ color: 0xd8a928, roughness: 0.35, metalness: 0.7, envMapIntensity: 0.6 });
+  const tealMat = new T.MeshStandardMaterial({ color: 0x0f6a5f, roughness: 0.7 });
+  const greenDomeMat = new T.MeshStandardMaterial({ color: 0x1e7a3a, roughness: 0.5, metalness: 0.1 });
+  const whiteDomeMat = new T.MeshStandardMaterial({ color: 0xf8f8f4, roughness: 0.55 });
+  const stoneMat = new T.MeshStandardMaterial({ color: 0xcfc4a8, roughness: 0.9 });
+  const woodMat = new T.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.8 });
+  const carpetMat = new T.MeshStandardMaterial({ color: 0x8e1f2f, roughness: 1 });
+  const litWindowMat = new T.MeshStandardMaterial({
+    color: 0x2a3548, emissive: 0xffd27a, emissiveIntensity: 0.1, roughness: 0.25, metalness: 0.3,
+  });
+  const lampGlowMat = new T.MeshStandardMaterial({
+    color: 0x8a6a2a, emissive: 0xffc46a, emissiveIntensity: 0.4, roughness: 0.4,
+  });
+  const asphaltMat = new T.MeshStandardMaterial({ color: 0x232329, roughness: 0.95 });
+  const leafMat = new T.MeshStandardMaterial({ color: 0x2e6b34, roughness: 1 });
+  const flowerRedMat = new T.MeshStandardMaterial({ color: 0xd23c4e, roughness: 0.8 });
+  const flowerYellowMat = new T.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.8 });
+
+  /* ---------- Hall floor + walls (door gap on the south face) ---------- */
+  addBox(marbleMat, cx, 0.07, cz, w, 0.14, d); // hall floor slab
+  addBox(carpetMat, cx, 0.16, cz, w - 1.2, 0.06, d - 1.2); // carpet
+  const [g0, g1] = spec.door.gapX;
+  // South (front) wall, split around the door gap + lintel above the door.
+  addBox(marbleMat, (x0 + g0) / 2, wallH / 2, z1 - wt / 2, g0 - x0, wallH, wt);
+  addBox(marbleMat, (g1 + x1) / 2, wallH / 2, z1 - wt / 2, x1 - g1, wallH, wt);
+  addBox(marbleMat, cx, (spec.door.doorH + wallH) / 2, z1 - wt / 2, g1 - g0, wallH - spec.door.doorH, wt);
+  // (The lintel above the door gets NO collider — the doorway stays open at ground level.)
+  addCol(x0, g0, z1 - wt, z1 + wt);
+  addCol(g1, x1, z1 - wt, z1 + wt);
+  // North + side walls.
+  addBox(marbleMat, cx, wallH / 2, z0 + wt / 2, w, wallH, wt);
+  addCol(x0, x1, z0 - wt, z0 + wt);
+  addBox(marbleMat, x0 + wt / 2, wallH / 2, cz, wt, wallH, d);
+  addCol(x0 - wt, x0 + wt, z0, z1);
+  addBox(marbleMat, x1 - wt / 2, wallH / 2, cz, wt, wallH, d);
+  addCol(x1 - wt, x1 + wt, z0, z1);
+  // Arched door frame: two jambs + gold crescent above the door.
+  addBox(tealMat, g0 - 0.25, 1.9, z1 + 0.15, 0.5, 3.8, 0.3);
+  addBox(tealMat, g1 + 0.25, 1.9, z1 + 0.15, 0.5, 3.8, 0.3);
+  const crescent = separate(crescentGeometry(T), goldMat, cx, wallH + 0.9, z1 + 0.2);
+  crescent.scale.setScalar(0.8);
+  // Warm-lit arched windows on the side walls (3 per side).
+  for (const sx of [-1, 1]) {
+    for (let i = -1; i <= 1; i++) {
+      addBox(litWindowMat, cx + sx * (w / 2 + 0.05), 2.6, cz + i * (d / 4), 0.12, 1.8, 1.1);
+    }
+  }
+  // Wooden door leaves, open (flat against the jambs, inside the gap sides).
+  addBox(woodMat, g0 + 0.3, 1.6, z1 - 0.6, 0.12, 3.2, 1.6, Math.PI / 2.3);
+  addBox(woodMat, g1 - 0.3, 1.6, z1 - 0.6, 0.12, 3.2, 1.6, -Math.PI / 2.3);
+
+  /* ---------- Roof: folded tent (Faisal, NO dome) or dome ---------- */
+  if (spec.roof === 'tent') {
+    // Folded tent shell: ridge along E-W at wallH+8, eaves at wallH+1.
+    // Explicit BufferGeometry — two sloped quads + two gable triangles.
+    const ridgeY = wallH + 8, eaveY = wallH + 1;
+    const ex = w / 2 + 1.2, ez = d / 2 + 1.2; // overhang past the walls
+    // X coordinates are centred on the hall (cx +/- ex) — a missing
+    // cx once put this roof at x +/-13 instead of over the hall.
+    const v = [
+      // South slope (ridge -> south eave)
+      cx - ex, ridgeY, cz, cx + ex, ridgeY, cz, cx + ex, eaveY, cz + ez,
+      cx - ex, ridgeY, cz, cx + ex, eaveY, cz + ez, cx - ex, eaveY, cz + ez,
+      // North slope
+      cx + ex, ridgeY, cz, cx - ex, ridgeY, cz, cx - ex, eaveY, cz - ez,
+      cx + ex, ridgeY, cz, cx - ex, eaveY, cz - ez, cx + ex, eaveY, cz - ez,
+      // West gable triangle
+      cx - ex, ridgeY, cz, cx - ex, eaveY, cz - ez, cx - ex, eaveY, cz + ez,
+      // East gable triangle
+      cx + ex, ridgeY, cz, cx + ex, eaveY, cz + ez, cx + ex, eaveY, cz - ez,
+    ];
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(v), 3));
+    g.computeVertexNormals();
+    // Own material (DoubleSide) — never mutate the shared marbleMat.
+    const tentMat = new T.MeshStandardMaterial({ color: 0xf2ede0, roughness: 0.6, side: T.DoubleSide, envMapIntensity: 0.3 });
+    separate(g, tentMat);
+    // Gold finial + crescent on the ridge centre.
+    add(goldMat, new T.CylinderGeometry(0.12, 0.12, 1.6, 8),
+      xform(cx, ridgeY + 0.8, cz, 0, 1, 1, 1), { castShadow: true });
+    add(goldMat, new T.SphereGeometry(0.35, 12, 8),
+      xform(cx, ridgeY + 1.8, cz, 0, 1, 1, 1), { castShadow: true });
+  } else {
+    // Flat roof slab + drum + hemisphere dome + gold finial.
+    addBox(marbleMat, cx, wallH + 0.15, cz, w, 0.3, d);
+    const domeMat = spec.roof === 'green-dome' ? greenDomeMat : whiteDomeMat;
+    add(marbleMat, new T.CylinderGeometry(spec.domeR * 0.92, spec.domeR * 0.92, 1.2, 20),
+      xform(cx, wallH + 0.9, cz, 0, 1, 1, 1), { castShadow: true });
+    add(domeMat, new T.SphereGeometry(spec.domeR, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+      xform(cx, wallH + 1.5, cz, 0, 1, 1, 1), { castShadow: true });
+    add(goldMat, new T.CylinderGeometry(0.1, 0.1, 1.4, 8),
+      xform(cx, wallH + 1.5 + spec.domeR + 0.6, cz, 0, 1, 1, 1), { castShadow: true });
+    add(goldMat, new T.SphereGeometry(0.3, 12, 8),
+      xform(cx, wallH + 1.5 + spec.domeR + 1.4, cz, 0, 1, 1, 1), { castShadow: true });
+  }
+
+  /* ---------- Four minarets at the hall corners ---------- */
+  // Pencil-slim when the spec gives minaretR (Faisal: 0.55, ~1:31 —
+  // the real 88 m minarets are ~1:28); otherwise the classic 0.7/0.95.
+  const shaftR = spec.minaretR || 0.7;
+  const minGeo = new T.CylinderGeometry(shaftR, shaftR * 1.35, spec.minaretH, 10);
+  const minCapGeo = new T.ConeGeometry(shaftR * 1.35, 2.2, 10);
+  const balconyGeo = new T.CylinderGeometry(shaftR * 1.6, shaftR * 1.6, 0.35, 10);
+  for (const [mx, mz] of [
+    [x0 - 1.6, z0 - 1.6], [x1 + 1.6, z0 - 1.6],
+    [x0 - 1.6, z1 + 1.6], [x1 + 1.6, z1 + 1.6],
+  ]) {
+    add(marbleMat, minGeo, xform(mx, spec.minaretH / 2, mz, 0, 1, 1, 1), { castShadow: true });
+    add(marbleMat, balconyGeo, xform(mx, spec.minaretH * 0.72, mz, 0, 1, 1, 1), { castShadow: true });
+    add(goldMat, minCapGeo, xform(mx, spec.minaretH + 1.1, mz, 0, 1, 1, 1), { castShadow: true });
+    addCol(mx - 1, mx + 1, mz - 1, mz + 1);
+  }
+
+  /* ---------- Courtyard, gate, wudu taps, trees, lamps, flowers ---------- */
+  // Courtyard depth is per-site: the white/green domes sit close to the
+  // ring road / town main street, so their slabs stop short of them.
+  const courtD = spec.courtD || 12;
+  const cy = z1 + courtD / 2; // courtyard centre (south of the hall)
+  addBox(stoneMat, cx, 0.06, cy, w + 6, 0.12, courtD);
+  // Entrance gate: two pillars + lintel + name sign, on the courtyard edge.
+  const gz = z1 + 5;
+  for (const px of [cx - 4.5, cx + 4.5]) {
+    addBox(stoneMat, px, 2, gz, 0.9, 4, 0.9);
+    addCol(px - 0.5, px + 0.5, gz - 0.5, gz + 0.5);
+  }
+  addBox(tealMat, cx, 4.1, gz, 10.8, 0.7, 0.7);
+  const gateCrescent = separate(crescentGeometry(T), goldMat, cx, 5.1, gz);
+  gateCrescent.scale.setScalar(0.7);
+  sign(spec.name.toUpperCase(), '#ffd27a', cx, 3.2, gz - 0.6, 0, 6, spec.nameUr);
+  // Wudu taps row along the courtyard west side.
+  addBox(stoneMat, x0 - 3.2, 0.45, cy, 1.2, 0.9, 5.0);
+  addCol(x0 - 3.8, x0 - 2.6, cy - 2.5, cy + 2.5);
+  // Cypress trees flanking the courtyard + lamps.
+  const trunkGeo = new T.CylinderGeometry(0.14, 0.2, 1.6, 6);
+  const cypressGeo = new T.ConeGeometry(0.9, 4.2, 8);
+  let trees = 0, lamps = 0;
+  for (const [tx, tz] of spec.trees) {
+    add(woodMat, trunkGeo, xform(tx, 0.8, tz, 0, 1, 1, 1), { castShadow: true });
+    add(leafMat, cypressGeo, xform(tx, 3.6, tz, 0, 1, 1, 1), { castShadow: true });
+    addCol(tx - 0.35, tx + 0.35, tz - 0.35, tz + 0.35);
+    trees++;
+  }
+  const lampDy = spec.lampDy || 0; // Faisal: -3 (clear of the link road)
+  for (const [lx, lz] of [[cx - 5, cy + lampDy], [cx + 5, cy + lampDy]]) {
+    add(stoneMat, new T.CylinderGeometry(0.09, 0.12, 3.2, 6),
+      xform(lx, 1.6, lz, 0, 1, 1, 1), { castShadow: true });
+    add(lampGlowMat, new T.SphereGeometry(0.22, 10, 8),
+      xform(lx, 3.35, lz, 0, 1, 1, 1));
+    addCol(lx - 0.15, lx + 0.15, lz - 0.15, lz + 0.15);
+    lamps++;
+  }
+  // Flower beds flanking the path from the gate to the door.
+  for (const fx of [cx - 5, cx + 5]) {
+    addBox(leafMat, fx, 0.22, cy - 2, 3.0, 0.45, 1.2);
+    for (let i = 0; i < 6; i++) {
+      add(i % 2 === 0 ? flowerRedMat : flowerYellowMat,
+        new T.SphereGeometry(0.14, 8, 6),
+        xform(fx - 1.2 + i * 0.48, 0.55, cy - 2 + (i % 2 === 0 ? -0.3 : 0.3), 0, 1, 1, 1));
+    }
+    addCol(fx - 1.5, fx + 1.5, cy - 2.6, cy - 1.4);
+  }
+
+  /* ---------- Forecourt roads (flat asphalt, NO colliders) ---------- */
+  for (const r of roads) {
+    addBox(asphaltMat, r.cx, 0.015, r.cz, r.w, 0.03, r.d);
+  }
+
+  return {
+    colliders,
+    pois: [poi],
+    counts: {
+      boxes, tris: Math.round(tris), signs, colliders: colliders.length,
+      minarets: spec.minarets, domes: spec.domes,
+      minaretHeight: spec.minaretH, domeR: spec.domeR || 0,
+      trees, lamps, gate: 1, wuduTaps: 1,
+      roads: roads.length,
+    },
+    facadeMats: [litWindowMat, lampGlowMat],
+    site: spec,
+    roads,
+  };
+}
+
+export function buildFaisalMosque(ctx) {
+  const result = buildMosqueVariant(ctx, FAISAL_MOSQUE, FAISAL_MOSQUE_POI, FAISAL_MOSQUE_ROADS);
+  // R31 (W10, owner 6 Dec 01:14): Faisal approved — make it more
+  // beautiful like the real one. Faisal-ONLY extras (the other two
+  // mosques stay as approved): a reflecting pool in the courtyard,
+  // gold ridge cap + teal eave trims on the tent shell, a pointed
+  // arch over the entrance, and a gold band around the hall top.
+  const T = ctx.THREE, boxGeo = ctx.boxGeo, xform = ctx.xform;
+  const bucketAdd = typeof ctx.bucketAdd === 'function' ? ctx.bucketAdd : null;
+  const triOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  let extraTris = 0;
+  function add(mat, geo, matrix, opts = {}) {
+    extraTris += triOf(geo);
+    if (bucketAdd) { bucketAdd(mat, geo, matrix, opts); return; }
+    const m = new T.Mesh(geo.clone().applyMatrix4(matrix), mat);
+    m.castShadow = !!opts.castShadow; m.receiveShadow = !!opts.receiveShadow;
+    ctx.group.add(m);
+  }
+  function addBox(mat, x, y, z, sx, sy, sz, ry = 0) {
+    result.counts.boxes++;
+    return add(mat, boxGeo, xform(x, y, z, ry, sx, sy, sz), { castShadow: true, receiveShadow: true });
+  }
+  const marbleMat = new T.MeshStandardMaterial({ color: 0xf2ede0, roughness: 0.6 });
+  const goldMat = new T.MeshStandardMaterial({ color: 0xd8a928, roughness: 0.35, metalness: 0.7 });
+  const tealMat = new T.MeshStandardMaterial({ color: 0x0f6a5f, roughness: 0.7 });
+  const stoneMat = new T.MeshStandardMaterial({ color: 0xcfc4a8, roughness: 0.9 });
+  const waterMat = new T.MeshStandardMaterial({ color: 0x2a7ab8, roughness: 0.15, metalness: 0.1 });
+  const { cx, cz, w, d, wallH } = FAISAL_MOSQUE;
+  const z1 = cz + d / 2, x0 = cx - w / 2, x1 = cx + w / 2;
+  const cy = z1 + 6; // courtyard centre (courtD 12)
+  // 1. Reflecting pool, east side of the courtyard (clear of the path,
+  //    the gate pillars, the flower beds and the east lamp) + stone rim.
+  // With the bigger hall (d 22) the courtyard centre moved to z=-318,
+  // so the pool sits 5 m north of it: z -326..-320, clear of the
+  // town-link road (z -319..-313) and the forecourt centreline.
+  const poolZ = cy - 5;
+  addBox(waterMat, cx + 9, 0.18, poolZ, 2.5, 0.3, 6);
+  addBox(stoneMat, cx + 9, 0.12, poolZ - 3.2, 3.1, 0.24, 0.4);
+  addBox(stoneMat, cx + 9, 0.12, poolZ + 3.2, 3.1, 0.24, 0.4);
+  addBox(stoneMat, cx + 7.55, 0.12, poolZ, 0.4, 0.24, 6.4);
+  addBox(stoneMat, cx + 10.45, 0.12, poolZ, 0.4, 0.24, 6.4);
+  result.colliders.push({
+    minX: cx + 7.5, maxX: cx + 10.5, minZ: poolZ - 3, maxZ: poolZ + 3,
+  });
+  // 2. Gold ridge cap + teal eave trims on the folded tent shell.
+  const ridgeY = wallH + 8, eaveY = wallH + 1, ex = w / 2 + 1.2, ez = d / 2 + 1.2;
+  addBox(goldMat, cx, ridgeY + 0.12, cz, 2 * ex, 0.18, 0.18);
+  addBox(tealMat, cx, eaveY + 0.05, cz + ez, 2 * ex, 0.15, 0.15);
+  addBox(tealMat, cx, eaveY + 0.05, cz - ez, 2 * ex, 0.15, 0.15);
+  // 3. Pointed arch over the entrance: two sloped gold beams meeting
+  //    at (cx, 5.2) above the 3.4 m door, proud of the south wall.
+  const beamGeo = new T.BoxGeometry(0.18, 2.6, 0.18);
+  for (const s of [-1, 1]) {
+    const m = new T.Matrix4().makeRotationZ(-s * 0.89)
+      .setPosition(cx - s * 1, 4.4, z1 + 0.28);
+    add(goldMat, beamGeo, m, { castShadow: true });
+  }
+  // 4. Gold band around the hall top, just under the tent eaves.
+  addBox(goldMat, cx, wallH - 0.15, z1 + 0.05, w, 0.18, 0.12);
+  addBox(goldMat, cx, wallH - 0.15, cz - d / 2 - 0.05, w, 0.18, 0.12);
+  addBox(goldMat, x0 - 0.05, wallH - 0.15, cz, 0.12, 0.18, d);
+  addBox(goldMat, x1 + 0.05, wallH - 0.15, cz, 0.12, 0.18, d);
+  // 5. R32 (owner 6 Dec 01:14): raised marble platform + porticoes +
+  //    approach cypress + circular entrance pond — the real mosque's
+  //    elevated ground, courtyard porticoes and entrance pond.
+  // Platform: a 0.6 m marble plinth around the hall's north/east/west
+  // sides (x -123..-87, z -349..-327). Its south edge stops 3 m north
+  // of the hall's south wall so the forecourt centreline (x=-105,
+  // z -324..-317) stays clear — the harness asserts no collider within
+  // 2.5 m of it, and the door stays at ground level.
+  addBox(marbleMat, cx, 0.3, -338, 36, 0.6, 22);
+  result.colliders.push({ minX: -123, maxX: -87, minZ: -349, maxZ: -327 });
+  // Porticoes: two columns + a flat roof on each courtyard side, north
+  // of the town-link road (z -319..-313) and clear of the minarets.
+  const portColGeo = new T.CylinderGeometry(0.25, 0.25, 3.2, 8);
+  for (const px of [cx - 17.5, cx + 17.5]) {
+    for (const pz of [-321, -319.5]) {
+      add(stoneMat, portColGeo, xform(px, 1.6, pz, 0, 1, 1, 1), { castShadow: true });
+      result.colliders.push({ minX: px - 0.3, maxX: px + 0.3, minZ: pz - 0.3, maxZ: pz + 0.3 });
+    }
+    addBox(stoneMat, px, 3.4, -320.25, 3, 0.35, 4);
+  }
+  // Approach cypress: two tall pines flanking the approach road in the
+  // grass gap between the town-link road (z -319..-313) and the Minar
+  // north road (z -310..-303) — the only strip clear of both.
+  const cypressGeo2 = new T.ConeGeometry(0.9, 4.2, 8);
+  const trunkGeo2 = new T.CylinderGeometry(0.14, 0.2, 1.6, 6);
+  const leafMat2 = new T.MeshStandardMaterial({ color: 0x2e6b34, roughness: 1 });
+  const woodMat2 = new T.MeshStandardMaterial({ color: 0x5a3a22, roughness: 0.8 });
+  for (const [tx, tz] of [[-112, -312.5], [-98, -312.5]]) {
+    add(woodMat2, trunkGeo2, xform(tx, 0.8, tz, 0, 1, 1, 1), { castShadow: true });
+    add(leafMat2, cypressGeo2, xform(tx, 3.6, tz, 0, 1, 1, 1), { castShadow: true });
+    result.colliders.push({ minX: tx - 0.35, maxX: tx + 0.35, minZ: tz - 0.35, maxZ: tz + 0.35 });
+    result.counts.trees++;
+  }
+  // Circular entrance pond (the real mosque's circular pond at the
+  // entrance): west of the approach road, north of the Minar north
+  // road, south of the town-link road — the one clear pocket.
+  add(stoneMat, new T.CylinderGeometry(2.5, 2.5, 0.18, 20),
+    xform(-114, 0.09, -314, 0, 1, 1, 1), { castShadow: true });
+  add(waterMat, new T.CylinderGeometry(2.2, 2.2, 0.3, 20),
+    xform(-114, 0.15, -314, 0, 1, 1, 1));
+  result.colliders.push({ minX: -116.2, maxX: -111.8, minZ: -316.2, maxZ: -311.8 });
+  result.counts.tris = Math.round(result.counts.tris + extraTris);
+  result.counts.colliders = result.colliders.length;
+  result.counts.beautified = 2; // R31: pool + trims + arch + band; R32: platform + porticoes + pond + cypress
+  result.counts.platform = 1; result.counts.porticoes = 2; result.counts.ponds = 2;
+  return result;
+}
+export function buildWhiteDomeMosque(ctx) {
+  return buildMosqueVariant(ctx, WHITE_DOME_MOSQUE, WHITE_DOME_MOSQUE_POI, WHITE_DOME_MOSQUE_ROADS);
+}
+export function buildGreenDomeMosque(ctx) {
+  return buildMosqueVariant(ctx, GREEN_DOME_MOSQUE, GREEN_DOME_MOSQUE_POI, GREEN_DOME_MOSQUE_ROADS);
+}

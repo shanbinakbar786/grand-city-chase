@@ -31,8 +31,9 @@
  * (real snowflakes flutter, they do not streak straight down like
  * rain); flakes are soft 6-armed crystals, not square white noise;
  * snow sits on horizontal surfaces (ground / roofs / sidewalks) and
- * NOT on vertical walls; ploughed roads stay dark asphalt (roads are
- * deliberately NOT registered for coverage — see createSnowCover).
+ * NOT on vertical walls; roads dust lightly (R31: the dusted-road map
+ * swap — see ROAD_SNOW_MAX) and the plow lays dark asphalt back over
+ * it with its cleared ribbon.
  *
  * Usage (coordinator wiring — patch specs in r13-w41-notes.md):
  *   import { createSnow, createSnowCover } from './city-snow.js';
@@ -51,6 +52,32 @@ import * as THREE from 'three';
  *  snow in the night-city palette instead of paper-white. */
 export const SNOW_COLOR = 0xe9f0f6;
 
+/** R31 winter — light accumulation caps (owner 6 Dec 01:33 PKT).
+ *  Roads dust lightly via a DUSTED-ROAD MAP SWAP (see dustedRoadTexture):
+ *  the road's own asphalt+markings canvas with a translucent white
+ *  overlay, so the dusting is actually VISIBLE — the colour lerp alone
+ *  is a no-op on roads, because road materials are already colour-white
+ *  and the dark asphalt lives in the map (proven by the R31 visual
+ *  check: 25% colour lerp left the avenues pure black asphalt). The
+ *  overlay keeps the yellow centre line / white edges / arrow readable
+ *  as pale markings, and the plow's dark cleared ribbon reads against
+ *  the dusted road. Standing objects with a shared horizontal-top
+ *  material dust slightly more (35%). Roofs/ground/sidewalks/pads keep
+ *  the original full-white behaviour (max 1). */
+export const ROAD_SNOW_MAX = 0.6;
+export const OBJECT_SNOW_MAX = 0.35;
+/** White overlay alpha for the dusted-road map (0.45 = light dusting:
+ *  asphalt #26262f reads light grey, the yellow centre line stays a
+ *  pale yellow, the road never reads as a parking lot). */
+export const ROAD_SNOW_OVERLAY = 0.45;
+/** Map-swap thresholds: roads swap to the dusted map as soon as any
+ *  real snow is down (eff >= 0.1, i.e. coverage >= ~0.17), so light
+ *  snow (0.35) and the winter cover floor (0.4) already dust the
+ *  roads; every other kind keeps the original half-cover swap (0.5),
+ *  where the colour is already ~50% white so the swap is invisible. */
+export const ROAD_SWAP_THRESHOLD = 0.1;
+export const SNOW_MAP_SWAP_THRESHOLD = 0.5;
+
 /** Particle budget per quality level (index.html qualityLevel 0..3).
  *  Rain is a flat 1400 on every tier that allows it (Low = 0 via
  *  setRainEnabled). Snow is CHEAPER than rain at every tier and is
@@ -66,10 +93,14 @@ export const SNOW_TIERS = Object.freeze([
   Object.freeze({ level: 3, name: 'ultra', near: 400, far: 1100, total: 1500 }),
 ]);
 
-/** Flake field: a box centred on the player anchor (same idea as the
- *  60x24x60 rain box in modules/world/module.js, bigger because snow
- *  is sparse and slow — a small box would look empty). Flakes wrap
- *  inside the box; nothing ever falls below y=0. */
+/** Light snowfall (R31 winter, worker 21 — owner 6 Dec 01:33 PKT: "light
+ *  snowfall falling from sky like rain"). A gentle continuous snowfall
+ *  for winter between the heavy snow phases: flakes fall at 35% amount
+ *  (same tier budget, fainter — never more particles than the snow
+ *  phase, so no new perf cost), and the world-level cover follows the
+ *  same 0.35, i.e. a LIGHT accumulation on roofs/ground/roads while it
+ *  falls. Full snow (setSnowing) always wins over light snow. */
+export const LIGHT_SNOW_TARGET = 0.35;
 export const SNOW_FIELD = Object.freeze({ halfXZ: 35, height: 32 });
 
 /** Weather modes for the settings option (index.html patch spec).
@@ -169,6 +200,40 @@ export function snowTexture(opts = {}) {
   return t;
 }
 
+/**
+ * Dusted-road map (R31 visual fix, 6 Dec ~21:40 PKT): the road's OWN
+ * asphalt+markings canvas with a translucent white overlay
+ * (ROAD_SNOW_OVERLAY). The colour lerp in applySnow cannot dust a
+ * road — road materials are already colour-white and the dark asphalt
+ * lives in the map — so the dusting has to live in the map itself.
+ * The overlay lightens the asphalt to a dusty light grey while the
+ * painted markings survive as pale markings (yellow centre line ->
+ * pale yellow, white edges/arrow -> white), so the road still reads
+ * as a driven road, not a parking lot. Returns null when there is no
+ * drawable map image (caller falls back to the generic snow texture).
+ * Stub-safe: drawImage/fillRect are no-ops in the harness stub, so
+ * headless the clone is just an empty canvas — structure (swap,
+ * repeat, restore) is still provable there; pixels are proven by the
+ * browser screenshots.
+ */
+export function dustedRoadTexture(opts = {}, origMap) {
+  try {
+    const img = origMap && origMap.image;
+    if (!img || !img.width || !img.height) return null;
+    const doc = getDoc(opts);
+    const c = doc.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d');
+    if (!g || typeof g.drawImage !== 'function' || typeof g.fillRect !== 'function') return null;
+    g.drawImage(img, 0, 0);
+    g.fillStyle = `rgba(255,255,255,${ROAD_SNOW_OVERLAY})`;
+    g.fillRect(0, 0, c.width, c.height);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  } catch (e) { return null; }
+}
+
 /* ------------------------------------------------------------------ */
 /* Pure weather-selection rules (no THREE, no DOM — harness-provable)  */
 /* ------------------------------------------------------------------ */
@@ -263,6 +328,7 @@ export function createSnow(opts = {}) {
   group.add(far.points);
 
   let snowTarget = 0; // 0..1 — set by setSnowing()
+  let lightSnow = false; // R31 winter: light snowfall (LIGHT_SNOW_TARGET) while setSnowing is off
   let snowAmount = 0; // lerped 0..1 — drives visibility + opacity + cover
   let elapsed = 0;
   let windX = opts.wind && typeof opts.wind.x === 'number' ? opts.wind.x : 1.2;
@@ -321,6 +387,15 @@ export function createSnow(opts = {}) {
     getSnowTarget() { return snowTarget; },
     getSnowAmount() { return snowAmount; },
     isSnowing() { return snowAmount > 0.02 || snowTarget > 0; },
+    /** R31 winter — light snowfall: gentle flakes at LIGHT_SNOW_TARGET
+     *  (0.35) while full snow is off, so winter has snow visibly falling
+     *  like rain between the heavy snow phases. Full snow (setSnowing)
+     *  always wins; turning light snow off lets the amount fall back to
+     *  0. The cover follows getSnowAmount(), so light snow = light
+     *  accumulation (0.35) on roofs/ground/roads. */
+    setLightSnow(on) { lightSnow = !!on; return lightSnow; },
+    getLightSnow() { return lightSnow; },
+    isLightSnowing() { return lightSnow && snowTarget === 0 && snowAmount > 0.02; },
     /** Quality tier 0 Low .. 3 Ultra — drawRange only, no realloc. */
     setQualityLevel: applyQualityLevel,
     getQualityLevel() { return qualityLevel; },
@@ -347,7 +422,11 @@ export function createSnow(opts = {}) {
     update(dt, anchor = {}) {
       const step = Math.min(dt || 0, 0.1);
       elapsed += step;
-      snowAmount += THREE.MathUtils.clamp(snowTarget - snowAmount, -step * LERP_RATE, step * LERP_RATE);
+      // R31 winter: effective target is 1 for full snow, else the light
+      // snowfall level while light snow is on, else 0. One lerp, same
+      // 0.7/s rate as rain — no pop when the mode changes.
+      const effTarget = snowTarget > 0 ? 1 : (lightSnow ? LIGHT_SNOW_TARGET : 0);
+      snowAmount += THREE.MathUtils.clamp(effTarget - snowAmount, -step * LERP_RATE, step * LERP_RATE);
       const vis = snowAmount > 0.02;
       near.points.visible = vis;
       far.points.visible = vis;
@@ -396,7 +475,7 @@ export function createSnow(opts = {}) {
  *            not a flat white slab).
  *   sidewalk: city-roads sidewalkMat + brickSidewalkMat (avenues).
  *   pad:     any other horizontal ground pad material.
- * DELIBERATELY NOT REGISTERED:
+ * DELIBERATELY NOT REGISTERED (until R31 winter):
  *   roads (ctx.mats.roadMats): real ploughed city roads stay dark
  *     asphalt with white edges; whitening them would read as a
  *     parking lot, not a driven road. In snow the existing wet-look
@@ -406,6 +485,31 @@ export function createSnow(opts = {}) {
  *     night-city theme.
  *   terrain mountains: already have a white summit cap (snowMat).
  *
+ * R31 WINTER (owner 6 Dec 01:33 PKT — "snow lightly accumulates on
+ * roofs, standing objects and roads"): roads ARE now registered, as
+ * kind 'road' with ROAD_SNOW_MAX = 0.6 and a DUSTED-ROAD MAP SWAP
+ * (dustedRoadTexture): the road's own asphalt+markings canvas with a
+ * 45% white overlay, swapped in at eff >= ROAD_SWAP_THRESHOLD (0.1),
+ * so the dusting is visible at light snow (0.35) and the winter cover
+ * floor (0.4) while the yellow centre line / white edges / arrow stay
+ * readable as pale markings; the snowplow's cleared ribbon lays dark
+ * asphalt back over it, which only reads once the road is dusted.
+ * VISUAL FIX (6 Dec ~21:40 PKT): the first R31 version used a 25%
+ * colour lerp with no map swap — a no-op, because road materials are
+ * already colour-white and the dark asphalt lives in the map, so the
+ * avenues stayed pure black in the screenshots. Standing objects with
+ * a shared horizontal-top material (avenue curbs, etc.) register as
+ * kind 'object' with OBJECT_SNOW_MAX = 0.35. Tower roof caps use the
+ * shared dark capMat (city-buildings.js:577, colour 0x2a2a33, no map)
+ * — it is NOT in ctx.mats.roofMats, so the coordinator registers it
+ * as kind 'roof' via a scene scan (P-WINTER-1: colour 0x2a2a33, no
+ * map, roughness 0.9, downtown-sized mesh bbox); without it the
+ * downtown tower roofs stay dark in winter (also proven by the R31
+ * visual check). GLB props (bins, kiosks, benches) carry their
+ * materials INSIDE the GLB scene, so no shared material exists to
+ * register — they are NOT whitened by the cover (stated limit, not
+ * a bug); their tops read snowy via the plow ribbon + ground cover
+ * around them. Facades/walls/glass stay excluded.
  * Night: the same materials, same swap — snow at night reads via the
  * lamp pools + lit windows (unchanged) on a white ground, which is
  * exactly how a real lit snowy street looks. No separate night path.
@@ -416,22 +520,38 @@ export function createSnowCover(THREE, opts = {}) {
   const _c = new THREE.Color();
   let coverage = 0;
 
-  function register(material, kind = 'ground', maxCoverage = 1) {
+  function register(material, kind = 'ground', maxCoverage) {
     if (!material || typeof material.color === 'undefined') return false;
     if (entries.some((e) => e.material === material)) return false; // already registered
-    const k = ['ground', 'roof', 'sidewalk', 'pad'].includes(kind) ? kind : 'ground';
+    // R31 winter: 'road' (light dusting, see ROAD_SNOW_MAX) and
+    // 'object' (standing objects with a shared horizontal-top material,
+    // see OBJECT_SNOW_MAX) join the original four kinds. An explicit
+    // maxCoverage still wins over the kind default.
+    const k = ['ground', 'roof', 'sidewalk', 'pad', 'road', 'object'].includes(kind) ? kind : 'ground';
+    const kindDefault = k === 'road' ? ROAD_SNOW_MAX : k === 'object' ? OBJECT_SNOW_MAX : 1;
     // ROUND 14 (W1 Murree): optional per-material max whitening —
     // mountain pines are snow-DUSTED (max 0.45), not painted white.
-    // Default 1 = the original full-white behaviour, unchanged.
-    const max = THREE.MathUtils.clamp(typeof maxCoverage === 'number' && isFinite(maxCoverage) ? maxCoverage : 1, 0, 1);
-    const snowMap = snowTexture(opts);
+    // Default 1 = the original full-white behaviour, unchanged; for
+    // 'road'/'object' the kind default above applies unless the caller
+    // passes an explicit maxCoverage.
+    const max = THREE.MathUtils.clamp(
+      typeof maxCoverage === 'number' && isFinite(maxCoverage) ? maxCoverage : kindDefault, 0, 1);
+    // R31 visual fix: roads swap to their OWN dusted canvas (the
+    // colour lerp is a no-op on colour-white mapped road materials),
+    // at the low road threshold so light snow already dusts them.
+    // Every other kind keeps the generic mottled snow texture at the
+    // half-cover threshold.
+    const swapThreshold = k === 'road' ? ROAD_SWAP_THRESHOLD : SNOW_MAP_SWAP_THRESHOLD;
+    let snowMap = k === 'road' ? dustedRoadTexture(opts, material.map) : null;
+    if (!snowMap) snowMap = snowTexture(opts);
     if (material.map && material.map.repeat) snowMap.repeat.copy(material.map.repeat);
     if (material.map && material.map.wrapS !== undefined) {
       snowMap.wrapS = material.map.wrapS;
       snowMap.wrapT = material.map.wrapT;
     }
+    if (material.map && typeof material.map.anisotropy === 'number') snowMap.anisotropy = material.map.anisotropy;
     entries.push({
-      material, kind: k, max,
+      material, kind: k, max, swapThreshold,
       orig: {
         color: material.color.getHex(),
         map: material.map || null,
@@ -455,10 +575,13 @@ export function createSnowCover(THREE, opts = {}) {
       m.color.copy(_c);
       m.roughness = THREE.MathUtils.lerp(e.orig.roughness, 0.95, eff);
       if (typeof m.metalness === 'number') m.metalness = THREE.MathUtils.lerp(e.orig.metalness, 0, eff);
-      // The MAP cannot lerp, so it swaps at half-cover — invisible in
-      // practice because the colour is already ~50% white by then.
+      // The MAP cannot lerp, so it swaps at the per-kind threshold —
+      // half-cover for most kinds (invisible in practice because the
+      // colour is already ~50% white by then), the low road threshold
+      // for roads (the dusted map IS the dusting — the colour lerp is
+      // a no-op on colour-white road materials).
       // needsUpdate only on an actual swap (no per-frame re-upload).
-      const wantSnowMap = eff >= 0.5;
+      const wantSnowMap = eff >= (typeof e.swapThreshold === 'number' ? e.swapThreshold : SNOW_MAP_SWAP_THRESHOLD);
       const nextMap = wantSnowMap ? e.snowMap : e.orig.map;
       if (m.map !== nextMap) { m.map = nextMap; m.needsUpdate = true; }
     }
@@ -487,12 +610,368 @@ export function createSnowCover(THREE, opts = {}) {
       return entries.map((e) => ({
         kind: e.kind,
         max: typeof e.max === 'number' ? e.max : 1,
+        swapThreshold: typeof e.swapThreshold === 'number' ? e.swapThreshold : SNOW_MAP_SWAP_THRESHOLD,
         color: '0x' + e.material.color.getHex().toString(16).padStart(6, '0'),
         origColor: '0x' + e.orig.color.toString(16).padStart(6, '0'),
         mapIsOriginal: e.material.map === e.orig.map,
+        snowMapIsOriginal: e.snowMap === e.orig.map,
         roughness: e.material.roughness,
         origRoughness: e.orig.roughness,
       }));
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* City snowplow — R31 winter (owner 6 Dec 01:33 PKT: "a snowplow /    */
+/* clearing machine on roads")                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * City plow patrols — ping-pong along the two main avenues, the same
+ * proven pattern as the Murree village plows (city-murree.js
+ * SNOW_VILLAGE_PLOWS / plowPathState), but on CITY roads and in the
+ * lane the player spawns beside: downtown spawn is (0, 0, -8), at the
+ * avenue crossing, so both plows are visible within seconds of boot.
+ * NS plow works the east lane (x +2.5), EW plow the south lane
+ * (z +2.5); they cross at (2.5, 2.5) only when their patrols happen
+ * to meet there — a real crossing, not a collision (both are slow,
+ * 3.5-4 m/s, like a real working plow). Paths stay on the 10 m
+ * avenues (z/x -160..160 — inside the built city, clear of the
+ * Minar park, districts and venues).
+ */
+export const CITY_PLOW_ROUTES = Object.freeze([
+  Object.freeze({
+    id: 'ns-avenue', lane: 'NS avenue east lane',
+    path: Object.freeze([Object.freeze([2.5, -160]), Object.freeze([2.5, 160])]),
+    speed: 4,
+  }),
+  Object.freeze({
+    id: 'ew-avenue', lane: 'EW avenue south lane',
+    path: Object.freeze([Object.freeze([-160, 2.5]), Object.freeze([160, 2.5])]),
+    speed: 3.5,
+  }),
+]);
+
+/** Cleared-path ribbon budget (one ribbon per plow, one draw call each).
+ *  160 segments x 3 m = 480 m of cleared lane — longer than either
+ *  320 m patrol, so a full patrol leaves a continuous cleared strip
+ *  and the ring buffer only starts overwriting on the second pass.
+ *  Segment 3.4 m wide (one lane, blade is 3.2 m); y 0.04 sits above
+ *  the road surface (0.02) and the stop-line bars (0.03), so it never
+ *  z-fights either. */
+export const PLOW_RIBBON = Object.freeze({ segments: 160, segmentLength: 3, width: 3.4, y: 0.04 });
+/** Plow wheel radius (m) — the Vinish snowplow's tyres are 1.04 m
+ *  diameter, so spin = speed / 0.52 rad/s. The procedural fallback
+ *  uses the same radius. */
+export const PLOW_WHEEL_RADIUS = 0.52;
+/** Amber beacon position on the Vinish snowplow cab roof (game coords,
+ *  measured from the source GLB: Lamp_Amber faces above z 2.9). */
+export const SNOWPLOW_BEACON_POS = Object.freeze([0, 3.10, 1.25]);
+
+/** Total length of a waypoint path (m). Same rule as city-murree.js
+ *  pathLength — duplicated here so this module stays self-contained. */
+export function plowPathLength(path) {
+  let L = 0;
+  for (let i = 1; i < path.length; i++) L += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+  return L;
+}
+
+/**
+ * Plow position on a ping-pong patrol (pure, harness-provable).
+ * `distance` = metres travelled along the path from t=0
+ * (speed * elapsed + phase). The plow walks to the far end, turns,
+ * and walks back; the triangle wave makes the position a pure
+ * function of distance — deterministic. Returns { x, z, heading }
+ * with heading in radians as a THREE rotation.y for a FORWARD +Z
+ * vehicle (0 = +z, PI/2 = +x, PI = -z, -PI/2 = -x): rotation.y =
+ * atan2(dx, dz) turns the model's +Z nose onto its travel direction.
+ * (Murree's plowPathState uses forward +x; the city plow is a +Z
+ * Vinish GLB, so the convention differs — do not mix them.)
+ */
+export function plowRouteState(path, distance) {
+  const L = plowPathLength(path);
+  if (L <= 0 || path.length < 2) {
+    const p = path[0] || [0, 0];
+    return { x: p[0], z: p[1], heading: 0 };
+  }
+  const period = 2 * L;
+  let s = ((distance % period) + period) % period;
+  let forward = true;
+  if (s > L) { s = period - s; forward = false; }
+  let remaining = s;
+  for (let i = 1; i < path.length; i++) {
+    const [x0, z0] = path[i - 1];
+    const [x1, z1] = path[i];
+    const seg = Math.hypot(x1 - x0, z1 - z0);
+    if (remaining <= seg || i === path.length - 1) {
+      const t = seg > 0 ? Math.min(remaining / seg, 1) : 0;
+      const dx = x1 - x0, dz = z1 - z0;
+      let heading = Math.atan2(dx, dz);
+      if (!forward) heading += Math.PI;
+      return { x: x0 + dx * t, z: z0 + dz * t, heading };
+    }
+    remaining -= seg;
+  }
+  const last = path[path.length - 1];
+  return { x: last[0], z: last[1], heading: 0 };
+}
+
+/**
+ * Procedural fallback plow (no GLB): an orange cab + dark salt body +
+ * yellow angled blade + 6 spinnable wheels + amber beacon, built from
+ * boxes/cylinders in the same proportions as the Vinish snowplow
+ * (3.17 wide, 8.04 long, 3.23 tall). It is the plow when the GLB has
+ * not loaded (or fails) — a plow is never missing, it just looks
+ * simpler. Same node contract as the GLB path: wheels[] spin on
+ * rotation.x, plough bobs on rotation.x, beaconMat pulses.
+ */
+function buildProceduralPlow(THREE) {
+  const g = new THREE.Group();
+  g.name = 'CitySnowplowFallback';
+  const orange = new THREE.MeshStandardMaterial({ color: 0xe86a10, roughness: 0.6, metalness: 0.1 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.85, metalness: 0.05 });
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55, metalness: 0.2 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1a2733, roughness: 0.15, metalness: 0.6 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.95 });
+  const hub = new THREE.MeshStandardMaterial({ color: 0xb9bec6, roughness: 0.35, metalness: 0.7 });
+  const salt = new THREE.MeshStandardMaterial({ color: 0xe9f0f6, roughness: 0.95 });
+  function box(mat, w, h, d, x, y, z, ry = 0, rx = 0) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    m.rotation.y = ry; m.rotation.x = rx;
+    m.castShadow = true;
+    g.add(m);
+    return m;
+  }
+  box(orange, 1.9, 1.9, 2.0, 0, 1.35, 1.6); // cab
+  box(glass, 1.7, 0.8, 0.1, 0, 1.75, 2.62); // windshield
+  box(dark, 1.9, 0.5, 0.1, 0, 0.75, 2.62); // grille
+  box(dark, 2.2, 1.5, 3.4, 0, 1.35, -1.6); // salt body
+  box(salt, 1.9, 0.35, 3.0, 0, 2.25, -1.6); // heaped salt
+  // Push frame + angled blade (blade pivot group at the blade top edge).
+  const plough = new THREE.Group();
+  plough.name = 'Plough';
+  plough.position.set(0, 1.15, 3.0);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.9, 0.12), yellow);
+  blade.position.set(0, -0.55, 0.55);
+  blade.rotation.x = -0.25;
+  blade.castShadow = true;
+  plough.add(blade);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 1.2), dark);
+  frame.position.set(0, -0.35, -0.1);
+  plough.add(frame);
+  g.add(plough);
+  // 6 wheels: front axle + 2 rear axles (duals read as one wide wheel
+  // each side on the fallback — the GLB has the real duals).
+  const wheelGeo = new THREE.CylinderGeometry(PLOW_WHEEL_RADIUS, PLOW_WHEEL_RADIUS, 0.35, 14);
+  wheelGeo.rotateZ(Math.PI / 2); // axle along X
+  const hubGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.37, 10);
+  hubGeo.rotateZ(Math.PI / 2);
+  const wheels = [];
+  for (const [wx, wz] of [[-0.95, 2.0], [0.95, 2.0], [-0.95, -1.55], [0.95, -1.55], [-0.95, -2.85], [0.95, -2.85]]) {
+    const w = new THREE.Group();
+    w.position.set(wx, PLOW_WHEEL_RADIUS, wz);
+    const tyre = new THREE.Mesh(wheelGeo, rubber);
+    tyre.castShadow = true;
+    const hubcap = new THREE.Mesh(hubGeo, hub);
+    w.add(tyre); w.add(hubcap);
+    g.add(w);
+    wheels.push(w);
+  }
+  // Amber beacon on the cab roof.
+  const beaconMat = new THREE.MeshStandardMaterial({ color: 0xff9a00, emissive: 0xff8c00, emissiveIntensity: 1, roughness: 0.4 });
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), beaconMat);
+  beacon.position.set(0, 2.42, 1.6);
+  g.add(beacon);
+  return { group: g, wheels, plough, beaconMat };
+}
+
+/**
+ * createCitySnowplow(opts) — a snowplow that drives a city avenue and
+ * clears a visible dark-asphalt path behind it.
+ *
+ *   const plow = createCitySnowplow({ THREE, group, glbScene, route: CITY_PLOW_ROUTES[0] });
+ *   // per frame: plow.update(dt, elapsed, snowAmount);
+ *
+ * opts: THREE (required), group (parent — a new Group when omitted),
+ * glbScene (optional — the loaded Vinish snowplow scene; without it
+ * the procedural fallback is built), route (default NS avenue),
+ * phase (metres — staggers two plows on the same route), speed
+ * (default route.speed), beaconPos (default SNOWPLOW_BEACON_POS).
+ *
+ * Perf: the truck is ONE object (GLB clone or ~15 fallback meshes);
+ * the cleared ribbon is ONE preallocated BufferGeometry (160 quads,
+ * one draw call, positions rewritten only when a new 3 m segment is
+ * stamped, never per frame); wheels/blade/beacon are scalar writes.
+ * No allocation per frame, no new lights, no shadow-map changes.
+ * The ribbon only shows while snowAmount > 0.05 — no snow, no cleared
+ * path to show, and the road dusting underneath reads correctly.
+ */
+export function createCitySnowplow(opts = {}) {
+  const THREE = opts.THREE || globalThis.THREE;
+  if (!THREE) throw new Error('city-snow: createCitySnowplow needs opts.THREE');
+  const parent = opts.group || new THREE.Group();
+  const route = opts.route || CITY_PLOW_ROUTES[0];
+  const speed = typeof opts.speed === 'number' && isFinite(opts.speed) ? opts.speed : route.speed;
+  const phase = typeof opts.phase === 'number' && isFinite(opts.phase) ? opts.phase : 0;
+  const beaconPos = opts.beaconPos || SNOWPLOW_BEACON_POS;
+
+  const plowGroup = new THREE.Group();
+  plowGroup.name = 'CitySnowplow';
+  let wheels = [];
+  let plough = null;
+  let beaconMat = null;
+  let hasGLB = false;
+
+  if (opts.glbScene) {
+    try {
+      const clone = opts.glbScene.clone(true);
+      clone.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      plowGroup.add(clone);
+      hasGLB = true; // the GLB truck is in use even if a node name is missing (wheels just won't spin)
+      const byName = (n) => { let f = null; clone.traverse((o) => { if (!f && o.name === n) f = o; }); return f; };
+      for (let a = 1; a <= 3; a++) {
+        for (const s of ['Left', 'Right']) {
+          const w = byName(`Wheel_${a}_${s}`);
+          if (w) wheels.push(w);
+        }
+      }
+      plough = byName('Plough');
+      // Amber beacon: a small emissive sphere on the cab roof (the GLB
+      // carries Lamp_Amber faces but no separate beacon node to pulse).
+      beaconMat = new THREE.MeshStandardMaterial({ color: 0xff9a00, emissive: 0xff8c00, emissiveIntensity: 1, roughness: 0.4 });
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), beaconMat);
+      beacon.position.set(beaconPos[0], beaconPos[1], beaconPos[2]);
+      plowGroup.add(beacon);
+    } catch (e) { hasGLB = false; /* fall through to the procedural plow below */ }
+  }
+  if (!hasGLB) {
+    const fb = buildProceduralPlow(THREE);
+    plowGroup.add(fb.group);
+    wheels = fb.wheels;
+    plough = fb.plough;
+    beaconMat = fb.beaconMat;
+  }
+  parent.add(plowGroup);
+
+  // Cleared-path ribbon: preallocated ring buffer, one draw call.
+  const SEG = PLOW_RIBBON.segments;
+  const segLen = PLOW_RIBBON.segmentLength;
+  const halfW = PLOW_RIBBON.width / 2;
+  const halfL = segLen / 2;
+  const ribPos = new Float32Array(SEG * 4 * 3);
+  const ribNorm = new Float32Array(SEG * 4 * 3);
+  for (let i = 0; i < SEG * 4; i++) ribNorm[i * 3 + 1] = 1; // flat, faces up
+  const ribIdx = new Uint16Array(SEG * 6);
+  for (let s = 0; s < SEG; s++) {
+    const v = s * 4, k = s * 6;
+    ribIdx[k] = v; ribIdx[k + 1] = v + 1; ribIdx[k + 2] = v + 2;
+    ribIdx[k + 3] = v + 1; ribIdx[k + 4] = v + 3; ribIdx[k + 5] = v + 2;
+  }
+  const ribGeo = new THREE.BufferGeometry();
+  ribGeo.setAttribute('position', new THREE.BufferAttribute(ribPos, 3));
+  ribGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+  ribGeo.setAttribute('normal', new THREE.BufferAttribute(ribNorm, 3));
+  ribGeo.setIndex(new THREE.BufferAttribute(ribIdx, 1));
+  ribGeo.setDrawRange(0, 0);
+  const ribMat = new THREE.MeshStandardMaterial({
+    color: 0x232326, roughness: 0.95, metalness: 0.05, side: THREE.DoubleSide,
+  });
+  const ribbon = new THREE.Mesh(ribGeo, ribMat);
+  ribbon.name = 'PlowClearedPath';
+  ribbon.frustumCulled = false;
+  ribbon.receiveShadow = true;
+  ribbon.visible = false;
+  parent.add(ribbon);
+
+  let distance = phase;
+  let elapsed = 0;
+  let used = 0; // segments stamped (ring-buffer write head = used % SEG)
+  let lastStampDist = 0;
+  const segCenters = []; // { x, z, heading } per stamp, in stamp order (harness/debug)
+
+  function stamp(cx, cz, heading) {
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const rx = Math.cos(heading), rz = -Math.sin(heading);
+    const s = used % SEG;
+    const v = s * 4 * 3;
+    const y = PLOW_RIBBON.y;
+    // v0: back-left, v1: front-left, v2: back-right, v3: front-right.
+    ribPos[v] = cx - fx * halfL - rx * halfW; ribPos[v + 1] = y; ribPos[v + 2] = cz - fz * halfL - rz * halfW;
+    ribPos[v + 3] = cx + fx * halfL - rx * halfW; ribPos[v + 4] = y; ribPos[v + 5] = cz + fz * halfL - rz * halfW;
+    ribPos[v + 6] = cx - fx * halfL + rx * halfW; ribPos[v + 7] = y; ribPos[v + 8] = cz - fz * halfL + rz * halfW;
+    ribPos[v + 9] = cx + fx * halfL + rx * halfW; ribPos[v + 10] = y; ribPos[v + 11] = cz + fz * halfL + rz * halfW;
+    ribGeo.attributes.position.needsUpdate = true;
+    ribGeo.setDrawRange(0, Math.min(used + 1, SEG) * 6);
+    segCenters.push({ x: +cx.toFixed(2), z: +cz.toFixed(2), heading: +heading.toFixed(3) });
+    if (segCenters.length > SEG) segCenters.shift();
+    used++;
+  }
+
+  function getPlowPosition() {
+    const st = plowRouteState(route.path, distance);
+    return { x: +st.x.toFixed(2), z: +st.z.toFixed(2), heading: +st.heading.toFixed(3), distance: +distance.toFixed(1) };
+  }
+
+  return {
+    group: plowGroup,
+    ribbon,
+    route,
+    hasGLB,
+    getPlowPosition,
+    getState() {
+      const p = getPlowPosition();
+      return {
+        routeId: route.id, ...p, speed,
+        clearedMeters: Math.min(used, SEG) * segLen,
+        segmentsUsed: Math.min(used, SEG),
+        ribbonVisible: ribbon.visible,
+        wheels: wheels.length,
+        hasPlough: !!plough,
+      };
+    },
+    /** Last stamped ribbon segments (centres + headings, oldest first). */
+    getRibbonSegments() { return segCenters.map((s) => ({ ...s })); },
+    getClearedMeters() { return Math.min(used, SEG) * segLen; },
+    /** Forget the cleared path (e.g. season change to summer). */
+    clearRibbon() {
+      used = 0; segCenters.length = 0; lastStampDist = distance;
+      ribGeo.setDrawRange(0, 0);
+      ribbon.visible = false;
+      return 0;
+    },
+    /**
+     * Advance the plow one frame. snowAmount 0..1 — the ribbon only
+     * stamps + shows while there is snow to clear (> 0.05). dt is
+     * clamped to 0.1 like world.js update().
+     */
+    update(dt, elapsedIn = 0, snowAmount = 0) {
+      const step = Math.min(dt || 0, 0.1);
+      elapsed += step;
+      distance += speed * step;
+      const st = plowRouteState(route.path, distance);
+      plowGroup.position.set(st.x, 0, st.z);
+      plowGroup.rotation.y = st.heading;
+      // Wheels spin (game convention: rotation.x += spin for forward
+      // travel — city-traffic.js / city-murree.js); the blade bobs
+      // gently as it works; the beacon pulses.
+      const spin = (speed * step) / PLOW_WHEEL_RADIUS;
+      for (const w of wheels) w.rotation.x += spin;
+      if (plough) plough.rotation.x = Math.sin(elapsed * 2.2) * 0.02;
+      // Beacon pulse follows the world's clock when the caller passes
+      // it (elapsedIn), else this controller's own accumulated time.
+      if (beaconMat) beaconMat.emissiveIntensity = 1.1 + 1.1 * Math.sin((elapsedIn > 0 ? elapsedIn : elapsed) * 7);
+      // Cleared path: stamp a segment every 3 m of travel, centred
+      // 2 m behind the plow (where the blade has already passed).
+      const snowing = typeof snowAmount === 'number' && snowAmount > 0.05;
+      if (snowing && distance - lastStampDist >= segLen) {
+        const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
+        stamp(st.x - fx * 2.0, st.z - fz * 2.0, st.heading);
+        lastStampDist = distance;
+      }
+      ribbon.visible = snowing && used > 0;
+      return getPlowPosition();
     },
   };
 }

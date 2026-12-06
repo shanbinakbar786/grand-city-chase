@@ -8,6 +8,19 @@
 //   vans:     wagon (small van), hiRoof (taller roof, visibly different)
 //   bikes:    bike70 (70), bike125 (125), superbike (three distinct bikes;
 //             the existing 'bike' stays as-is)
+//   R31 bikes (owner refs 6 Dec 00:39 PKT): bike125Black
+//             (black 125), eBikeRed / eBikeBlack (red + black moped-style
+//             electric bikes), scooterBlue / scooterRed (blue + red/silver
+//             step-through scooters) — all unbranded, all GLB-first with
+//             the procedural builders below as load-failure fallback.
+//   R31 APPROVED bikes (owner 6 Dec 01:14 PKT — ALL 3 approved, add all):
+//             bike125Red (red 125 — Vinish "Vintage Motorcycle", classic
+//             upright commuter, recoloured red), sportBlack (black sport —
+//             Vinish "Sport Motorcycle", full-fairing, recoloured black),
+//             eBikeEnduroBlue (blue electric — Innerscene "Electric
+//             enduro motorcycle", full-size, recoloured blue; wheel pivot
+//             groups added in Blender). Red 70 stays REMOVED (owner
+//             rejected it 01:09 PKT — read as a bicycle, not a motorcycle).
 //   trucks:   pickup, cargoTruck (covered box), dumper (tipper bed),
 //             tanker (cylindrical tank)
 //
@@ -39,6 +52,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 export const PK_VEHICLE_TYPES = [
   'busAC', 'busNonAC', 'wagon', 'hiRoof',
   'bike70', 'bike125', 'superbike',
+  'bike125Black', 'eBikeRed', 'eBikeBlack', 'scooterBlue', 'scooterRed',
+  'bike125Red', 'sportBlack', 'eBikeEnduroBlue', // R31 approved 6 Dec 01:14 PKT
   'pickup', 'cargoTruck', 'dumper', 'tanker',
 ];
 
@@ -80,6 +95,48 @@ export const PK_VEHICLE_STATS = {
     color: 0xc40000, // red super bike
     topSpeed: 200, accel: 20, handling: 0.95, price: 900,
   },
+  // R31 bikes/scooters (owner refs 6 Dec 00:39 PKT) — free public rides.
+  bike125Black: {
+    name: 'Black 125 Bike', model: 'bike125Black',
+    color: 0x1a1a1a, // black 125 (row ref)
+    topSpeed: 120, accel: 14, handling: 0.92, price: 0,
+  },
+  eBikeRed: {
+    name: 'Red Electric Bike', model: 'eBikeRed',
+    color: 0xc40000, // red moped-style e-bike (United Spark ref, unbranded)
+    topSpeed: 85, accel: 9, handling: 0.9, price: 0,
+  },
+  eBikeBlack: {
+    name: 'Black Electric Bike', model: 'eBikeBlack',
+    color: 0x1a1a1a, // black moped-style e-bike (ref)
+    topSpeed: 85, accel: 9, handling: 0.9, price: 0,
+  },
+  scooterBlue: {
+    name: 'Blue Scooter', model: 'scooterBlue',
+    color: 0x2563eb, // blue/silver step-through scooter (ref, unbranded)
+    topSpeed: 70, accel: 8, handling: 0.88, price: 0,
+  },
+  scooterRed: {
+    name: 'Red Scooter', model: 'scooterRed',
+    color: 0xc40000, // red/silver step-through scooter (ref, unbranded)
+    topSpeed: 70, accel: 8, handling: 0.88, price: 0,
+  },
+  // R31 APPROVED bikes (owner 6 Dec 01:14 PKT — all 3 approved, free public).
+  bike125Red: {
+    name: 'Red 125 Bike', model: 'bike125Red',
+    color: 0xc40000, // red 125 — classic upright commuter (Vintage shape)
+    topSpeed: 120, accel: 14, handling: 0.92, price: 0,
+  },
+  sportBlack: {
+    name: 'Black Sport Bike', model: 'sportBlack',
+    color: 0x1a1a1a, // black full-fairing sport bike, red accents kept
+    topSpeed: 150, accel: 16, handling: 0.93, price: 0,
+  },
+  eBikeEnduroBlue: {
+    name: 'Blue Electric Bike', model: 'eBikeEnduroBlue',
+    color: 0x2563eb, // blue full-size electric enduro, no exhaust
+    topSpeed: 85, accel: 9, handling: 0.9, price: 0,
+  },
   pickup: {
     name: 'Pickup Truck', model: 'pickup',
     color: 0x8a5a44, // brown double-cab pickup
@@ -111,6 +168,14 @@ export const PK_VEHICLE_HANDLING = {
   bike70:    { turnScale: 1.25, capScale: 1.10, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
   bike125:   { turnScale: 1.28, capScale: 1.12, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
   superbike: { turnScale: 1.32, capScale: 1.18, steerEase: 7.5, suspension: 0.018, steerWheelMax: 0 },
+  bike125Black: { turnScale: 1.28, capScale: 1.12, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
+  eBikeRed:     { turnScale: 1.25, capScale: 1.10, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
+  eBikeBlack:   { turnScale: 1.25, capScale: 1.10, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
+  scooterBlue:  { turnScale: 1.22, capScale: 1.08, steerEase: 7.0, suspension: 0.022, steerWheelMax: 0 },
+  scooterRed:   { turnScale: 1.22, capScale: 1.08, steerEase: 7.0, suspension: 0.022, steerWheelMax: 0 },
+  bike125Red: { turnScale: 1.28, capScale: 1.12, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
+  sportBlack: { turnScale: 1.32, capScale: 1.18, steerEase: 7.5, suspension: 0.018, steerWheelMax: 0 },
+  eBikeEnduroBlue: { turnScale: 1.25, capScale: 1.10, steerEase: 7.0, suspension: 0.020, steerWheelMax: 0 },
   pickup:    { turnScale: 0.95, capScale: 0.95, steerEase: 5.5, suspension: 0.030, steerWheelMax: 1.0 },
   cargoTruck: { turnScale: 0.75, capScale: 0.80, steerEase: 4.5, suspension: 0.035, steerWheelMax: 1.1 },
   dumper:    { turnScale: 0.70, capScale: 0.75, steerEase: 4.2, suspension: 0.038, steerWheelMax: 1.1 },
@@ -127,6 +192,13 @@ for (const m of PK_VEHICLE_TYPES) {
    vehicle.fuelTankMinutes; patch spec P7 wires it in createVehicle) ====== */
 export const PK_FUEL_TANK_MINUTES = {
   bike70: 8, bike125: 8, superbike: 8,
+  bike125Black: 8,
+  // R31 approved: petrol 125/sport 8 min; electric enduro on battery 12 min.
+  bike125Red: 8, sportBlack: 8, eBikeEnduroBlue: 12,
+  // R31: e-bikes + scooters run on battery — 12 min on the same gauge
+  // (city-fuel.js has no separate battery gauge; the gauge reads as
+  // charge for these two types until the checker adds one).
+  eBikeRed: 12, eBikeBlack: 12, scooterBlue: 12, scooterRed: 12,
   wagon: 10, hiRoof: 10, pickup: 10,
   busAC: 12, busNonAC: 12, cargoTruck: 12, dumper: 12, tanker: 12,
 };
@@ -136,6 +208,10 @@ export const PK_BLOB_SIZE = {
   busAC: [1.5, 5.2], busNonAC: [1.5, 5.2],
   wagon: [1.1, 2.4], hiRoof: [1.15, 2.6],
   bike70: [0.5, 1.1], bike125: [0.5, 1.1], superbike: [0.55, 1.2],
+  bike125Black: [0.5, 1.1],
+  eBikeRed: [0.5, 1.1], eBikeBlack: [0.5, 1.1],
+  scooterBlue: [0.5, 1.0], scooterRed: [0.5, 1.0],
+  bike125Red: [0.5, 1.1], sportBlack: [0.55, 1.2], eBikeEnduroBlue: [0.5, 1.1],
   pickup: [1.2, 2.6], cargoTruck: [1.3, 3.4], dumper: [1.3, 3.4], tanker: [1.3, 3.4],
 };
 
@@ -151,6 +227,21 @@ export const PK_SPAWN_SPOTS = [
   { model: 'bike70', x: 100, z: 34, rotY: 0.3 },
   { model: 'bike125', x: 140, z: 34, rotY: -0.3 },
   { model: 'superbike', x: 160, z: 34, rotY: 0.3 },
+  // R31 bikes/scooters — same mall-lot rows as the proven bike spots
+  // (z 34 bike row, z 44 pickup row), 10 m spacing, no new row needed.
+  { model: 'bike125Black', x: 150, z: 34, rotY: -0.3 },
+  { model: 'eBikeRed', x: 110, z: 44, rotY: 0.3 },
+  { model: 'eBikeBlack', x: 120, z: 44, rotY: -0.3 }, // R31 FIX: was (130,44) — same spot as the hatchback (R14_W9_SPAWN_SPOTS)
+  { model: 'scooterBlue', x: 150, z: 44, rotY: 0.3 },
+  { model: 'scooterRed', x: 170, z: 44, rotY: -0.3 },
+  // R31 APPROVED bikes — free slots in the same mall-lot rows (z 34 bike
+  // row, z 44 pickup row), 10 m spacing. Spot-vs-collider check: the
+  // final checker re-verified every rect against the live colliders
+  // (probe-r31-semi-spots pattern); see r31-bikes-notes. eBikeEnduroBlue
+  // moved (140,44)->(160,44) — the old spot was boxySuv's.
+  { model: 'bike125Red', x: 120, z: 34, rotY: 0.3 },
+  { model: 'sportBlack', x: 130, z: 34, rotY: -0.3 },
+  { model: 'eBikeEnduroBlue', x: 160, z: 44, rotY: 0.3 }, // R31 FIX: was (140,44) — same spot as boxySuv (R14_W9_SPAWN_SPOTS)
   { model: 'pickup', x: 100, z: 44, rotY: 0 },
   { model: 'cargoTruck', x: -270, z: 292, rotY: 0 }, // ROUND 13 (W13): moved (290)->(292) — R13 industrial colliders block the old spot
   { model: 'dumper', x: -280, z: 270, rotY: 0 },
@@ -166,6 +257,14 @@ export const PK_LABELS = {
   bike70: { en: '70 Bike', ur: '70 بائیک', prompt: 'Press E — Ride 70 Bike — 70 بائیک چلائیں' },
   bike125: { en: '125 Bike', ur: '125 بائیک', prompt: 'Press E — Ride 125 Bike — 125 بائیک چلائیں' },
   superbike: { en: 'Super Bike', ur: 'سپر بائیک', prompt: 'Press E — Ride Super Bike — سپر بائیک چلائیں' },
+  bike125Black: { en: 'Black 125 Bike', ur: 'کالی 125 بائیک', prompt: 'Press E — Ride Black 125 Bike — کالی 125 بائیک چلائیں' },
+  eBikeRed: { en: 'Red Electric Bike', ur: 'لال الیکٹرک بائیک', prompt: 'Press E — Ride Red Electric Bike — لال الیکٹرک بائیک چلائیں' },
+  eBikeBlack: { en: 'Black Electric Bike', ur: 'کالی الیکٹرک بائیک', prompt: 'Press E — Ride Black Electric Bike — کالی الیکٹرک بائیک چلائیں' },
+  scooterBlue: { en: 'Blue Scooter', ur: 'نیلا سکوٹر', prompt: 'Press E — Ride Blue Scooter — نیلا سکوٹر چلائیں' },
+  scooterRed: { en: 'Red Scooter', ur: 'لال سکوٹر', prompt: 'Press E — Ride Red Scooter — لال سکوٹر چلائیں' },
+  bike125Red: { en: 'Red 125 Bike', ur: 'لال 125 بائیک', prompt: 'Press E — Ride Red 125 Bike — لال 125 بائیک چلائیں' },
+  sportBlack: { en: 'Black Sport Bike', ur: 'کالی سپورٹ بائیک', prompt: 'Press E — Ride Black Sport Bike — کالی سپورٹ بائیک چلائیں' },
+  eBikeEnduroBlue: { en: 'Blue Electric Bike', ur: 'نیلی الیکٹرک بائیک', prompt: 'Press E — Ride Blue Electric Bike — نیلی الیکٹرک بائیک چلائیں' },
   pickup: { en: 'Pickup Truck', ur: 'پک اپ', prompt: 'Press E — Drive Pickup — پک اپ چلائیں' },
   cargoTruck: { en: 'Cargo Truck', ur: 'کارگو ٹرک', prompt: 'Press E — Drive Cargo Truck — کارگو ٹرک چلائیں' },
   dumper: { en: 'Dumper Truck', ur: 'ڈمپر', prompt: 'Press E — Drive Dumper — ڈمپر چلائیں' },
@@ -176,13 +275,24 @@ export const PK_LABELS = {
    kind: 'bus' (ring-road loop) | 'car' (avenue lanes) | 'bike' (avenue bike).
    cruiseKmh is the traffic cruise speed; radius is the collision radius. */
 export const PK_TRAFFIC = {
-  busAC:     { kind: 'bus', length: 10.0, width: 2.5, wheelRadius: 0.45, colors: [0x1e5fd6, 0x0a4fa8], cruiseKmh: 29, radius: 2.5, ac: true },
-  busNonAC:  { kind: 'bus', length: 10.0, width: 2.5, wheelRadius: 0.45, colors: [0x0e7a5f, 0x2e8b57], cruiseKmh: 29, radius: 2.5, ac: false },
+  busAC:     { kind: 'bus', length: 10.9, width: 2.5, wheelRadius: 0.45, colors: [0x1e5fd6, 0x0a4fa8], cruiseKmh: 29, radius: 2.5, ac: true },
+  busNonAC:  { kind: 'bus', length: 10.3, width: 2.5, wheelRadius: 0.45, colors: [0x0e7a5f, 0x2e8b57], cruiseKmh: 29, radius: 2.5, ac: false },
   wagon:     { kind: 'car', length: 4.2, width: 1.7, wheelRadius: 0.34, colors: [0xf2f2ee, 0x2f6fd0, 0xc40000], cruiseKmh: 38, radius: 1.6 },
   hiRoof:    { kind: 'car', length: 4.8, width: 1.85, wheelRadius: 0.35, colors: [0x2f6fd0, 0xf2f2ee, 0xff7a00], cruiseKmh: 36, radius: 1.6 },
   bike70:    { kind: 'bike', length: 1.9, width: 0.6, wheelRadius: 0.30, colors: [0x1a1a1a, 0x2f6fd0], cruiseKmh: 40, radius: 1.2 },
   bike125:   { kind: 'bike', length: 2.1, width: 0.65, wheelRadius: 0.36, colors: [0x8f0f0f, 0x1a1a1a], cruiseKmh: 50, radius: 1.2 },
   superbike: { kind: 'bike', length: 2.2, width: 0.7, wheelRadius: 0.34, colors: [0xc40000, 0x111111], cruiseKmh: 65, radius: 1.2 },
+  // R31: black 125 (row ref), red + black e-bikes, blue + red scooters.
+  bike125Black: { kind: 'bike', length: 2.1, width: 0.65, wheelRadius: 0.36, colors: [0x1a1a1a, 0x8f0f0f], cruiseKmh: 50, radius: 1.2 },
+  eBikeRed:     { kind: 'bike', length: 2.0, width: 0.6, wheelRadius: 0.32, colors: [0xc40000, 0x1a1a1a], cruiseKmh: 45, radius: 1.2 },
+  eBikeBlack:   { kind: 'bike', length: 2.0, width: 0.6, wheelRadius: 0.32, colors: [0x1a1a1a, 0xc40000], cruiseKmh: 45, radius: 1.2 },
+  scooterBlue:  { kind: 'bike', length: 1.9, width: 0.6, wheelRadius: 0.28, colors: [0x2563eb, 0xc8ccd4], cruiseKmh: 40, radius: 1.2 },
+  scooterRed:   { kind: 'bike', length: 1.9, width: 0.6, wheelRadius: 0.28, colors: [0xc40000, 0xc8ccd4], cruiseKmh: 40, radius: 1.2 },
+  // R31 APPROVED: red 125 (classic commuter), black sport (faired), blue
+  // electric enduro (knobby 21/18 in wheels).
+  bike125Red: { kind: 'bike', length: 2.15, width: 0.65, wheelRadius: 0.34, colors: [0xc40000, 0xf2ead8], cruiseKmh: 50, radius: 1.2 },
+  sportBlack: { kind: 'bike', length: 2.05, width: 0.65, wheelRadius: 0.33, colors: [0x1a1a1a, 0xc40000], cruiseKmh: 55, radius: 1.2 },
+  eBikeEnduroBlue: { kind: 'bike', length: 2.22, width: 0.65, wheelRadius: 0.35, colors: [0x2563eb, 0x1a1a1a], cruiseKmh: 45, radius: 1.2 },
   pickup:    { kind: 'car', length: 5.0, width: 1.9, wheelRadius: 0.38, colors: [0x8a5a44, 0x2f6fd0, 0xf2f2ee], cruiseKmh: 40, radius: 1.6 },
   cargoTruck: { kind: 'car', length: 7.6, width: 2.5, wheelRadius: 0.44, colors: [0x2e8b57, 0x1e5fd6], cruiseKmh: 32, radius: 2.0 },
   dumper:    { kind: 'car', length: 7.0, width: 2.5, wheelRadius: 0.44, colors: [0xff7a00, 0xffc400], cruiseKmh: 30, radius: 2.0 },
@@ -194,7 +304,8 @@ export const PK_TRAFFIC = {
    6-wheelers: the middle axle is the mid-z wheel pair. */
 export const PK_NODE_NAMES = {
   wheel: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR', 'Wheel_ML', 'Wheel_MR',
-    'wheelFront', 'wheelRear', 'FrontWheel', 'RearWheel', 'Wheel_Front', 'Wheel_Rear'],
+    'wheelFront', 'wheelRear', 'FrontWheel', 'RearWheel', 'Wheel_Front', 'Wheel_Rear',
+    'Front_Wheel', 'Rear_Wheel'], // R31 e-bike wheels are Front_Wheel / Rear_Wheel
   steering: ['Steering_Wheel', 'SteeringWheel', 'steeringWheel', 'Steering'],
   door: ['Door', 'door', 'Door_Front', 'Door_Side'],
   seat: ['Seat', 'seat', 'Saddle', 'saddle'],
@@ -223,18 +334,18 @@ export const PK_NODE_NAMES = {
    in metres, three.js coords, as reported by W0's optimize job. */
 export const PK_GLB_MAP = {
   busAC: {
-    file: null, source: null, licence: null,
-    tris: null, size: null, minY: null, scale: 1, forwardAxis: '+z',
-    nodes: {},
-    status: 'procedural',
-    note: 'ROUND 15 (W7 — PREMIUM BUS): the Vinish bus GLB (vinish-bus.glb, 3,093 tris — flat panels, no interior, no passengers) is RETIRED for busAC: the premium procedural rebuild (curved roof rails, clear side glass, full interior — 12 seats, driver + 6 seated passengers, handrails, ceiling light) is the bus now, same as busNonAC. The GLB file stays on disk (harmless; sw.js CORE is coordinator-owned).',
+    file: 'assets/vehicles/vinish-bus-coach.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 22762, size: [2.35, 3.08, 10.91], minY: 0.0, scale: 0.82, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Drive_L', 'Wheel_Drive_R', 'Wheel_Tag_L', 'Wheel_Tag_R'], doors: ['Door_1'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    note: 'R31 (owner: buses robot/not changed, wants latest real buses): Vinish "Touring Coach" (vinish.dev/free-3d-models/buses, CC BY 4.0, 13 m 3-axle coach, raked wrap windscreen, dark tinted glass, luggage bays, full interior, separate wheels/door/steering) decimated + material-consolidated in Blender; scale 0.82 fits the 10 m PK spawn/blob. Tinted glass, NO box passengers. Procedural buildBusAC stays only as load-failure fallback (its box passengers removed R31). Coordinator: add busAC+busNonAC to index.html _fleetModels or they never load.',
   },
   busNonAC: {
-    file: null, source: null, licence: null,
-    tris: null, size: null, minY: null, scale: 1, forwardAxis: '+z',
-    nodes: {},
-    status: 'procedural',
-    note: 'No second wheeled bus GLB exists: vinish-bus-school.glb is one cartoon node (no wheels) and mint-bus.glb is one mesh (no wheels).',
+    file: 'assets/vehicles/vinish-bus-electric.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 18498, size: [2.60, 2.77, 10.33], minY: 0.0, scale: 0.85, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], doors: ['Door_1a', 'Door_1b', 'Door_2a', 'Door_2b', 'Door_3a', 'Door_3b'], steering: 'Steering_Wheel' },
+    status: 'glb-ready',
+    note: 'R31: Vinish "Electric Bus" (CC BY 4.0, rounded white/green modern city bus, 3 double doors, full interior, separate wheels/doors/steering) decimated + consolidated; green/white livery keeps the non-AC green identity; "100% electric" labels dropped in processing. Tinted glass, no box passengers. Procedural buildBusNonAC is load-failure fallback only.',
   },
   wagon: {
     file: null, source: null, licence: null,
@@ -267,6 +378,64 @@ export const PK_GLB_MAP = {
     tris: 9895, size: [0.81, 1.168, 2.02], minY: 0.0, scale: 1, forwardAxis: '+z',
     nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
     status: 'glb-ready',
+  },
+  // ---- R31 bikes/scooters (owner refs 6 Dec 00:39 PKT, unbranded) ----
+  bike125Black: {
+    file: 'assets/vehicles/vinish-bike-125-black.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 7023, size: [0.833, 1.315, 2.023], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31: the game\'s own vinish-bike-125.glb (Vinish "Street Motorcycle", CC BY 4.0) recoloured black (Paint_Orange -> 0x141414; red frame kept as the accent), textures downscaled to 512. Black 125 of the owner\'s red+black row ref. No brand/logo anywhere.',
+  },
+  eBikeRed: {
+    file: 'assets/vehicles/vinish-ebike-moped-red.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 12537, size: [0.738, 1.251, 1.961], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Front_Wheel', 'Rear_Wheel'], crank: 'Crank' },
+    status: 'glb-ready',
+    note: 'R31: Vinish "Moped-Style E-Bike" (https://vinish.dev/free-3d-models/e-bikes-and-electric-scooters, CC BY 4.0 — fat tyres, long bench seat, battery box in frame, big round headlamp, twin rear shocks) decimated 75,467 -> 12,537 tris, recoloured red (Paint_Black -> 0xC40000, Paint_Sand -> black), images downscaled to 512. Red electric 70-style bike of the owner ref (United Spark shape, NO United logo/text anywhere).',
+  },
+  eBikeBlack: {
+    file: 'assets/vehicles/vinish-ebike-moped-black.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 12537, size: [0.738, 1.251, 1.961], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Front_Wheel', 'Rear_Wheel'], crank: 'Crank' },
+    status: 'glb-ready',
+    note: 'R31: same Vinish "Moped-Style E-Bike" source as eBikeRed, recoloured black (Paint_Black -> 0x141414, Paint_Sand -> black), decimated 75,467 -> 12,537 tris. Black electric bike of the owner ref. No brand/logo anywhere.',
+  },
+  scooterBlue: {
+    file: 'assets/vehicles/vinish-scooter-blue.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 10652, size: [0.761, 1.29, 1.909], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31: Vinish "Scooter" (https://vinish.dev/free-3d-models/motorcycles, CC BY 4.0 — modern-retro step-through, legshield, ribbed floorboard, long seat, chrome rear rack) decimated 57,365 -> 10,652 tris, recoloured blue/silver (Paint_Mint -> 0x2563EB, Paint_Cream -> silver 0xC8CCD4), seat retextured black (Seat_Brown texture removed, plain black), images downscaled to 512. Blue/silver scooter of the owner ref (Saige shape, NO Saige logo/text anywhere).',
+  },
+  scooterRed: {
+    file: 'assets/vehicles/vinish-scooter-red.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 10652, size: [0.761, 1.29, 1.909], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31: same Vinish "Scooter" source as scooterBlue, recoloured red/silver (Paint_Mint -> 0xC40000, Paint_Cream -> silver 0xC8CCD4), seat retextured black, decimated 57,365 -> 10,652 tris. Red/silver scooter of the owner ref. No brand/logo anywhere.',
+  },
+  // ---- R31 APPROVED bikes (owner 6 Dec 01:14 PKT — all 3 approved) ----
+  bike125Red: {
+    file: 'assets/vehicles/vinish-vintage-motorcycle-red.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 11107, size: [0.88, 1.25, 2.141], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31 APPROVED (owner 6 Dec 01:14 PKT — "red 125"): Vinish "Vintage Motorcycle" (https://vinish.dev/free-3d-models/motorcycles, CC BY 4.0 — classic upright commuter, round headlamp, visible engine, spoked wheels, brown leather seat/saddlebag) decimated 70,656 -> 11,107 tris, recoloured red (Paint_Black -> 0xC40000; cream tank panel + gold pinstripe + brown seat kept), images downscaled to 512. The 125-style silhouette the owner asked for after rejecting the red 70 moped. No brand/logo anywhere.',
+  },
+  sportBlack: {
+    file: 'assets/vehicles/vinish-sport-motorcycle-black.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
+    tris: 13507, size: [0.808, 1.172, 2.024], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31 APPROVED (owner 6 Dec 01:14 PKT — "black sport"): Vinish "Sport Motorcycle" (https://vinish.dev/free-3d-models/motorcycles, CC BY 4.0 — full-fairing sport bike, gold forks, twin discs) decimated 85,074 -> 13,506 tris, recoloured black (Paint_White -> 0x141414; red accents, gold forks kept), images downscaled to 512. No brand/logo anywhere.',
+  },
+  eBikeEnduroBlue: {
+    file: 'assets/vehicles/innerscene-electric-enduro-blue.glb', source: 'Innerscene', licence: 'CC0 1.0',
+    tris: 10428, size: [0.811, 1.335, 2.216], minY: 0.0, scale: 1, forwardAxis: '+z',
+    nodes: { wheels: ['Wheel_Front', 'Wheel_Rear'] },
+    status: 'glb-ready',
+    note: 'R31 APPROVED (owner 6 Dec 01:14 PKT — "blue electric"): Innerscene "Electric enduro motorcycle with headlight" (https://www.innerscene.com/tools/library/3d-parts, CC0 1.0 — full-size electric enduro, covered battery pack, mid motor + chain, 21/18 in knobby tyres, headlight, no exhaust) decimated 49,344 -> 10,428 tris, recoloured blue (texture-driven "Bodywork plastic" unlinked + set to 0x2563EB; graphite plastics kept), images downscaled to 512. Rotated -90 deg about Z + recentred in Blender (source origin sat near the rear wheel, length along X) and Wheel_Front/Wheel_Rear pivot empties added at the axles (front z +0.708, rear z -0.762) so the game can spin the wheels — the source had flat wheel meshes with no pivots. No brand/logo anywhere.',
   },
   pickup: {
     file: 'assets/vehicles/vinish-pickup.glb', source: 'Vinish.dev', licence: 'CC BY 4.0',
@@ -700,13 +869,9 @@ function addBusInterior(group, chromeMat) {
   light.position.set(0, 2.39, -0.5);
   light.name = 'bus-ceiling-light';
   group.add(light);
-  // Driver (blue shirt, behind the steering wheel at z 4.2) + 6 passengers.
-  const driver = busSeatedPerson(-0.72, 3.85, 0x2c5fa3, 0xc98d64, 0x1a1a1a, false);
-  driver.name = 'bus-driver';
-  group.add(driver);
-  for (const p of BUS_PASSENGERS) {
-    group.add(busSeatedPerson(p.x, p.z, p.shirt, p.skin, p.hair, !!p.longHair));
-  }
+  // R31: NO box driver/passengers (owner: box people = robots). The
+  // fallback bus runs with tinted glass + empty seats; the GLB coach /
+  // electric bus (PK_GLB_MAP) is the real delivery.
 }
 
 /* ================= BUSES ==================================================
@@ -728,8 +893,11 @@ function buildBusBase(mats, signText, plateText) {
   // (windshield + rear + side band/panes). The driver reads from the
   // front, first-person sees out, and the interior shows through.
   const sideGlass = new THREE.MeshStandardMaterial({
-    color: 0xbfd9e8, roughness: 0.06, metalness: 0.1,
-    transparent: true, opacity: 0.32, envMapIntensity: 1.0,
+    // R31: tinted glass (was clear 0.32 showing box passengers — owner
+    // rejected robot/box people; fallback bus now shows seat silhouettes
+    // only, the real GLB bus is the delivery).
+    color: 0x14202c, roughness: 0.06, metalness: 0.1,
+    transparent: true, opacity: 0.82, envMapIntensity: 1.0,
   });
   b.addBox(2.5, 1.1, 10, bodyMat, 0, 0.85, 0);                 // lower body
   b.addBox(2.5, 0.18, 10, whiteMat, 0, 2.5, 0);                // white roof
@@ -1201,6 +1369,162 @@ export function buildSuperBike(mats, buildRider) {
   return built;
 }
 
+/* ================= R31 BIKES / SCOOTERS (procedural fallback) ============
+   Load-failure fallback for the five R31 GLB bikes — same buildBikeBase
+   shape (leanGroup + skinned rider + headlight beam) so the fallback
+   drives identically, just box-built. The e-bike gets a battery box
+   (no exhaust, no fuel tank read); the scooter gets a legshield +
+   floorboard (step-through read, low small tank). */
+export function buildBike125Black(mats, buildRider) {
+  return buildBikeBase(mats, {
+    wheelR: 0.36, tyreTube: 0.09, wheelbase: 0.85, spokeCount: 3,
+    discBrake: true, tankColor: 0x1a1a1a,
+    tankW: 0.14, tankH: 0.13, tankL: 0.32, tankY: 0.76, tankZ: 0.15,
+    seatW: 0.24, seatL: 0.7, seatY: 0.78, seatZ: -0.4,
+    exhaustSides: [1], barY: 0.98, barW: 0.58, barSweep: 0.3,
+    headY: 0.86, tailY: 0.76, twinHeadlight: false,
+  }, buildRider);
+}
+
+function buildEBikeBase(mats, buildRider, paintHex) {
+  const built = buildBikeBase(mats, {
+    wheelR: 0.32, tyreTube: 0.09, wheelbase: 0.80, spokeCount: 3,
+    discBrake: true, tankColor: paintHex,
+    tankW: 0.13, tankH: 0.10, tankL: 0.30, tankY: 0.70, tankZ: 0.05,
+    seatW: 0.26, seatL: 0.75, seatY: 0.76, seatZ: -0.35,
+    exhaustSides: [], barY: 0.95, barW: 0.55, barSweep: 0.3,
+    headY: 0.84, tailY: 0.74, twinHeadlight: false,
+  }, buildRider);
+  // Battery box in the frame (the e-bike's defining part — no exhaust).
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.6 }));
+  box.position.set(0, 0.52, -0.05);
+  box.castShadow = true;
+  box.name = 'battery-box';
+  built.leanGroup.add(box);
+  return built;
+}
+
+export function buildEBikeRed(mats, buildRider) {
+  return buildEBikeBase(mats, buildRider, 0xc40000);
+}
+export function buildEBikeBlack(mats, buildRider) {
+  return buildEBikeBase(mats, buildRider, 0x1a1a1a);
+}
+
+function buildScooterBase(mats, buildRider, paintHex) {
+  const built = buildBikeBase(mats, {
+    wheelR: 0.28, tyreTube: 0.07, wheelbase: 0.72, spokeCount: 3,
+    discBrake: false, tankColor: paintHex,
+    tankW: 0.08, tankH: 0.08, tankL: 0.20, tankY: 0.62, tankZ: 0.35,
+    seatW: 0.26, seatL: 0.7, seatY: 0.74, seatZ: -0.3,
+    exhaustSides: [], barY: 0.95, barW: 0.55, barSweep: 0.25,
+    headY: 0.82, tailY: 0.72, twinHeadlight: false,
+  }, buildRider);
+  // Step-through legshield + flat floorboard (what makes it a scooter).
+  const paintMat = new THREE.MeshPhysicalMaterial({
+    color: paintHex, roughness: 0.30, metalness: 0.55,
+    clearcoat: 1.0, clearcoatRoughness: 0.12, envMapIntensity: 1.2,
+  });
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.06), paintMat);
+  shield.position.set(0, 0.62, 0.60);
+  shield.rotation.x = -0.15;
+  shield.castShadow = true;
+  shield.name = 'legshield';
+  built.leanGroup.add(shield);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.04, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.8 }));
+  board.position.set(0, 0.32, 0.10);
+  board.castShadow = true;
+  board.name = 'floorboard';
+  built.leanGroup.add(board);
+  return built;
+}
+
+export function buildScooterBlue(mats, buildRider) {
+  return buildScooterBase(mats, buildRider, 0x2563eb);
+}
+export function buildScooterRed(mats, buildRider) {
+  return buildScooterBase(mats, buildRider, 0xc40000);
+}
+
+/* ================= R31 APPROVED BIKES (procedural fallback) ============
+   Load-failure fallback for the three owner-approved R31 bikes (6 Dec
+   01:14 PKT) — same buildBikeBase shape (leanGroup + skinned rider +
+   headlight beam) so the fallback drives identically, just box-built.
+   The sport gets the full-fairing treatment (black); the enduro gets a
+   battery box, no exhaust, tall bars and knobby-size wheels. */
+export function buildBike125Red(mats, buildRider) {
+  return buildBikeBase(mats, {
+    wheelR: 0.34, tyreTube: 0.09, wheelbase: 0.85, spokeCount: 3,
+    discBrake: true, tankColor: 0xc40000,
+    tankW: 0.14, tankH: 0.13, tankL: 0.32, tankY: 0.76, tankZ: 0.15,
+    seatW: 0.24, seatL: 0.7, seatY: 0.78, seatZ: -0.4,
+    exhaustSides: [1], barY: 0.98, barW: 0.58, barSweep: 0.3,
+    headY: 0.86, tailY: 0.76, twinHeadlight: false,
+  }, buildRider);
+}
+
+export function buildSportBlack(mats, buildRider) {
+  const built = buildBikeBase(mats, {
+    wheelR: 0.33, tyreTube: 0.11, wheelbase: 0.95, spokeCount: 5,
+    discBrake: true, tankColor: 0x1a1a1a,
+    tankW: 0.16, tankH: 0.12, tankL: 0.34, tankY: 0.78, tankZ: 0.15,
+    seatW: 0.22, seatL: 0.5, seatY: 0.82, seatZ: -0.45,
+    exhaustSides: [1, -1], barY: 0.86, barW: 0.5, barSweep: 0.1,
+    headY: 0.8, tailY: 0.8, twinHeadlight: true,
+  }, buildRider);
+  // Full nose FAIRING + tail cowl (same as buildSuperBike, black).
+  const { leanGroup } = built;
+  const fairMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a1a1a, roughness: 0.28, metalness: 0.55,
+    clearcoat: 1.0, clearcoatRoughness: 0.1, envMapIntensity: 1.2,
+  });
+  const v3 = [[0.95, 0.3], [1.02, 0.55], [0.95, 0.85], [0.55, 0.95], [0.3, 0.7]]
+    .map(([z, y]) => new THREE.Vector3(z, y, 0));
+  const curve = new THREE.CatmullRomCurve3(v3, false, 'centripetal');
+  const pts = curve.getPoints(12).map((p) => new THREE.Vector2(p.x, p.y));
+  const shape = new THREE.Shape(pts);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false, steps: 1 });
+  geo.rotateY(-Math.PI / 2);
+  geo.translate(0.17, 0, 0);
+  const fairing = new THREE.Mesh(geo, fairMat);
+  fairing.castShadow = true;
+  fairing.name = 'fairing-nose';
+  leanGroup.add(fairing);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0x0a0e1a, roughness: 0.05, metalness: 0.9 }));
+  screen.position.set(0, 0.95, 0.82);
+  screen.rotation.x = -0.5;
+  screen.name = 'fairing-screen';
+  leanGroup.add(screen);
+  const cowl = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), fairMat);
+  cowl.scale.set(0.13, 0.08, 0.3);
+  cowl.position.set(0, 0.86, -0.72);
+  cowl.name = 'tail-cowl';
+  leanGroup.add(cowl);
+  return built;
+}
+
+export function buildEBikeEnduroBlue(mats, buildRider) {
+  const built = buildBikeBase(mats, {
+    wheelR: 0.35, tyreTube: 0.10, wheelbase: 0.95, spokeCount: 3,
+    discBrake: true, tankColor: 0x2563eb,
+    tankW: 0.13, tankH: 0.10, tankL: 0.30, tankY: 0.72, tankZ: 0.05,
+    seatW: 0.26, seatL: 0.85, seatY: 0.80, seatZ: -0.35,
+    exhaustSides: [], barY: 1.0, barW: 0.62, barSweep: 0.15,
+    headY: 0.88, tailY: 0.78, twinHeadlight: false,
+  }, buildRider);
+  // Battery box in the frame (the e-bike's defining part — no exhaust).
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.5),
+    new THREE.MeshStandardMaterial({ color: 0x1a1a1e, roughness: 0.6 }));
+  box.position.set(0, 0.52, -0.05);
+  box.castShadow = true;
+  box.name = 'battery-box';
+  built.leanGroup.add(box);
+  return built;
+}
+
 /* ================= TRUCKS ===================================================
    One shared cab (spline prism + windshield + grille + mirrors + steering
    wheel) with four different backs — the back is what tells them apart:
@@ -1395,6 +1719,14 @@ export function buildPKVehicle(model, mats, buildRider) {
     case 'bike70': return buildBike70(mats, buildRider);
     case 'bike125': return buildBike125(mats, buildRider);
     case 'superbike': return buildSuperBike(mats, buildRider);
+    case 'bike125Black': return buildBike125Black(mats, buildRider);
+    case 'eBikeRed': return buildEBikeRed(mats, buildRider);
+    case 'eBikeBlack': return buildEBikeBlack(mats, buildRider);
+    case 'scooterBlue': return buildScooterBlue(mats, buildRider);
+    case 'scooterRed': return buildScooterRed(mats, buildRider);
+    case 'bike125Red': return buildBike125Red(mats, buildRider);
+    case 'sportBlack': return buildSportBlack(mats, buildRider);
+    case 'eBikeEnduroBlue': return buildEBikeEnduroBlue(mats, buildRider);
     case 'pickup': return buildPickup(mats);
     case 'cargoTruck': return buildCargoTruck(mats);
     case 'dumper': return buildDumper(mats);
@@ -1409,6 +1741,53 @@ export function buildPKVehicle(model, mats, buildRider) {
    axle (6-wheelers) = mid z. Steering: fuzzy 'steer'. Returns refs in the
    same shape wireVehicleGLBNodes returns, plus glbMissing[] (recorded,
    never fatal — a missing node degrades that animation only). */
+
+/* R31 — real GLB bus doors. The Vinish 2026 buses carry separate door
+   leaves (Door_1a/1b, Door_a/b, single Door_1 coach leaf) on the -x
+   kerb side. vehicles.js update() drives group.userData.busDoor by
+   sliding panelA/panelB along z, and createVehicle only attaches the
+   old procedural sliding panels when userData.busDoor is absent — so
+   wiring the REAL leaves here (offset 4 cm outward so they slide over
+   the body side like plug doors) gives working doors with no fake
+   panels. Returns the busDoor or null. Shared with city-glb-fleet.js. */
+export function wireGLBBusDoor(root) {
+  if (!root || root.userData.busDoor) return root ? root.userData.busDoor : null;
+  const byName = (name) => {
+    let found = null;
+    root.traverse((o) => { if (!found && o.name === name) found = o; });
+    return found;
+  };
+  let panelA = null, panelB = null, slide = 0.55;
+  for (const [a, b] of [['Door_1a', 'Door_1b'], ['Door_a', 'Door_b']]) {
+    const da = byName(a), db = byName(b);
+    if (da && db) { // panelA = rear leaf (slides -z), panelB = front (+z)
+      panelA = da.position.z < db.position.z ? da : db;
+      panelB = da.position.z < db.position.z ? db : da;
+      break;
+    }
+  }
+  if (!panelA) {
+    const single = byName('Door_1') || byName('Sliding_Door');
+    if (single) {
+      panelA = single; slide = 0.95;
+      panelB = { position: { z: 0 } }; // dummy: update() writes both panels
+    }
+  }
+  if (!panelA) return null;
+  for (const panel of [panelA, panelB]) {
+    if (panel && panel.position && panel.isObject3D) {
+      panel.position.x += Math.sign(panel.position.x || -1) * 0.04;
+    }
+  }
+  const busDoor = {
+    panelA, panelB,
+    closedA: panelA.position.z, closedB: panelB.position.z, slide,
+    open: 0, target: 0, mode: 'auto',
+  };
+  root.userData.busDoor = busDoor;
+  return busDoor;
+}
+
 export function wirePKVehicleGLBNodes(model, root, nodeSpec = {}) {
   const refs = { wheels: [], frontPivots: [], wheelRadius: 0.35, glbMissing: [] };
   if (!root) { refs.glbMissing.push('root'); return refs; }
@@ -1443,5 +1822,154 @@ export function wirePKVehicleGLBNodes(model, root, nodeSpec = {}) {
   });
   refs.steerWheelSpin = steer || null;
   if (!steer) refs.glbMissing.push('steering');
+  // R31: createVehicle reads steerWheelSpin/busDoor off group.userData —
+  // wire the real GLB steering wheel + door leaves there.
+  if (steer) root.userData.steerWheelSpin = steer;
+  wireGLBBusDoor(root);
   return refs;
+}
+
+/* ================= R31 SEMI TRUCKS (owner refs 6 Dec 00:43 PKT) ========
+   4 semi rigs + 1 tractor cab, Vinish "Semi Trucks" pack (CC BY 4.0,
+   generic unbranded designs, made-up plates removed in processing).
+   The 4 rigs are full tractor+trailer GLBs; the trailer lives under a
+   'TrailerPivot' empty at the kingpin (trailer front - 0.9 m, the
+   standard kingpin setback) so it can articulate — see
+   createSemiTrailerUpdater() below. Files stay at REAL scale; the
+   FLEET_GLB_MAP scale field carries the game scale (same pattern as
+   the R31 coach .82). Stats/handling/gears/labels/spawn/traffic live
+   here so vehicles.js + index.html + city-traffic.js only need the
+   small patch specs in r31-trucks-notes.md (this module is owned by
+   the trucks worker; vehicles.js / index.html / city-traffic.js are
+   the checker's). */
+export const SEMI_VEHICLE_TYPES = [
+  'semiContainer', 'semiTanker', 'semiCurtain', 'semiDryVan', 'tractorCab',
+];
+export const SEMI_WHEEL_NAMES = [
+  'Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right',
+  'Wheel_3_Left', 'Wheel_3_Right',
+  'Trailer_Wheel_1_Left', 'Trailer_Wheel_1_Right',
+  'Trailer_Wheel_2_Left', 'Trailer_Wheel_2_Right',
+];
+export const SEMI_VEHICLE_STATS = {
+  semiContainer: { name: 'Container Semi', model: 'semiContainer', color: 0x7fb2e5, topSpeed: 85, accel: 5.5, handling: 0.28, price: 0 },
+  semiTanker: { name: 'Tanker Semi', model: 'semiTanker', color: 0xc40000, topSpeed: 85, accel: 5.5, handling: 0.28, price: 0 },
+  semiCurtain: { name: 'Curtainside Semi', model: 'semiCurtain', color: 0x2e8b8b, topSpeed: 85, accel: 5.5, handling: 0.28, price: 0 },
+  semiDryVan: { name: 'Dry Van Semi', model: 'semiDryVan', color: 0x1e3a5f, topSpeed: 80, accel: 5, handling: 0.25, price: 0 },
+  tractorCab: { name: 'Tractor Cab', model: 'tractorCab', color: 0xc40000, topSpeed: 110, accel: 9, handling: 0.5, price: 0 },
+};
+export const SEMI_VEHICLE_HANDLING = {
+  semiContainer: { turnScale: 0.55, capScale: 0.65, steerEase: 3.5, suspension: 0.035, steerWheelMax: 1.1 },
+  semiTanker: { turnScale: 0.55, capScale: 0.65, steerEase: 3.5, suspension: 0.035, steerWheelMax: 1.1 },
+  semiCurtain: { turnScale: 0.55, capScale: 0.65, steerEase: 3.5, suspension: 0.035, steerWheelMax: 1.1 },
+  semiDryVan: { turnScale: 0.5, capScale: 0.6, steerEase: 3.5, suspension: 0.035, steerWheelMax: 1.1 },
+  tractorCab: { turnScale: 0.9, capScale: 0.9, steerEase: 5, suspension: 0.03, steerWheelMax: 1.1 },
+};
+export const SEMI_VEHICLE_GEARS = {};
+for (const m of SEMI_VEHICLE_TYPES) {
+  SEMI_VEHICLE_GEARS[m] = { count: 5, tops: [0.25, 0.45, 0.65, 0.85, 1.0], accels: [1.8, 1.4, 1.2, 1.1, 1.0] };
+}
+export const SEMI_FUEL_TANK_MINUTES = {
+  semiContainer: 12, semiTanker: 12, semiCurtain: 12, semiDryVan: 12, tractorCab: 10,
+};
+// Blob shadow [half-width, half-length] at game scale (cargoTruck is
+// [1.3, 3.4] at 7.6 m; semis are ~14 m long).
+export const SEMI_BLOB_SIZE = {
+  semiContainer: [1.4, 6.9], semiTanker: [1.3, 6.9],
+  semiCurtain: [1.4, 7.2], semiDryVan: [1.3, 7.6], tractorCab: [1.4, 2.9],
+};
+export const SEMI_LABELS = {
+  semiContainer: { en: 'Container Semi', ur: 'کنٹینر سیمی', prompt: 'Press E — Drive Container Semi — کنٹینر سیمی چلائیں' },
+  semiTanker: { en: 'Tanker Semi', ur: 'ٹینکر سیمی', prompt: 'Press E — Drive Tanker Semi — ٹینکر سیمی چلائیں' },
+  semiCurtain: { en: 'Curtainside Semi', ur: 'کرٹن سیمی', prompt: 'Press E — Drive Curtainside Semi — کرٹن سیمی چلائیں' },
+  semiDryVan: { en: 'Dry Van Semi', ur: 'ڈرائی وین سیمی', prompt: 'Press E — Drive Dry Van Semi — ڈرائی وین سیمی چلائیں' },
+  tractorCab: { en: 'Tractor Cab', ur: 'ٹریکٹر کیب', prompt: 'Press E — Drive Tractor Cab — ٹریکٹر کیب چلائیں' },
+};
+// Spawn spots — Industrial district, beside the PK truck spots
+// (cargoTruck (-270,292), dumper (-280,270), tanker (-250,280)).
+// PROPOSED: collider clearance NOT yet verified headless — the
+// coordinator runs the R13-W16 spots probe pattern on these five
+// before calling them final (see r31-trucks-notes.md §5).
+export const SEMI_SPAWN_SPOTS = [
+  { model: 'semiContainer', x: -230, z: 300, rotY: 0 },
+  { model: 'semiTanker', x: -250, z: 312, rotY: 0 },
+  { model: 'semiCurtain', x: -210, z: 288, rotY: 0 },
+  { model: 'semiDryVan', x: -272, z: 316, rotY: 0 },
+  { model: 'tractorCab', x: -238, z: 272, rotY: 0 },
+];
+// Ring/avenue traffic (city-traffic.js patch spec P-TRAFFIC): long rigs
+// stay on the straight avenue lanes (never the tight ring-bus loop).
+// radius 2.5 gives the lane-following code a longer gap behind a semi.
+export const SEMI_TRAFFIC = {
+  semiContainer: { kind: 'car', length: 13.7, width: 2.65, wheelRadius: 0.44, colors: [0x7fb2e5], cruiseKmh: 32, radius: 2.5 },
+  semiTanker: { kind: 'car', length: 13.9, width: 2.15, wheelRadius: 0.42, colors: [0xc40000], cruiseKmh: 30, radius: 2.5 },
+  semiCurtain: { kind: 'car', length: 14.4, width: 2.5, wheelRadius: 0.42, colors: [0x2e8b8b], cruiseKmh: 32, radius: 2.5 },
+  semiDryVan: { kind: 'car', length: 15.2, width: 1.88, wheelRadius: 0.36, colors: [0x1e3a5f], cruiseKmh: 30, radius: 2.5 },
+};
+
+/** Merge the 5 semi entries into live tables (same shape as
+ *  registerPKVehicles). Safe to call twice (idempotent overwrite). */
+export function registerSemiVehicles(statsTable, handlingTable, gearsTable) {
+  let n = 0;
+  for (const m of SEMI_VEHICLE_TYPES) {
+    if (statsTable) statsTable[m] = SEMI_VEHICLE_STATS[m];
+    if (handlingTable) handlingTable[m] = SEMI_VEHICLE_HANDLING[m];
+    if (gearsTable) gearsTable[m] = SEMI_VEHICLE_GEARS[m];
+    n++;
+  }
+  return n;
+}
+
+/* ================= Semi-trailer articulation ============================
+   Follower kinematics (pure positions, no physics): the trailer axle
+   chases the kingpin at a fixed distance L. State is the trailer-axle
+   world position; each update() recomputes the trailer heading from the
+   kingpin->axle direction and writes the articulation as the pivot's
+   local Y rotation (pivot world position IS the kingpin — rotating the
+   pivot never moves its origin). Articulation is clamped to ±0.6 rad
+   so a hard reverse can never jackknife the trailer through the cab.
+   The updater is created lazily-safe: reset() runs on the first
+   update() from the group's live transform, so it can be attached at
+   wire time (group not yet positioned) and driven from vehicles.js
+   update() with one line (patch spec P-VEHICLES-2 in
+   r31-trucks-notes.md) — no import needed there, the updater rides on
+   group.userData.semiTrailer. */
+export function createSemiTrailerUpdater(group, kingpinZ, axleDistance) {
+  if (!group || typeof group.getObjectByName !== 'function') return null;
+  const pivot = group.getObjectByName('TrailerPivot');
+  if (!pivot) return null;
+  const L = Math.max(1, axleDistance || 1);
+  const axle = new THREE.Vector3();
+  const king = new THREE.Vector3();
+  let yaw = 0;
+  let ready = false;
+  function reset() {
+    try { group.updateMatrixWorld(true); } catch (e) { /* best effort */ }
+    pivot.getWorldPosition(king);
+    yaw = group.rotation.y || 0;
+    axle.set(king.x - Math.sin(yaw) * L, 0, king.z - Math.cos(yaw) * L);
+    pivot.rotation.y = 0;
+    ready = true;
+  }
+  function update() {
+    if (!ready) reset();
+    try { group.updateMatrixWorld(true); } catch (e) { /* best effort */ }
+    pivot.getWorldPosition(king);
+    const dx = king.x - axle.x;
+    const dz = king.z - axle.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 1e-6) {
+      const nx = dx / d;
+      const nz = dz / d;
+      axle.set(king.x - nx * L, 0, king.z - nz * L);
+      yaw = Math.atan2(nx, nz);
+    }
+    let local = yaw - (group.rotation.y || 0);
+    while (local > Math.PI) local -= 2 * Math.PI;
+    while (local < -Math.PI) local += 2 * Math.PI;
+    local = THREE.MathUtils.clamp(local, -0.6, 0.6);
+    pivot.rotation.y = local;
+    return { yaw, articulation: local };
+  }
+  return { pivot, kingpinZ, axleDistance: L, update, reset };
 }
