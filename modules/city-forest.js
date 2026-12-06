@@ -67,7 +67,7 @@
  *             setAnimationEnabled, wind, loadHeroes, addHeroes }}
  */
 import { leavesPBR, barkTrunkTextures, canvasTexture, signTexture } from './city-shared.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 
 export const FOREST = {
   name: 'GREEN FOREST',
@@ -163,7 +163,7 @@ const TIERS = {
 };
 
 /* ---------------- Lazy GLB loading (fleet pattern) ---------------- */
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _heroCache = new Map();
 const _heroLoading = new Map();
 

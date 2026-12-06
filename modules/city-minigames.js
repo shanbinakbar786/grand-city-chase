@@ -142,7 +142,7 @@
 // R15F W8: the caught fish is a real GLB (same Quaternius fish the
 // swimming fish use) — GLTFLoader + SkeletonUtils.clone, the same
 // pattern as city-animals.js / city-boat.js.
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 /* ================= Constants ================= */
@@ -548,7 +548,7 @@ export function createMiniGames(ctx, hooks = {}, opts = {}) {
     // Loaded lazily in the background, like the animals: a slow or
     // failed load only means the fallback shows, never a broken game.
     try {
-      new GLTFLoader().load(
+      glbLoader.load( // R32: shared Draco-capable loader
         'assets/animated/poly-pizza-quaternius/fish.glb',
         (gltf) => {
           try {

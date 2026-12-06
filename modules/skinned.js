@@ -68,7 +68,7 @@
 // buildCharacter() mesh — buildCharacter is never deleted.
 // ============================================================================
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { SkinnedClipPlayer } from './mixamo.js';
 
@@ -118,17 +118,28 @@ export const SKINNED_PIVOTS = Object.freeze([
   'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg',
 ]);
 
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
+
+// R32 (Dec 6 — first-load fix): GLTFLoader.loadAsync has no timeout —
+// a fetch that stalls (never settles, never rejects) hung the caller
+// forever, and _priorityLoaded only resolves when a character load
+// settles. A timeout turns a stall into a failure, which the existing
+// retry / null / procedural-fallback paths already handle.
+function loadWithTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('GLB load timed out after ' + ms + ' ms')), ms); });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
 
 // Load ONE character GLB into `out[key]`; a missing file leaves its
 // slot null and the caller falls back to procedural; never throws.
 async function loadOneCharacter(out, key, file, base, onEach) {
   try {
-    try { out[key] = await _loader.loadAsync(base + file); }
-    catch (e1) { out[key] = await _loader.loadAsync(base + file); } // R29: one retry — a transient slow-net failure must not leave a robot human
+    try { out[key] = await loadWithTimeout(_loader.loadAsync(base + file), 30000); }
+    catch (e1) { out[key] = await loadWithTimeout(_loader.loadAsync(base + file), 30000); } // R29: one retry — a transient slow-net failure must not leave a robot human
     console.log('[skinned] loaded', file);
     if (typeof onEach === 'function') { try { onEach(key, out[key]); } catch (e) { /* never break the load */ } }
   } catch (e) {

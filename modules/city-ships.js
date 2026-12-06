@@ -48,7 +48,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; // ROUND 14 (W10): preloadShipGLBs
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js) // ROUND 14 (W10): preloadShipGLBs
 
 export const WATER_Y = 0.06;
 export const WATER_BOUNDS = { minX: -290, maxX: 290, minZ: 166, maxZ: 224 };
@@ -266,7 +266,7 @@ function _resolveShipGLB(kind, scene) {
 // ships (ferry.swapModel / containerShip.swapModel) when the world
 // builds FIRST. A failed load simply never registers: the procedural
 // build stays — a ship is never missing.
-const _shipLoader = new GLTFLoader();
+const _shipLoader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 export async function preloadShipGLBs(base = '', onEach) {
   const out = { ferry: null, containership: null, yacht: null };
   const jobs = [

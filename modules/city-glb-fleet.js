@@ -39,7 +39,7 @@
 // ============================================================================
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { loadFurnitureGLB } from './city-furniture.js'; // ROUND 15 (W12 — JOINT D1/D4): the shared GLB cache is the single loader
 import { registerVehicleGLB } from './vehicles.js';
 import { cloneCharacter, applySkinnedProceduralPose, tintMaterials, varyNPCAppearance } from './skinned.js';
@@ -532,7 +532,7 @@ export function wireFleetGLBNodes(root, nodeSpec = {}) {
    registry (createVehicle clones it per spawn — geometry shared).
    A failed load resolves null (never throws) and the caller keeps the
    procedural placeholder — a vehicle is never missing. */
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _fleetCache = new Map(); // model -> gltf scene (or null on failure)
 const _fleetLoading = new Map(); // model -> in-flight promise
 

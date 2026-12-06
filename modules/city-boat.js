@@ -66,7 +66,7 @@
  * arrives, without touching physics, enter/exit, bob or wake.
  */
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 
 // ---- Water + spawn constants (pure data — harness + index.html) ----
 export const WATER_Y = 0.06;
@@ -291,7 +291,7 @@ function _resolveBoatGLB(kind, oneOff) {
   return null;
 }
 
-const _boatLoader = new GLTFLoader();
+const _boatLoader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 // Load the real boat + jet-ski GLBs (same pattern as skinned.js
 // preloadNPCCharacters: background, null-on-missing, never throws).
 // Each GLB registers itself as it lands, so buildBoat() uses it when the

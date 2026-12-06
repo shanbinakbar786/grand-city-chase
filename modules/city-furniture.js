@@ -14,9 +14,9 @@
 // CENTRE coordinates. rotY: 0 = model front (+Z) faces +z (south);
 // PI = faces -z (north); PI/2 = faces +x (east); -PI/2 = faces -x (west).
 // ============================================================================
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _cache = new Map(); // file -> Promise<scene|null>
 const _resolved = new Map(); // file -> scene (only once its load promise resolved)
 let _base = ''; // node tests set this to the game folder (browser: '' = page-relative)
@@ -82,7 +82,14 @@ export function capGLBTextures(scene, maxSide = GLB_TEXTURE_MAX) {
 // Load one furniture GLB (cached). Returns the scene or null on failure.
 export function loadFurnitureGLB(file) {
   if (!_cache.has(file)) {
-    _cache.set(file, _loader.loadAsync(_base + file).then((g) => {
+    // R32 (Dec 6 — first-load fix): loadAsync has no timeout — a stalled
+    // fetch hung this promise forever. 20 s, then null (procedural
+    // fallback), like any other load failure.
+    const timed = Promise.race([
+      _loader.loadAsync(_base + file),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Furniture GLB load timed out: ' + file)), 20000)),
+    ]);
+    _cache.set(file, timed.then((g) => {
       if (g && g.scene) { capGLBTextures(g.scene); _resolved.set(file, g.scene); }
       return g ? g.scene : null;
     }).catch((e) => {

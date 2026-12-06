@@ -87,7 +87,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { canvasTexture } from './city-shared.js';
 import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose } from './skinned.js';
 import { poseSkinnedNPC, upgradeNPCToSkinned } from './city-people.js';
@@ -223,7 +223,7 @@ export const BEACH_GLB = {
 };
 const BENCH_NODES = BEACH_GLB.bench.nodes;
 
-const _beachLoader = new GLTFLoader();
+const _beachLoader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _beachRegistry = new Map(); // kind -> gltf.scene (cloned per use)
 
 /** Register a loaded prop GLB (same pattern as vehicles.js / city-boat.js). */

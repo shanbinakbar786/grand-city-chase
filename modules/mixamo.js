@@ -142,7 +142,7 @@
 // CLIP LIST — see MIXAMO_CLIP_LIST at the bottom of this file.
 // ============================================================================
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { rakatBowK, rakatSujudK, RAKAT_DURATION, PRAYER_BOW_RAD } from './city-mosque.js'; // ROUND 14 (W14): shared prayer-cycle timing — ROUND 15 FOLLOW-UP (W15): the 9 s rakat (stand -> bow -> stand -> prostration); the older 6 s prayerBowK is kept by city-mosque.js for its other callers
 
 // Local clip folder (offline game — never a remote URL at runtime).
@@ -668,7 +668,7 @@ export function retargetClip(clip, rigMap, options = {}) {
 // ---------------------------------------------------------------------------
 // Loading (local .glb files only — offline game, no external URLs)
 // ---------------------------------------------------------------------------
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _v3 = new THREE.Vector3(); // scratch for scaleHipsPositionTrack
 // Scratch objects for the Round-8 life overlay in SkinnedClipPlayer
 // (idle sway / head look / torso counter-rotation / swing scaling).
@@ -695,7 +695,13 @@ export async function loadMixamoClip(url, { targetRig = null, onReady = null, on
   const resolved = url && url.includes('/') ? url : ANIMATIONS_DIR + url;
   let gltf;
   try {
-    gltf = await _loader.loadAsync(resolved);
+    // R32 (Dec 6 — first-load fix): loadAsync has no timeout — a stalled
+    // fetch hung the clip loader forever. 20 s, then fail like any other
+    // load error (loadAllClips swallows per-clip failures).
+    gltf = await Promise.race([
+      _loader.loadAsync(resolved),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Mixamo clip load timed out: ' + resolved)), 20000)),
+    ]);
   } catch (err) {
     if (typeof onError === 'function') onError(err);
     throw err;

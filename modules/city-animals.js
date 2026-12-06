@@ -107,7 +107,7 @@
 // arrives. A failed load only drops that animal (console.warn) — the
 // game never breaks. Procedural flock birds exist from the first frame.
 // ============================================================================
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLoader (see modules/glb-loader.js)
 import { capGLBTextures } from './city-furniture.js'; // R15 W2 (F8): animal GLBs are the worst 2048^2 offenders — cap on load
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -356,7 +356,7 @@ const SEA_CREATURES = [
 // --- Lazy GLB loading (fleet pattern: one loader, one cache entry) ---
 // Cache value: { scene, animations } — GLTFLoader puts the clips on
 // the gltf object, not on the scene, so both are kept.
-const _loader = new GLTFLoader();
+const _loader = glbLoader; // R32: shared Draco-capable loader (see modules/glb-loader.js)
 const _cache = new Map();   // model -> { scene, animations } | null (failed)
 const _loading = new Map(); // model -> in-flight promise
 export function getAnimalLoadStatus() {
@@ -605,7 +605,19 @@ export function buildAnimals(ctx) {
   // Kick off background loads for every model we use.
   async function preloadAll() {
     // R29: sequential — 26 parallel animal GLBs saturated slow net at boot.
-    for (const k of Object.keys(ANIMAL_GLB_MAP)) {
+    // R26 W26F: flock birds load FIRST. They are the visible flock
+    // (placeModel already swaps each procedural bird for its GLB the
+    // moment it lands), but they sat at keys 20-21 of the map, behind
+    // the ~600 KB Vinish flyers and every dog/cat — a slow or stalled
+    // earlier load left the flock procedural all session (W26E: 0/24
+    // GLB after boot+10 min, pigeon/gull 'not-started'). Flock files
+    // are ~150 KB each, so they land in the first seconds now; the
+    // remaining models keep their map order after them.
+    const FLOCK_FIRST = ['bird-pigeon-flock', 'bird-gull-flock', 'bird-owl-flock',
+      'bird-parrot-flock', 'bird-eagle-flock', 'bird-crow-flock', 'bird-sparrow-flock'];
+    const _order = [...FLOCK_FIRST.filter((k) => ANIMAL_GLB_MAP[k]),
+      ...Object.keys(ANIMAL_GLB_MAP).filter((k) => !FLOCK_FIRST.includes(k))];
+    for (const k of _order) {
       try { await loadAnimalGLB(k, base); placeModel(k); } catch (e) { /* never break boot */ }
     }
   }
