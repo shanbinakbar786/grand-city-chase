@@ -1041,7 +1041,7 @@
     <button id="mapClose">✕ CLOSE</button>
   </div>
   <canvas id="bigMap" width="1100" height="760"></canvas>
-  <div class="mapLegend">● You &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; <span style="color:#2060ff">●</span> Police &nbsp;&nbsp; <span style="color:#ff4040">●</span> Foot police &nbsp;&nbsp; <span style="color:#ff2020">●</span> Cars &nbsp;&nbsp; 🔒 Locked district &nbsp;&nbsp; 🏏 Cricket &nbsp;&nbsp; 🎬 Cinema &nbsp;&nbsp; 🌳 Park &nbsp;&nbsp; ✈ Airports (2) &nbsp;&nbsp; ⚓ Port &nbsp;&nbsp; ▲ Mountains &nbsp;&nbsp; 🏥 Hospital &nbsp;&nbsp; 👮 Police Station &nbsp;&nbsp; ⛽ Fuel<br><span style="color:#e8112d">━━</span> Red route = follow to destination &nbsp;&nbsp; Tap any place to set a waypoint there • Tap your waypoint again to clear it</div>
+  <div class="mapLegend"><span style="color:#ff7a00">▲</span> You (orange arrow) &nbsp;&nbsp; ★ Mission &nbsp;&nbsp; ⌂ Safehouse &nbsp;&nbsp; <span style="color:#2060ff">●</span> Police &nbsp;&nbsp; <span style="color:#ff4040">●</span> Foot police &nbsp;&nbsp; <span style="color:#ff2020">●</span> Cars &nbsp;&nbsp; 🔒 Locked district &nbsp;&nbsp; 🏏 Cricket &nbsp;&nbsp; 🎬 Cinema &nbsp;&nbsp; 🌳 Park &nbsp;&nbsp; ✈ Airports (2) &nbsp;&nbsp; ⚓ Port &nbsp;&nbsp; ▲ Mountains &nbsp;&nbsp; 🏥 Hospital &nbsp;&nbsp; 👮 Police Station &nbsp;&nbsp; ⛽ Fuel<br><span style="color:#e8112d">━━</span> Red route = follow to destination &nbsp;&nbsp; Tap any place to set a waypoint there • Tap your waypoint again to clear it</div>
 </div>
 
 <!-- ROUND 12 (W5b — task F): in-game settings panel, opened by the
@@ -1304,6 +1304,7 @@ import { createWorldAsync } from './modules/world.js';
 import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY, setCharacterPortraits } from './modules/characters.js';
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, HELI_PAD, BICYCLE_SPOTS, R14_W9_SPAWN_SPOTS, isHeliModel, screenSteerToPlaneSteer, registerVehicleGLB, setHornSound } from './modules/vehicles.js';
 import { PK_SPAWN_SPOTS } from './modules/city-pkvehicles.js';
+import { SEMI_SPAWN_SPOTS } from './modules/city-pkvehicles.js'; // R31: 5 semi rigs, industrial district
 import { loadAndRegisterFleetGLB, loadFleetGLB, buildSkinnedGuard, buildSkinnedFootPolice, npcUpgradeWatchdog } from './modules/city-glb-fleet.js';
 import { loadFurnitureGLB } from './modules/city-furniture.js'; // ROUND 14 (W5): traffic-light + parked-car GLB preload (below)
 import { FIRE_TRUCK_SPOT, GARBAGE_DEPOT_SPOT } from './modules/city-utility.js';
@@ -1339,7 +1340,7 @@ import {
   // ROUND 13 (W28): Shop Row buying (W9 missions.js) — prompt + direct buy.
   getShopRowPrompt, buyShopRowItem,
   // ROUND 14 (W6): W40-6f — Ayesha's haggler discount at street shops.
-  getDiscountedPrice,
+  getDiscountedPrice, previewMissionDestination, // R31: select-time route preview
 } from './modules/missions.js';
 // ROUND 14 (W25 — living city, wired by W21): 5 new shops + hotel +
 // showroom + eaters; eating refills the Energy meter (owner approval
@@ -1396,7 +1397,8 @@ import { assignNPCProps, updateNPCProps, npcFreezeWatchdog } from './modules/cit
 // world.update() in both animate branches.
 import { updateNeon } from './modules/hd-lighting.js';
 import { weatherModeActionExt } from './modules/city-weather.js'; // ROUND 14 (W2): Weather option mapping incl. Sunshine + rain intensity (replaces city-snow.js weatherModeAction)
-import { planRoute, pickRouteDestinations, formatDistance } from './modules/city-route.js'; // R30: red route line (road-graph Dijkstra, pure logic)
+import { planRoute, pickRouteDestinations, formatDistance, buildRouteEntries, ROUTE_STYLE } from './modules/city-route.js'; // R30: red route line (road-graph Dijkstra, pure logic)
+import { heliGroundHeight } from './modules/city-helicopter.js'; // R31: rooftop/airport helipad ground height for heli flight
 // ROUND 11 (W1 — Low-tier texture scaling): the photo-enhancement gate
 // (city-shared.js) must be set before createWorld runs.
 import { setPhotoEnhancementEnabled } from './modules/city-shared.js';
@@ -1449,17 +1451,17 @@ const _isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 
 // (there is no scene to play without a renderer).
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ antialias: !_isTouchDevice });
+  renderer = new THREE.WebGLRenderer({ antialias: !_isTouchDevice, powerPreference: 'high-performance', stencil: false }); // R31 perf
 } catch (e) {
   showBootError('The game could not start — your device could not create the 3D view (WebGL). Try closing other apps, then reload.', e);
   throw e;
 }
 // FULL HD (owner, 29 Nov 2026): High/Auto renders at the device's real
 // pixel ratio (up to 3) — a full-HD phone gets a full-HD canvas.
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, _isTouchDevice ? 1.5 : 3)); // R29: touch cap 1.5 from frame one
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, _isTouchDevice ? 1 : 2)); // R31: touch boots DPR1 until AUTO proves fps
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap; // R31: PCFSoft multi-tap too costly on phone GPU
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 // ROUND 9 (Worker Q — sharpness, no milky look): ACESFilmic washes the
 // highlights out (the milky look the owner reported). AgX keeps the
@@ -1699,7 +1701,7 @@ preloadLandmarkGLBs((slotId, scene) => {
 // the world builds (the cars the player reaches for first); traffic/parked
 // variants load on their own first use. A load failure still falls back to
 // the procedural placeholder.
-const _fleetModels = ['sedan', 'taxi', 'sports', 'bus', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor', 'rickshaw', 'craneTruck'];
+const _fleetModels = ['sedan', 'taxi', 'sports', 'bus', 'busAC', 'busNonAC', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'heliWhite', 'heliRed', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor', 'rickshaw', 'craneTruck', 'evWhite', 'evBlue', 'boxySuv', 'bike125Black', 'eBikeRed', 'eBikeBlack', 'scooterBlue', 'scooterRed', 'bike125Red', 'sportBlack', 'eBikeEnduroBlue', 'semiContainer', 'semiTanker', 'semiCurtain', 'semiDryVan', 'tractorCab']; // R31: 3 new cars (P-INDEX cars) + 5 bikes/scooters (P-INDEX bikes) + 3 APPROVED bikes + 5 semis — preload or they never spawn as GLBs
 // R29 (owner hang on slow net): 29 fleet GLBs used to preload in parallel
 // at boot, saturating the connection and stalling parse/upload during
 // play. Now: wait for the selected human first, then load fleet models
@@ -1834,14 +1836,20 @@ const furnitureLoad = Promise.all([
   loadFurnitureGLB('assets/ets2/3dassets-34221.glb'), // ROUND 14 (W11): bus-shelter GLB for the 5 stops
   loadFurnitureGLB('assets/vehicles/vinish-sedan.glb'),
   loadFurnitureGLB('assets/vehicles/vinish-taxi.glb'),
-  loadFurnitureGLB('assets/vehicles/vinish-sports.glb'),
-  loadFurnitureGLB('assets/vehicles/vinish-suv.glb'),
+  loadFurnitureGLB('assets/vehicles/vinish-car-gt-red-traffic.glb'), // R31: parked sports (was vinish-sports.glb, replaced by the GT red)
+  loadFurnitureGLB('assets/vehicles/vinish-car-ev-suv-blue-traffic.glb'), // R31: parked suv (was vinish-suv.glb, replaced by the EV SUV)
+  loadFurnitureGLB('assets/vehicles/vinish-car-gt-teal-traffic.glb'), // R31: parked coupe
+  loadFurnitureGLB('assets/vehicles/vinish-car-ev-white-traffic.glb'), // R31: parked evWhite
+  loadFurnitureGLB('assets/vehicles/vinish-car-ev-blue-traffic.glb'), // R31: parked evBlue
+  loadFurnitureGLB('assets/vehicles/vinish-car-boxy-orange-traffic.glb'), // R31: parked boxySuv
   loadFurnitureGLB('assets/vehicles/vinish-van.glb'),
   loadFurnitureGLB('assets/vehicles/vinish-pickup.glb'),
   loadFurnitureGLB('assets/mosque/mint-domed-stone-mosque.glb'), // ROUND 14 (W14): mosque dome crown — preloaded so the world build finds it cached
   loadFurnitureGLB('assets/vehicles/mint-rickshaw.glb'), // R26: parked rickshaw clone rides the 3 s boot gate (else procedural all session)
   loadFurnitureGLB('assets/vehicles/vinish-airliner.glb'), // ROUND 14 (W17): cargo plane — 0.5 MB, 0 textures, rides the 3 s bootGlbReady gate; the world build uses it when cached, else the light plane
-  loadFurnitureGLB('assets/vehicles/vinish-plane-dec.glb'), // R28D P3: parked planes 3+3 real GLB from first frame
+  loadFurnitureGLB('assets/vehicles/vinish-jet-narrow-dec.glb'), // R31: parked jets 3+3 real GLB from first frame
+  loadFurnitureGLB('assets/vehicles/vinish-jet-regional-dec.glb'), // R31: parked regional jet
+  loadFurnitureGLB('assets/vehicles/vinish-jet-business-dec.glb'), // R31: parked business jet
 ]).catch((e) => { console.log('[w5] traffic-light/parked GLB preload failed — procedural fallback', e); return null; });
 // ROUND 14 (W16 — FAST START): ONE capped gate shared by the world build
 // (which bakes the furniture GLBs at build time) and the vehicle spawns
@@ -2267,6 +2275,18 @@ const MISSION_MARKERS = {
   'm22-vault': new THREE.Vector3(-133, 0, -64), // M22: vault door, Awam Bank
   'm22-escape': new THREE.Vector3(0, 0, -110), // M22 escape: through the Village
   'm22-safehouse': new THREE.Vector3(-9, 0, 72), // M22: safehouse (same as M5)
+  // R31: M24–M26 Margalla missions — pin the exact baked targets so no
+  // phase falls through to the mountains district centre (the pass
+  // summit / saddle / mosque targets are far from any district centre).
+  'margalla-pass-west': new THREE.Vector3(-280, 0, -312), // M24: pass west gate
+  'margalla-pass-view': new THREE.Vector3(-146.6, 7, -386.4), // M24: pass summit viewpoint
+  'margalla-pass-saddle': new THREE.Vector3(10, 3, -399), // M24: pass saddle above the town
+  'margalla-pass-east': new THREE.Vector3(282, 0, -312), // M24: pass east gate
+  'mosque-faisal': new THREE.Vector3(-105, 0, -326), // M25/M26: Faisal Mosque door
+  'mosque-white-dome': new THREE.Vector3(45, 0, -315), // M25: White Dome Mosque
+  'mosque-green-dome': new THREE.Vector3(-5, 0, -344), // M25: Green Dome Mosque
+  'margalla-town': new THREE.Vector3(20, 0, -336), // M26: Margalla Town main street
+  'margalla-fields': new THREE.Vector3(-30, 0, -348), // M26: green fields
 };
 
 // Yellow pulsing mission marker (beam + ring on the ground)
@@ -2285,6 +2305,7 @@ markerGroup.add(markerBeam); markerGroup.add(markerRing);
 markerGroup.visible = false;
 scene.add(markerGroup);
 let missionTargetPos = null;
+let missionTargetLabel = ''; let routePreviewDest = null; // R31 red-route select preview
 
 // ROUND 3 (owner item 11): SELECTABLE MAP LOCATIONS — tap a district,
 // shop, safehouse or the airstrip on the full-screen map (or any point)
@@ -2329,6 +2350,8 @@ function clearWaypoint() { waypoint = null; waypointGroup.visible = false; }
    (mission complete / next objective / waypoint arrival). */
 let _routeCache = { key: '', primary: null, secondary: null };
 function routeDestName() {
+  if (missionTargetLabel) return missionTargetLabel;
+  if (routePreviewDest) return (getLanguage() === 'ur' && routePreviewDest.nameUr) ? routePreviewDest.nameUr : routePreviewDest.name;
   try {
     if (typeof missionPhaseLabel === 'string' && missionPhaseLabel) return missionPhaseLabel;
     const m = activeMissionId ? MISSIONS.find((x) => x.id === activeMissionId) : null;
@@ -2340,7 +2363,8 @@ function routeDestName() {
 }
 function currentRoutes(track) {
   const dests = pickRouteDestinations(
-    missionTargetPos ? { x: missionTargetPos.x, z: missionTargetPos.z, name: routeDestName() } : null,
+    missionTargetPos ? { x: missionTargetPos.x, z: missionTargetPos.z, name: routeDestName() }
+      : (routePreviewDest ? { x: routePreviewDest.x, z: routePreviewDest.z, name: routeDestName() } : null),
     waypoint);
   if (!dests.primary || !track) return { primary: null, secondary: null };
   const key = [Math.round(track.x / 4), Math.round(track.z / 4),
@@ -2385,11 +2409,20 @@ function drawRouteOnMap(ctx, mx, mz, entry, o) {
     }
     acc = (acc + seg) % o.arrowEvery;
   }
-  // Destination pin: pulsing red ring + red teardrop with white core.
-  const [dx, dy] = pts[pts.length - 1];
+  // Destination pin: pulsing red ring + BIG red teardrop with white core
+  // (owner satellite-map refs). Clamped to the canvas edge when the
+  // destination is outside the zoomed minimap view, so the pin always
+  // shows which way to go; the pill carries name + distance.
+  let [dx, dy] = pts[pts.length - 1];
+  if (o.boundsW && o.boundsH) {
+    dx = Math.max(o.pinR + 2, Math.min(o.boundsW - o.pinR - 2, dx));
+    dy = Math.max(o.pinR * 1.8 + 2, Math.min(o.boundsH - o.pinR * 1.3 - 2, dy));
+  }
   const pulse = 1 + Math.sin(performance.now() / 280) * 0.18;
   ctx.strokeStyle = '#e8112d'; ctx.lineWidth = Math.max(2, o.width * 0.7);
   ctx.beginPath(); ctx.arc(dx, dy, o.pinR * 1.7 * pulse, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,.30)';
+  ctx.beginPath(); ctx.arc(dx, dy + o.pinR * 1.25, o.pinR * 0.42, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#e8112d';
   ctx.beginPath();
   ctx.arc(dx, dy - o.pinR * 0.7, o.pinR, 0, Math.PI * 2);
@@ -2397,6 +2430,7 @@ function drawRouteOnMap(ctx, mx, mz, entry, o) {
   ctx.lineTo(dx, dy + o.pinR * 1.25);
   ctx.lineTo(dx + o.pinR * 0.72, dy - o.pinR * 0.1);
   ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = Math.max(1.5, o.pinR * 0.14); ctx.stroke();
   ctx.fillStyle = '#fff';
   ctx.beginPath(); ctx.arc(dx, dy - o.pinR * 0.7, o.pinR * 0.42, 0, Math.PI * 2); ctx.fill();
   // Name + route-distance label pill.
@@ -2405,9 +2439,10 @@ function drawRouteOnMap(ctx, mx, mz, entry, o) {
     const text = '📍 ' + name + ' — ' + formatDistance(entry.route.lengthM);
     ctx.font = o.font;
     const tw = ctx.measureText(text).width;
-    const pw = tw + 14, ph = o.pillH;
+    const pw = Math.min(tw + 14, o.boundsW - 4), ph = o.pillH;
     let lx = o.labelMode === 'bottom' ? o.boundsW / 2 : dx;
-    let ly = o.labelMode === 'bottom' ? o.boundsH - ph / 2 - 4 : dy - o.pinR * 2.1 - ph / 2;
+    // R31: bottom pill lifted out of the minimap circle clip.
+    let ly = o.labelMode === 'bottom' ? o.boundsH - ph / 2 - 16 : dy - o.pinR * 2.1 - ph / 2;
     lx = Math.max(pw / 2 + 2, Math.min(o.boundsW - pw / 2 - 2, lx));
     ly = Math.max(ph / 2 + 2, Math.min(o.boundsH - ph / 2 - 2, ly));
     ctx.fillStyle = 'rgba(160,0,22,.92)';
@@ -2416,28 +2451,28 @@ function drawRouteOnMap(ctx, mx, mz, entry, o) {
     else ctx.rect(lx - pw / 2, ly - ph / 2, pw, ph);
     ctx.fill();
     ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(text, lx, ly + 0.5);
+    ctx.fillText(text, lx, ly + 0.5, o.boundsW - 18);
   }
 }
 // 3D: red ground ribbon along the primary route + floating red pin and
 // name sprite over each destination beacon (mission + waypoint).
 const routeRibbon = new THREE.Mesh(
   new THREE.BufferGeometry(),
-  new THREE.MeshBasicMaterial({ color: 0xe8112d, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+  new THREE.MeshBasicMaterial({ color: 0xe8112d, transparent: true, opacity: ROUTE_STYLE.ribbon.opacity, depthWrite: false, side: THREE.DoubleSide }));
 routeRibbon.visible = false;
 routeRibbon.renderOrder = 5;
 routeRibbon.frustumCulled = false;
 scene.add(routeRibbon);
 let _ribbonKey = '';
 function rebuildRouteRibbon(points) {
-  const half = 0.85, pos = [], idx = [];
+  const half = ROUTE_STYLE.ribbon.halfWidthM, pos = [], idx = [];
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
     const q = points[Math.min(i + 1, points.length - 1)];
     const r = points[Math.max(i - 1, 0)];
     let dx = q.x - r.x, dz = q.z - r.z;
     const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
-    pos.push(p.x - dz * half, 0.09, p.z + dx * half, p.x + dz * half, 0.09, p.z - dx * half);
+    pos.push(p.x - dz * half, ROUTE_STYLE.ribbon.y, p.z + dx * half, p.x + dz * half, ROUTE_STYLE.ribbon.y, p.z - dx * half);
     if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
   routeRibbon.geometry.dispose();
@@ -2535,14 +2570,17 @@ const missionWorld = {
     'spain-barcelona': { position: new THREE.Vector3(-382, 0, 0), name: 'Barcelona, Spain' },
   },
   markers: MISSION_MARKERS,
-  showMarker(pos /*, opts */) {
+  showMarker(pos, opts) {
     if (!pos) return;
+    missionTargetLabel = (opts && (getLanguage() === 'ur' && opts.labelUr ? opts.labelUr : opts.label)) || missionTargetLabel;
+    routePreviewDest = null;
     missionTargetPos = new THREE.Vector3(pos.x || 0, 0, pos.z || 0);
     markerGroup.position.set(missionTargetPos.x, 0, missionTargetPos.z);
     markerGroup.visible = true;
   },
   clearMarker() {
     missionTargetPos = null;
+    missionTargetLabel = ''; routePreviewDest = null;
     markerGroup.visible = false;
   },
   // ROUND 12 (W9): weather passthrough — M10's missionStart() calls
@@ -3283,7 +3321,7 @@ function spawnCarNearPlayer(model) {
   cars[model] = v;
   return { vehicle: v, x: spot.x, z: spot.z, rotY: spot.rotY, dist: spot.dist, placed: 'near' };
 }
-const PUBLIC_VEHICLES = ['bus', 'rickshaw', 'helicopter', 'bicycle', 'bicycle2', 'bicycle3', 'ambulance', 'firetruck', 'garbagetruck', 'tractor', 'craneTruck', 'busAC', 'busNonAC', 'wagon', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb']; // R13: W1 heli+bikes, W15 ambulance, W19 fire/garbage, W20 tractor/crane, W16 PK 11; R14 W9: 6 new free public vehicles — R14 W16: kept TOP-LEVEL (used by the shop filter + nearest-car scan outside spawnAllVehicles)
+const PUBLIC_VEHICLES = ['bus', 'rickshaw', 'helicopter', 'bicycle', 'bicycle2', 'bicycle3', 'ambulance', 'firetruck', 'garbagetruck', 'tractor', 'craneTruck', 'busAC', 'busNonAC', 'wagon', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'heliWhite', 'heliRed', 'evWhite', 'evBlue', 'boxySuv', 'bike125Black', 'eBikeRed', 'eBikeBlack', 'scooterBlue', 'scooterRed', 'bike125Red', 'sportBlack', 'eBikeEnduroBlue', 'semiContainer', 'semiTanker', 'semiCurtain', 'semiDryVan', 'tractorCab']; // R13: W1 heli+bikes, W15 ambulance, W19 fire/garbage, W20 tractor/crane, W16 PK 11; R14 W9: 6 new free public vehicles — R14 W16: kept TOP-LEVEL (used by the shop filter + nearest-car scan outside spawnAllVehicles); R31: 3 cars + 5 bikes/scooters + 5 semis, all free public
 // ROUND 14 (W16 — FAST START): the vehicle spawns are DEFERRED, not
 // removed. createVehicle() reads the GLB registry AT CREATION TIME and
 // there is no live swap for an already-spawned vehicle — spawning here
@@ -3313,7 +3351,7 @@ function spawnAllVehicles() {
 // They enter/exit exactly like the other cars (nearestCar below
 // includes them; tryToggleVehicle is unchanged).
 function spawnPublicVehicle(model, spot) {
-  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs }); // R29: bike70/125/superbike rider needs GLBs
+  const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? (isHeliModel(model) ? (x, z) => heliGroundHeight(x, z, world.terrainHeight) : world.terrainHeight) : null, characterGLBs }); // R29: bike70/125/superbike rider needs GLBs; R31: helis floor at helipad/rooftop height
   v.setPosition(spot.x, spot.z, spot.rotY || 0);
   cars[model] = v;
   return v;
@@ -3325,6 +3363,10 @@ addZoneLabel('RICKSHAW', RICKSHAW_SPOT.x, RICKSHAW_SPOT.z, '#7dff5e');
 // R13 W1 P1: helicopter + 3 bicycles (distinct cars[] keys — one key per
 // bike, or two bikes would overwrite each other under 'bicycle').
 spawnPublicVehicle('helicopter', HELI_PAD);
+spawnPublicVehicle('heliWhite', { x: 74, z: -136, rotY: 0 });
+spawnPublicVehicle('heliRed', { x: 48, z: -136, rotY: 0 });
+addZoneLabel('WHITE HELICOPTER', 74, -136, '#4da3ff');
+addZoneLabel('RED HELICOPTER', 48, -136, '#ff4040');
 BICYCLE_SPOTS.forEach((s, i) => { const v = createVehicle(scene, { model: 'bicycle', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs }); v.setPosition(s.x, s.z, s.rotY || 0); cars[i === 0 ? 'bicycle' : 'bicycle' + (i + 1)] = v; });
 addZoneLabel('HELIPAD', HELI_PAD.x, HELI_PAD.z, '#ff9a3d');
 addZoneLabel('BICYCLE', 176, -258, '#7dff5e');
@@ -3336,6 +3378,10 @@ addZoneLabel('AC BUS', 30, 8, '#00e5ff'); addZoneLabel('NON-AC BUS', 90, 8, '#7d
 addZoneLabel('WAGON', 100, 20, '#ffd27a'); addZoneLabel('HI-ROOF', 160, 20, '#ffd27a');
 addZoneLabel('70 BIKE', 100, 34, '#ff7a00'); addZoneLabel('125 BIKE', 140, 34, '#ff7a00');
 addZoneLabel('SUPER BIKE', 160, 34, '#ff2d95'); addZoneLabel('PICKUP', 100, 44, '#9a9aa2');
+addZoneLabel('BLACK 125 BIKE', 150, 34, '#1a1a1a');
+addZoneLabel('RED E-BIKE', 110, 44, '#c40000'); addZoneLabel('BLACK E-BIKE', 120, 44, '#1a1a1a'); // R31 FIX: was (130,44) — hatchback's spot
+addZoneLabel('RED 125 BIKE', 120, 34, '#c40000'); addZoneLabel('BLACK SPORT BIKE', 130, 34, '#1a1a1a'); addZoneLabel('BLUE ELECTRIC BIKE', 160, 44, '#2563eb'); // R31 APPROVED bikes
+addZoneLabel('BLUE SCOOTER', 150, 44, '#2563eb'); addZoneLabel('RED SCOOTER', 170, 44, '#c40000');
 addZoneLabel('CARGO TRUCK', -270, 290, '#21e04c'); addZoneLabel('DUMPER', -280, 270, '#ff7a00');
 addZoneLabel('TANKER', -250, 280, '#f2f2ee');
 // R14 W9: 6 new free public vehicles (transport gap 33 → 43 with W10's
@@ -3344,6 +3390,11 @@ R14_W9_SPAWN_SPOTS.forEach((s) => spawnPublicVehicle(s.model, s));
 addZoneLabel('SUV', 120, 20, '#ffd27a'); addZoneLabel('HATCHBACK', 130, 44, '#ffd27a');
 addZoneLabel('SCHOOL BUS', 190, 8, '#ffd27a'); addZoneLabel('DOUBLE-DECKER', 150, 8, '#00e5ff');
 addZoneLabel('POLICE CAR', -80, 45, '#2060ff'); addZoneLabel('AIR AMBULANCE', 96, -136, '#ff4040');
+// R31: 3 new cars at their R14_W9_SPAWN_SPOTS (mall lot) + 5 semis at
+// SEMI_SPAWN_SPOTS (industrial district, beside the PK truck spots).
+addZoneLabel('WHITE SPORTS', 140, 20, '#f2f2ee'); addZoneLabel('BLUE SPORTS', 150, 20, '#1a5cff'); addZoneLabel('ORANGE SUV', 140, 44, '#e86a10');
+SEMI_SPAWN_SPOTS.forEach((s) => spawnPublicVehicle(s.model, s));
+addZoneLabel('CONTAINER SEMI', -230, 300, '#7fb2e5'); addZoneLabel('TANKER SEMI', -250, 312, '#c40000'); addZoneLabel('CURTAINSIDE SEMI', -210, 288, '#2e8b8b'); addZoneLabel('DRY VAN SEMI', -272, 316, '#1e3a5f'); addZoneLabel('TRACTOR CAB', -238, 272, '#c40000');
 // R13 W15 3e: drivable ambulance at the hospital bay (nose west).
 { const amb = createVehicle(scene, { model: 'ambulance', bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null }); amb.setPosition(106, 18, -Math.PI / 2); cars.ambulance = amb; }
 addZoneLabel('AMBULANCE', 106, 18, '#ff4040');
@@ -3762,7 +3813,7 @@ try { applyDayNightMode(currentSettings.dayNight || 'auto'); } catch (e) {}
 // check-r9-quality.mjs.
 function cameraFarForLevel(level) {
   const l = Math.max(0, Math.min(3, level | 0));
-  return l === 0 ? 300 : l === 1 ? 500 : 1200; // ROUND 13 (W23-1): High/Ultra far plane 800 -> 1200 m (fallback 1000 m still covers the 849 m map diagonal)
+  return l === 0 ? 220 : l === 1 ? 350 : l === 2 ? 500 : 1200; // R31 perf far planes (manual Ultra keeps 1200) // ROUND 13 (W23-1): High/Ultra far plane 800 -> 1200 m (fallback 1000 m still covers the 849 m map diagonal)
 }
 // ROUND 13 (W43 — quality switch must never black-screen): the veil shows
 // the last live frame while the renderer resizes + rebuilds. Snapshot is
@@ -3889,7 +3940,7 @@ function applyDisplaySettings() {
 // applyDisplaySettings (the single effect path) like applyAnisotropy.
 function applyEnvScale() {
   const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
-  const scale = level === 0 ? 0 : level === 1 ? 0.6 : 1;
+  const scale = level === 0 ? 0 : level === 1 ? 0.4 : 1; // R31 env scale
   scene.traverse((obj) => {
     if (!obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -3914,7 +3965,7 @@ function applyAnisotropy() {
   // filtering costs real bandwidth on a mobile GPU; 4x/8x keeps glancing
   // angles sharp enough at street level.
   const level = Math.max(0, Math.min(3, currentSettings.qualityLevel | 0));
-  const target = level === 0 ? 4 : level === 1 ? 4 : 8;
+  const target = level === 0 ? 1 : level === 1 ? 2 : 4; // R31 anisotropy
   anisotropyQueue = [];
   scene.traverse((obj) => {
     if (!obj.material) return;
@@ -6364,6 +6415,7 @@ function startMission(id) {
   // in the meantime — a stale start never fires.
   const token = { id };
   pendingMissionStart = token;
+  routePreviewDest = previewMissionDestination(id, missionWorld, missionSystem.saveData.character); // R31: red line from SELECT, during brief
   hideFailPanel();
   hideCompletePanel();
   const n = MISSIONS.findIndex((x) => x.id === id) + 1;
@@ -6381,8 +6433,10 @@ function startMission(id) {
     showToast('Night Shift is a night mission — for the full night experience, set Day / Night to Auto or Night in Settings', 4000);
   }
   setTimeout(() => {
-    if (pendingMissionStart !== token || screenPhase !== 'play' || activeTaskId || activeMissionId
-      || phoneOpen || settingsOpen || wheelOpen || mapOpen) return;
+    if (pendingMissionStart !== token || screenPhase !== 'play' || activeTaskId || activeMissionId) {
+      if (pendingMissionStart === token) routePreviewDest = null;
+      return;
+    } // R31: opening map/phone/settings/wheel to find the line must never cancel the start
     pendingMissionStart = null;
     hideCompletePanel(); // ROUND 13 (W25 P1e): a fresh start clears the complete panel
     const res = missionSystem.start(id, {
@@ -6441,7 +6495,7 @@ function startSideTask(id, options) {
     });
     return false;
   }
-  pendingMissionStart = null; // ROUND 13 (W25 P4): a side task cancels any deferred mission start
+  pendingMissionStart = null; routePreviewDest = null; // ROUND 13 (W25 P4): a side task cancels any deferred mission start
   if (activeMissionId) { showToast('Finish the mission first — then start a side task', 2600); return false; }
   if (activeTaskId) { showToast('A side task is already running — finish it first', 2600); return false; }
   const res = sideTaskSystem.start(id, {
@@ -6460,7 +6514,7 @@ function startSideTask(id, options) {
   camSnapNext = true;
   hideFailPanel(); // ROUND 11 (W5 — timer rule): a fresh start clears any fail panel
   const task = SIDE_TASKS.find((x) => x.id === id);
-  missionPhaseLabel = task ? task.objective : '';
+  missionPhaseLabel = (res.runtime && res.runtime.targetLabel) || (task ? task.objective : ''); // R31: keep phase destination label
   showToast('Task started: ' + (task ? task.name : id), 3000);
   try { audio.jingle(); } catch (err) {}
   return true;
@@ -7375,172 +7429,138 @@ bigMap.addEventListener('click', (e) => {
   else setWaypoint(Math.max(-430, Math.min(430, wx)), Math.max(-430, Math.min(430, wz)), 'Waypoint');
   drawBigMap();
 });
-function drawBigMap() {
-  const W = bigMap.width, H = bigMap.height, R = 440; // world ±440 (ROUND 8: bounds ±430 + margin)
-  const k = Math.min(W, H) / (R * 2);
-  const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
-  const mx = (x) => ox + (x + R) * k;
-  const mz = (z) => oy + (z + R) * k;
-  const g = bigCtx;
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  // Label with a white halo so dark text reads on any ground (real-map style).
-  const label = (text, px, py, font, color) => {
-    g.font = font; g.fillStyle = color;
-    g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = 4;
-    g.fillText(text, px, py);
-    g.shadowBlur = 0;
-  };
-  const labelWater = (text, px, py, font) => {
-    g.font = font; g.fillStyle = '#fff';
-    g.shadowColor = 'rgba(20,60,110,.9)'; g.shadowBlur = 4;
-    g.fillText(text, px, py);
-    g.shadowBlur = 0;
-  };
-  // World-coord dot (live markers) + px-coord dot with white ring (POIs).
-  const dot = (x, z, r, color) => {
-    g.fillStyle = color;
-    g.beginPath(); g.arc(mx(x), mz(z), r, 0, Math.PI * 2); g.fill();
-  };
-  const dotPx = (px, py, r, color) => {
-    g.fillStyle = color;
-    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 1.5;
-    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.stroke();
-  };
-  // One place: coloured dot + label at an offset (dx,dy px) with a leader
-  // line when the label sits away from the dot — the downtown shops are
-  // metres apart, so their labels fan out instead of stacking.
-  const poi = (x, z, color, text, dx, dy, align, font) => {
-    const px = mx(x), py = mz(z);
-    dotPx(px, py, 5, color);
-    const lx = px + (dx || 0), ly = py + (dy || 0);
-    if (Math.hypot(dx || 0, dy || 0) > 8) {
-      g.strokeStyle = 'rgba(30,40,50,.5)'; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(px, py); g.lineTo(lx, ly); g.stroke();
-    }
-    g.textAlign = align || 'center';
-    label(text, lx, ly, font || 'bold 13px Arial', '#1c2733');
-    g.textAlign = 'center';
-  };
-  // Road with a grey casing + fill + (avenues) dashed centre line.
-  const roadSeg = (x1, z1, x2, z2, w, color, dashed) => {
-    g.lineCap = 'round';
-    g.strokeStyle = '#8f959b'; g.lineWidth = w * k + 3;
-    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
-    g.strokeStyle = color; g.lineWidth = Math.max(2, w * k);
-    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
-    if (dashed) {
-      g.strokeStyle = '#b58900'; g.lineWidth = 1.5; g.setLineDash([8, 8]);
-      g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
-      g.setLineDash([]);
-    }
-  };
-  const roadName = (text, x, z, vertical, dy) => {
-    g.save();
-    g.translate(mx(x), mz(z) + (dy || 0));
-    if (vertical) g.rotate(-Math.PI / 2);
-    g.font = 'bold 11px Arial'; g.fillStyle = '#7a6a45';
-    g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 3;
-    g.fillText(text, 0, 0);
-    g.restore();
-  };
 
-  // ---- Base: pale land, blue sea to the south, sand beach. ----
-  g.fillStyle = '#ece9dc'; g.fillRect(0, 0, W, H);
-  // R28D P4: sea is only the real band z165..225; south land (South
-  // Airport / forest / stadium) is land, not water.
-  g.fillStyle = '#7fb6dd'; g.fillRect(0, mz(165), W, mz(225) - mz(165));
-  g.fillStyle = '#f0dc9f'; g.fillRect(0, mz(150), W, mz(165) - mz(150));
-  // City boundary (dashed square, ±430).
-  g.strokeStyle = 'rgba(60,60,60,.55)'; g.lineWidth = 2; g.setLineDash([10, 6]);
-  g.strokeRect(mx(-430), mz(-430), 860 * k, 860 * k);
-  g.setLineDash([]);
-  // ---- Mountains (real hills ring the city outside the boundary —
-  // city-hills.js: 14 hills at radius 500–670, tallest to the north). ----
-  const hill = (px, py, r) => {
-    g.fillStyle = '#8a9a7b';
-    g.beginPath(); g.moveTo(px - r, py); g.lineTo(px, py - r * 0.85); g.lineTo(px + r, py); g.closePath(); g.fill();
-    g.fillStyle = '#e8e8e8';
-    g.beginPath(); g.moveTo(px - r * 0.32, py - r * 0.58); g.lineTo(px, py - r * 0.85); g.lineTo(px + r * 0.32, py - r * 0.58); g.closePath(); g.fill();
-  };
-  for (const hx of [-360, -260, -160, -60, 60, 160, 260, 360]) hill(mx(hx), 22, 22);
-  for (const hz of [-260, -140, -20, 100, 220]) { hill(16, mz(hz), 24); hill(W - 16, mz(hz - 60), 24); }
-  label('▲ MOUNTAINS', mx(-330), 48, 'bold 13px Arial', '#4d5c40');
-  label('▲ MOUNTAINS', mx(330), 48, 'bold 13px Arial', '#4d5c40');
-  // ---- Districts: pastel fills + borders (locked districts grey + 🔒). ----
-  const DISTRICT_TINT = {
-    downtown: 'rgba(249,199,79,.45)', bazaar: 'rgba(255,45,149,.13)',
-    beach: 'rgba(240,220,159,.55)', mall: 'rgba(125,255,94,.20)',
-    village: 'rgba(255,255,255,.30)', airport: 'rgba(0,229,255,.14)', airport2: 'rgba(0,229,255,.14)', // R28D P4
-    university: 'rgba(249,199,79,.30)', port: 'rgba(255,45,149,.12)',
-    stadium: 'rgba(125,255,94,.22)', industrial: 'rgba(128,128,128,.18)',
-  };
-  const unlocked = missionSystem.getUnlockedLocations();
-  for (const d of MAP_FULL_DISTRICTS) {
-    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
-    g.fillStyle = isOpen ? (DISTRICT_TINT[d.key] || 'rgba(255,255,255,.15)') : 'rgba(0,0,0,.20)';
-    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = isOpen ? 'rgba(40,50,60,.35)' : 'rgba(40,50,60,.25)';
-    g.lineWidth = 1.5;
-    g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.stroke();
+/* ================= R31 SATELLITE MAP (owner refs 6 Dec 00:27 PKT) =================
+   Top-down satellite look rendered from the ACTUAL game world: building
+   roofs from world.colliders, houses, green parks/lawns, sea/river/lake,
+   clear roads incl. the 15 R31 local streets, place/area names (big-map
+   overlay), orange player arrow, BIG red destination pin, thick RED route.
+   Perf: the satellite image is pre-rendered ONCE into an offscreen canvas
+   (1320x1320, 1.5 px/m, ~7 MB) and cached; per frame we only blit it
+   (full square on the large map, a player-centred crop on the minimap)
+   and redraw overlays (route / pin / arrow / live dots). No external map
+   data or logos — every shape below is our own world geometry. */
+// SAT-CACHE-BEGIN
+const SAT_R = 440, SAT_SCALE = 1.5, SAT_SIZE = SAT_R * 2 * SAT_SCALE;
+function satHash(a, b) { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); }
+function buildSatelliteCache(colliders) {
+  const t0 = performance.now();
+  const cv = document.createElement('canvas');
+  cv.width = SAT_SIZE; cv.height = SAT_SIZE;
+  const g = cv.getContext('2d');
+  const k = SAT_SCALE;
+  const mx = (x) => (x + SAT_R) * k;
+  const mz = (z) => (z + SAT_R) * k;
+  // Land: satellite patchwork of lawns/fields (deterministic per 22 m cell).
+  const LAND = ['#7fae56', '#74a34e', '#8ab85f', '#6f9c4a', '#93b96a', '#a9b06b', '#7da85c', '#86a860'];
+  for (let gx = -440; gx < 440; gx += 22) {
+    for (let gz = -440; gz < 440; gz += 22) {
+      g.fillStyle = LAND[Math.floor(satHash(gx, gz) * LAND.length)];
+      g.fillRect(mx(gx), mz(gz), 22 * k + 1, 22 * k + 1);
+    }
   }
-  // ---- District features (real geometry, from the world modules). ----
-  // Sea label (the Beach district name labels the sand itself).
-  labelWater('🌊 SEA', mx(0), mz(195), 'bold 20px Arial'); // R28D P4: label inside real sea band
-  // Cricket ground: green oval + pitch strip (city-cricket.js centre 246,-240).
-  g.fillStyle = '#69b455';
-  g.beginPath(); g.ellipse(mx(246), mz(-240), 46 * k, 38 * k, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1.5;
+  // Built-up ground tint under the districts (pale earth/concrete).
+  g.fillStyle = 'rgba(198,190,166,.55)';
+  for (const [ux, uz, ur] of [[0, 0, 95], [-125, 0, 60], [130, 0, 60], [145, -195, 70],
+    [-280, -280, 75], [360, 0, 70], [-300, 280, 75], [266, 266, 62], [-60, 370, 65],
+    [0, -145, 62], [213, 20, 45], [-382, -360, 55], [382, -360, 55], [-382, 370, 55],
+    [382, 370, 55], [-382, 0, 55]]) {
+    g.beginPath(); g.arc(mx(ux), mz(uz), ur * k, 0, Math.PI * 2); g.fill();
+  }
+  // Parks / lawns / sports green (real centres from the world modules).
+  const green = (x, z, rx, rz, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.ellipse(mx(x), mz(z), rx * k, rz * k, 0, 0, Math.PI * 2); g.fill();
+  };
+  green(-150, -190, 46, 56, '#5da244');        // Greater Iqbal Park + Minar lawns
+  green(175, -265, 34, 26, '#5da244');         // Park
+  green(246, -240, 46, 38, '#69b455');         // Cricket ground
+  green(280, 280, 52, 40, '#7fb069');          // Stadium field
+  green(-150, 329, 40, 17, '#5da244');         // Airport Family Park
+  green(105, 365, 62, 52, '#3f7a34');          // Green Forest
+  green(65, -54, 26, 30, '#6aa84f');           // Mosque lawns
+  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
   g.beginPath(); g.ellipse(mx(246), mz(-240), 46 * k, 38 * k, 0, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#d8c49a'; g.fillRect(mx(246) - 2, mz(-249), 4, 18 * k);
-  // Park: green blob + tree dots (city-leisure.js centre 175,-265).
-  g.fillStyle = '#5da244';
-  g.beginPath(); g.ellipse(mx(175), mz(-265), 34 * k, 26 * k, 0, 0, Math.PI * 2); g.fill();
-  for (const [tx, tz] of [[160, -272], [188, -258], [172, -276], [182, -272]]) dot(tx, tz, 3, '#2f6b2f');
-  // Stadium: oval ring + field (centre 280,280).
-  g.fillStyle = '#7fb069';
-  g.beginPath(); g.ellipse(mx(280), mz(280), 52 * k, 40 * k, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = '#5d6e52'; g.lineWidth = 5;
+  g.fillStyle = '#d8c49a'; g.fillRect(mx(246) - 3, mz(-249), 6, 18 * k); // pitch
+  g.strokeStyle = '#5d6e52'; g.lineWidth = 7;
   g.beginPath(); g.ellipse(mx(280), mz(280), 52 * k, 40 * k, 0, 0, Math.PI * 2); g.stroke();
-  g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1.5;
-  g.beginPath(); g.ellipse(mx(280), mz(280), 34 * k, 24 * k, 0, 0, Math.PI * 2); g.stroke();
-  // Port: piers + containers (centre 360,0, on the EW avenue).
-  g.fillStyle = '#9aa0a6';
-  for (const pz of [-22, 0, 22]) g.fillRect(mx(360), mz(pz) - 3, 62 * k, 6);
-  g.fillStyle = '#c65b3c'; g.fillRect(mx(372), mz(-14), 8, 8);
-  g.fillStyle = '#3c78c6'; g.fillRect(mx(384), mz(8), 8, 8);
-  g.fillStyle = '#e0a53c'; g.fillRect(mx(396), mz(-6), 8, 8);
-  // University: halls (centre -280,-280). Industrial: sheds (centre -300,280).
-  g.fillStyle = '#b8a88a';
-  for (const [ux, uz, uw, uh] of [[-292, -290, 16, 10], [-272, -286, 12, 12], [-284, -268, 20, 8]]) g.fillRect(mx(ux), mz(uz), uw * k, uh * k);
-  g.fillStyle = '#8b8f94';
-  for (const [ix, iz, iw, ih] of [[-316, 268, 18, 12], [-292, 276, 14, 10], [-308, 290, 22, 8]]) g.fillRect(mx(ix), mz(iz), iw * k, ih * k);
-  // Airport terminal block (centre 145,-195) + airstrip runway (city-plane.js:
-  // runway E-W, centre 145,-150, x 100..190, 12 m wide).
-  g.fillStyle = '#b9c4cc'; g.fillRect(mx(128), mz(-202), 34 * k, 14 * k);
-  g.fillStyle = '#5a5f66'; g.fillRect(mx(100), mz(-156), 90 * k, 12 * k);
-  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([6, 6]);
+  // Tree canopies in the forest + parks (deterministic dots).
+  g.fillStyle = 'rgba(38,92,36,.8)';
+  for (let i = 0; i < 260; i++) {
+    const tx = 105 + (satHash(i, 7) - 0.5) * 110, tz = 365 + (satHash(i, 13) - 0.5) * 92;
+    g.beginPath(); g.arc(mx(tx), mz(tz), (2.2 + satHash(i, 3) * 2.4) * k, 0, Math.PI * 2); g.fill();
+  }
+  for (let i = 0; i < 90; i++) {
+    const tx = -150 + (satHash(i, 21) - 0.5) * 84, tz = -190 + (satHash(i, 29) - 0.5) * 104;
+    g.beginPath(); g.arc(mx(tx), mz(tz), (1.8 + satHash(i, 5) * 2) * k, 0, Math.PI * 2); g.fill();
+  }
+  // Water: sea band z165..225, river (city-river WATER_AABBS), Grand Lake.
+  const sea = g.createLinearGradient ? g.createLinearGradient(0, mz(165), 0, mz(225)) : null;
+  if (sea) { sea.addColorStop(0, '#3f8fc4'); sea.addColorStop(1, '#1b6ca8'); g.fillStyle = sea; }
+  else g.fillStyle = '#2b7cb8';
+  g.fillRect(0, mz(165), SAT_SIZE, mz(225) - mz(165));
+  g.fillStyle = '#f0dc9f'; g.fillRect(0, mz(150), SAT_SIZE, mz(165) - mz(150)); // sand beach
+  g.fillStyle = '#2b7cb8';
+  for (const [rx1, rx2, rz1, rz2] of [[-244, -216, -346, -318], [-236, -224, -320, -308],
+    [-236, -224, -292, -107], [-236, -224, -93, -9], [-236, -224, 9, 118],
+    [-236, -220, 118, 140], [-224, -212, 140, 166], [-155, -85, 251, 285]]) {
+    g.fillRect(mx(rx1), mz(rz1), (rx2 - rx1) * k, (rz2 - rz1) * k);
+  }
+  // Runways / aprons / piers / big halls (real geometry).
+  g.fillStyle = '#5a5f66';
+  g.fillRect(mx(100), mz(-156), 90 * k, 12 * k);          // main airstrip
+  g.fillRect(mx(-66), mz(325), 12 * k, 90 * k);           // South Airport runway
+  g.fillStyle = '#b9c4cc';
+  g.fillRect(mx(128), mz(-202), 34 * k, 14 * k);          // terminal
+  g.fillRect(mx(-53), mz(350), 50 * k, 40 * k);           // south apron
+  g.fillRect(mx(-43), mz(365), 30 * k, 10 * k);
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.setLineDash([8, 8]);
   g.beginPath(); g.moveTo(mx(104), mz(-150)); g.lineTo(mx(186), mz(-150)); g.stroke();
-  g.setLineDash([]);
-  // R28D P4: South Airport drawn as an airport (apron, N-S runway,
-  // centreline, terminal) — was missing / drawn on sea.
-  g.fillStyle = '#b9c4cc'; g.fillRect(mx(-53), mz(350), 50 * k, 40 * k); // apron
-  g.fillStyle = '#5a5f66'; g.fillRect(mx(-66), mz(325), 12 * k, 90 * k); // runway N-S
-  g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.setLineDash([6, 6]);
   g.beginPath(); g.moveTo(mx(-60), mz(329)); g.lineTo(mx(-60), mz(411)); g.stroke();
   g.setLineDash([]);
-  g.fillStyle = '#b9c4cc'; g.fillRect(mx(-43), mz(365), 30 * k, 10 * k); // terminal
-  // R28 W28A: Airport Family Park green blob west of South Airport.
-  g.fillStyle = '#5da244';
-  g.beginPath(); g.ellipse(mx(-150), mz(329), 40 * k, 17 * k, 0, 0, Math.PI * 2); g.fill();
-  // Shopping Mall building (city-buildings.js: hall x 102..158, z -45..-15).
-  g.fillStyle = '#d9c8a8'; g.fillRect(mx(102), mz(-45), 56 * k, 30 * k);
-  g.strokeStyle = 'rgba(40,50,60,.5)'; g.lineWidth = 1.5;
-  g.strokeRect(mx(102), mz(-45), 56 * k, 30 * k);
-  // Bazaar market area (city-leisure.js: stalls around -125,0; hall at -125,53).
-  g.fillStyle = 'rgba(255,45,149,.10)'; g.fillRect(mx(-150), mz(-25), 50 * k, 50 * k);
-  g.fillStyle = '#d9c8a8'; g.fillRect(mx(-140), mz(45), 30 * k, 16 * k);
-  // ---- Real road network (city-roads.js — every road below exists in 3D). ----
+  g.fillStyle = '#9aa0a6';
+  for (const pz of [-22, 0, 22]) g.fillRect(mx(360), mz(pz) - 4, 62 * k, 8); // port piers
+  // Roofs from the ACTUAL world colliders (houses/buildings): shadow,
+  // roof slab in a satellite palette, lighter inset + ridge for houses.
+  const ROOFS = ['#8d9299', '#7c8288', '#9aa0a6', '#a89a86', '#8a6f5c', '#b08968',
+    '#6e7f8c', '#95a3ad', '#c2b49a', '#7a6a5f', '#a3a8ad', '#8f7d6b'];
+  let roofs = 0;
+  for (const c of colliders || []) {
+    const w = c.maxX - c.minX, d = c.maxZ - c.minZ;
+    if (!(w >= 3 && d >= 3 && w <= 95 && d <= 95) || c.water) continue;
+    const x = mx(c.minX), y = mz(c.minZ), pw = w * k, ph = d * k;
+    g.fillStyle = 'rgba(0,0,0,.28)';
+    g.fillRect(x + 3, y + 4, pw, ph);
+    g.fillStyle = ROOFS[Math.floor(satHash(c.minX * 3, c.minZ * 3) * ROOFS.length)];
+    g.fillRect(x, y, pw, ph);
+    g.fillStyle = 'rgba(255,255,255,.16)';
+    const ix = Math.min(pw * 0.18, 7), iy = Math.min(ph * 0.18, 7);
+    if (pw > 8 && ph > 8) g.fillRect(x + ix, y + iy, pw - ix * 2, ph - iy * 2);
+    if (w < 26 && d < 26 && pw > 10 && ph > 10) { // house hip-roof ridge
+      g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1.2;
+      g.beginPath();
+      if (pw >= ph) { g.moveTo(x + ix, y + ph / 2); g.lineTo(x + pw - ix, y + ph / 2); }
+      else { g.moveTo(x + pw / 2, y + iy); g.lineTo(x + pw / 2, y + ph - iy); }
+      g.stroke();
+    }
+    roofs++;
+  }
+  // Roads ON TOP of roofs so streets always read clearly: dark casing,
+  // pale satellite carriageway, centre dashes (yellow avenues).
+  let roads = 0;
+  const roadSeg = (x1, z1, x2, z2, w, color, dashed) => {
+    roads++;
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = '#7e858c'; g.lineWidth = w * k + 4;
+    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+    g.strokeStyle = '#e9e7de'; g.lineWidth = Math.max(3, w * k);
+    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+    g.strokeStyle = dashed ? '#d9a400' : 'rgba(255,255,255,.9)';
+    g.lineWidth = dashed ? 2.4 : 1.6;
+    g.setLineDash(dashed ? [10, 9] : [7, 8]);
+    g.beginPath(); g.moveTo(mx(x1), mz(z1)); g.lineTo(mx(x2), mz(z2)); g.stroke();
+    g.setLineDash([]);
+  };
   roadSeg(0, -430, 0, 430, 10, '#f9c74f', true);      // NS avenue
   roadSeg(-430, 0, 430, 0, 10, '#f9c74f', true);      // EW avenue
   roadSeg(-430, -100, 430, -100, 8, '#ffffff', false); // northern ring road
@@ -7555,6 +7575,135 @@ function drawBigMap() {
   roadSeg(-280, -300, -280, -260, 8, '#ffffff', false); // university link
   roadSeg(266, 248, 266, 300, 8, '#ffffff', false);     // stadium link
   roadSeg(-300, 280, -280, 280, 8, '#ffffff', false);   // industrial stub
+  // R31 local streets (city-roads.js R31_LOCAL_STREETS — all 15)
+  roadSeg(84, -300, 84, -78, 6, '#ffffff', false);
+  roadSeg(84, -78, 300, -78, 6, '#ffffff', false);
+  roadSeg(270, -100, 270, 0, 6, '#ffffff', false);
+  roadSeg(170, 0, 170, 130, 6, '#ffffff', false);
+  roadSeg(90, 68, 300, 68, 6, '#ffffff', false);
+  roadSeg(170, 130, 300, 130, 6, '#ffffff', false);
+  roadSeg(-190, -100, -190, 125, 6, '#ffffff', false);
+  roadSeg(-190, -80, -40, -80, 6, '#ffffff', false);
+  roadSeg(-190, 80, -50, 80, 6, '#ffffff', false);
+  roadSeg(-190, 125, -105, 125, 6, '#ffffff', false);
+  roadSeg(-260, -100, -260, 80, 6, '#ffffff', false);
+  roadSeg(-300, -80, -260, -80, 6, '#ffffff', false);
+  roadSeg(-300, 80, -260, 80, 6, '#ffffff', false);
+  roadSeg(-28, 252, -28, 300, 6, '#ffffff', false);
+  roadSeg(-28, 252, 236, 252, 6, '#ffffff', false);
+  // Mosque local roads (city-mosque.js, real in 3D)
+  roadSeg(84, -78, 84, -30, 6, '#ffffff', false);
+  roadSeg(45, -78, 84, -78, 6, '#ffffff', false);
+  roadSeg(46, -78, 46, -30, 6, '#ffffff', false);
+  roadSeg(45, -30, 84, -30, 6, '#ffffff', false);
+  roadSeg(68, -30, 68, 0, 6, '#ffffff', false);
+  roadSeg(65, -100, 65, -78, 6, '#ffffff', false);
+  // Cul-de-sac turning circles
+  g.fillStyle = '#e9e7de'; g.strokeStyle = '#7e858c'; g.lineWidth = 3;
+  for (const [cx2, cz2] of [[90, 68], [-40, -80], [-50, 80], [-105, 125]]) {
+    g.beginPath(); g.arc(mx(cx2), mz(cz2), 6.5 * k, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  // City boundary
+  g.strokeStyle = 'rgba(40,50,40,.5)'; g.lineWidth = 2.5; g.setLineDash([12, 8]);
+  g.strokeRect(mx(-430), mz(-430), 860 * k, 860 * k);
+  g.setLineDash([]);
+  return { canvas: cv, stats: { size: SAT_SIZE, scale: SAT_SCALE, roofs, roads,
+    colliders: (colliders || []).length, buildMs: Math.round(performance.now() - t0) } };
+}
+// Orange player arrow in a white disc (owner ref). Forward on the map is
+// (sin yaw, cos yaw); the arrow glyph points up, so rotate PI - yaw
+// (the old big-map arrow used rotate(yaw) — mirrored east/west).
+function drawPlayerArrow(ctx, x, y, yaw, r) {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.30)';
+  ctx.beginPath(); ctx.arc(x, y + 2, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ff7a00'; ctx.lineWidth = Math.max(2, r * 0.16);
+  ctx.beginPath(); ctx.arc(x, y, r - 1, 0, Math.PI * 2); ctx.stroke();
+  ctx.translate(x, y);
+  ctx.rotate(Math.PI - yaw);
+  ctx.fillStyle = '#ff7a00';
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 0.72);
+  ctx.lineTo(r * 0.52, r * 0.5);
+  ctx.lineTo(0, r * 0.18);
+  ctx.lineTo(-r * 0.52, r * 0.5);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+// SAT-CACHE-END
+let _satCache = null, _satWithWorld = false;
+function satelliteCache() {
+  const cols = (typeof world !== 'undefined' && world && world.colliders) ? world.colliders : null;
+  if (!_satCache || (!_satWithWorld && cols)) {
+    _satCache = buildSatelliteCache(cols);
+    _satWithWorld = !!cols;
+    try { window.__gccSatMap = _satCache.stats; } catch (e) {}
+  }
+  return _satCache.canvas;
+}
+
+
+// Static big-map overlay (district + place names, POI dots, road names,
+// compass, scale bar) cached on its own canvas — rebuilt only when the
+// unlocked-district set changes. Per frame: satellite blit + this blit +
+// route/pin/arrow/live dots only.
+let _bigOverlay = null, _bigOverlayKey = '';
+function bigMapOverlay(W, H, mx, mz, k) {
+  const unlocked = missionSystem.getUnlockedLocations();
+  const key = W + 'x' + H + '|' + unlocked.join(',');
+  if (_bigOverlay && _bigOverlayKey === key) return _bigOverlay;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  const label = (text, px, py, font, color) => {
+    g.font = font; g.fillStyle = color;
+    g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = 4;
+    g.fillText(text, px, py);
+    g.shadowBlur = 0;
+  };
+  const dotPx = (px, py, r, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 1.5;
+    g.beginPath(); g.arc(px, py, r, 0, Math.PI * 2); g.stroke();
+  };
+  const poi = (x, z, color, text, dx, dy, align, font) => {
+    const px = mx(x), py = mz(z);
+    dotPx(px, py, 5, color);
+    const lx = px + (dx || 0), ly = py + (dy || 0);
+    if (Math.hypot(dx || 0, dy || 0) > 8) {
+      g.strokeStyle = 'rgba(30,40,50,.5)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(px, py); g.lineTo(lx, ly); g.stroke();
+    }
+    g.textAlign = align || 'center';
+    label(text, lx, ly, font || 'bold 13px Arial', '#1c2733');
+    g.textAlign = 'center';
+  };
+  const roadName = (text, x, z, vertical, dy) => {
+    g.save();
+    g.translate(mx(x), mz(z) + (dy || 0));
+    if (vertical) g.rotate(-Math.PI / 2);
+    g.font = 'bold 11px Arial'; g.fillStyle = '#5a4a22';
+    g.shadowColor = 'rgba(255,255,255,.9)'; g.shadowBlur = 3;
+    g.fillText(text, 0, 0);
+    g.restore();
+  };
+  // Locked districts: grey wash + name; open districts: name only
+  // (satellite ground already shows the place itself).
+  for (const d of MAP_FULL_DISTRICTS) {
+    const isOpen = d.key === 'downtown' || unlocked.includes(d.key);
+    if (!isOpen) {
+      g.fillStyle = 'rgba(30,36,44,.38)';
+      g.beginPath(); g.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.font = 'bold 20px Arial'; g.fillStyle = '#ffffff';
+  g.shadowColor = 'rgba(20,60,110,.9)'; g.shadowBlur = 4;
+  g.fillText('🌊 SEA', mx(0), mz(195));
+  g.shadowBlur = 0;
   // Road names.
   roadName('MAIN BOULEVARD', 0, -200, true, 0);
   roadName('CITY AVENUE', -200, 0, false, -11);
@@ -7586,6 +7735,9 @@ function drawBigMap() {
   // sea viewpoint (W30), forest (W31).
   poi(118, -136, '#ff9a3d', '🚁 Helipad', 0, -26, 'center');
   poi(65, -60, '#ffd27a', '🕌 Jamia Masjid Grand City', 0, -26, 'center'); // ROUND 14 (W14): mosque
+  poi(-105, -335, '#ffd27a', '🕌 Faisal Mosque', 0, -26, 'center'); // R31: Margalla mosques (world.js faisalMosque.pois)
+  poi(45, -322, '#f2f2ee', '🕌 White Dome Mosque', 0, -26, 'center'); // R31: Margalla mosques (world.js whiteDomeMosque.pois)
+  poi(-5, -350, '#2e8b57', '🕌 Green Dome Mosque', 0, -26, 'center'); // R31: Margalla mosques (world.js greenDomeMosque.pois)
   poi(-150, -220, '#01411c', '🗼 Minar-e-Pakistan', 0, -26, 'center'); // ROUND 14 (W28): Minar-e-Pakistan
   poi(-150, -160, '#7dff5e', '🌳 Greater Iqbal Park', 0, -26, 'center'); // ROUND 14 (W28): Greater Iqbal Park (south gate)
   poi(176, -258, '#7dff5e', '🚲 Bicycle', 0, -26, 'center');
@@ -7646,7 +7798,44 @@ function drawBigMap() {
   poi(-40, -165, '#ffd27a', '⌂ Sara\'s House', -10, 12, 'right', 'bold 11px Arial');
   poi(40, -165, '#ffd27a', '⌂ Danish\'s House', 10, 12, 'left', 'bold 11px Arial');
   poi(60, -130, '#ffd27a', '⌂ Ayesha\'s House', 10, -8, 'left', 'bold 11px Arial');
-  // Guards (navy), police cars (blue), foot police (red), owned cars (red).
+  // Compass (north) + scale bar, in the side margins.
+  g.fillStyle = 'rgba(255,255,255,.92)';
+  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(40,50,60,.6)'; g.lineWidth = 1.5;
+  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = '#c0392b';
+  g.beginPath(); g.moveTo(W - 46, 28); g.lineTo(W - 40, 42); g.lineTo(W - 52, 42); g.closePath(); g.fill();
+  label('N', W - 46, 52, 'bold 12px Arial', '#1c2733');
+  const sbX = 30, sbY = H - 26, sb100 = 100 * k;
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(sbX - 6, sbY - 22, sb100 * 2 + 12, 30);
+  g.fillStyle = '#1c2733'; g.fillRect(sbX, sbY - 4, sb100, 5);
+  g.fillStyle = '#fff'; g.fillRect(sbX + sb100, sbY - 4, sb100, 5);
+  g.strokeStyle = '#1c2733'; g.lineWidth = 1;
+  g.strokeRect(sbX, sbY - 4, sb100 * 2, 5);
+  label('0', sbX, sbY - 12, 'bold 11px Arial', '#1c2733');
+  label('100 m', sbX + sb100, sbY - 12, 'bold 11px Arial', '#1c2733');
+  label('200 m', sbX + sb100 * 2, sbY - 12, 'bold 11px Arial', '#1c2733');
+  _bigOverlay = cv; _bigOverlayKey = key;
+  return cv;
+}
+
+function drawBigMap() {
+  const W = bigMap.width, H = bigMap.height, R = 440; // world ±440
+  const k = Math.min(W, H) / (R * 2);
+  const ox = (W - R * 2 * k) / 2, oy = (H - R * 2 * k) / 2;
+  const mx = (x) => ox + (x + R) * k;
+  const mz = (z) => oy + (z + R) * k;
+  const g = bigCtx;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  // Satellite base (cached) + static names overlay (cached). Only the
+  // live dots, red route/pin and orange arrow redraw per frame.
+  g.fillStyle = '#5f7f47'; g.fillRect(0, 0, W, H);
+  g.drawImage(satelliteCache(), ox, oy, R * 2 * k, R * 2 * k);
+  g.drawImage(bigMapOverlay(W, H, mx, mz, k), 0, 0);
+  const dot = (x, z, r, color) => {
+    g.fillStyle = color;
+    g.beginPath(); g.arc(mx(x), mz(z), r, 0, Math.PI * 2); g.fill();
+  };
   for (const { guard } of guards) dot(guard.position.x, guard.position.z, 4, '#5a7bff');
   for (const p of police.policeCars) if (p.active) dot(p.position.x, p.position.z, 5, '#2060ff');
   for (const fp of police.footPolice) if (fp.active) dot(fp.position.x, fp.position.z, 4, '#ff4040');
@@ -7654,9 +7843,7 @@ function drawBigMap() {
     const v = cars[model];
     if (v) dot(v.group.position.x, v.group.position.z, 4, '#ff2020');
   }
-  // R30: RED ROUTE LINE(S) — mission destination primary (solid thick
-  // red, arrows, pin, name + route distance), waypoint secondary
-  // (dashed). Tracked position = player/craft, same chain as the arrow.
+  // Thick RED route + BIG red pin + destination name/distance.
   const track = mode === 'drive' && activeCar ? activeCar.group.position
     : mode === 'fly' && plane ? plane.group.position
     : mode === 'boat' && activeBoat ? activeBoat.group.position
@@ -7675,44 +7862,28 @@ function drawBigMap() {
     : player.group.rotation.y;
   const _routes = currentRoutes(track);
   drawRouteOnMap(g, mx, mz, _routes.secondary,
-    { width: 3.5, dashed: true, arrowEvery: 64, pinR: 8, label: true, labelMode: 'pin',
+    { width: ROUTE_STYLE.bigMap.dashedWidth, dashed: true, arrowEvery: 64, pinR: 12, label: true, labelMode: 'pin',
       font: 'bold 14px Arial', pillH: 24, maxName: 30, boundsW: W, boundsH: H });
   drawRouteOnMap(g, mx, mz, _routes.primary,
-    { width: 5.5, dashed: false, arrowEvery: 56, pinR: 10, label: true, labelMode: 'pin',
+    { width: ROUTE_STYLE.bigMap.width, dashed: false, arrowEvery: 56, pinR: ROUTE_STYLE.bigMap.pinR, label: true, labelMode: 'pin',
       font: 'bold 16px Arial', pillH: 28, maxName: 34, boundsW: W, boundsH: H });
   if (plane && plane.group) {
     dot(plane.group.position.x, plane.group.position.z, 5, '#bfe8ff');
-    label('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14, 'bold 13px Arial', '#1c2733');
+    g.font = 'bold 13px Arial'; g.fillStyle = '#1c2733';
+    g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = 4;
+    g.fillText('✈', mx(plane.group.position.x), mz(plane.group.position.z) - 14);
+    g.shadowBlur = 0;
   }
-  // Player (white arrow, rotated by facing).
-  const px = mx(track.x), pz = mz(track.z); // track/yaw hoisted above (R28D P4)
-  g.save();
-  g.translate(px, pz);
-  g.rotate(Math.atan2(Math.sin(yaw), Math.cos(yaw)));
-  g.fillStyle = '#fff';
-  g.beginPath(); g.moveTo(0, -12); g.lineTo(8, 9); g.lineTo(-8, 9); g.closePath(); g.fill();
-  g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke();
-  g.restore();
-  label('YOU', px, pz + 20, 'bold 12px Arial', '#1c2733');
-  // Compass (north) + scale bar, in the side margins.
-  g.fillStyle = 'rgba(255,255,255,.92)';
-  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = 'rgba(40,50,60,.6)'; g.lineWidth = 1.5;
-  g.beginPath(); g.arc(W - 46, 40, 17, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#c0392b';
-  g.beginPath(); g.moveTo(W - 46, 28); g.lineTo(W - 40, 42); g.lineTo(W - 52, 42); g.closePath(); g.fill();
-  label('N', W - 46, 52, 'bold 12px Arial', '#1c2733');
-  const sbX = 30, sbY = H - 26, sb100 = 100 * k;
-  g.fillStyle = '#1c2733'; g.fillRect(sbX, sbY - 4, sb100, 5);
-  g.fillStyle = '#fff'; g.fillRect(sbX + sb100, sbY - 4, sb100, 5);
-  g.strokeStyle = '#1c2733'; g.lineWidth = 1;
-  g.strokeRect(sbX, sbY - 4, sb100 * 2, 5);
-  label('0', sbX, sbY - 12, 'bold 11px Arial', '#1c2733');
-  label('100 m', sbX + sb100, sbY - 12, 'bold 11px Arial', '#1c2733');
-  label('200 m', sbX + sb100 * 2, sbY - 12, 'bold 11px Arial', '#1c2733');
+  // Player: orange arrow in a white disc (owner satellite-map ref).
+  const px = mx(track.x), pz = mz(track.z);
+  drawPlayerArrow(g, px, pz, yaw, 16);
+  g.font = 'bold 12px Arial'; g.fillStyle = '#1c2733';
+  g.shadowColor = 'rgba(255,255,255,.95)'; g.shadowBlur = 4;
+  g.fillText('YOU', px, pz + 26);
+  g.shadowBlur = 0;
 }
 
-/* ================= Mini-map (full city) ================= */
+/* ================= Mini-map (satellite, player-centred) ================= */
 const mapCtx = document.getElementById('minimap').getContext('2d');
 const MAP_DISTRICTS = [
   { x: 0, z: 0, r: 70, c: 'rgba(255,210,122,.16)', l: 'D' },
@@ -7755,93 +7926,10 @@ function drawMinimap() {
   const _mmNow = performance.now();
   if (_mmNow - lastMinimapDraw < 250) return;
   lastMinimapDraw = _mmNow;
-  const S = 140, k = S / 860; // world ±430 -> map (ROUND 8)
-  const mx = (x) => S / 2 + x * k;
-  const mz = (z) => S / 2 + z * k;
-  mapCtx.clearRect(0, 0, S, S);
-  // Bright like the full Grand City map (was near-black #070812 bg +
-  // #1c1c28 roads — unreadable): blue sea base, green land, sand beach.
-  // R28D P4: land everywhere except the real sea band z165..225
-  // (south landmass was painted as water).
-  mapCtx.fillStyle = '#6fbf4a'; mapCtx.fillRect(0, 0, S, S);
-  mapCtx.fillStyle = '#1b6ca8'; mapCtx.fillRect(0, mz(165), S, mz(225) - mz(165));
-  mapCtx.fillStyle = '#c2a878'; mapCtx.fillRect(0, mz(150), S, mz(165) - mz(150));
-  for (const d of MAP_DISTRICTS) {
-    mapCtx.fillStyle = d.c;
-    mapCtx.beginPath(); mapCtx.arc(mx(d.x), mz(d.z), d.r * k, 0, Math.PI * 2); mapCtx.fill();
-    mapCtx.fillStyle = 'rgba(255,255,255,.9)';
-    mapCtx.font = 'bold 9px Arial'; mapCtx.textAlign = 'center'; mapCtx.textBaseline = 'middle';
-    mapCtx.fillText(d.l, mx(d.x), mz(d.z));
-  }
-  // Avenues: NS x=0, EW z=0 (light grey so they read on the green land)
-  mapCtx.fillStyle = '#7d838d';
-  mapCtx.fillRect(mx(-5), 0, 10 * k, S);
-  mapCtx.fillRect(0, mz(-5), S, 10 * k);
-  mapCtx.fillStyle = '#ffd27a';
-  mapCtx.fillRect(mx(-0.3), 0, 0.6 * k, S);
-  mapCtx.fillRect(0, mz(-0.3), S, 0.6 * k);
-  // Safehouse (gold)
-  mapCtx.fillStyle = '#ffd27a';
-  mapCtx.beginPath(); mapCtx.arc(mx(ZONES.safehouse.x), mz(ZONES.safehouse.z), 3, 0, Math.PI * 2); mapCtx.fill();
-  // Collectibles (green, M3 only)
-  if (activeMissionId === 'mission-3') {
-    mapCtx.fillStyle = '#7dff5e';
-    for (const c of collectibles) {
-      if (c.taken) continue;
-      mapCtx.beginPath(); mapCtx.arc(mx(c.x), mz(c.z), 3, 0, Math.PI * 2); mapCtx.fill();
-    }
-  }
-  // Guards (navy)
-  mapCtx.fillStyle = '#5a7bff';
-  for (const { guard } of guards) {
-    mapCtx.beginPath(); mapCtx.arc(mx(guard.position.x), mz(guard.position.z), 2.5, 0, Math.PI * 2); mapCtx.fill();
-  }
-  // Police cars (blue) + foot police (red)
-  for (let i = 0; i < police.policeCars.length; i++) {
-    const p = police.policeCars[i];
-    if (!p.active) continue;
-    mapCtx.fillStyle = '#2060ff';
-    mapCtx.beginPath(); mapCtx.arc(mx(p.position.x), mz(p.position.z), 3.5, 0, Math.PI * 2); mapCtx.fill();
-  }
-  mapCtx.fillStyle = '#ff4040';
-  for (const fp of police.footPolice) {
-    if (!fp.active) continue;
-    mapCtx.beginPath(); mapCtx.arc(mx(fp.position.x), mz(fp.position.z), 2.5, 0, Math.PI * 2); mapCtx.fill();
-  }
-  // R30: mission destination is drawn as the red route + pin below.
-  // Owned cars (red dots)
-  mapCtx.fillStyle = '#ff2020';
-  for (const model of ownedCars) {
-    const v = cars[model];
-    if (!v) continue;
-    mapCtx.beginPath(); mapCtx.arc(mx(v.group.position.x), mz(v.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
-  }
-  // ROUND 3: the plane (white-blue dot) + the waypoint (pulsing gold dot).
-  if (plane && plane.group) {
-    mapCtx.fillStyle = '#bfe8ff';
-    mapCtx.beginPath(); mapCtx.arc(mx(plane.group.position.x), mz(plane.group.position.z), 3, 0, Math.PI * 2); mapCtx.fill();
-  }
-  // R30: RED ROUTE LINE(S) on the minimap — thick red with white casing
-  // and arrowheads, red destination pin, name + distance pill at the
-  // bottom. Mission primary solid; waypoint dashed when both exist.
-  {
-    const _tp = mode === 'drive' && activeCar ? activeCar.group.position
-      : mode === 'fly' && plane ? plane.group.position
-      : mode === 'boat' && activeBoat ? activeBoat.group.position
-      : mode === 'yacht' && activeYacht ? activeYacht.group.position
-      : (mode === 'ferry' || mode === 'ferrydrive') && world && world.ships && world.ships.ferry ? world.ships.ferry.group.position
-      : mode === 'boatride' && activeTourBoat ? activeTourBoat.group.position
-      : (mode === 'ship' || mode === 'shipdrive') && activeShip ? activeShip.group.position
-      : player.group.position;
-    const _routes = currentRoutes(_tp);
-    drawRouteOnMap(mapCtx, mx, mz, _routes.secondary,
-      { width: 2, dashed: true, arrowEvery: 30, pinR: 4, label: false });
-    drawRouteOnMap(mapCtx, mx, mz, _routes.primary,
-      { width: 3, dashed: false, arrowEvery: 26, pinR: 5, label: true, labelMode: 'bottom',
-        font: 'bold 9px Arial', pillH: 15, maxName: 16, boundsW: S, boundsH: S });
-  }
-  // Player (white dot + direction tick)
-  // ROUND 14 (W10): track the craft while boating/riding (see above).
+  const S = 140;
+  // R31 satellite minimap: zoomed 300 m view centred on the player (was
+  // the whole 860 m city — roofs/roads unreadable, route a few px).
+  // Blits a crop of the cached satellite image; overlays only redraw.
   const track = mode === 'drive' && activeCar ? activeCar.group.position
     : mode === 'fly' && plane ? plane.group.position
     : mode === 'boat' && activeBoat ? activeBoat.group.position
@@ -7850,9 +7938,6 @@ function drawMinimap() {
     : mode === 'boatride' && activeTourBoat ? activeTourBoat.group.position
     : (mode === 'ship' || mode === 'shipdrive') && activeShip ? activeShip.group.position
     : player.group.position;
-  const px = mx(track.x), pz = mz(track.z);
-  mapCtx.fillStyle = '#ffffff';
-  mapCtx.beginPath(); mapCtx.arc(px, pz, 4, 0, Math.PI * 2); mapCtx.fill();
   const yaw = mode === 'drive' && activeCar ? activeCar.group.rotation.y
     : mode === 'fly' && plane ? plane.group.rotation.y
     : mode === 'boat' && activeBoat ? activeBoat.group.rotation.y
@@ -7861,9 +7946,64 @@ function drawMinimap() {
     : mode === 'boatride' && activeTourBoat ? activeTourBoat.group.rotation.y
     : (mode === 'ship' || mode === 'shipdrive') && activeShip ? activeShip.group.rotation.y
     : player.group.rotation.y;
-  mapCtx.strokeStyle = '#ffffff'; mapCtx.lineWidth = 2;
-  mapCtx.beginPath(); mapCtx.moveTo(px, pz);
-  mapCtx.lineTo(px + Math.sin(yaw) * 8, pz + Math.cos(yaw) * 8); mapCtx.stroke();
+  const SPAN = 300, k = S / SPAN;
+  const lim = SAT_R - SPAN / 2;
+  const cx = Math.max(-lim, Math.min(lim, track.x));
+  const cz = Math.max(-lim, Math.min(lim, track.z));
+  const mx = (x) => S / 2 + (x - cx) * k;
+  const mz = (z) => S / 2 + (z - cz) * k;
+  mapCtx.clearRect(0, 0, S, S);
+  const src = SPAN * SAT_SCALE;
+  mapCtx.drawImage(satelliteCache(),
+    (cx - SPAN / 2 + SAT_R) * SAT_SCALE, (cz - SPAN / 2 + SAT_R) * SAT_SCALE,
+    src, src, 0, 0, S, S);
+  const dot = (x, z, r, color) => {
+    mapCtx.fillStyle = color;
+    mapCtx.beginPath(); mapCtx.arc(mx(x), mz(z), r, 0, Math.PI * 2); mapCtx.fill();
+  };
+  dot(ZONES.safehouse.x, ZONES.safehouse.z, 3.5, '#ffd27a'); // safehouse (gold)
+  if (activeMissionId === 'mission-3') {
+    for (const c of collectibles) if (!c.taken) dot(c.x, c.z, 3, '#7dff5e');
+  }
+  for (const { guard } of guards) dot(guard.position.x, guard.position.z, 2.5, '#5a7bff');
+  for (const p of police.policeCars) if (p.active) dot(p.position.x, p.position.z, 3.5, '#2060ff');
+  for (const fp of police.footPolice) if (fp.active) dot(fp.position.x, fp.position.z, 2.5, '#ff4040');
+  for (const model of ownedCars) {
+    const v = cars[model];
+    if (v) dot(v.group.position.x, v.group.position.z, 3, '#ff2020');
+  }
+  if (plane && plane.group) dot(plane.group.position.x, plane.group.position.z, 3, '#bfe8ff');
+  // Thick RED route + BIG red pin (edge-clamped when off-view) + pill.
+  const _routes = currentRoutes(track);
+  drawRouteOnMap(mapCtx, mx, mz, _routes.secondary,
+    { width: ROUTE_STYLE.minimap.dashedWidth, dashed: true, arrowEvery: 30, pinR: 8, label: false, boundsW: S, boundsH: S });
+  drawRouteOnMap(mapCtx, mx, mz, _routes.primary,
+    { width: ROUTE_STYLE.minimap.width, dashed: false, arrowEvery: 26, pinR: ROUTE_STYLE.minimap.pinR, label: true, labelMode: 'bottom',
+      font: 'bold 9px Arial', pillH: 15, maxName: 16, boundsW: S, boundsH: S });
+  // Player: orange arrow in a white disc.
+  drawPlayerArrow(mapCtx, mx(track.x), mz(track.z), yaw, 13);
+  // North + current area name (small, top of the circle).
+  mapCtx.font = 'bold 10px Arial'; mapCtx.textAlign = 'center'; mapCtx.textBaseline = 'middle';
+  mapCtx.fillStyle = 'rgba(255,255,255,.92)';
+  mapCtx.beginPath(); mapCtx.arc(S / 2, 13, 9, 0, Math.PI * 2); mapCtx.fill();
+  mapCtx.fillStyle = '#c0392b';
+  mapCtx.fillText('N', S / 2, 13.5);
+  let area = '', areaD = 1e9;
+  for (const d of MAP_FULL_DISTRICTS) {
+    const dd = Math.hypot(d.x - track.x, d.z - track.z);
+    if (dd < areaD) { areaD = dd; area = d.name; }
+  }
+  if (area && areaD < 110) {
+    mapCtx.font = 'bold 8.5px Arial';
+    const tw = mapCtx.measureText(area).width + 10;
+    mapCtx.fillStyle = 'rgba(20,30,20,.55)';
+    mapCtx.beginPath();
+    if (mapCtx.roundRect) mapCtx.roundRect(S / 2 - tw / 2, 25, tw, 13, 6);
+    else mapCtx.rect(S / 2 - tw / 2, 25, tw, 13);
+    mapCtx.fill();
+    mapCtx.fillStyle = '#fff';
+    mapCtx.fillText(area, S / 2, 31.5);
+  }
 }
 
 /* ================= Screens flow ================= */
@@ -8673,6 +8813,10 @@ function detectDeviceTier(nav) {
 // (weak -> Low, capable -> Medium). Pure — unit-tested in
 // check-r9-quality.mjs.
 function autoStartLevel(persistedAutoLevel, nav) {
+  const n = nav || (typeof navigator !== 'undefined' ? navigator : null);
+  // R31: persisted level made owner phone boot straight into the hang.
+  // Touch AUTO always starts Low and steps up only on proven FPS.
+  if (n && typeof n.maxTouchPoints === 'number' && n.maxTouchPoints > 0) return 0;
   if (typeof persistedAutoLevel === 'number') {
     return Math.max(0, Math.min(3, persistedAutoLevel | 0));
   }
@@ -8689,8 +8833,9 @@ function autoStartLevel(persistedAutoLevel, nav) {
 function resolutionPixelRatioCap(level, resolution, dpr) {
   const res = resolution === 'hd' ? 'hd' : 'fhd';
   const cap = level <= 0 ? 1
-    : level === 1 ? (res === 'hd' ? 1.5 : 1.5)
-    : (res === 'hd' ? 1.5 : 2);
+    : level === 1 ? 1.25
+    : level === 2 ? (res === 'hd' ? 1.25 : 1.5)
+    : 2; // R31 DPR caps: Low1 Med1.25 High1.5 Ultra2
   return Math.min(dpr || 1, cap);
 }
 // ROUND 11 (W2 — ONE graphics row): the tier table for AUTO + Low +
@@ -8736,19 +8881,19 @@ function autoQualityTick(s, fps, level) {
   // is hanging, not just slow — drop a level after 1 s of it (2
   // consecutive 0.5 s samples) instead of the 5 s moderate rule. One
   // bad sample (a GC hitch) never steps: severeTime needs 2 in a row.
-  if (fps < 30) { // R29: owner hang verdict — step down sooner
+  if (fps < 35) { // R31: one bad 0.5s sample drops immediately
     s.severeTime = (s.severeTime || 0) + 0.5;
-    if (s.severeTime >= 1 && level > 0) {
+    if (s.severeTime >= 0.5 && level > 0) {
       s.severeTime = 0; s.avgTime = 0; s.upTime = 0;
-      s.upCooldown = 30; // 30 s before ANY step-up (hysteresis: no flapping)
-      return level - 1;
+      s.upCooldown = 30;
+      return fps < 20 ? Math.max(0, level - 2) : level - 1;
     }
   } else {
     s.severeTime = 0;
   }
   if (s.avg < 50) {
     s.avgTime += 0.5; s.upTime = 0;
-    if (s.avgTime >= 3 && level > 0) { // R29: 5s -> 3s
+    if (s.avgTime >= 2 && level > 0) { // R31: 2s
       s.avgTime = 0;
       s.upCooldown = 30; // 30 s before ANY step-up (hysteresis: no flapping)
       return level - 1;
@@ -8757,7 +8902,7 @@ function autoQualityTick(s, fps, level) {
     s.upTime += 0.5; s.avgTime = 0;
     if (s.upCooldown > 0) s.upCooldown -= 0.5;
     // Auto steps up to High (2) at most — never Ultra (3, manual-only).
-    if (s.upTime >= 10 && s.upCooldown <= 0 && level < 2) {
+    if (s.upTime >= 8 && s.upCooldown <= 0 && level < 1) { // R31: AUTO max Medium; High/Ultra manual only
       s.upTime = 0;
       return level + 1;
     }
@@ -8782,7 +8927,7 @@ function applyQualityLevel(level) {
   // ROUND 13 (W43 Q1a): redundant setSize REMOVED — setPixelRatio already
   // resizes internally (one clear instead of two).
   // ROUND 13 (W28 G1, lands WITH W43 Q2): Ultra shadow map 2048 -> 4096.
-  if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 1024 : 2048); // R15 W2 (F2): Ultra 4096 -> 2048 — a 4096 shadow map is 64 MB + a full re-render per refresh, far past what a phone GPU needs for a 120 m frustum
+  if (world && world.setShadowSize) world.setShadowSize(qualityLevel === 0 ? 512 : qualityLevel === 1 ? 768 : qualityLevel === 2 ? 1024 : 2048) // R31 shadow maps; // R15 W2 (F2): Ultra 4096 -> 2048 — a 4096 shadow map is 64 MB + a full re-render per refresh, far past what a phone GPU needs for a 120 m frustum
   // MOBILE FIRST (item 9): Low = no real shadow map (blob shadows stay) —
   // the biggest single GPU saving on a cheap phone.
   if (world && world.setShadowsEnabled) world.setShadowsEnabled(qualityLevel > 0);
@@ -8996,6 +9141,33 @@ function fuelEls() {
   return _fuelEls;
 }
 let lastSpeedShown = -1; // R15 W2 (F7): speedo text written only when it changes
+// R31 PERF: distance-cull far NPCs/traffic (visible=false only; logic,
+// collisions and missions untouched). Restore only what we hid, and
+// never resurrect an NPC who is inside a home.
+let _cullAcc = 1, _hudAcc = 1, _menuFrame = 0, _pauseFrame = 0;
+function cullFarActors(dt) {
+  _cullAcc += dt;
+  if (_cullAcc < 0.25 || !world) return;
+  _cullAcc = 0;
+  const lvl = currentSettings.qualityLevel | 0;
+  const R = lvl === 0 ? 90 : lvl === 1 ? 120 : lvl === 2 ? 160 : 220;
+  const px = player.group.position.x, pz = player.group.position.z;
+  const cull = (obj, x, z, inside) => {
+    if (!obj) return;
+    const far = (x - px) * (x - px) + (z - pz) * (z - pz) > R * R;
+    if (far && obj.visible) { obj.visible = false; obj.userData._r31Culled = true; }
+    else if (!far && obj.userData._r31Culled && !inside) { obj.visible = true; obj.userData._r31Culled = false; }
+  };
+  for (const n of world.npcs || []) {
+    if (n.group) cull(n.group, n.group.position.x, n.group.position.z,
+      !!(n._home && n._home.phase === 'inside'));
+  }
+  const tr = world.traffic;
+  if (tr) for (const c of [...(tr.cars || []), ...(tr.buses || [])]) {
+    const m = c.mesh || c.group;
+    if (m) cull(m, m.position.x, m.position.z, false);
+  }
+}
 function animate() {
   requestAnimationFrame(animate);
   drainAnisotropyQueue(); // ROUND 13 (W43): spread anisotropy re-uploads over frames
@@ -9012,6 +9184,7 @@ function animate() {
 
   // ---- Screens (splash / select / menu): ambient world behind the overlay ----
   if (screenPhase !== 'play') {
+    if ((_menuFrame++ & 1) && world) return; // R31: menu backdrop ~30fps, halves menu/loading GPU+CPU
     // R14 W16: the menu runs BEFORE the world finishes building — the
     // city animates behind the menu only once it exists; until then the
     // menu sits over the empty scene (dark background, minimap + orbit
@@ -9040,7 +9213,7 @@ function animate() {
     return;
   }
   if (shopOpen) {
-    renderer.render(scene, camera);
+    if ((_pauseFrame++ & 3) === 0) renderer.render(scene, camera); // R31 paused ~15fps
     return;
   }
   // ROUND 13 (W25 — timer bug): the settings panel and the first-play
@@ -9050,7 +9223,7 @@ function animate() {
   // already freezes this way; the settings comment claiming otherwise
   // was wrong.
   if (settingsOpen || document.getElementById('firstPlayCard').style.display === 'flex') {
-    renderer.render(scene, camera);
+    if ((_pauseFrame++ & 3) === 0) renderer.render(scene, camera);
     return;
   }
   // ROUND 13 (W8 — photo mode): freeze gameplay like the panels above —
@@ -9076,7 +9249,7 @@ function animate() {
       animPlayer.play('phone');
       animPlayer.update(dt);
     }
-    renderer.render(scene, camera);
+    if (mapOpen || (_pauseFrame++ & 3) === 0) renderer.render(scene, camera);
     return;
   }
 
@@ -9524,8 +9697,8 @@ function animate() {
       // ROUND 8 (Worker F): the prompt names the vehicle — bike / bus /
       // rickshaw / car — so the player knows what they are entering.
       // R13 W1 P5 + W16 P5: model-specific EN+UR prompt text.
-      const PK_PROMPT = { helicopter: 'Fly helicopter — ہیلی کاپٹر اڑائیں', bicycle: 'Ride bicycle — سائیکل چلائیں', busAC: 'Ride AC Bus — اے سی بس چلائیں', busNonAC: 'Ride Non-AC Bus — نان اے سی بس چلائیں', wagon: 'Drive Wagon — ویگن چلائیں', hiRoof: 'Drive Hi-Roof — ہائی روف چلائیں', bike70: 'Ride 70 Bike — 70 بائیک چلائیں', bike125: 'Ride 125 Bike — 125 بائیک چلائیں', superbike: 'Ride Super Bike — سپر بائیک چلائیں', pickup: 'Drive Pickup — پک اپ چلائیں', cargoTruck: 'Drive Cargo Truck — کارگو ٹرک چلائیں', dumper: 'Drive Dumper — ڈمپر چلائیں', tanker: 'Drive Tanker — ٹینکر چلائیں', suv: 'Drive SUV — ایس یو وی چلائیں', hatchback: 'Drive Hatchback — ہیچ بیک چلائیں', schoolBus: 'Ride School Bus — اسکول بس چلائیں', busDD: 'Ride Double-Decker Bus — ڈبل ڈیکر بس چلائیں', policeCar: 'Drive Police Car — پولیس کار چلائیں', heliAirAmb: 'Fly Air Ambulance — ایئر ایمبولینس اڑائیں' };
-      const PK_LABEL = { helicopter: 'HELICOPTER', bicycle: 'BICYCLE', busAC: 'AC BUS', busNonAC: 'NON-AC BUS', wagon: 'WAGON', hiRoof: 'HI-ROOF', bike70: '70 BIKE', bike125: '125 BIKE', superbike: 'SUPER BIKE', pickup: 'PICKUP', cargoTruck: 'CARGO TRUCK', dumper: 'DUMPER', tanker: 'TANKER', suv: 'SUV', hatchback: 'HATCHBACK', schoolBus: 'SCHOOL BUS', busDD: 'DOUBLE-DECKER', policeCar: 'POLICE CAR', heliAirAmb: 'AIR AMBULANCE' };
+      const PK_PROMPT = { helicopter: 'Fly helicopter — ہیلی کاپٹر اڑائیں', bicycle: 'Ride bicycle — سائیکل چلائیں', busAC: 'Ride AC Bus — اے سی بس چلائیں', busNonAC: 'Ride Non-AC Bus — نان اے سی بس چلائیں', wagon: 'Drive Wagon — ویگن چلائیں', hiRoof: 'Drive Hi-Roof — ہائی روف چلائیں', bike70: 'Ride 70 Bike — 70 بائیک چلائیں', bike125: 'Ride 125 Bike — 125 بائیک چلائیں', superbike: 'Ride Super Bike — سپر بائیک چلائیں', pickup: 'Drive Pickup — پک اپ چلائیں', cargoTruck: 'Drive Cargo Truck — کارگو ٹرک چلائیں', dumper: 'Drive Dumper — ڈمپر چلائیں', tanker: 'Drive Tanker — ٹینکر چلائیں', suv: 'Drive SUV — ایس یو وی چلائیں', hatchback: 'Drive Hatchback — ہیچ بیک چلائیں', schoolBus: 'Ride School Bus — اسکول بس چلائیں', busDD: 'Ride Double-Decker Bus — ڈبل ڈیکر بس چلائیں', policeCar: 'Drive Police Car — پولیس کار چلائیں', heliAirAmb: 'Fly Air Ambulance — ایئر ایمبولینس اڑائیں', heliWhite: 'Fly White Helicopter — سفید ہیلی کاپٹر اڑائیں', heliRed: 'Fly Red Helicopter — لال ہیلی کاپٹر اڑائیں', bike125Black: 'Ride Black 125 Bike — کالی 125 بائیک چلائیں', eBikeRed: 'Ride Red Electric Bike — لال الیکٹرک بائیک چلائیں', eBikeBlack: 'Ride Black Electric Bike — کالی الیکٹرک بائیک چلائیں', scooterBlue: 'Ride Blue Scooter — نیلا سکوٹر چلائیں', scooterRed: 'Ride Red Scooter — لال سکوٹر چلائیں', bike125Red: 'Ride Red 125 Bike — لال 125 بائیک چلائیں', sportBlack: 'Ride Black Sport Bike — کالی سپورٹ بائیک چلائیں', eBikeEnduroBlue: 'Ride Blue Electric Bike — نیلی الیکٹرک بائیک چلائیں', semiContainer: 'Drive Container Semi — کنٹینر سیمی چلائیں', semiTanker: 'Drive Tanker Semi — ٹینکر سیمی چلائیں', semiCurtain: 'Drive Curtainside Semi — کرٹن سیمی چلائیں', semiDryVan: 'Drive Dry Van Semi — ڈرائی وین سیمی چلائیں', tractorCab: 'Drive Tractor Cab — ٹریکٹر کیب چلائیں' };
+      const PK_LABEL = { helicopter: 'HELICOPTER', bicycle: 'BICYCLE', busAC: 'AC BUS', busNonAC: 'NON-AC BUS', wagon: 'WAGON', hiRoof: 'HI-ROOF', bike70: '70 BIKE', bike125: '125 BIKE', superbike: 'SUPER BIKE', pickup: 'PICKUP', cargoTruck: 'CARGO TRUCK', dumper: 'DUMPER', tanker: 'TANKER', suv: 'SUV', hatchback: 'HATCHBACK', schoolBus: 'SCHOOL BUS', busDD: 'DOUBLE-DECKER', policeCar: 'POLICE CAR', heliAirAmb: 'AIR AMBULANCE', heliWhite: 'WHITE HELICOPTER', heliRed: 'RED HELICOPTER', bike125Black: 'BLACK 125 BIKE', eBikeRed: 'RED ELECTRIC BIKE', eBikeBlack: 'BLACK ELECTRIC BIKE', scooterBlue: 'BLUE SCOOTER', scooterRed: 'RED SCOOTER', bike125Red: 'RED 125 BIKE', sportBlack: 'BLACK SPORT BIKE', eBikeEnduroBlue: 'BLUE ELECTRIC BIKE', semiContainer: 'CONTAINER SEMI', semiTanker: 'TANKER SEMI', semiCurtain: 'CURTAINSIDE SEMI', semiDryVan: 'DRY VAN SEMI', tractorCab: 'TRACTOR CAB' };
       if (car && PK_PROMPT[car.model]) {
         promptEl.textContent = (isTouch ? 'TAP — ' : 'Press E — ') + PK_PROMPT[car.model];
         enterBtn.textContent = 'ENTER ' + PK_LABEL[car.model];
@@ -9821,7 +9994,7 @@ function animate() {
       activeCar.update(dt, { accel, brake, steer: steerIn, climb });
     } else activeCar.update(dt, { accel, brake, steer: steerIn, handbrake, gear: busGear, crane: craneInput });
     // STEP A/D collision: the car/bike stops at walls (never drives through a house).
-    if (world && world.resolveCollision) {
+    if (world && world.resolveCollision && !(isHeliModel(activeCar.model) && (activeCar.altitude > 0.5 || activeCar.group.position.y > 1))) {
       const hitWall = world.resolveCollision(activeCar.group.position, activeCar.model === 'bike' ? 0.7 : 1.0);
       if (hitWall && activeCar.stop) activeCar.stop();
     }
@@ -10198,6 +10371,7 @@ function animate() {
   updateComboHud();
 
   // ---- World, marker pulse, collectibles bob ----
+  cullFarActors(gdt); // R31
   world.update(gdt);
   // ROUND 6 (Worker A): NPC Mixamo clips after world.update(), same dt
   // (gdt, so Driving Focus slow-mo slows NPCs consistently). Guarded:
@@ -10351,7 +10525,9 @@ function animate() {
     _prevPrayerT = _tNow;
   }
 
-  // ---- HUD ----
+  // ---- HUD ---- (R31: 10 Hz — DOM/localStorage/route text every frame was pure jank)
+  _hudAcc += dt;
+  if (_hudAcc >= 0.1) { _hudAcc = 0;
   // ROUND 11 (W5 — timer rule, owner order 2 Dec): the HUD clock/timer
   // shows ONLY while a mission or side task is running, as that
   // challenge's own countdown (10 or 15 min per mission). In free roam
@@ -10467,6 +10643,7 @@ function animate() {
   });
 
   try { updateBankLine(); } catch (e) {} // ROUND 14 (W29 — banks): bank balance + loan owed line
+  } // end R31 HUD 10Hz
   drawMinimap();
 
   // ---- Auto-save every 10 s ----
