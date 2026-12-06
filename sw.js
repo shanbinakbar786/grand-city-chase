@@ -6,7 +6,7 @@
 // first install caches the whole game (the old list had only the 5
 // original modules — the 8 city modules were cached only by the runtime
 // fetch handler). Cache name bumped so the new install replaces the old.
-const CACHE = 'gcc-v19'; // R30 offline audit: bumped from gcc-v18. CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
+const CACHE = 'gcc-v23'; // R31 final: +12 GLBs (5 birds, 2 airport mall, 4 second-park, snowplow) // R31: bumped from gcc-v20 — 27 new GLBs in CORE, 3 old car GLBs out. CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
 const CORE = [
   './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
   // depends on the jsDelivr CDN; these files MUST stay in CORE or an
@@ -54,6 +54,7 @@ const CORE = [
   './assets/props/play-merry-go-round.glb', // R28 W28A
   './assets/props/play-monkey-bars.glb', // R28 W28A
   './assets/props/play-spring-rider.glb', // R28 W28A
+  './assets/props/play-swing-set.glb', './assets/props/play-nest-swing.glb', './assets/props/play-wave-slide.glb', './assets/props/play-tower.glb', // R31 Design 2 second park (Vinish, decimated)
   './assets/props/fountain-stone.glb', // R28 W28A: park plaza fountain
   './assets/trees/vinish-maple-dec2500.glb', // R27: park trees
   './assets/trees/vinish-oak-dec2500.glb', // R27: park trees
@@ -65,7 +66,9 @@ const CORE = [
   './assets/mosque/adhan-aqib-azeez.mp3', // ROUND 15 (W6): azan recording, Wikimedia Commons CC BY-SA 4.0 (cache stays gcc-v17)
   './modules/city-airdestinations.js', // ROUND 14 (W17): airplane cargo destinations M17–M20 (cache stays gcc-v17)
   './assets/vehicles/vinish-airliner.glb', // ROUND 14 (W17): cargo plane (cache stays gcc-v17)
-  './assets/vehicles/vinish-plane-dec.glb', // R28D parked planes 3+3
+  './assets/vehicles/vinish-jet-narrow-dec.glb', // R31: parked narrow-body jet
+  './assets/vehicles/vinish-jet-regional-dec.glb', // R31: parked regional jet
+  './assets/vehicles/vinish-jet-business-dec.glb', // R31: parked business jet
   './assets/landmarks/statue-of-liberty.glb', // ROUND 14 (W17/W18): New York (cache stays gcc-v17)
   './assets/landmarks/big-ben.glb', // ROUND 14 (W17/W18): London (cache stays gcc-v17)
   './assets/landmarks/tower-bridge.glb', // ROUND 14 (W17/W18): London bonus (cache stays gcc-v17)
@@ -134,15 +137,15 @@ const CORE = [
   './assets/vehicles/vinish-containership.glb', // ROUND 14 (W10): container ship GLB
   './assets/vehicles/mint-yacht.glb', // R28C yacht (Mint CC0)
   './assets/vehicles/vinish-heli.glb', // W1 helicopter (if present)
-  './assets/vehicles/mint-sedan-spoiler.glb', // R26 audit: coupe fleet GLB was only one missing from CORE (offline procedural)
   './assets/vehicles/vinish-sedan.glb',
   './assets/vehicles/vinish-taxi.glb',
-  './assets/vehicles/vinish-sports.glb',
-  './assets/vehicles/vinish-suv.glb',
   './assets/vehicles/vinish-police.glb',
   './assets/vehicles/vinish-hatchback.glb', // R14 W9: drivable hatchback
   './assets/vehicles/vinish-heli-airamb.glb', // R14 W9: drivable air ambulance
-  './assets/vehicles/mint-schoolbus.glb', // R14 W9: drivable school bus
+  './assets/vehicles/vinish-heli-white.glb', // R31 white heli
+  './assets/vehicles/vinish-heli-red.glb', // R31 red rescue heli
+  './assets/vehicles/vinish-snowplow.glb', // R31 winter: city snowplow (Vinish, decimated)
+  './assets/airport/mall-escalator-nosteps.glb', './assets/airport/passenger-elevator-car.glb', // R31 airport interior mall (Vinish, escalator steps stripped)
   './assets/vehicles/vinish-bike-125.glb',
   // R15F W25 integration: W5's 13 real-GLB vehicle swaps precached so
   // offline play keeps them (without CORE they fall back to the
@@ -160,7 +163,49 @@ const CORE = [
   './assets/props/bicycle.glb', // R15F W5: real bicycle GLB (already live, now precached)
   './assets/vehicles/mint-rickshaw.glb', // R26: Mint Auto Rickshaw CC0, decimated 10,101 tris
   './assets/vehicles/vinish-crane.glb', // R26: Vinish articulated crane truck, decimated 9,771 tris
-  './assets/ets2/3dassets-34194.glb', // W44-2: default drivable bus
+  './assets/vehicles/vinish-bus-city.glb', // R31: real city bus (replaces 34194)
+  './assets/vehicles/vinish-bus-coach.glb', // R31: yellow luxury coach / busAC
+  './assets/vehicles/vinish-bus-electric.glb', // R31: electric city bus / busNonAC
+  './assets/vehicles/vinish-bus-schoolbus.glb', // R31: school bus
+  './assets/vehicles/vinish-bus-doubledecker.glb', // R31: blue double-decker
+  './assets/vehicles/vinish-bus-city-traffic.glb', // R31: ring traffic city bus
+  './assets/vehicles/vinish-bus-electric-traffic.glb', // R31: ring traffic electric bus
+  './assets/vehicles/vinish-bus-coach-traffic.glb', // R31: ring traffic coach
+  './assets/vehicles/vinish-bus-doubledecker-traffic.glb', // R31: ring traffic double-decker
+  './assets/vehicles/vinish-bus-minibus-traffic.glb', // R31: ring traffic minibus
+  // R31 (W10): 27 new GLBs — 12 cars (6 heroes + 6 traffic), 5 bikes/
+  // scooters (red 70 REMOVED 6 Dec 01:09 — owner: reads as a bicycle),
+  // 9 semis (4 heroes + 4 traffic + tractor cab), 1 school-bus traffic.
+  './assets/vehicles/vinish-car-gt-red.glb', // R31: GT red hero (sports)
+  './assets/vehicles/vinish-car-gt-teal.glb', // R31: GT teal hero (coupe)
+  './assets/vehicles/vinish-car-ev-suv-blue.glb', // R31: EV SUV blue hero
+  './assets/vehicles/vinish-car-ev-white.glb', // R31: white futuristic sports hero
+  './assets/vehicles/vinish-car-ev-blue.glb', // R31: blue futuristic sports hero
+  './assets/vehicles/vinish-car-boxy-orange.glb', // R31: orange off-road SUV hero (owner-approved 6 Dec 01:09)
+  './assets/vehicles/vinish-car-gt-red-traffic.glb', // R31: GT red traffic
+  './assets/vehicles/vinish-car-gt-teal-traffic.glb', // R31: GT teal traffic (coupe)
+  './assets/vehicles/vinish-car-ev-suv-blue-traffic.glb', // R31: EV SUV blue traffic
+  './assets/vehicles/vinish-car-ev-white-traffic.glb', // R31: white sports traffic
+  './assets/vehicles/vinish-car-ev-blue-traffic.glb', // R31: blue sports traffic
+  './assets/vehicles/vinish-car-boxy-orange-traffic.glb', // R31: orange SUV traffic
+  './assets/vehicles/vinish-bike-125-black.glb', // R31: black 125 bike
+  './assets/vehicles/vinish-ebike-moped-red.glb', // R31: red e-bike
+  './assets/vehicles/vinish-ebike-moped-black.glb', // R31: black e-bike
+  './assets/vehicles/vinish-scooter-blue.glb', // R31: blue scooter (approved 6 Dec 01:09)
+  './assets/vehicles/vinish-scooter-red.glb', // R31: red scooter
+  './assets/vehicles/vinish-vintage-motorcycle-red.glb', // R31 APPROVED: red 125 bike (owner 6 Dec 01:14)
+  './assets/vehicles/vinish-sport-motorcycle-black.glb', // R31 APPROVED: black sport bike (owner 6 Dec 01:14)
+  './assets/vehicles/innerscene-electric-enduro-blue.glb', // R31 APPROVED: blue electric bike (owner 6 Dec 01:14)
+  './assets/vehicles/vinish-semi-container.glb', // R31: container semi hero
+  './assets/vehicles/vinish-semi-tanker.glb', // R31: tanker semi hero
+  './assets/vehicles/vinish-semi-curtain.glb', // R31: curtainside semi hero
+  './assets/vehicles/vinish-semi-dryvan.glb', // R31: dry-van semi hero
+  './assets/vehicles/vinish-tractor-cab.glb', // R31: day-cab tractor hero
+  './assets/vehicles/vinish-semi-container-traffic.glb', // R31: container semi traffic
+  './assets/vehicles/vinish-semi-tanker-traffic.glb', // R31: tanker semi traffic
+  './assets/vehicles/vinish-semi-curtain-traffic.glb', // R31: curtainside semi traffic
+  './assets/vehicles/vinish-semi-dryvan-traffic.glb', // R31: dry-van semi traffic
+  './assets/vehicles/vinish-bus-schoolbus-traffic.glb', // R31: school bus traffic (7th ring bus)
   // ROUND 14 (W5): the R14 traffic/parked/light GLBs precached so the
   // sync bakes at build time (parked cars, traffic lights) and the
   // async traffic bakes work offline too (~0.7 MB total).
@@ -170,8 +215,6 @@ const CORE = [
   './assets/vehicles/vinish-pickup.glb', // W5: parked species + traffic pickup
   './assets/vehicles/vinish-boxtruck.glb', // W5: traffic cargoTruck
   './assets/ets2/3dassets-box-truck.glb', // W5 (W44-5): box-truck traffic
-  './assets/ets2/3dassets-34196.glb', // W5 (W44-5): double-decker ring bus
-  './assets/ets2/3dassets-34198.glb', // W5 (W44-5): minibus ring bus
   './assets/ets2/3dassets-34229.glb', // W5 (W44-6): traffic-light model
   './assets/ets2/3dassets-34221.glb', // ROUND 14 (W11): bus-shelter GLB (5 stops use it, preloaded in index.html)
   './assets/props/street_lamp_01-opt.glb', // ROUND 14 (W13, B1): Poly Haven CC0 beach lamp (preloadBeachGLBs)
@@ -188,6 +231,7 @@ const CORE = [
   './assets/animals/bird-gull.glb', './assets/animals/bird-crow.glb',
   './assets/animals/bird-hawk.glb',
   './assets/animals/bird-pigeon-flock.glb', './assets/animals/bird-gull-flock.glb', // R26 flock birds (Vinish, decimated, Fly/Glide)
+  './assets/animals/bird-owl-flock.glb', './assets/animals/bird-parrot-flock.glb', './assets/animals/bird-eagle-flock.glb', './assets/animals/bird-crow-flock.glb', './assets/animals/bird-sparrow-flock.glb', // R31 birds Set 3 + sparrow/crow/koel (Vinish, decimated)
   './assets/animated/poly-pizza-quaternius/husky.glb',
   './assets/animated/poly-pizza-quaternius/shiba.glb',
   './assets/animated/poly-pizza-quaternius/fish.glb',
@@ -430,7 +474,6 @@ const CORE = [
   './assets/trees/vinish-palms-tree-fern.glb',
   './assets/trees/vinish-planetree-dec2500.glb',
   './assets/trees/vinish-willow-dec2500.glb',
-  './assets/vehicles/mint-bus.glb',
   './assets/vehicles/mint-muscle.glb',
   './assets/vehicles/mint-police.glb',
   './assets/vehicles/mint-sedan.glb',
