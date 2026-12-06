@@ -803,37 +803,57 @@
 <script>try { if (('ontouchstart' in window) || navigator.maxTouchPoints > 0) { var __bt = document.querySelector('#bootLoader .bootTip'); if (__bt) __bt.textContent = 'Tip: Tap ENTER near a car or bike to drive it.'; } } catch (e) {}</script>
 <!-- ROUND 14 (W24 — F2 module-alive watchdog): a plain (non-module)
   script, so it runs even if the module script never executes (CDN/import
-  stall) or dies before the splash. If the module has not signalled it is
-  alive within 60 s (R15 W14 P-7 — was 20 s; a merely-slow phone needs more), the loader stops saying LOADING... and shows a real
-  error + RETRY button instead of a frozen 88% bar forever. The module
-  sets window.__gccModuleAlive = 1 when it reaches the splash; the boot
-  error screen (showBootError) sets window.__gccBootError = 1, which also
-  stands the watchdog down — a graceful failure must not be overwritten
-  by this timer. -->
+  stall) or dies before the splash. If the module has not STARTED within
+  180 s (R32 Dec 6 — was 60 s; the 60 s budget raced the ~5.7 MB import
+  graph and fired on good internet, falsely blaming the connection), the
+  loader stops saying LOADING... and shows an honest slow-load note +
+  RETRY button instead of a frozen 88% bar forever. The module sets
+  window.__gccBoot early in evaluation and window.__gccModuleAlive = 1
+  when it reaches the splash; the boot error screen (showBootError) sets
+  window.__gccBootError = 1, which also stands the watchdog down — a
+  graceful failure must not be overwritten by this timer. -->
 <script>
 (function () {
-  // ROUND 15 (W14 — P-7): was 20 s — a merely-slow phone can take longer
-  // than 20 s for the module to signal alive (SwiftShader sandbox boots
-  // take far longer), so the loader showed "LOADING STALLED" + RETRY on a
-  // phone that was still loading fine. Raised to 60 s, consistent with the
-  // 180 s world-build cap (D6); the loader already ticks progress every
-  // second, so a genuine stall still gets caught — just not a slow boot.
-  var TIMEOUT_MS = 60000;
+  // R32 (Dec 6 — first-load fix): was 60 s from HTML parse, but the flag
+  // it waits for (__gccModuleAlive) is only set at the very END of module
+  // evaluation, after ~5.7 MB of JS is fetched + parsed — a merely-slow
+  // import phase lost the race on GOOD internet and the error falsely
+  // blamed the connection, and RETRY reloaded into the same race (the
+  // owner's loop on laptop + mobile). Now: 180 s budget, and the watchdog
+  // stands down as soon as the module has STARTED (window.__gccBoot, set
+  // early in evaluation at :1552), not only at the splash; a slow load
+  // now shows honest progress text instead of a net error, and RETRY
+  // re-checks liveness first so a tap during a still-loading boot does
+  // not restart a race the user was about to win.
+  var TIMEOUT_MS = 180000;
   setTimeout(function () {
     try {
-      if (window.__gccModuleAlive || window.__gccBootError) return;
+      if (window.__gccModuleAlive || window.__gccBootError || window.__gccBoot) return;
       var bl = document.getElementById('bootLoader');
       if (!bl) return;
       var tip = bl.querySelector('.bootTip');
-      if (tip) tip.textContent = 'Still loading — the game did not start. Check your connection, then tap RETRY.';
+      if (tip) tip.textContent = 'Still loading — the first load can take a while (big city). Please wait a bit longer, or tap RETRY to reload.';
       var loading = bl.querySelector('.bootLoading');
-      if (loading) loading.textContent = 'LOADING STALLED';
+      if (loading) loading.textContent = 'STILL LOADING';
       if (!document.getElementById('gccBootRetry')) {
         var btn = document.createElement('button');
         btn.id = 'gccBootRetry';
         btn.textContent = 'RETRY — reload the game';
         btn.style.cssText = 'margin-top:18px;padding:13px 22px;border-radius:14px;border:1px solid rgba(255,210,122,.5);background:rgba(255,210,122,.9);color:#201400;font-size:17px;font-weight:bold;cursor:pointer;';
-        btn.onclick = function () { location.reload(); };
+        btn.onclick = function () {
+          try {
+            if (window.__gccModuleAlive || window.__gccBoot) {
+              // Module started after this notice appeared — dismiss it
+              // instead of reloading; the boot is already under way.
+              var b = document.getElementById('gccBootRetry'); if (b) b.remove();
+              var t = document.querySelector('#bootLoader .bootTip'); if (t) t.textContent = 'Loading…';
+              var l = document.querySelector('#bootLoader .bootLoading'); if (l) l.textContent = 'LOADING...';
+              window.__gccBootStalled = false;
+              return;
+            }
+          } catch (e) {}
+          location.reload();
+        };
         bl.appendChild(btn);
       }
       window.__gccBootStalled = true;
@@ -1146,6 +1166,10 @@
     </div>
   </div>
   <div class="setSec">
+    <div class="setH">Offline download</div>
+    <div id="precacheStatus" style="font-size:12px;color:#9fb3c8;line-height:1.4">Downloading city for offline play…</div>
+  </div>
+  <div class="setSec">
     <div class="setH">Map</div>
     <div class="setRow">
       <button class="setBtn" id="setOpenMap">🗺 Open Full Map</button>
@@ -1302,7 +1326,7 @@
 import * as THREE from 'three';
 import { createWorldAsync } from './modules/world.js';
 import { createPlayer, createCharacterSelect, showCharacterSelect as showCharacterSelectUI, getCharacters, getCharacterAbility, CHARACTER_DEFS, getAbility, isAbilityUnlocked, STORAGE_KEY as CHAR_KEY, setCharacterPortraits } from './modules/characters.js';
-import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, HELI_PAD, BICYCLE_SPOTS, R14_W9_SPAWN_SPOTS, isHeliModel, screenSteerToPlaneSteer, registerVehicleGLB, setHornSound } from './modules/vehicles.js';
+import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, HELI_PAD, BICYCLE_SPOTS, R14_W9_SPAWN_SPOTS, isHeliModel, screenSteerToPlaneSteer, registerVehicleGLB, getRegisteredVehicleGLB, setHornSound } from './modules/vehicles.js'; // R26 W26F: getRegisteredVehicleGLB for the spawn-race upgrade
 import { PK_SPAWN_SPOTS } from './modules/city-pkvehicles.js';
 import { SEMI_SPAWN_SPOTS } from './modules/city-pkvehicles.js'; // R31: 5 semi rigs, industrial district
 import { loadAndRegisterFleetGLB, loadFleetGLB, buildSkinnedGuard, buildSkinnedFootPolice, npcUpgradeWatchdog } from './modules/city-glb-fleet.js';
@@ -1701,15 +1725,26 @@ preloadLandmarkGLBs((slotId, scene) => {
 // the world builds (the cars the player reaches for first); traffic/parked
 // variants load on their own first use. A load failure still falls back to
 // the procedural placeholder.
-const _fleetModels = ['sedan', 'taxi', 'sports', 'bus', 'busAC', 'busNonAC', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'heliWhite', 'heliRed', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor', 'rickshaw', 'craneTruck', 'evWhite', 'evBlue', 'boxySuv', 'bike125Black', 'eBikeRed', 'eBikeBlack', 'scooterBlue', 'scooterRed', 'bike125Red', 'sportBlack', 'eBikeEnduroBlue', 'semiContainer', 'semiTanker', 'semiCurtain', 'semiDryVan', 'tractorCab']; // R31: 3 new cars (P-INDEX cars) + 5 bikes/scooters (P-INDEX bikes) + 3 APPROVED bikes + 5 semis — preload or they never spawn as GLBs
+const _fleetModels = ['rickshaw', 'craneTruck', 'sedan', 'taxi', 'sports', 'bus', 'busAC', 'busNonAC', 'bike', 'truck', 'coupe', 'helicopter', 'suv', 'hatchback', 'schoolBus', 'busDD', 'policeCar', 'heliAirAmb', 'heliWhite', 'heliRed', 'firetruck', 'garbagetruck', 'ambulance', 'bicycle', 'hiRoof', 'bike70', 'bike125', 'superbike', 'pickup', 'cargoTruck', 'dumper', 'tanker', 'tractor', 'evWhite', 'evBlue', 'boxySuv', 'bike125Black', 'eBikeRed', 'eBikeBlack', 'scooterBlue', 'scooterRed', 'bike125Red', 'sportBlack', 'eBikeEnduroBlue', 'semiContainer', 'semiTanker', 'semiCurtain', 'semiDryVan', 'tractorCab']; // R26 W26F: rickshaw + craneTruck FIRST — the sequential preload used to reach them at #32/#33, after the 3 s spawn race had already spawned them procedural (W26E reproduced). R31: 3 new cars (P-INDEX cars) + 5 bikes/scooters (P-INDEX bikes) + 3 APPROVED bikes + 5 semis — preload or they never spawn as GLBs
 // R29 (owner hang on slow net): 29 fleet GLBs used to preload in parallel
 // at boot, saturating the connection and stalling parse/upload during
 // play. Now: wait for the selected human first, then load fleet models
 // ONE at a time in the background (spawn paths still lazy-load on demand).
 const _fleetPreload = [_priorityLoaded.then(async () => {
-  for (const m of _fleetModels) { try { await loadAndRegisterFleetGLB(m); } catch (e) {} }
+  for (const m of _fleetModels) {
+    try { await loadAndRegisterFleetGLB(m); } catch (e) {}
+    // R26 W26F: the GLB may have landed AFTER its vehicle spawned
+    // procedural — upgrade that spawned vehicle now (guarded inside).
+    try { tryUpgradeSpawnedVehicle(m); } catch (e) {}
+  }
 })];
 _fleetPreload.forEach((p) => { if (p && p.catch) p.catch(() => {}); });
+// R26 W26F: safety net — once the whole preload finishes, retry the
+// R26 upgrades (covers a model whose GLB finished loading before its
+// spawn ran, so the per-model trigger above found no vehicle yet).
+_fleetPreload[0].then(() => {
+  for (const m of SPAWN_RACE_UPGRADE_MODELS) { try { tryUpgradeSpawnedVehicle(m); } catch (e) {} }
+}).catch(() => {});
 // ROUND 14 (W16 — FAST START): the player GLBs NO LONGER BLOCK THE MENU.
 // The old code awaited them with a 30 s race and then awaited the FULL
 // load anyway when the race lost — on a slow phone that alone was 30 s+
@@ -3410,6 +3445,61 @@ addZoneLabel('TRACTOR 🚜', 168, -220.1, '#7dff5e');
 addZoneLabel('CRANE TRUCK', 188, -201, '#ffb400');
   activeCar = cars[currentCarModel] || cars.sports;
   vehicleSpawnsDone = true;
+}
+// R26 W26F — spawn-race live upgrade: spawnAllVehicles() races the
+// sequential 49-model fleet preload against FASTSTART_GLB_TIMEOUT_MS
+// (3 s), so a vehicle whose GLB had not landed yet spawned procedural
+// and stayed procedural all session (createVehicle reads the GLB
+// registry only at build time; W26E reproduced rickshaw + craneTruck
+// procedural, flock 0/24 GLB). The preload order above now puts the
+// R26 models first, but on slow net the race can still lose — so when
+// a fleet GLB lands AFTER its vehicle spawned, rebuild that one
+// spawned vehicle from the GLB. Safe by construction:
+//  - only the two R26 models (rickshaw, craneTruck), only when the old
+//    vehicle is still procedural and the GLB is now registered;
+//  - NEVER while the player is driving it (mode === 'drive' &&
+//    activeCar === old — the same occupancy test respawnOwnedCar
+//    uses; activeCar is NOT nulled on exit, so mode is the authority);
+//  - never while it is moving (speed > 0.01 m/s);
+//  - position/rotY come from the old vehicle (getPosition), so a
+//    driven-and-parked rickshaw upgrades where it stands, not at its
+//    spawn spot; crane pose carries over via get/setCranePose (the
+//    GLB adapter clamps the procedural slew PI to ±2.62);
+//  - the old group is only removed from the scene, never disposed:
+//    procedural builders share geometry/materials, so disposing could
+//    kill another vehicle's parts; the detached group is one-off.
+//  - the new vehicle is built with the exact spawnPublicVehicle
+//    arguments (bounds, terrainHeight, characterGLBs) and replaces
+//    cars[model]; nearestCar/enter/exit read cars[model] fresh, and
+//    nothing else holds the old object — the player is never inside
+//    during a rebuild, so fuel/police/mission references (all keyed
+//    off activeCar / cars[model] at use time) keep working.
+// Called once per model as its GLB lands (fleet preload loop), once
+// more when the whole preload finishes, and once when the player
+// exits a vehicle (covers the GLB landing mid-drive).
+const SPAWN_RACE_UPGRADE_MODELS = ['rickshaw', 'craneTruck'];
+function tryUpgradeSpawnedVehicle(model) {
+  try {
+    if (!SPAWN_RACE_UPGRADE_MODELS.includes(model)) return false;
+    const old = cars[model];
+    if (!old || !old.group || old.isGLB) return false;
+    if (!getRegisteredVehicleGLB(model)) return false;
+    if (mode === 'drive' && activeCar === old) return false; // player inside — never swap under them
+    if (typeof old.speed === 'number' && Math.abs(old.speed) > 0.01) return false; // moving — leave it
+    const pos = old.getPosition ? old.getPosition() : { x: old.group.position.x, z: old.group.position.z, rotY: old.group.rotation.y };
+    let cranePose = null;
+    try { cranePose = old.getCraneState ? old.getCraneState() : null; } catch (e) {}
+    scene.remove(old.group);
+    const v = createVehicle(scene, { model, bounds: WORLD_BOUNDS, groundHeight: world ? world.terrainHeight : null, characterGLBs });
+    v.setPosition(pos.x, pos.z, pos.rotY || 0);
+    if (cranePose && v.setCranePose) { try { v.setCranePose(cranePose); } catch (e) {} }
+    cars[model] = v;
+    console.log('[faststart] upgraded spawned ' + model + ' to GLB (was procedural at spawn)');
+    return true;
+  } catch (e) {
+    console.log('[faststart] upgrade of spawned ' + model + ' failed', e);
+    return false;
+  }
 }
 // Wait at most 3 s for the fleet + heli GLBs, then spawn. Never blocks
 // the menu; a slow load spawns procedural cars (same fallback as before).
@@ -5202,6 +5292,10 @@ function tryToggleVehicle() {
   player.group.position.z = THREE.MathUtils.clamp(player.group.position.z, WORLD_BOUNDS.minZ, WORLD_BOUNDS.maxZ);
   player.group.visible = true;
   car.setHeadlights(false);
+  // R26 W26F: the GLB may have landed while the player was driving
+  // this vehicle (upgrade is skipped mid-drive) — retry now that
+  // they are out; a no-op for every other model / GLB vehicle.
+  try { tryUpgradeSpawnedVehicle(car.model); } catch (e) {}
   // ROUND 10: the bike rider gets off with the player — this inline
   // exit never called the module's exitVehicle(), so the rider used to
   // stay sitting on the parked bike. hideRider() is the one path.
@@ -10808,14 +10902,38 @@ function registerServiceWorker() {
   swRegistered = true;
   // R30: updateViaCache 'none' so a redeployed sw.js is detected at once
   // (not after the HTTP cache expires). Precache is asked for 30 s after
-  // registration and re-asked every 3 min: the fill is priority-ordered
-  // and resumable in sw.js, so a short/slow first session still makes
-  // progress toward full offline instead of starting once at ~57 s.
+  // registration and re-asked every 60 s (R32: was 3 min — a shorter
+  // re-ask resumes an interrupted fill sooner; the worker ignores the
+  // ask while a fill is already running, so this costs nothing): the
+  // fill is priority-ordered and resumable in sw.js, so a short/slow
+  // first session still makes progress toward full offline instead of
+  // starting once at ~57 s.
   navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
-    const askPrecache = () => { try { const w = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing; if (w) w.postMessage({ type: 'gcc-precache' }); } catch (e) {} };
+    // R32 (Dec 6 — first-load fix): the precache used to start 30 s after
+    // registration, i.e. right in the middle of the world build, and its
+    // 206 MB of background GLB downloads competed with the build + the
+    // game's own GLB loads on the same link. Now the ask is gated on the
+    // world being done (ready or failed); the 3-min re-ask picks it up
+    // afterwards, so the fill still completes — just not during the boot.
+    const askPrecache = () => { try { const b = window.__gccBoot; if (!b || (!b.worldReadyAt && !b.worldFailedAt)) return; const w = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing; if (w) w.postMessage({ type: 'gcc-precache' }); } catch (e) {} };
     setTimeout(askPrecache, 30000);
-    setInterval(askPrecache, 180000);
+    setInterval(askPrecache, 60000);
   }).catch(() => {});
+}
+// R32: tiny non-blocking precache progress (Settings → Offline download).
+// The worker posts { type:'gcc-precache-progress', done, total, percent }
+// as the background fill runs; the line only updates text, never blocks play.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    try {
+      const d = e.data || {};
+      if (d.type !== 'gcc-precache-progress') return;
+      const el = document.getElementById('precacheStatus');
+      if (!el) return;
+      el.textContent = d.percent >= 100 ? 'City downloaded — ready to play offline.'
+        : 'Downloading city for offline play… ' + d.percent + '% (' + d.done + '/' + d.total + ' files)';
+    } catch (err) {}
+  });
 }
 hideCollectibles();
 // ROUND 11 (W6 — loading screen): the real load is done — the static
