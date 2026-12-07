@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!-- Grand City Chase — offline fallback page (R33 W04, PWA).
+     Cached as ESSENTIAL by sw.js (gcc-v25). Served ONLY when a visit
+     happens with no network and no cached index.html yet — i.e. the
+     game has never finished one online load on this device. Once the
+     game has loaded online once, the service worker serves the cached
+     game itself and this page is never seen. No JavaScript, no network:
+     everything here is inline, so it renders even fully offline. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#05060f">
+<title>Grand City Chase — Offline</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; background:#05060f; color:#e8eef7;
+    font-family: Arial, Helvetica, sans-serif; }
+  body { display:flex; align-items:center; justify-content:center; text-align:center; padding:24px; }
+  .box { max-width:420px; }
+  img { width:140px; height:140px; border-radius:24px; margin-bottom:18px; }
+  h1 { font-size:24px; margin-bottom:10px; }
+  p { font-size:15px; line-height:1.55; color:#b9c6d8; margin-bottom:12px; }
+  .ur { font-size:16px; line-height:1.8; color:#d8e2ee; }
+  button { margin-top:14px; padding:14px 34px; font-size:17px; font-weight:bold;
+    color:#05060f; background:#ffc233; border:0; border-radius:12px; cursor:pointer; }
+  button:active { transform:scale(0.97); }
+  .hint { margin-top:18px; font-size:13px; color:#7d8ea3; }
+</style>
+</head>
+<body>
+<div class="box">
+  <img src="./assets/logo.webp" alt="Grand City Chase">
+  <h1>You are offline</h1>
+  <p>The game needs the internet <b>once</b> to download the city. After that first load it plays fully offline — no internet needed.</p>
+  <p class="ur">آپ آف لائن ہیں — گیم کو پہلی بار انٹرنیٹ چاہیے۔ ایک بار شہر ڈاؤن لوڈ ہو جائے تو گیم بغیر انٹرنیٹ کے چلے گی۔</p>
+  <button onclick="location.reload()">Try again / دوبارہ کوشش کریں</button>
+  <p class="hint">If you already played before, check your connection and tap Try again — the saved game is still on this phone.</p>
+</div>
+</body>
+</html>

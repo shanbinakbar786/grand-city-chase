@@ -488,3 +488,83 @@ respected; CC BY 4.0 models are attributed below by author + source.
   plastic" -> 0x2563EB, 49,344 -> 10,428 tris; rotated + recentred and
   Wheel_Front/Wheel_Rear pivots added so the wheels spin). No brand or
   logo on any of the three.
+
+## R33 — real Vinish people / houses / towers / shops + Mint dump truck (7 Dec 2026)
+- People (8, own Idle/Walk/Run clips, 17-joint rigs — never retargeted
+  from Mixamo): "Child", "Shopkeeper", "Old Man"
+  (https://vinish.dev/free-3d-models/low-poly-people); "Man in Hoodie"
+  (https://vinish.dev/free-3d-models/casual-people); "Woman in Summer Dress" (https://vinish.dev/free-3d-models/casual-people);
+  "Businessman with Briefcase"
+  (https://vinish.dev/free-3d-models/business-people); "Grandmother with Glasses" (https://vinish.dev/free-3d-models/older-people);
+  "Security Guard" (https://vinish.dev/free-3d-models/workers-and-jobs)
+  — all by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0.
+  The real 1.32 m child replaces the scaled-adult kids; the guard
+  replaces the Danish-clone mall/bazaar/bank guards. Files:
+  assets/r33/vinish-lowpoly-people-{child,shopkeeper,old-man}.glb,
+  vinish-casual-man-in-hoodie.glb, vinish-casual-woman-in-summer-dress.glb,
+  vinish-business-businessman-briefcase.glb,
+  vinish-older-grandmother-glasses.glb, vinish-workers-security-guard.glb.
+- Houses (8, village rotation): "Stone Cottage", "Modern House",
+  "Bungalow", "Family House", "Townhouses"
+  (https://vinish.dev/free-3d-models/houses); "Ranch House",
+  "Colonial House" (https://vinish.dev/free-3d-models/suburban-houses);
+  "Mediterranean Villa" (https://vinish.dev/free-3d-models/houses,
+  decimated 27,015 -> 13,507 tris) — all by vinish.dev
+  (https://vinish.dev/free-3d-models/), CC BY 4.0. Files:
+  assets/r33/vinish-houses-{stone-cottage,modern-house,bungalow,
+  family-house,townhouses,mediterranean-villa-dec}.glb,
+  vinish-suburban-{ranch-house,colonial-house}.glb.
+- Towers / shops (7, downtown + EW frontage + bazaar + beach):
+  "Apartment Block" (https://vinish.dev/free-3d-models/low-poly-city),
+  "Apartment Block 01", "Apartment Block 02"
+  (https://vinish.dev/free-3d-models/city-kit), "Corner Shop"
+  (https://vinish.dev/free-3d-models/low-poly-city), "Corner Café",
+  "Pastel Townhouses" (decimated 51,248 -> 20,499 tris),
+  "Balcony Apartments" (decimated 44,446 -> 17,777 tris)
+  (https://vinish.dev/free-3d-models/colorful-town) — all by vinish.dev
+  (https://vinish.dev/free-3d-models/), CC BY 4.0. Files:
+  assets/r33/vinish-lowpolycity-{apartment-block,corner-shop}.glb,
+  vinish-citykit-apartment-block-0{1,2}.glb,
+  vinish-colorful-{corner-cafe,pastel-townhouses-dec,
+  balcony-apartments-dec}.glb.
+- Avenue road tiles: "Road module with centre line"
+  (assets/r33/3dassets-road-module-centre-line.glb) by 3DAssets.dev
+  (https://3dassets.dev/assets/retro-diner-and-roadside-motel-road-module-centre-line-11ac4c43),
+  CC0 1.0 (no attribution required) — 5x6 m tile at 2x = the 10 m
+  avenue width exactly; 118 tiles on the NS + EW avenues (junctions,
+  sea span and boardwalk crossing stay flat).
+- Traffic dumper: Mint "Dump Truck" (assets/r33/mint-dump-truck.glb)
+  by Mint (https://mint.gg/free-3d-models/), CC0 1.0 (no attribution
+  required) — raw clone (textured, cannot bake); wheels do not spin.
+- Sketchfab hotel tower: "Free Building"
+  (assets/r33/sketchfab-hotel-tower.glb) by 3DHorse
+  (https://sketchfab.com/3d-models/free-building-333910f2d3fa44f0958a2b3b598a4bfa),
+  CC BY 4.0 — tall modern blue-glass hotel tower, 26,687 tris, no
+  textures; placed at (-60,-64) at 0.05 scale (raw units ~0.1 m, so
+  18.5 x 55 x 23.2 m), the tallest building in the city, with a HOTEL
+  sign on its east face.
+- Sketchfab modern villa: "Modern House Villa | Game Ready"
+  (assets/r33/sketchfab-modern-villa-1k.glb) by bralunit
+  (https://sketchfab.com/3d-models/modern-house-villa-game-ready-4k-ba52e385eaf6407481fed1b1ede4649e),
+  CC BY 4.0 — 2-storey brick villa with black hip roof + garage /
+  carport, 2,342 tris; joins the village-house rotation (8.5 m plots).
+  Textures downscaled in-house PNG -> JPEG q82 (8.7 MB -> 1.45 MB,
+  same 1024 px, all materials OPAQUE).
+- Sketchfab road (downloaded, NOT wired): "American Road"
+  by jimbogies
+  (https://sketchfab.com/3d-models/american-road-179a1e6a0a154031a60f300fc73d9dd8),
+  CC BY 4.0 — measured 7 Dec 2026 and does NOT fit: a single curved,
+  hilly 100 m stretch, asphalt alone 26.8 m wide (total 32.1 m with
+  grass verges), 51,360 tris, 16.1 MB; scaling it to the 10 m avenue
+  would shrink lanes to ~1.4 m (car width 1.9 m) and the curve would
+  drift off the straight avenue. File kept on disk
+  (assets/r33/sketchfab-american-road.glb) for a possible future scenic
+  use; NOT in the preload list or the service-worker cache.
+- NOT used (kept procedural, see w02-replacements/REPLACEMENTS.md):
+  police station (90,981 tris, solid shell — the enterable hollow shell
+  stays), shopping mall / market hall / school / clinic (enterable
+  shells, or no building exists in the game), traffic lights (ETS2 GLB
+  already wired). Roads: only the two avenues got real tiles (W06) —
+  ring roads / mall link / bazaar street stay flat (dashed centre
+  lines + ring corners do not match the straight tile). Tanker: no model
+  exists — the procedural tanker spec was removed, not replaced.

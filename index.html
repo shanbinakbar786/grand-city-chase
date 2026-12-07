@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Grand City Chase</title>
 <link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./assets/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Grand City Chase">
 <meta name="theme-color" content="#05060f">
 <!-- ROUND 14 (W24 — F6/F9): NO video preload link here any more — the
   8.4 MB fetch used to start at head parse and compete with the module
@@ -1329,7 +1334,7 @@ import { createPlayer, createCharacterSelect, showCharacterSelect as showCharact
 import { createVehicle, CAR_SHOP, buyCar, enterVehicle, ENTER_DISTANCE, REPAIR_COST_PER_DAMAGE, REPAINT_COST, BUS_STOP, RICKSHAW_SPOT, HELI_PAD, BICYCLE_SPOTS, R14_W9_SPAWN_SPOTS, isHeliModel, screenSteerToPlaneSteer, registerVehicleGLB, getRegisteredVehicleGLB, setHornSound } from './modules/vehicles.js'; // R26 W26F: getRegisteredVehicleGLB for the spawn-race upgrade
 import { PK_SPAWN_SPOTS } from './modules/city-pkvehicles.js';
 import { SEMI_SPAWN_SPOTS } from './modules/city-pkvehicles.js'; // R31: 5 semi rigs, industrial district
-import { loadAndRegisterFleetGLB, loadFleetGLB, buildSkinnedGuard, buildSkinnedFootPolice, npcUpgradeWatchdog } from './modules/city-glb-fleet.js';
+import { loadAndRegisterFleetGLB, loadFleetGLB, buildSkinnedGuard, buildSkinnedFootPolice, buildVinishGuard, npcUpgradeWatchdog } from './modules/city-glb-fleet.js'; // ROUND 33 (W02): buildVinishGuard
 import { loadFurnitureGLB } from './modules/city-furniture.js'; // ROUND 14 (W5): traffic-light + parked-car GLB preload (below)
 import { FIRE_TRUCK_SPOT, GARBAGE_DEPOT_SPOT } from './modules/city-utility.js';
 import { TRACTOR_SPOT, CRANE_TRUCK_SPOT } from './modules/city-special.js';
@@ -1339,7 +1344,7 @@ import { enterPlane, exitPlane, planeEnterDistance } from './modules/city-plane.
 // ROUND 13 (W8 — photo mode + first-person camera): camera rig (free orbit
 // camera, first-person view, screenshot). Pure camera math; index.html
 // wires it into animate() / input below.
-import { createCameraRig } from './modules/city-camera.js';
+import { createCameraRig, pullCameraIn, vehicleCam, fovForAspect } from './modules/city-camera.js';
 // ROUND 5 (Worker B — random events; Worker C — mini-games). Both are
 // session-only modules; the coordinator wires them below (gameHooks).
 import { createEvents } from './modules/city-events.js';
@@ -1409,7 +1414,7 @@ import { preloadPlayerCharacters, preloadNPCCharacters, cloneCharacter } from '.
 // ROUND 6 (Worker A — NPC Mixamo wiring): one clip per NPC, attached
 // once the clips load; updateNPCClips runs after world.update() so the
 // clip pose overwrites the procedural pose.
-import { attachNPCClips, updateNPCClips } from './modules/city-people.js';
+import { attachNPCClips, updateNPCClips, preloadVinishPeople } from './modules/city-people.js'; // ROUND 33 (W02): real Vinish humans
 import { createAchievements } from './modules/city-achievements.js'; // ROUND 13 (W7)
 import { applyNewCharacterLook, isNewCharacter } from './modules/city-newchars.js'; // ROUND 13 (W40)
 import { preloadBeachGLBs, swapPropModel, attachBeachgoerClips } from './modules/city-beachlife.js'; // ROUND 13 (W30)
@@ -1524,6 +1529,8 @@ scene.background = new THREE.Color(0x05060f);
 scene.fog = new THREE.FogExp2(0x05060f, 0.0025); // ROUND 14 (W6): initial fog = decided day value (was 0.0030 R13/W23, 0.007 before); the world re-applies fog every frame anyway
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 500); // GTA research §6: short far plane — fog hides everything beyond ~300 m anyway
+camera.fov = fovForAspect(camera.aspect); // ROUND 33 (W05): narrow the vertical FOV on ultra-wide landscape phones so the horizontal FOV stays ~90° instead of ~104°
+camera.updateProjectionMatrix();
 camera.position.set(0, 4, 12);
 
 // ROUND 13 (W8 — photo mode + first-person camera): the rig owns the
@@ -1815,6 +1822,23 @@ const npcPreload = _priorityLoaded.then(() => preloadNPCCharacters('', (key, glt
   try { ensureGuardMeshes(); } catch (e) {} // R30: guards can use NPC rigs too
 })); // R29: NPC humans after the selected player human, sequential
 npcPreload.catch(() => {}); // the per-file warnings already logged; never break the boot
+// ROUND 33 (W02): real Vinish humans (child / shopkeeper / old man /
+// grandmother / hoodie / summer dress / businessman / security guard —
+// each with its OWN Idle/Walk/Run clips on a 17-joint rig, NOT Mixamo).
+// Loads after the selected player human, in parallel with the NPC GLBs;
+// each arrival upgrades that role's NPCs live (tryUpgradeVinishNPCs).
+// A failed load leaves those NPCs on their Mixamo/procedural path —
+// the Vinish upgrade never blocks anything.
+let vinishPeopleGLBs = {};
+function tryUpgradeVinishNPCs() {
+  try { if (worldBuilt && world && world.upgradeNPCsToVinish) world.upgradeNPCsToVinish(vinishPeopleGLBs); } catch (e) {}
+  try { ensureGuardMeshes(); } catch (e) {} // R33: guards can use the Vinish security guard too
+}
+const vinishPreload = _priorityLoaded.then(() => preloadVinishPeople('', (key, gltf) => {
+  vinishPeopleGLBs[key] = gltf;
+  tryUpgradeVinishNPCs();
+}));
+vinishPreload.catch(() => {});
 setBootProgress(45, 'Starting…');
 // R13 W1 P8: helicopter GLB (vinish-heli.glb, W0 manifest) — R14 W16:
 // fire-and-forget, NEVER awaited. It registers the moment it lands, so
@@ -1885,6 +1909,28 @@ const furnitureLoad = Promise.all([
   loadFurnitureGLB('assets/vehicles/vinish-jet-narrow-dec.glb'), // R31: parked jets 3+3 real GLB from first frame
   loadFurnitureGLB('assets/vehicles/vinish-jet-regional-dec.glb'), // R31: parked regional jet
   loadFurnitureGLB('assets/vehicles/vinish-jet-business-dec.glb'), // R31: parked business jet
+  // ROUND 33 (W02): real Vinish houses / towers / shops — the world
+  // build (city-buildings.js addBuildingGLB) uses them when cached, else
+  // the procedural shell. Same 3 s bootGlbReady gate as the list above.
+  loadFurnitureGLB('assets/r33/vinish-houses-stone-cottage.glb'),
+  loadFurnitureGLB('assets/r33/vinish-houses-modern-house.glb'),
+  loadFurnitureGLB('assets/r33/vinish-houses-bungalow.glb'),
+  loadFurnitureGLB('assets/r33/vinish-houses-family-house.glb'),
+  loadFurnitureGLB('assets/r33/vinish-houses-townhouses.glb'),
+  loadFurnitureGLB('assets/r33/vinish-suburban-ranch-house.glb'),
+  loadFurnitureGLB('assets/r33/vinish-suburban-colonial-house.glb'),
+  loadFurnitureGLB('assets/r33/vinish-houses-mediterranean-villa-dec.glb'),
+  loadFurnitureGLB('assets/r33/vinish-lowpolycity-apartment-block.glb'),
+  loadFurnitureGLB('assets/r33/vinish-citykit-apartment-block-01.glb'),
+  loadFurnitureGLB('assets/r33/vinish-citykit-apartment-block-02.glb'),
+  loadFurnitureGLB('assets/r33/vinish-lowpolycity-corner-shop.glb'),
+  loadFurnitureGLB('assets/r33/vinish-colorful-corner-cafe.glb'),
+  loadFurnitureGLB('assets/r33/vinish-colorful-pastel-townhouses-dec.glb'),
+  loadFurnitureGLB('assets/r33/vinish-colorful-balcony-apartments-dec.glb'),
+  loadFurnitureGLB('assets/r33/mint-dump-truck.glb'), // ROUND 33 (W02): traffic dumper (raw clone, not baked — single mesh)
+  loadFurnitureGLB('assets/r33/3dassets-road-module-centre-line.glb'), // ROUND 33 (W06): avenue road tile (2x = 10 m, exact fit)
+  loadFurnitureGLB('assets/r33/sketchfab-hotel-tower.glb'), // ROUND 33 (W33 — Sketchfab): blue-glass hotel tower at (-60,-64)
+  loadFurnitureGLB('assets/r33/sketchfab-modern-villa-1k.glb'), // ROUND 33 (W33 — Sketchfab): modern brick villa, village rotation
 ]).catch((e) => { console.log('[w5] traffic-light/parked GLB preload failed — procedural fallback', e); return null; });
 // ROUND 14 (W16 — FAST START): ONE capped gate shared by the world build
 // (which bakes the furniture GLBs at build time) and the vehicle spawns
@@ -3609,9 +3655,23 @@ const policeCarMeshes = [makePoliceCarMesh(), makePoliceCarMesh(), makePoliceCar
 const footPoliceMeshes = [];
 // R29: guards/foot police were built once before GLBs landed -> empty posts
 // all session. Retry whenever a character GLB arrives.
+// ROUND 33 (W02): the real uniformed Vinish guard replaces the Danish
+// clone as soon as its GLB lands (same post, same facing); the Danish
+// clone stays only until then. vinishGuardMixers ticks the Idle clips.
+let vinishGuardMixers = [];
 function ensureGuardMeshes() {
   try {
     for (const g of guards) {
+      if (vinishPeopleGLBs.guard && !g.vinish) {
+        const vinst = buildVinishGuard(vinishPeopleGLBs);
+        if (vinst) {
+          if (g.mesh) scene.remove(g.mesh);
+          g.mesh = vinst.group; g.vinish = true;
+          g.mesh.position.copy(g.guard.position); scene.add(g.mesh);
+          vinishGuardMixers.push(vinst.mixer);
+          continue;
+        }
+      }
       if (g.mesh) continue;
       const inst = buildSkinnedGuard(characterGLBs, 'danish');
       if (inst) { g.mesh = inst.group; g.mesh.position.copy(g.guard.position); scene.add(g.mesh); }
@@ -3769,7 +3829,7 @@ function applyMinimapSize(size) {
 }
 // MOBILE FIRST (item 14): the remembered settings (defaults; the saved
 // ones are loaded at boot below).
-let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, azanOn: true, showFps: true, minimapSize: 'medium', resolution: 'fhd', closeUp: false, autoLevel: null, driveControl: 'auto', tiltSensitivity: 1 };
+let currentSettings = { quality: 'auto', language: 'en', muted: false, musicVol: 50, sfxVol: 50, aimAssist: true, autoAccel: false, sensitivity: 1, steerSensitivity: 0.8, cameraDistance: 1, vibration: true, musicOn: true, sfxOn: true, azanOn: true, showFps: true, minimapSize: 'medium', resolution: 'hd', closeUp: false, autoLevel: null, driveControl: 'auto', tiltSensitivity: 1 };
 // ROUND 8 (Worker E — start flow + settings + online + UI wiring).
 // NEW settings keys (not in missions.js — its normalizeSave() drops
 // unknown keys, so these live in their own localStorage key and are
@@ -3808,7 +3868,7 @@ currentSettings.qualityLevel = 1;
 currentSettings.dayNight = 'auto'; // ROUND 13 (W34): 'auto' | 'day' | 'night' — Day/Night/Auto setting (world freeze, see applyDayNightMode)
 currentSettings.weatherMode = 'auto'; // ROUND 13 (W41): 'auto' | 'clear' | 'rain' | 'snow' — Weather setting (see applyWeatherMode)
 currentSettings.season = 'auto'; // R28F W-1: 'auto' rotates each cycle; 'winter'|'spring'|'summer'|'autumn' lock (see applySeasonMode)
-currentSettings.rainIntensity = 'heavy'; // ROUND 14 (W2): 'light' | 'heavy' — Rain intensity (see applyRainIntensity)
+currentSettings.rainIntensity = 'light'; // R33 W03 Normal default (was 'heavy') — ROUND 14 (W2): 'light' | 'heavy' — Rain intensity (see applyRainIntensity)
 function loadR8Settings() {
   try {
     const raw = JSON.parse(localStorage.getItem(R8_SETTINGS_KEY) || 'null');
@@ -4654,7 +4714,9 @@ const gameHooks = {
 let eventsSys = null;
 let miniGames = null;
 // ROUND 14 (W12 — swimming): true while the player is in the water
-// (sea or Grand Lake); swimBody is 'sea' | 'lake' | null.
+// (sea, Grand Lake or the second-park pool); swimBody is
+// 'sea' | 'lake' | 'pool' | null. R32 (W01): no behaviour change —
+// tryEnter / update / exit in this file are already body-agnostic.
 let swimming = false;
 let swimBody = null;
 const swimController = createSwimController();
@@ -8175,6 +8237,7 @@ function enterPlay(fromSave, afterReady) {
   // body:not(.in-play) during boot / splash / select / story / menu).
   document.body.classList.add('in-play');
   mode = 'walk';
+  camSnapNext = true; // ROUND 33 (W05): first play frame starts behind the player, not lerping in from the menu orbit (radius 30 m, height 11 m)
   player.group.visible = true;
   if (activeCar) activeCar.setHeadlights(false);
   // ROUND 10: entering play never leaves a rider on a parked bike.
@@ -9092,6 +9155,11 @@ function bootApplyGraphics() {
   if (manual) {
     qualityMode = 'manual';
     currentSettings.qualityMode = 'manual';
+    // R33 W03 (Normal-on-phone): a saved manual High/Ultra (level 2/3)
+    // from before R31 boots a phone straight into the hang. Touch boots
+    // at Normal (level 1) at most; the player can still pick High/Ultra
+    // in Settings for the session — this clamp runs at boot only.
+    if (_isTouchDevice && currentSettings.qualityLevel > 1) currentSettings.qualityLevel = 1;
     // ROUND 11 (W2): tier names (low/hd/fhd) — the missions save holds
     // the same vocabulary, so the row lights the right button on open.
     currentSettings.quality = ['low', 'hd', 'fhd', 'fhd'][currentSettings.qualityLevel];
@@ -9181,6 +9249,7 @@ function afterSplash() {
 /* ================= Game loop ================= */
 const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3();
+const camLookSm = new THREE.Vector3(0, 1.6, -8); // ROUND 33 (W05): smoothed look target — position lerps but lookAt was instant, so the view whipped during every settle swing
 const tmpV = new THREE.Vector3();
 let fpsFrames = 0, fpsWallLast = performance.now(), lastModeShown = '';
 // ROUND 9 (Worker Q — steering root cause, chase-cam lag): seconds left
@@ -9289,6 +9358,7 @@ function animate() {
       // clip pose overwrites the procedural pose — NPCs animate behind
       // the menu too. Guarded: NPC animation can never break a frame.
       try { updateNPCClips(world.npcs, dt, player.group.position); } catch (e) {}
+      try { for (const m of vinishGuardMixers) m.update(dt); } catch (e) {} // ROUND 33 (W02): Vinish guard Idle clips
       try { updateNPCProps(world.npcs, dt); } catch (e) {}
       try { npcFreezeWatchdog(world.npcs, dt, { playerPos: player.group.position }); } catch (e) {}
       updateNeon(dt, world.getDarkness()); // ROUND 4 (E): neon pulse, after world.update()
@@ -9326,7 +9396,7 @@ function animate() {
   // zooms). HUD is hidden by body.photo-mode; exiting restores the
   // chase camera by lerp, since camYaw/camPitch were never touched.
   if (camRig.isPhotoMode()) {
-    camRig.applyPhotoCamera(camera, dt, keys);
+    camRig.applyPhotoCamera(camera, dt, keys, { groundHeight: world ? world.terrainHeight : null }); // ROUND 33 (W05): keep the free camera out of mountains
     renderer.render(scene, camera);
     return;
   }
@@ -9418,6 +9488,7 @@ function animate() {
     // a vehicle starts the fast camera settle (the chase camera swings
     // behind the car in ~0.3 s instead of arcing around it).
     if (mode === 'drive' || mode === 'fly') camSettleT = 0.7;
+    if (mode === 'walk') camSnapNext = true; // ROUND 33 (W05): exiting a vehicle snaps the chase camera behind the player instead of arcing across the city
     // ROUND 4 (reference-game HUD): the big round PUNCH button shows only
     // on foot (any device — desktop has the C key too, the button is the
     // touch affordance); hidden while driving/flying.
@@ -9672,7 +9743,8 @@ function animate() {
     // reads bigger on camera; the Close-up setting (Settings) pulls it
     // closer still (0.55x). Driving / flying cameras are unchanged.
     const footCam = currentSettings.closeUp ? 0.55 : 0.8;
-    const co = 7.0 * camDistance * footCam, ch = 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
+    const _py = player.group.position.y; // ROUND 33 (W05): terrain-relative — the old absolute height buried the camera under Grand Peak / Margalla (ground up to 28-36 m)
+    const co = 7.0 * camDistance * footCam, ch = _py + 2.2 + camPitch * 4.5; // on-foot camera: a little lower/closer so the player reads bigger (HD round)
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
@@ -9680,7 +9752,7 @@ function animate() {
     );
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
-    camTarget.set(player.group.position.x, 1.6, player.group.position.z);
+    camTarget.set(player.group.position.x, _py + 1.6, player.group.position.z);
     camera.lookAt(camTarget);
     }
     // R15F W19 — Grand Star Cinema doors + ticket gate (walk mode, every
@@ -10109,7 +10181,9 @@ function animate() {
     // the camera follows at 12/s instead of 4.5/s, so it is behind the
     // car in ~0.3 s — no long swing arc from wherever the on-foot camera
     // sat. After the timer the normal softer follow resumes.
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;    tmpV.set(
+    const _vc = vehicleCam(activeCar.model); // ROUND 33 (W05): per-model back distance — bus 12.14 m / semi ~14.4 m need 10-11 m, not 6.8 m
+    const back = _vc.back * camDistance, ch = activeCar.group.position.y + _vc.height + camPitch * 2.2;
+    tmpV.set(
       activeCar.group.position.x - Math.sin(activeCar.group.rotation.y) * back,
       ch,
       activeCar.group.position.z - Math.cos(activeCar.group.rotation.y) * back
@@ -10120,7 +10194,7 @@ function animate() {
     const lookAhead = Math.min(4, Math.max(0, speedKmh / 3.6) * 0.35);
     camTarget.set(
       activeCar.group.position.x + Math.sin(activeCar.group.rotation.y) * lookAhead,
-      1.5,
+      activeCar.group.position.y + 1.5,
       activeCar.group.position.z + Math.cos(activeCar.group.rotation.y) * lookAhead
     );
     camera.lookAt(camTarget);
@@ -10152,12 +10226,12 @@ function animate() {
     // ROUND 14 (W10): the tour loops + parked bob keep running while
     // the player drives (the full boat update is skipped in this mode).
     if (world && world.boat && world.boat.updateAmbient) world.boat.updateAmbient(dt, simNow);
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
+    const back = 6.8 * camDistance, ch = activeBoat.group.position.y + 2.7 + camPitch * 2.2; // ROUND 33 (W05): craft-relative height (was absolute)
     tmpV.set(activeBoat.group.position.x - Math.sin(activeBoat.group.rotation.y) * back, ch, activeBoat.group.position.z - Math.cos(activeBoat.group.rotation.y) * back);
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
     if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
-    camTarget.set(activeBoat.group.position.x, 1.5, activeBoat.group.position.z);
+    camTarget.set(activeBoat.group.position.x, activeBoat.group.position.y + 1.5, activeBoat.group.position.z);
     camera.lookAt(camTarget);
     if (world && world.setFocus) world.setFocus(activeBoat.group.position.x, activeBoat.group.position.z);
     if (world && world.setPlayerPosition) world.setPlayerPosition(activeBoat.group.position.x, activeBoat.group.position.z);
@@ -10175,12 +10249,12 @@ function animate() {
     // while the player drives the yacht (the full ships update is
     // skipped in this mode).
     if (world && world.ships && world.ships.updateAmbient) world.ships.updateAmbient(dt, simNow);
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
+    const back = 6.8 * camDistance, ch = activeYacht.group.position.y + 2.7 + camPitch * 2.2; // ROUND 33 (W05): craft-relative height (was absolute)
     tmpV.set(activeYacht.group.position.x - Math.sin(activeYacht.group.rotation.y) * back, ch, activeYacht.group.position.z - Math.cos(activeYacht.group.rotation.y) * back);
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
     if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
-    camTarget.set(activeYacht.group.position.x, 1.5, activeYacht.group.position.z);
+    camTarget.set(activeYacht.group.position.x, activeYacht.group.position.y + 1.5, activeYacht.group.position.z);
     camera.lookAt(camTarget);
     if (world && world.setFocus) world.setFocus(activeYacht.group.position.x, activeYacht.group.position.z);
     if (world && world.setPlayerPosition) world.setPlayerPosition(activeYacht.group.position.x, activeYacht.group.position.z);
@@ -10194,7 +10268,8 @@ function animate() {
     // as on foot (the rider's group is synced to the deck by the module).
     crouchHeld = false;
     const footCam = currentSettings.closeUp ? 0.55 : 0.8;
-    const co = 7.0 * camDistance * footCam, ch = 2.2 + camPitch * 4.5;
+    const _py = player.group.position.y; // ROUND 33 (W05): terrain-relative — see the walk branch
+    const co = 7.0 * camDistance * footCam, ch = _py + 2.2 + camPitch * 4.5;
     tmpV.set(
       player.group.position.x + Math.sin(camYaw) * co,
       ch,
@@ -10202,7 +10277,7 @@ function animate() {
     );
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-5.5 * dt));
-    camTarget.set(player.group.position.x, 1.6, player.group.position.z);
+    camTarget.set(player.group.position.x, _py + 1.6, player.group.position.z);
     camera.lookAt(camTarget);
   } else if (mode === 'ferrydrive') {
     // ROUND 14 (W10): driving the Grand Ferry — same input shape as boats.
@@ -10212,13 +10287,14 @@ function animate() {
     let steerIn = THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1);
     if (currentSettings.viewMode === '2d' && world.ships) steerIn = screenSteerToCarSteer(steerIn, world.ships.ferry.group.rotation.y);
     if (world && world.ships) world.ships.driveFerryUpdate(dt, { accel, brake, steer: steerIn }, simNow);
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
+    const back = 6.8 * camDistance;
     const fg = world.ships.ferry.group;
+    const ch = fg.position.y + 2.7 + camPitch * 2.2; // ROUND 33 (W05): craft-relative height (was absolute)
     tmpV.set(fg.position.x - Math.sin(fg.rotation.y) * back, ch, fg.position.z - Math.cos(fg.rotation.y) * back);
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
     if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
-    camTarget.set(fg.position.x, 1.5, fg.position.z);
+    camTarget.set(fg.position.x, fg.position.y + 1.5, fg.position.z);
     camera.lookAt(camTarget);
     if (world && world.setFocus) world.setFocus(fg.position.x, fg.position.z);
     if (world && world.setPlayerPosition) world.setPlayerPosition(fg.position.x, fg.position.z);
@@ -10232,17 +10308,35 @@ function animate() {
     let steerIn = THREE.MathUtils.clamp(smInp.x * steerSensitivity, -1, 1);
     if (currentSettings.viewMode === '2d') steerIn = screenSteerToCarSteer(steerIn, activeShip.group.rotation.y);
     activeShip.update(dt, { accel, brake, steer: steerIn }, simNow);
-    const back = 6.8 * camDistance, ch = 2.7 + camPitch * 2.2;
+    const back = 6.8 * camDistance, ch = activeShip.group.position.y + 2.7 + camPitch * 2.2; // ROUND 33 (W05): craft-relative height (was absolute)
     tmpV.set(activeShip.group.position.x - Math.sin(activeShip.group.rotation.y) * back, ch, activeShip.group.position.z - Math.cos(activeShip.group.rotation.y) * back);
     if (camSnapNext) { camera.position.copy(tmpV); camSnapNext = false; }
     else camera.position.lerp(tmpV, 1 - Math.exp(-(camSettleT > 0 ? 12 : 4.5) * dt));
     if (camSettleT > 0) camSettleT = Math.max(0, camSettleT - dt);
-    camTarget.set(activeShip.group.position.x, 1.5, activeShip.group.position.z);
+    camTarget.set(activeShip.group.position.x, activeShip.group.position.y + 1.5, activeShip.group.position.z);
     camera.lookAt(camTarget);
     if (world && world.setFocus) world.setFocus(activeShip.group.position.x, activeShip.group.position.z);
     if (world && world.setPlayerPosition) world.setPlayerPosition(activeShip.group.position.x, activeShip.group.position.z);
     promptEl.style.display = 'none';
     enterBtn.style.display = isTouch ? 'block' : 'none';
+  }
+
+  // ROUND 33 (W05 — camera collision + look smoothing): the chase
+  // camera never had collision — it lerped straight through buildings
+  // (the player is pushed 0.45 m out of a wall, the camera sits
+  // 5.6-9.5 m behind). Pull it toward camTarget until it is out of
+  // every building AABB and above the terrain. Seated cinema/cricket
+  // cameras keep their own lookAt, so they skip this; first-person
+  // and 2D run after this block and overwrite the camera, so they
+  // are unaffected.
+  if (world && !camRig.isFirstPerson() && !cinemaSeated && !cricketSeated()) {
+    try { pullCameraIn(camera.position, camTarget, world.colliders, world.terrainHeight); } catch (e) {}
+    // Smooth the view direction too. Teleport the smoothed target
+    // when far away (menu -> play, mission teleports), else ease
+    // at 10/s so the view settles without whipping.
+    if (camLookSm.distanceTo(camTarget) > 25) camLookSm.copy(camTarget);
+    else camLookSm.lerp(camTarget, 1 - Math.exp(-10 * dt));
+    camera.lookAt(camLookSm);
   }
 
   // ---- Zones (hiding) ----
@@ -10471,6 +10565,7 @@ function animate() {
   // (gdt, so Driving Focus slow-mo slows NPCs consistently). Guarded:
   // NPC animation can never break a frame.
   try { updateNPCClips(world.npcs, gdt, player.group.position); } catch (e) {}
+  try { for (const m of vinishGuardMixers) m.update(gdt); } catch (e) {} // ROUND 33 (W02): Vinish guard Idle clips
   try { updateNPCProps(world.npcs, gdt); } catch (e) {}
   try { npcFreezeWatchdog(world.npcs, gdt, { playerPos: player.group.position }); } catch (e) {}
   // R13 W15 3b + W19 3b: rescue + utility AI run on the same frame.
@@ -10798,10 +10893,13 @@ function animate() {
       camRig.applyFirstPerson(camera, { pos: player.group.position, yaw: player.group.rotation.y, eye: 1.62, fwd: 0.25, freeLook: true, camYaw, camPitch });
       if (player.group.visible) { player.group.visible = false; fpHidPlayer = true; }
     } else if (mode === 'drive' && activeCar) {
-      const isBike = activeCar.model === 'bike';
-      // ROUND 13 (W44-4): per-model first-person seat — bus driver sits at the wheel (z≈4.2), not the centre.
-      const fpSeat = (activeCar.model === 'bus' || activeCar.model === 'busAC' || activeCar.model === 'busNonAC') ? { eye: 1.6, fwd: 3.9 }
-        : isBike ? { eye: 1.45, fwd: 0.35 } : { eye: 1.25, fwd: 0.3 };
+      // ROUND 33 (W05): per-model first-person seat from the vehicle
+      // camera table (city-camera.js) — the old generic seat put the
+      // eye inside the cargo box on long vehicles (semi/busDD/
+      // firetruck had no seat entry at all) and at car height in
+      // a helicopter. Bus keeps its W44-4 seat (eye 1.6, fwd 3.9).
+      const _vcFP = vehicleCam(activeCar.model);
+      const fpSeat = { eye: _vcFP.fpEye, fwd: _vcFP.fpFwd };
       camRig.applyFirstPerson(camera, { pos: activeCar.group.position, yaw: activeCar.group.rotation.y, eye: fpSeat.eye, fwd: fpSeat.fwd, freeLook: false, camPitch });
       // ROUND 13 (W44-3): cockpit shows only while FP + driving; bus/car kind; fallback wheel for GLB vehicles with no steering node.
       cockpit.setVisible(true);
@@ -10809,6 +10907,25 @@ function animate() {
       cockpit.setWheelVisible(!!activeCar && !activeCar.steerWheel);
     } else if (mode === 'fly' && plane) {
       camRig.applyFirstPerson(camera, { pos: plane.group.position, yaw: plane.group.rotation.y, eye: 1.3, fwd: 0.8, freeLook: false, camPitch });
+    } else if (mode === 'boat' && activeBoat) {
+      // ROUND 33 (W05): first-person on water — previously the B
+      // toggle did nothing in these modes (no branch at all).
+      cockpit.setVisible(false);
+      camRig.applyFirstPerson(camera, { pos: activeBoat.group.position, yaw: activeBoat.group.rotation.y, eye: 1.7, fwd: 0.5, freeLook: false, camPitch });
+      if (player.group.visible) { player.group.visible = false; fpHidPlayer = true; }
+    } else if (mode === 'yacht' && activeYacht) {
+      cockpit.setVisible(false);
+      camRig.applyFirstPerson(camera, { pos: activeYacht.group.position, yaw: activeYacht.group.rotation.y, eye: 1.9, fwd: 0.5, freeLook: false, camPitch });
+      if (player.group.visible) { player.group.visible = false; fpHidPlayer = true; }
+    } else if ((mode === 'ferry' || mode === 'ferrydrive') && world && world.ships && world.ships.ferry) {
+      cockpit.setVisible(false);
+      camRig.applyFirstPerson(camera, { pos: world.ships.ferry.group.position, yaw: world.ships.ferry.group.rotation.y, eye: 2.0, fwd: 0.5, freeLook: false, camPitch });
+      if (player.group.visible) { player.group.visible = false; fpHidPlayer = true; }
+    } else if ((mode === 'boatride' && activeTourBoat) || (mode === 'ship' && activeShip)) {
+      cockpit.setVisible(false);
+      const _craft = mode === 'ship' ? activeShip : activeTourBoat;
+      camRig.applyFirstPerson(camera, { pos: _craft.group.position, yaw: _craft.group.rotation.y, eye: 1.9, fwd: 0.5, freeLook: false, camPitch });
+      if (player.group.visible) { player.group.visible = false; fpHidPlayer = true; }
     }
   } else if (fpHidPlayer) {
     // First-person was on and is now off / 2D took over: show the player.
@@ -10823,7 +10940,7 @@ function animate() {
   // camTarget is the focus point the mode branches already computed
   // (player / car / plane), so 2D follows whatever you are driving.
   if (currentSettings.viewMode === '2d') {
-    camera.position.set(camTarget.x, 55, camTarget.z + 0.01);
+    camera.position.set(camTarget.x, Math.max(55, camTarget.y + 8), camTarget.z + 0.01); // ROUND 33 (W05): planes/helis fly to 60 m — a fixed 55 m camera sat BELOW the aircraft in 2D
     camera.lookAt(camTarget.x, 0, camTarget.z);
   }
 
@@ -10833,6 +10950,7 @@ function animate() {
 /* ================= Resize ================= */
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
+  camera.fov = fovForAspect(camera.aspect); // ROUND 33 (W05): see camera creation
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
   checkOrientation();
@@ -10915,7 +11033,7 @@ function registerServiceWorker() {
     // game's own GLB loads on the same link. Now the ask is gated on the
     // world being done (ready or failed); the 3-min re-ask picks it up
     // afterwards, so the fill still completes — just not during the boot.
-    const askPrecache = () => { try { const b = window.__gccBoot; if (!b || (!b.worldReadyAt && !b.worldFailedAt)) return; const w = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing; if (w) w.postMessage({ type: 'gcc-precache' }); } catch (e) {} };
+    const askPrecache = () => { try { const b = window.__gccBoot; if (!b || (!b.worldReadyAt && !b.worldFailedAt)) return; const _c = (navigator.connection || {}); if (_c.saveData || _c.effectiveType === 'slow-2g' || _c.effectiveType === '2g') return; /* R33 W03: never start the ~62 MB background fill on data-saver / 2G — the page re-asks on a better connection, and every file still loads on demand */ const w = navigator.serviceWorker.controller || reg.active || reg.waiting || reg.installing; if (w) w.postMessage({ type: 'gcc-precache' }); } catch (e) {} };
     setTimeout(askPrecache, 30000);
     setInterval(askPrecache, 60000);
   }).catch(() => {});
@@ -10945,6 +11063,67 @@ window.__gccModuleAlive = 1; // R14 W24 (F2): module reached the splash — the 
 setTimeout(registerServiceWorker, 5000); // R30: 5 s after splash (was 12 s) — boot GLB gate is 3 s; earlier registration = offline cache starts sooner, install is concurrency-limited in sw.js
 destroyScreen = createSplash(screensEl, afterSplash);
 animate();
+</script>
+<!-- R33 W04 (PWA — Add to Home Screen): Chrome/Android only fires
+  beforeinstallprompt when the manifest is installable (192+512 icons,
+  start_url, display) — previously there was no install UI at all, so
+  the game could only be opened from the browser. The button appears
+  bottom-right only when the prompt is available (or on iOS, where it
+  shows the Share → Add to Home Screen steps instead); it never blocks
+  play and hides itself after a successful install. -->
+<style>
+  #gccInstallBtn { position:fixed; right:12px; bottom:12px; z-index:9999;
+    display:none; padding:12px 16px; font-size:15px; font-weight:bold;
+    color:#05060f; background:#ffc233; border:0; border-radius:12px;
+    box-shadow:0 4px 16px rgba(0,0,0,.5); cursor:pointer; }
+  #gccInstallBtn:active { transform:scale(.97); }
+  #gccInstallHint { position:fixed; inset:0; z-index:10000; display:none;
+    align-items:center; justify-content:center; background:rgba(0,0,0,.75); }
+  #gccInstallHint .card { max-width:340px; margin:16px; padding:20px;
+    background:#101527; color:#e8eef7; border-radius:14px; font-size:15px;
+    line-height:1.6; text-align:center; }
+  #gccInstallHint button { margin-top:14px; padding:10px 26px; font-size:15px;
+    font-weight:bold; color:#05060f; background:#ffc233; border:0;
+    border-radius:10px; cursor:pointer; }
+</style>
+<button id="gccInstallBtn" type="button">📲 Install App — انسٹال کریں</button>
+<div id="gccInstallHint"><div class="card">
+  <b>Add to Home Screen</b><br><br>
+  iPhone: tap <b>Share</b> (the square with an arrow) in Safari, then
+  <b>Add to Home Screen</b>.<br><br>
+  آئی فون: سفاری میں <b>Share</b> بٹن دبائیں، پھر <b>Add to Home Screen</b> منتخب کریں۔
+  <br><button type="button" onclick="document.getElementById('gccInstallHint').style.display='none'">OK</button>
+</div></div>
+<script>
+(function () {
+  var btn = document.getElementById('gccInstallBtn');
+  var hint = document.getElementById('gccInstallHint');
+  var deferred = null;
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent || '');
+  var isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  if (isStandalone) return; // already installed — no button
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); // we show our own button, not Chrome's mini-infobar
+    deferred = e;
+    btn.style.display = 'block';
+  });
+  window.addEventListener('appinstalled', function () {
+    deferred = null;
+    btn.style.display = 'none';
+  });
+  btn.addEventListener('click', function () {
+    if (deferred) {
+      deferred.prompt();
+      deferred.userChoice.then(function () { deferred = null; btn.style.display = 'none'; }).catch(function () {});
+    } else if (isIOS) {
+      hint.style.display = 'flex'; // iOS has no beforeinstallprompt
+    }
+  });
+  // iOS: no install event exists — show the button after the menu is up
+  // so the owner can find it (the game is already usable from Safari).
+  if (isIOS) setTimeout(function () { btn.style.display = 'block'; }, 8000);
+})();
 </script>
 </body>
 </html>
