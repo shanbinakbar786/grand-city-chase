@@ -599,6 +599,17 @@ export function setCharacterPortraits(map) {
   for (const [id, url] of Object.entries(map)) {
     if (typeof url === 'string' && url.startsWith('data:image')) portraitOverrides.set(id, url);
   }
+  // KAMRAN PORTRAIT FIX (7 Dec 2026): if the select screen is already open
+  // (built before the renders landed), swap the new real faces into the
+  // visible cards at once instead of waiting for a reopen.
+  try {
+    for (const card of document.querySelectorAll('#gcc-character-select [data-char-card]')) {
+      const name = card.getAttribute('data-char-card');
+      const override = name && portraitOverrides.get(name);
+      const img = override && card.querySelector('img');
+      if (img && img.src !== override) img.src = override;
+    }
+  } catch (e) {}
 }
 function portraitDataURL(def) {
   const override = portraitOverrides.get(def.name);
