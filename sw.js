@@ -11,7 +11,7 @@
 // out after 20 s and falls back to that cache instead of hanging the
 // loader forever. The old char/anim migration loop is gone — it froze
 // old-build GLBs into the new cache, where they were never revalidated.
-const CACHE = 'gcc-v24'; // R32: +DRACOLoader + 3 draco decoder files + modules/glb-loader.js (Draco wiring). CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
+const CACHE = 'gcc-v25'; // R33 W03+W04: W04 +22 runtime files into CORE (airport interior, Minar parked cars, market food/stalls, beach palm) + logo-intro.mp4 promoted to ESSENTIAL + offline.html fallback; W03 LAZY tier (landmarks/animals/animated/adhan leave the background precache). CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
 const CORE = [
   './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
   // depends on the jsDelivr CDN; these files MUST stay in CORE or an
@@ -28,7 +28,11 @@ const CORE = [
   './assets/vendor/three/examples/jsm/utils/BufferGeometryUtils.js',
   './assets/vendor/three/examples/jsm/utils/SkeletonUtils.js',
   './index.html',
+  './offline.html', // R33 W04 (PWA): offline fallback page — served when a first visit happens with no net and no cached index (was: browser error page)
   './manifest.json',
+  './assets/icon-192.png', // R33 W04 (PWA): manifest icon 192x192 — must be in CORE or installability check fails offline
+  './assets/icon-512.png', // R33 W04 (PWA): manifest icon 512x512
+  './assets/icon-maskable-512.png', // R33 W04 (PWA): maskable icon 512x512
   './CREDITS.md', // ROUND 13 (W13): third-party model attributions
   './modules/world.js',
   './modules/characters.js',
@@ -55,6 +59,37 @@ const CORE = [
   './modules/city-swim.js', // ROUND 14 (W12): swimming — sea + Grand Lake (cache stays gcc-v17)
   './modules/city-mosque.js', // ROUND 14 (W14): Jamia Masjid Grand City + prayer (cache stays gcc-v17)
   './modules/city-minar.js', // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan + Pakistani flag (cache stays gcc-v17)
+  // ROUND 33 (W02): real Vinish people / houses / towers / shops + the
+  // Mint dump truck — all wired in (city-people.js, city-buildings.js,
+  // city-traffic.js) and preloaded at boot, so they must be in CORE for
+  // offline first load. 27 files, ~28 MB.
+  './assets/r33/vinish-lowpoly-people-child.glb',
+  './assets/r33/vinish-lowpoly-people-shopkeeper.glb',
+  './assets/r33/vinish-lowpoly-people-old-man.glb',
+  './assets/r33/vinish-casual-man-in-hoodie.glb',
+  './assets/r33/vinish-casual-woman-in-summer-dress.glb',
+  './assets/r33/vinish-business-businessman-briefcase.glb',
+  './assets/r33/vinish-older-grandmother-glasses.glb',
+  './assets/r33/vinish-workers-security-guard.glb',
+  './assets/r33/vinish-houses-stone-cottage.glb',
+  './assets/r33/vinish-houses-modern-house.glb',
+  './assets/r33/vinish-houses-bungalow.glb',
+  './assets/r33/vinish-houses-family-house.glb',
+  './assets/r33/vinish-houses-townhouses.glb',
+  './assets/r33/vinish-suburban-ranch-house.glb',
+  './assets/r33/vinish-suburban-colonial-house.glb',
+  './assets/r33/vinish-houses-mediterranean-villa-dec.glb',
+  './assets/r33/vinish-lowpolycity-apartment-block.glb',
+  './assets/r33/vinish-citykit-apartment-block-01.glb',
+  './assets/r33/vinish-citykit-apartment-block-02.glb',
+  './assets/r33/vinish-lowpolycity-corner-shop.glb',
+  './assets/r33/vinish-colorful-corner-cafe.glb',
+  './assets/r33/vinish-colorful-pastel-townhouses-dec.glb',
+  './assets/r33/vinish-colorful-balcony-apartments-dec.glb',
+  './assets/r33/mint-dump-truck.glb',
+  './assets/r33/3dassets-road-module-centre-line.glb', // R33 W06: avenue road tile (CC0)
+  './assets/r33/sketchfab-hotel-tower.glb', // R33 W33 (Sketchfab): blue-glass hotel tower at (90,64), CC BY 4.0
+  './assets/r33/sketchfab-modern-villa-1k.glb', // R33 W33 (Sketchfab): modern brick villa, village rotation, CC BY 4.0 (textures PNG -> JPEG q82, 8.7 -> 1.45 MB)
   './assets/props/playground.glb', // R27: Greater Iqbal Park children's play area
   './assets/props/seat-canopy-swing.glb', // R27: park canopy swing
   './assets/props/bench-park.glb', // R27: park benches
@@ -490,7 +525,68 @@ const CORE = [
   './assets/vehicles/mint-sports.glb',
   './assets/vehicles/mint-suv.glb',
   './assets/vehicles/mint-taxi.glb',
-];
+  // R33 W04 (PWA/offline audit): 22 runtime-loaded files that were
+  // referenced by game code but missing from CORE — offline they fell
+  // back to procedural or vanished unless a previous online session had
+  // runtime-cached them. (+8.4 MB CORE, 88.7 MB total.)
+  // Airport terminal interior (modules/city-airdestinations.js manifest,
+  // loaded via loadFurnitureGLB):
+  './assets/airport/airport-check-in-desk.glb',
+  './assets/airport/self-check-in-kiosk.glb',
+  './assets/airport/airport-gate-podium.glb',
+  './assets/airport/airport-gate-seating-row.glb',
+  './assets/airport/baggage-carousel.glb',
+  './assets/airport/bag-x-ray-scanner.glb',
+  './assets/airport/walk-through-metal-detector.glb',
+  './assets/airport/automatic-boarding-gate.glb',
+  './assets/airport/queue-stanchion-set.glb',
+  './assets/airport/flight-information-board.glb',
+  './assets/airport/passenger-boarding-bridge.glb',
+  // Minar-e-Pakistan parked cars (modules/city-minar.js:866,870 — still
+  // placed even though the index.html preloads were replaced by R31 GT/EV):
+  './assets/vehicles/vinish-sports.glb',
+  './assets/vehicles/vinish-suv.glb',
+  // Market food + stalls (modules/city-interiors.js:723 restFoods,
+  // :880 marketStalls — dynamically built 'assets/props/<name>.glb' /
+  // 'assets/furniture/<name>.glb' paths):
+  './assets/props/food-burger.glb',
+  './assets/props/food-pizza.glb',
+  './assets/props/food-fries.glb',
+  './assets/props/food-hot-dog.glb',
+  './assets/furniture/stall-fruit.glb',
+  './assets/furniture/stall-spice.glb',
+  './assets/furniture/stall-craft.glb',
+  './assets/furniture/stall-bread.glb',
+  // Beach palm (modules/city-terrain.js:464 — dynamically built
+  // 'assets/trees/mint-coconut-palm.glb'):
+  './assets/trees/mint-coconut-palm.glb',
+ ];
+
+// R33 W03 — LAZY tier: files the game already fetches ON DEMAND with a
+// procedural/placeholder fallback, so they must NOT be in the background
+// precache that competes with play on a slow link. They still download
+// the first time they are needed and the fetch handler's runtime refill
+// caches them afterwards, so offline play gains them over time.
+//   landmarks 4 files, animals 20 files, animated 32 files, adhan mp3 1 file
+//   = 57 files / ~17.0 MB kept out of the background fill (CORE 491 ->
+//   PRECACHE 434). NOTE: logo-intro.mp4 is NOT lazy — R33 W04 made it
+//   ESSENTIAL so the first offline load shows the splash video.
+// MERGE NOTE (R33): W03's draft listed 58 lazy files / 18.6 MB; the
+// shipped CORE holds 57 (the adhan mp3 is the 57th — the 20 animal
+// files ARE in CORE, the earlier "9 animals" count was a regex miscount
+// that also swallowed comment fragments). Counts re-measured 7 Dec 2026
+// by evaluating the CORE array in node (490 entries, 0 duplicates, all
+// on disk); the 25 assets/r33/* files added this round are NOT lazy.
+const LAZY_URLS = new Set([
+  './assets/mosque/adhan-aqib-azeez.mp3',
+  ...CORE.filter((u) => u.startsWith('./assets/landmarks/')),
+  ...CORE.filter((u) => u.startsWith('./assets/animals/')),
+  ...CORE.filter((u) => u.startsWith('./assets/animated/')),
+]);
+// PRECACHE is what the background fill actually downloads: CORE minus
+// the LAZY tier. ESSENTIAL (install) is unchanged — none of the LAZY
+// files are in it.
+const PRECACHE = CORE.filter((u) => !LAZY_URLS.has(u));
 
 // R29 (owner phone verdict: slow/hanging on slow net): install precaches
 // ONLY essentials (code + vendor + logo, ~5.9 MB). The old install addAll'd
@@ -521,7 +617,8 @@ const CORE = [
 //  * a non-ok navigation response (e.g. transient 404) was cached as the
 //    index page; now only ok responses are stored.
 const ESSENTIAL = CORE.filter((u) => u === './' || u === './index.html' ||
-  u === './manifest.json' || u === './assets/logo.webp' ||
+  u === './offline.html' || u === './manifest.json' || u === './assets/logo.webp' ||
+  u === './assets/logo-intro.mp4' || // R33 W04: intro video is the splash — install it so the first offline load shows the video, not the static logo (was tier 9, last in the background fill; +1.62 MB install)
   u.startsWith('./modules/') || u.startsWith('./assets/vendor/') ||
   // R30 human/perf: core human clips (~0.9 MB) install with essentials
   // so an offline start never has stiff/robot-animated humans.
@@ -608,7 +705,7 @@ function precacheTier(u) {
   if (u.startsWith('./assets/textures/')) return 5;
   if (u.startsWith('./assets/animals/') || u.startsWith('./assets/animated/')) return 6;
   if (u.startsWith('./assets/landmarks/')) return 7;
-  if (u === './assets/logo-intro.mp4' || u === './CREDITS.md') return 9;
+  if (u === './CREDITS.md') return 9; // R33 W04: logo-intro.mp4 was tier 9 here — it is ESSENTIAL now, so it installs instead of waiting for the background fill
   return 8; // trees / props / furniture
 }
 let precacheRunning = false;
@@ -630,7 +727,7 @@ self.addEventListener('message', (e) => {
   e.waitUntil((async () => {
     try {
       const cache = await caches.open(CACHE);
-      const queue = CORE.filter((u) => u !== './')
+      const queue = PRECACHE.filter((u) => u !== './')
         .sort((a, b) => precacheTier(a) - precacheTier(b));
       const total = queue.length;
       let done = 0;
@@ -647,7 +744,7 @@ self.addEventListener('message', (e) => {
           continue;
         }
         if (done % 10 === 0 || done === total) await postPrecacheProgress(done, total);
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) => setTimeout(r, 500)); // R33 W03: 150 -> 500 ms — the background fill must not starve play traffic on a slow link
       }
       await postPrecacheProgress(done, total);
     } finally {
@@ -685,7 +782,23 @@ self.addEventListener('fetch', (e) => {
         return res;
       });
       e.waitUntil(network.catch(() => {}));
-      if (!cached) return network; // first load: nothing to fall back to
+      if (!cached) {
+        // R33 W04 (PWA): first visit with no net and nothing cached yet.
+        // The old code returned the network promise -> the browser's own
+        // error page (or an endless hang on a stalled connection). Serve
+        // the cached offline page instead so the player sees what happened
+        // (and that one online load fixes it); a stalled first load shows
+        // it after 8 s instead of hanging forever. If even offline.html is
+        // missing, fall through to the network promise as a last resort.
+        const first = await Promise.race([
+          network.then((r) => ({ ok: !!(r && r.ok), res: r })).catch(() => ({ ok: false, res: null })),
+          new Promise((r) => setTimeout(() => r({ ok: false, res: null, timedOut: true }), 8000)),
+        ]);
+        if (first.ok) return first.res;
+        const off = await cache.match('./offline.html');
+        if (off) return off;
+        return network;
+      }
       // Slow/flaky network must not hang the boot: serve the cached index
       // after 3.5 s; the network copy still lands in cache for next load.
       return Promise.race([
