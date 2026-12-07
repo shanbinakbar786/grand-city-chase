@@ -78,9 +78,12 @@
  *     west short end. The old EW main path through the pond is
  *     REMOVED; EW now runs west stub -> deck ring -> NS path. NS path
  *     (x -150) stays 6.5 m clear of the pool's east edge. Pool water
- *     is a plain collider (player cannot walk on water; NOT
- *     swim-tagged — world.js tags only the sea/lake rects, so the
- *     pool correctly blocks).
+ *     is a plain collider (player cannot walk on water) that IS
+ *     swim-tagged R32 (world.js tags the pool rect alongside the
+ *     sea/lake rects, so a swimmer is exempt while swimming, exactly
+ *     like sea/lake; a walker is still blocked). Entry is via the
+ *     west ladder or the east steps only (city-swim.js
+ *     POOL_ENTER_ZONES).
  *   - EAST — PLAYGROUND on the blue/red rubber mat: hero
  *     playground.glb + 4 R28A pieces + 4 NEW decimated Vinish pieces
  *     (CC BY 4.0): swing-set (green frame, big + toddler swings),
@@ -169,7 +172,7 @@ export function buildSecondPark(ctx) {
     playgrounds: 1, playPieces: 8, benches: 0, trees: 0, palms: 0, lamps: 0,
     flowerBeds: 0, picnicTables: 0, canopySwings: 1, kiosks: 1,
     fountains: 0, entrances: 4, signs: 0, glbTris: 0, pool: 1, ladder: 1,
-    laneLines: 3, mosaicTiles: 0,
+    laneLines: 3, mosaicTiles: 0, steps: 0,
   };
 
   function triOf(g) {
@@ -339,18 +342,41 @@ export function buildSecondPark(ctx) {
   }
   for (let i = 0; i < 54; i++) { const tx = -178.6 + i * 0.4; mosaicTile(tx, 334.4); mosaicTile(tx, 323.6); }
   for (let j = 0; j < 25; j++) { const tz = 324.2 + j * 0.4; mosaicTile(-178.4, tz); mosaicTile(-157.6, tz); }
-  // Pool water blocks walking (plain collider; NOT swim-tagged — the
-  // pool is too small to swim, and world.js tags only sea/lake rects).
+  // Pool water blocks walking (plain collider, water-tagged; R32 it
+  // IS swim-tagged — world.js tags this exact rect for the swim
+  // exemption, so a walker is blocked but a swimmer is not).
   addCol(PX - 10, PX + 10, PZ - 5, PZ + 5, { water: true });
   // Metal ladder at the west short end (procedural: 2 silver rails +
-  // 4 rungs), descending into the water just inside the west rim.
+  // 5 rungs). R32: rails run 0.0..1.3 (down to the floor, up over
+  // the rim as a handrail) and the lowest rung sits at the waterline
+  // (y 0.25, water 0.20) so a swimmer can grip it and climb out.
+  // NO collider on the ladder any more (R31's addCol(-178,-177.2,
+  // 328,330) blocked the very entry it marked): the ladder zone is
+  // the swim entry (city-swim.js POOL_ENTER_ZONES), and the 0.07 m
+  // rails need no solidity. A walker on the deck is still stopped
+  // by the water collider itself.
   for (const rz of [328.3, 329.7]) {
-    add(silverMat, boxGeo, xform(-177.6, 0.72, rz, 0, 0.07, 1.15, 0.07), { castShadow: true });
+    add(silverMat, boxGeo, xform(-177.6, 0.65, rz, 0, 0.07, 1.3, 0.07), { castShadow: true });
   }
-  for (const ry of [0.4, 0.65, 0.9, 1.15]) {
+  for (const ry of [0.25, 0.5, 0.75, 1.0, 1.2]) {
     add(silverMat, boxGeo, xform(-177.6, ry, 329, 0, 0.06, 0.06, 1.4), { castShadow: true });
   }
-  addCol(-178, -177.2, 328, 330);
+  // Entry steps at the east short end (R32 pool swim): 3 pale-tile
+  // treads descending westward from the east rim into the water,
+  // 3 m wide (z 327.5..330.5, centred z 329), matching POOL_STEPS.
+  // No collider (they sit inside the water collider; a swimmer
+  // passes over them, a walker never reaches them). NOTE: the R31
+  // pool is a RAISED pool — floor top y 0.15, water y 0.20, only
+  // 5 cm deep — so these are shallow entry treads (tops 0.24 /
+  // 0.20 / 0.16), not a deep stair. A deep basin (sunk floor, split
+  // lawn/deck) is a separate R33 job; the swim state, entry/exit
+  // and climb-out in this patch do not depend on it.
+  for (let i = 0; i < 3; i++) {
+    const sx = -158.35 - i * 0.7; // tread centres -158.35 / -159.05 / -159.75
+    const topY = 0.24 - i * 0.04; // tread tops 0.24 / 0.20 / 0.16
+    add(deckMat, boxGeo, xform(sx, topY - 0.05, 329, 0, 0.7, 0.1, 3.0), { receiveShadow: true });
+    counts.steps++;
+  }
   // Low hedge ring around the deck (0.5 m), with gaps at the path
   // entries (west stub z 327..331, deck link z 327..331, north/south
   // x -170..-166) so the pool zone stays walkable around the water.

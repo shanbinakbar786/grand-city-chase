@@ -56,6 +56,23 @@
 //   - Swimming never starts a mission phase and never pays coins; the
 //     M16 phase-3 swimmer CAN now be reached by swimming (a real
 //     rescue swim — slower than the boat, same 300 s limit).
+//
+// R32 (W01 — POOL SWIM, 6 Dec 2026, owner order: pool must have water,
+// metal ladder + steps entry, player can enter, swim/bathe, climb out):
+// the second-park pool (city-secondpark.js, water x -178..-158,
+// z 324..334, surface y 0.20) is a third swim body, 'pool'. Same
+// controller, same 2.4 m/s, same SWIM_Y — but entry is RESTRICTED to
+// the two built entries, because the pool is rimmed on all four sides
+// and the north/south deck strips are walk routes, not entries:
+//   ladder (west short end, x -177.6, z 329) and steps (east short
+//   end, x -158, z 329, 3 m wide). Walking toward the pool anywhere
+//   else stays walking — the water collider still blocks, exactly as
+//   before. Exit mirrors entry: ladder/steps give dedicated deck
+//   exit positions clear of the rim; any other edge exits 1.6 m out
+//   (past the 0.8 m rim, with margin) onto the deck ring. The pool floor is the
+//   R31 raised floor (top y 0.15, water 0.20 — only 5 cm deep), so
+//   this is surface swimming/bathing at SWIM_Y; a deep basin (sunk
+//   floor, split lawn/deck) is a separate R33 job, NOT done here.
 // ============================================================================
 import { LAKE, LAKE_JETTY } from './city-lake.js';
 
@@ -63,6 +80,23 @@ export const SWIM_SPEED = 2.4;  // m/s — a real swimming pace, slower than wal
 export const SWIM_Y = -0.45;    // player group y while swimming — body in the water, head above it
 export const SEA_WATER = { minX: -290, maxX: 290, minZ: 165, maxZ: 225, waterY: 0.06 };
 export const LAKE_WATER = { minX: LAKE.x0, maxX: LAKE.x1, minZ: LAKE.z0, maxZ: LAKE.z1, waterY: LAKE.waterY };
+// R32 pool (city-secondpark.js R31 pool rebuild): water 20 x 10 m,
+// centre (-168, 329), surface y 0.20, raised floor top y 0.15.
+export const POOL_WATER = { minX: -178, maxX: -158, minZ: 324, maxZ: 334, waterY: 0.20 };
+export const POOL_LADDER = { x: -177.6, z: 329, z0: 328, z1: 330, exitX: -179.3 }; // west short end
+export const POOL_STEPS = { x: -158, z: 329, z0: 327.5, z1: 330.5, exitX: -156.3 }; // east short end
+// Entry zones (deck-side approach rects, OUTSIDE the water collider):
+// ladder approach west of the west rim, steps approach east of the
+// east rim. Both sit in the low-hedge gaps (z 327..331), so the
+// approach itself is walkable deck.
+export const POOL_ENTER_ZONES = [
+  { name: 'ladder', minX: -180, maxX: -178, minZ: 328, maxZ: 330 },
+  { name: 'steps', minX: -158, maxX: -156, minZ: 327.5, maxZ: 330.5 },
+];
+// R32: pool shore exits land 1.6 m past the edge (past the 0.8 m rim,
+// onto the deck ring, with 0.2 m margin); ladder/steps use their
+// dedicated exitX above.
+export const POOL_EXIT_CLEAR = 1.6;
 
 // The water-blocking AABBs, exactly as the builders push them into
 // world.colliders (city-nature.js:841-842, city-terrain.js:232-233,
@@ -79,9 +113,18 @@ export const LAKE_WATER_AABBS = [
   { minX: -118.5, maxX: LAKE.x1, minZ: LAKE.z0, maxZ: LAKE.z1 }, // east of the jetty
   { minX: -121.5, maxX: -118.5, minZ: 258, maxZ: LAKE.z1 },      // south of the jetty end
 ];
+// R32: the pool water-blocking AABB, exactly as city-secondpark.js
+// pushes it (addCol, { water: true }). world.js tags it for the swim
+// exemption, like the sea/lake AABBs; the river AABBs are still never
+// exempt. NOTE: this AABB is NOT in WATER_AABBS_BY_BODY below — pool
+// entry is zone-gated (ladder/steps only), not AABB-gated.
+export const POOL_WATER_AABBS = [
+  { minX: POOL_WATER.minX, maxX: POOL_WATER.maxX, minZ: POOL_WATER.minZ, maxZ: POOL_WATER.maxZ },
+];
 export const WATER_ZONES = [
   { body: 'sea', ...SEA_WATER },
   { body: 'lake', ...LAKE_WATER },
+  { body: 'pool', ...POOL_WATER },
 ];
 
 // Bridge deck corridor — walking here stays walking (never swim-enter),
@@ -105,14 +148,15 @@ export function isInWater(x, z) {
   if (typeof x !== 'number' || typeof z !== 'number') return null;
   if (x >= SEA_WATER.minX && x <= SEA_WATER.maxX && z >= SEA_WATER.minZ && z <= SEA_WATER.maxZ) return 'sea';
   if (x >= LAKE.x0 && x <= LAKE.x1 && z >= LAKE.z0 && z <= LAKE.z1) return 'lake';
+  if (x >= POOL_WATER.minX && x <= POOL_WATER.maxX && z >= POOL_WATER.minZ && z <= POOL_WATER.maxZ) return 'pool';
   return null;
 }
 export function waterBodyAt(x, z) { return isInWater(x, z); }
 
 function rectOf(body) {
-  return body === 'sea'
-    ? SEA_WATER
-    : { minX: LAKE.x0, maxX: LAKE.x1, minZ: LAKE.z0, maxZ: LAKE.z1 };
+  if (body === 'sea') return SEA_WATER;
+  if (body === 'pool') return POOL_WATER;
+  return { minX: LAKE.x0, maxX: LAKE.x1, minZ: LAKE.z0, maxZ: LAKE.z1 };
 }
 // Distance from a point OUTSIDE a rect to the rect (0 when inside).
 function distToRect(x, z, r) {
@@ -173,6 +217,19 @@ export function createSwimController() {
     if (inBridgeCorridor(pos.x, pos.z)) return null; // on the bridge deck: keep walking
     if (!move || Math.hypot(move.x || 0, move.z || 0) < 0.1) return null; // need intent: moving
     const ml = Math.hypot(move.x, move.z) || 1;
+    // R32 POOL: zone-gated entry only — the ladder approach (west) or
+    // the steps approach (east), moving toward the water. Anywhere
+    // else around the rimmed pool (north/south deck, NS path) the
+    // player stays walking and the water collider blocks, as before.
+    // The pool AABB is deliberately NOT in the generic loop below.
+    for (const zn of POOL_ENTER_ZONES) {
+      if (distToRect(pos.x, pos.z, zn) > 0.75) continue;
+      const inw = inwardDir(pos.x, pos.z, POOL_WATER);
+      if ((move.x * inw.x + move.z * inw.z) / ml < ENTER_DOT) continue; // not heading into the water
+      swimming = true;
+      body = 'pool';
+      return 'pool';
+    }
     // Entry is tested against the WATER AABBs (the real obstacles), not
     // the water plane rect: the jetty corridor is walkable land INSIDE
     // the lake rect, so a player on the jetty end (z 257.5) is 0.45 m
@@ -192,6 +249,37 @@ export function createSwimController() {
   function update(_dt, pos, move) {
     if (!swimming || !pos) return null;
     const r = rectOf(body);
+    // R32 POOL exit: ladder (west edge, |z-329| <= 1.2) and steps
+    // (east edge, |z-329| <= 2.0) land on dedicated deck spots clear
+    // of the rim — (-179.3, z) by the ladder, (-156.3, z) by the
+    // steps, both inside the hedge gaps so the player walks straight
+    // on. Any other pool edge exits POOL_EXIT_CLEAR (1.6 m) out
+    // (past the 0.8 m rim) onto the deck ring.
+    // how is 'ladder' | 'steps' | 'shore'.
+    if (body === 'pool' && distToEdgeInside(pos.x, pos.z, r) <= SWIM_EXIT_DIST) {
+      const out = outwardDir(pos.x, pos.z, r);
+      if (move && Math.hypot(move.x || 0, move.z || 0) >= 0.1) {
+        const ml = Math.hypot(move.x, move.z) || 1;
+        if ((move.x * out.x + move.z * out.z) / ml >= EXIT_DOT) {
+          let exitPos, how;
+          if (out.edge === 'west' && Math.abs(pos.z - POOL_LADDER.z) <= 1.2) {
+            how = 'ladder';
+            exitPos = { x: POOL_LADDER.exitX, z: Math.max(328.2, Math.min(329.8, pos.z)) };
+          } else if (out.edge === 'east' && Math.abs(pos.z - POOL_STEPS.z) <= 2.0) {
+            how = 'steps';
+            exitPos = { x: POOL_STEPS.exitX, z: Math.max(327.7, Math.min(330.3, pos.z)) };
+          } else {
+            how = 'shore';
+            exitPos = { x: pos.x + out.x * POOL_EXIT_CLEAR, z: pos.z + out.z * POOL_EXIT_CLEAR };
+          }
+          const b = body;
+          swimming = false;
+          body = null;
+          return { type: 'swim-exit', body: b, how, exitPos };
+        }
+      }
+      return null;
+    }
     if (distToEdgeInside(pos.x, pos.z, r) <= SWIM_EXIT_DIST) {
       const out = outwardDir(pos.x, pos.z, r);
       if (move && Math.hypot(move.x || 0, move.z || 0) >= 0.1) {
