@@ -11,7 +11,7 @@
 // out after 20 s and falls back to that cache instead of hanging the
 // loader forever. The old char/anim migration loop is gone — it froze
 // old-build GLBs into the new cache, where they were never revalidated.
-const CACHE = 'gcc-v26'; // R34 remove-first // R33 W03+W04: W04 +22 runtime files into CORE (airport interior, Minar parked cars, market food/stalls, beach palm) + logo-intro.mp4 promoted to ESSENTIAL + offline.html fallback; W03 LAZY tier (landmarks/animals/animated/adhan leave the background precache). CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
+const CACHE = 'gcc-v27'; // R34.1 kamran portrait fix // R34 remove-first // R33 W03+W04: W04 +22 runtime files into CORE (airport interior, Minar parked cars, market food/stalls, beach palm) + logo-intro.mp4 promoted to ESSENTIAL + offline.html fallback; W03 LAZY tier (landmarks/animals/animated/adhan leave the background precache). CACHE-FIRST RULE: bump this on EVERY deploy that changes any cached file, or players keep the old build (code also revalidates after a fresh navigation, see fetch handler).
 const CORE = [
   './', // ROUND 14 (W24 — F1): vendored three.js r160 — boot no longer
   // depends on the jsDelivr CDN; these files MUST stay in CORE or an
