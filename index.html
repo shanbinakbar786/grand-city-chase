@@ -1950,10 +1950,27 @@ const bootGlbReady = Promise.race([
 // A missing GLB leaves that character on its drawn portrait. The render
 // is awaited at boot (4 small frames) so the select never shows a drawn
 // face first; a failure only logs and keeps the drawn portraits.
-let headshotCache = null;
+// KAMRAN PORTRAIT FIX (7 Dec 2026): a headshot render can come out blank
+// (transparent canvas) when the main renderer is busy building the world —
+// the old code stored that blank PNG as the portrait, replacing the drawn
+// fallback with an empty tile for the whole session, and never retried.
+// A good face render is ~50-65% opaque pixels; a blank capture is ~0%.
+// Check the capture on a small downscaled readback before trusting it.
+function headshotCaptureIsBlank(webglCanvas) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 90; c.height = 113;
+    const g = c.getContext('2d');
+    if (!g) return false; // cannot check — trust the capture
+    g.drawImage(webglCanvas, 0, 0, 90, 113);
+    const d = g.getImageData(0, 0, 90, 113).data;
+    let opaque = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 10) opaque++;
+    return opaque < 500; // < ~5% opaque = blank
+  } catch (e) { return false; }
+}
+let headshotCache = {}; // accumulated GOOD renders only — never a blank capture, never a partial final
 async function renderCharacterHeadshots() {
-  if (headshotCache) return headshotCache;
-  const out = {};
   let hsRenderer = null;
   try {
     hsRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -1979,6 +1996,7 @@ async function renderCharacterHeadshots() {
     // (head + shoulders, ~0.66 m visible height at 1.15 m, FOV 32).
     const HS_DIST = { arslan: 1.15, sara: 1.15, danish: 1.15, ayesha: 1.15, bilal: 1.15, kamran: 1.15, usman: 1.15, hina: 1.15 }; // ROUND 13 (W40)
     for (const name of ['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina']) {
+      if (headshotCache[name]) continue; // already have a good render — never re-render it
       const gltf = characterGLBs[name];
       if (!gltf) continue;
       const clone = cloneCharacter(gltf, name, { npc: false });
@@ -1993,7 +2011,14 @@ async function renderCharacterHeadshots() {
       hsCam.lookAt(headPos.x, headPos.y - 0.05, headPos.z);
       hsCam.updateMatrixWorld(true);
       hsRenderer.render(hsScene, hsCam);
-      out[name] = hsRenderer.domElement.toDataURL('image/png');
+      // KAMRAN PORTRAIT FIX: never store a blank capture — it would replace
+      // the drawn fallback with an empty tile. Leave the name missing so a
+      // later kick retries it once the GLB / GPU is ready.
+      if (headshotCaptureIsBlank(hsRenderer.domElement)) {
+        console.log('[headshot] blank capture for ' + name + ' — keeping drawn portrait, will retry');
+      } else {
+        headshotCache[name] = hsRenderer.domElement.toDataURL('image/png');
+      }
       hsScene.remove(clone.group);
       // ROUND 15 (W14 — P-1, W3 patch spec): yield between headshot renders —
       // the whole 8-headshot render used to run synchronously, blocking the
@@ -2005,10 +2030,9 @@ async function renderCharacterHeadshots() {
     }
   } catch (e) { console.log('[headshot] render failed, drawn portraits stay', e); }
   finally { try { if (hsRenderer) hsRenderer.dispose(); } catch (e) {} }
-  headshotCache = out;
-  setCharacterPortraits(out);
-  console.log('[headshot] portraits rendered: ' + Object.keys(out).join(','));
-  return out;
+  setCharacterPortraits(headshotCache);
+  console.log('[headshot] portraits rendered: ' + Object.keys(headshotCache).join(','));
+  return headshotCache;
 }
 // ROUND 11 (W1 — deferred headshots): the portraits are only shown on
 // the character-select screen, so rendering them no longer blocks the
@@ -2019,17 +2043,22 @@ async function renderCharacterHeadshots() {
 // render fails or is still running, the drawn portraits stay (same
 // fallback as before). Kick again from showCharacterSelect, below.
 let headshotPromise = null;
+const HEADSHOT_NAMES = ['arslan', 'sara', 'danish', 'ayesha', 'bilal', 'kamran', 'usman', 'hina'];
 function kickHeadshots() {
-  // ROUND 14 (W24 — F5): a kick that ran while the GLBs were still out
-  // (preload timed out at 8 s) renders EMPTY portraits and caches them —
-  // without this guard a later kick would return the empty promise and
-  // the real faces would never render. If the cache is empty and GLBs
-  // have since landed, drop the empty result and re-render.
-  if (headshotPromise && headshotCache && Object.keys(headshotCache).length === 0 &&
-      (characterGLBs.arslan || characterGLBs.sara || characterGLBs.danish || characterGLBs.ayesha)) {
-    headshotPromise = null; headshotCache = null;
-  }
-  if (!headshotPromise) headshotPromise = renderCharacterHeadshots().catch((e) => { console.log('[headshot] failed', e); headshotPromise = null; });
+  // KAMRAN PORTRAIT FIX (7 Dec 2026): the old guard only re-rendered when
+  // the cache was EMPTY, so the first kick's partial pass ({arslan, bilal,
+  // kamran} — the only GLBs loaded that early) was cached as final and
+  // Sara/Danish/Ayesha/Usman/Hina kept drawn portraits forever. Now a kick
+  // re-renders whenever a missing portrait's GLB has since landed, or a
+  // capture came out blank — until all 8 have good renders. (Supersedes
+  // the ROUND 14 F5 empty-cache guard: the empty case is included — a
+  // missing name whose GLB exists is exactly what triggers a render.)
+  if (headshotPromise) return headshotPromise; // a render is already running; it reads characterGLBs live per portrait
+  const missing = HEADSHOT_NAMES.filter((n) => !headshotCache[n] && characterGLBs[n]);
+  if (missing.length === 0) return headshotPromise; // nothing new to render (null when nothing ever ran)
+  headshotPromise = renderCharacterHeadshots()
+    .catch((e) => { console.log('[headshot] failed', e); })
+    .finally(() => { headshotPromise = null; });
   return headshotPromise;
 }
 // ROUND 11 (W1 — early boot level): the Low-tier LOAD gates (photo
