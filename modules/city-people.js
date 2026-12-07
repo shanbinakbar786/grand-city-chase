@@ -1158,7 +1158,7 @@ function updateHomeNPC(n, step) {
   }
   if (h.phase === 'inside') {
     h.t += step;
-    if (h.t >= h.insideDur) { h.phase = 'exit'; n.group.visible = true; }
+    if (h.t >= h.insideDur) { h.phase = 'exit'; if (!n.group.userData._procHidden) n.group.visible = true; }
     return true;
   }
   if (h.phase === 'exit') {
@@ -1958,6 +1958,9 @@ export function buildPeople(ctx) {
              outfitTop: outfit.top, outfitBottom: outfit.bottom,
              outfitAccent: outfit.accent, outfitSleeve: outfit.sleeve };
     attachProp(rec, armR, opts.prop, false);
+    // REMOVE-FIRST (R34): procedural figure stays HIDDEN until a real skinned (Mixamo/Vinish) upgrade replaces the group — never show a robot human.
+    npc.visible = false;
+    npc.userData._procHidden = true;
     return rec;
   }
 

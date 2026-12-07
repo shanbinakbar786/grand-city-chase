@@ -1144,16 +1144,7 @@ export function buildBuildings(ctx) {
           addCollider(side * (10.2 + w / 2) - _towerGLB.w / 2, side * (10.2 + w / 2) + _towerGLB.w / 2,
             z - _towerGLB.d / 2, z + _towerGLB.d / 2);
         } else {
-        addBuilding(side * (10.2 + w / 2), z, w, h, d, nextFacade(), {
-          face: side > 0 ? '-x' : '+x',
-          awning: true,
-          balconies: true,
-          ac: true,
-          shopfront: 'full',
-          roof: roofFor(towerIdx, h),
-          stringCourse: true, plinth: true, cornice: true, canopy: true,
-          sign: { text: shop.t, color: shop.c, y: 4.8 },
-        });
+        /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
         }
         counts.downtownFront++;
         towerIdx++;
@@ -1188,11 +1179,7 @@ export function buildBuildings(ctx) {
           addCollider(side * 30 - _towerGLB2.w / 2, side * 30 + _towerGLB2.w / 2,
             z - _towerGLB2.d / 2, z + _towerGLB2.d / 2);
         } else {
-        addBuilding(side * 30, z, w, h, d, nextFacade(), {
-          face: side > 0 ? '-x' : '+x', balconies: true, ac: true,
-          shopfront: 'light', roof: roofFor(towerIdx, h),
-          sign: { text: shop2.t, color: shop2.c, y: Math.min(12, Math.max(8, h * 0.5)) },
-        });
+        /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
         }
         counts.downtownSecond++;
         towerIdx++;
@@ -1200,14 +1187,8 @@ export function buildBuildings(ctx) {
     }
   }
   // Landmark towers (kept from the baseline, same spots/sizes).
-  addBuilding(-24, -24, 16, 32, 16, facadeMats[1], {
-    face: '+x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
-    sign: { text: 'GRAND', color: '#ffd27a', y: 12, w: 5 },
-  });
-  addBuilding(24, 24, 14, 28, 14, facadeMats[2], {
-    face: '-x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
-    sign: { text: 'CITY', color: '#00e5ff', y: 10, w: 4 },
-  });
+  /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
+  /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
   counts.landmarks = 2;
 
   // ROUND 33 (W33 — Sketchfab hotel): real blue-glass hotel tower.
@@ -1228,10 +1209,7 @@ export function buildBuildings(ctx) {
     addCollider(90 - _hotelGLB.w / 2, 90 + _hotelGLB.w / 2,
       64 - _hotelGLB.d / 2, 64 + _hotelGLB.d / 2);
   } else {
-    addBuilding(90, 64, 14, 28, 14, facadeMats[1], {
-      face: '-x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
-      sign: { text: 'HOTEL', color: '#ffd27a', y: 12, w: 5 },
-    });
+    /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
   }
   counts.hotel = 1;
 
@@ -1270,12 +1248,7 @@ export function buildBuildings(ctx) {
           glbSign(shop.t, shop.c, x, _fz, _face, Math.min(4.2, _ewGLB.h - 1));
           addCollider(x - _ewGLB.w / 2, x + _ewGLB.w / 2, z - _ewGLB.d / 2, z + _ewGLB.d / 2);
         } else {
-        addBuilding(x, z, w, h, d, nextFacade(), {
-          face: zs > 0 ? '-z' : '+z', awning: true, ac: true,
-          shopfront: 'full', roof: roofFor(ewIdx, h),
-          stringCourse: true, plinth: true, cornice: true, canopy: true,
-          sign: { text: shop.t, color: shop.c, y: 4.2 },
-        });
+        /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
         }
         counts.ewFrontage++;
         ewIdx++;
@@ -1312,13 +1285,7 @@ export function buildBuildings(ctx) {
         glbSign(s.t, s.c, _fx, bz, _face, Math.min(3.6, _bzGLB.h - 1));
         addCollider(bx - _bzGLB.w / 2, bx + _bzGLB.w / 2, bz - _bzGLB.d / 2, bz + _bzGLB.d / 2);
       } else {
-      addBuilding(bx, bz, w, h, d,
-        nextFacade(), {
-          face: gx > -125 ? '-x' : '+x', awning: true, ac: true,
-          shopfront: 'light', roof: roofFor(bazaarSignIdx, h),
-          cornice: true, canopy: true,
-          sign: { text: s.t, color: s.c, y: 3.6, w: 3.0 },
-        });
+      /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
       }
       // Setback second storey on every third bazaar building —
       // height variety on a low street, with its own lit window.
@@ -1475,11 +1442,7 @@ export function buildBuildings(ctx) {
       glbSign(s.t, s.c, bx, 100 + _beachGLB.d / 2 + 0.15, '+z', Math.min(4.2, _beachGLB.h - 1));
       addCollider(bx - _beachGLB.w / 2, bx + _beachGLB.w / 2, 100 - _beachGLB.d / 2, 100 + _beachGLB.d / 2);
     } else {
-    addBuilding(bx, 100, w, h, 10, beachMat, {
-      face: '+z', awning: true, awningMat: shopAwningMat,
-      shopfront: 'light', roof: i % 2 === 0 ? 'gable' : 'parapet',
-      sign: { text: s.t, color: s.c, y: 4.2, w: 3.2 },
-    });
+    /* REMOVE-FIRST (R34): procedural building removed — empty plot until a real GLB is wired. */
     }
     bucketAdd(houseStepMat, boxGeo, xform(bx, 0.25, 105.6, 0, w, 0.5, 0.25),
       { receiveShadow: true });
@@ -1731,115 +1694,24 @@ export function buildBuildings(ctx) {
       const file = R33_HOUSE_FILES[_r33HouseIdx % R33_HOUSE_FILES.length];
       _r33HouseIdx++;
       const spec = R33_BUILDINGS[file];
-      const s = Math.min(8.5 / spec[0], 8.5 / spec[1]);
+      // REMOVE-FIRST follow-up M1: the Sketchfab villa's raw footprint
+      // (20.1 x 15.43 m) is the largest of all houses, so the 8.5 m width
+      // cap squashed it to 4.0 m tall — a 2-storey villa reading as a hut.
+      // Per-model width cap 10.5 m -> ~10.5 x 8.1 x 4.9 m. (Uniform scale
+      // cannot reach ~7 m tall at ~10.5 m wide; that needs a bigger
+      // dedicated plot, not a stretch.) 10.5 m still clears the 16 m
+      // column / 14 m row spacing with >= 5 m gaps.
+      const _maxW = file.includes('sketchfab-modern-villa') ? 10.5 : 8.5;
+      const s = Math.min(_maxW / spec[0], _maxW / spec[1]);
       glb = addBuildingGLB(file, x, z, gry, s);
       if (glb) { w = glb.w; d = glb.d; h = glb.h; }
       // R33 debug: record where the Sketchfab villa lands so the
       // probe can screenshot it (rotation order is preload-dependent).
       if (glb && file.includes('sketchfab-modern-villa')) counts.villageVillaPlacements.push({ x, z, w, d, h });
     }
-    if (!glb) {
-    const w0 = 6 + (idx % 3);
-    const d0 = 6 + ((idx + 1) % 3);
-    const h0 = 3.2 + (idx % 5) * 0.35;
-    w = w0; d = d0; h = h0;
-    const roofH = 1.6 + (idx % 5) * 0.25;
-    bucketAdd(ctx.pick(M.houseWallMats), boxGeo,
-      place(x, z, gry, 1, 0, h / 2, 0, 0, w, h, d),
-      { castShadow: true, receiveShadow: true });
-    // Roofline (round 2): gabled prism on every other house,
-    // pitched pyramid on the rest — no two neighbours alike.
-    // Eave slab under either roof + gutters front/back + downpipe.
-    // ROUND 4 (Worker C): gable ridge cap — a dark ridge strip along
-    // the apex so the roof reads as tiled, not a bare prism (12 tris).
-    if (idx % 2 === 1) {
-      const [pry, psx, psy, psz, pcy] = gableXform(w, d, h, roofH);
-      bucketAdd(M.roofMat, prismGeo,
-        place(x, z, gry, 1, 0, pcy, 0, pry, psx, psy, psz),
-        { castShadow: true });
-      if (w >= d) {
-        bucketAdd(capMat, boxGeo,
-          place(x, z, gry, 1, 0, h + roofH - 0.08, 0, 0, w + 0.7, 0.14, 0.22),
-          { castShadow: true });
-      } else {
-        bucketAdd(capMat, boxGeo,
-          place(x, z, gry, 1, 0, h + roofH - 0.08, 0, 0, 0.22, 0.14, d + 0.7),
-          { castShadow: true });
-      }
-    } else {
-      // Pitched roof (4-sided pyramid) overhanging the walls.
-      bucketAdd(M.roofMat, new T.ConeGeometry((w + 0.8) * 0.72, roofH, 4),
-        place(x, z, gry, 1, 0, h + roofH / 2, 0, Math.PI / 4, 1, 1, (d + 0.8) / (w + 0.8)),
-        { castShadow: true });
-    }
-    bucketAdd(M.roofMat, boxGeo,
-      place(x, z, gry, 1, 0, h + 0.05, 0, 0, w + 0.9, 0.18, d + 0.9),
-      { castShadow: true });
-    // Gutters along both eaves + a downpipe at the front corner.
-    for (const gs of [-1, 1]) {
-      bucketAdd(gutterMat, boxGeo,
-        place(x, z, gry, 1, 0, h + 0.02, gs * (d / 2 + 0.48), 0, w + 0.9, 0.12, 0.12));
-    }
-    bucketAdd(gutterMat, boxGeo,
-      place(x, z, gry, 1, w / 2 + 0.48, h / 2, d / 2 + 0.48, 0, 0.1, h, 0.1));
-    // Lit windows: front (with shutters + sills), back, and one each side.
-    // ROUND 4 (Worker C): every front/back window gets a wood FRAME box
-    // behind it (plane moved +0.01 proud so it never z-fights) and every
-    // side window gets a stone SILL — the window reads as fitted, not
-    // pasted on. Porch light above the door (warmWindowMat: dark by day,
-    // lit gold at night via world.js) so the door reads at dusk.
-    for (const wx of [-1.2, 1.2]) {
-      bucketAdd(housePorchMat, framePlaneGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.025));
-      bucketAdd(housePorchMat, framePlaneGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.025, Math.PI));
-      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, d / 2 + 0.03));
-      bucketAdd(M.warmWindowMat, winGeo, place(x, z, gry, 1, wx, 1.8, -d / 2 - 0.03, Math.PI));
-      for (const s of [-1, 1]) {
-        bucketAdd(houseShutterMat, shutterPlaneGeo,
-          place(x, z, gry, 1, wx + s * 0.62, 1.8, d / 2 + 0.06));
-      }
-      bucketAdd(houseStepMat, boxGeo,
-        place(x, z, gry, 1, wx, 1.25, d / 2 + 0.05, 0, 1.1, 0.12, 0.1));
-    }
-    for (const s of [-1, 1]) {
-      bucketAdd(M.warmWindowMat, winGeo,
-        place(x, z, gry, 1, s * (w / 2 + 0.02), 1.8, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2));
-      bucketAdd(houseStepMat, boxGeo,
-        place(x, z, gry, 1, s * (w / 2 + 0.05), 1.25, 0, 0, 0.1, 0.12, 1.1));
-    }
-    bucketAdd(M.warmWindowMat, boxGeo,
-      place(x, z, gry, 1, 0, 2.6, d / 2 + 0.1, 0, 0.3, 0.4, 0.12));
-    // Real door: framed (posts + lintel) with a step.
-    bucketAdd(houseDoorMat, doorGeo, place(x, z, gry, 1, 0, 1, d / 2 + 0.02));
-    for (const s of [-1, 1]) {
-      bucketAdd(housePorchMat, boxGeo,
-        place(x, z, gry, 1, s * 0.65, 1.1, d / 2 + 0.04, 0, 0.15, 2.2, 0.12));
-    }
-    bucketAdd(housePorchMat, boxGeo,
-      place(x, z, gry, 1, 0, 2.15, d / 2 + 0.04, 0, 1.45, 0.18, 0.12));
-    bucketAdd(houseStepMat, boxGeo,
-      place(x, z, gry, 1, 0, 0.09, d / 2 + 1.45, 0, 1.6, 0.18, 0.5));
-    // Chimney + cap, clear of the roof peak.
-    bucketAdd(houseChimneyMat, boxGeo,
-      place(x, z, gry, 1, w / 4, h + 1.6, -d / 5, 0, 0.7, 1.6, 0.7),
-      { castShadow: true });
-    bucketAdd(houseChimneyMat, boxGeo,
-      place(x, z, gry, 1, w / 4, h + 2.45, -d / 5, 0, 0.9, 0.15, 0.9));
-    // Chimney pot on every third house.
-    if (idx % 3 === 0) {
-      bucketAdd(houseChimneyMat, potGeo,
-        place(x, z, gry, 1, w / 4, h + 2.75, -d / 5, 0, 1, 1, 1),
-        { castShadow: true });
-      // ROUND 12 (W14): record the pot-chimney top for the smoke
-      // system. Local (w/4, -d/5) rotated by gry (three.js Y rotation:
-      // x' = lx*cos + lz*sin, z' = -lx*sin + lz*cos).
-      const cc = Math.cos(gry), ss = Math.sin(gry);
-      chimneyTops.push({
-        x: x + (w / 4) * cc + (-d / 5) * ss,
-        y: h + 2.9,
-        z: z - (w / 4) * ss + (-d / 5) * cc,
-      });
-    }
-    } // end if (!glb) — procedural shell; GLB houses skip to the dressing below
+    if (!glb) { w = 8.5; d = 6.5; h = 4; /* REMOVE-FIRST (R34): no procedural house shell — empty plot until a real house GLB is wired. Defaults keep houseSpots/washing-lines sane. */
+    } // end if (!glb) — REMOVE-FIRST (R34): shell removed above; GLB houses skip to the dressing below.
+    if (glb) {
     // Porch: slab + roof + posts.
     bucketAdd(housePorchMat, boxGeo,
       place(x, z, gry, 1, 0, 0.09, d / 2 + 0.7, 0, 2.6, 0.18, 1.4),
@@ -1871,6 +1743,7 @@ export function buildBuildings(ctx) {
         place(x, z, gry, 1, s * fw, 0.45, 0, 0, 0.12, 0.9, d + 3.2));
     }
     rotAABB(x, z, w, d, gry);
+    } // end if (glb) — dressing + collider only for real GLB houses
     return { w, d, h };
   }
 

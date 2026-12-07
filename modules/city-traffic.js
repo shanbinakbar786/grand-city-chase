@@ -251,6 +251,7 @@ export function createTraffic(ctx, opts = {}) {
       car.wheelPivots = built.wheelPivots; // the update loop spins these
       car.wheelRadius = built.wheelRadius;
       applyWheelDetail(car);
+      car.mesh.visible = true; // REMOVE-FIRST: real baked car now visible
       return true;
     }).catch(() => false);
   }
@@ -289,6 +290,7 @@ export function createTraffic(ctx, opts = {}) {
       car.procWheelPivots = car.wheelPivots;
       car.wheelPivots = []; // single mesh — no pivots to spin
       applyWheelDetail(car);
+      car.mesh.visible = true; // REMOVE-FIRST: real raw-clone truck now visible
       return true;
     }).catch(() => false);
     _bakedJobs.push(job);
@@ -311,6 +313,7 @@ export function createTraffic(ctx, opts = {}) {
       if (bus.wheelPivots) bus.wheelPivots.forEach((p) => { p.visible = false; });
       bus.wheelPivots = built.wheelPivots;
       bus.wheelRadius = built.wheelRadius;
+      bus.group.visible = true; // REMOVE-FIRST: real baked bus now visible
       return true;
     }).catch(() => false);
   }
@@ -623,6 +626,8 @@ export function createTraffic(ctx, opts = {}) {
       turning: null, // ROUND 13 (W10): U-turn arc state, or null
     };
     applyWheelDetail(car);
+    // REMOVE-FIRST (R34): hide the procedural body until its real GLB bake/raw clone lands (swapCarToBaked/swapCarToRaw unhide it).
+    if (s.glb) car.mesh.visible = false;
     // R14 W5: swap the procedural car for its baked GLB when the bake
     // lands (async, cached per species+tint; failure keeps procedural).
     // ROUND 33 (W02): rawGlb species ride the raw-clone path instead.
@@ -762,6 +767,8 @@ export function createTraffic(ctx, opts = {}) {
     return { group, mergedMesh, bodyMesh, wheelPivots, wheelRadius: 0.3 };
   }
   function addScooter(x, z, cruiseKmh, bodyHex, riderRig) {
+    // REMOVE-FIRST (R34): procedural scooter silhouette removed — no real traffic-scooter GLB wired yet.
+    return null;
     const { group: scooterMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildScooter(bodyHex);
     scooterMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
     scooterMesh.position.set(x, 0, z);
@@ -781,6 +788,8 @@ export function createTraffic(ctx, opts = {}) {
     return scooter;
   }
   function addBike(x, z, cruiseKmh, tankHex, riderRig) {
+    // REMOVE-FIRST (R34): procedural bike silhouette removed — no real traffic-bike GLB wired yet. (The rider would be a real character GLB, but the bike itself is procedural.)
+    return null;
     const { group: bikeMesh, mergedMesh, bodyMesh, wheelPivots, wheelRadius } = buildBike(tankHex);
     bikeMesh.rotation.y = Math.PI / 2; // nose +x (EW eastbound)
     bikeMesh.position.set(x, 0, z);
@@ -1098,6 +1107,8 @@ export function createTraffic(ctx, opts = {}) {
     };
     buses.push(bus);
     if (glbSpec) swapBusToBaked(bus, glbSpec.key, glbSpec.exclude || ['door-1', 'door-2']);
+    // REMOVE-FIRST (R34): hide the procedural bus body + box passengers until the real GLB bake lands.
+    if (glbSpec) bus.group.visible = false;
     return bus;
   }
   addBus(0x1e5fd6, 0, -RING_H, Math.PI / 2, 1, 'ac',
@@ -1218,6 +1229,9 @@ export function createTraffic(ctx, opts = {}) {
   };
   tramMesh.rotation.y = Math.PI;
   applyWheelDetail(tram);
+  // REMOVE-FIRST (R34): procedural tram vehicle removed — no real tram GLB exists. Parked 10 km off-map, stopped, hidden (rails/platforms/shelters stay as street furniture). EW cars never brake for it (tramGap huge).
+  tramMesh.visible = false;
+  tram.z = 10000; tram.target = 10000; tram.cruiseSpeed = 0; tram.speed = 0; tram.dwellUntil = Infinity;
   // Tram infrastructure (one merged mesh, 1 draw call): two steel rails
   // along x=+/-0.9 (z -90..90), 3 station platforms on the east sidewalk
   // (x 5.75..7.25, 8 m long, 0.25 high — a step, no collider) + shelter

@@ -249,6 +249,9 @@ export function buildParkedVehicles(ctx) {
       bakedCount++;
       return;
     }
+    // REMOVE-FIRST (R34): no procedural box car when the real GLB bake is unavailable. Mark the bay baked so buildParkedCars() adds no instanced body/hood/roof; the spec stays pushed so the bay keeps its collider.
+    parkedCarSpecs[carIdx].baked = true;
+    return;
     // Roof top (dark glass, shared material) + 4 wheels merge into buckets.
     // ROUND 10 (W6): glasshouse is shorter (0.32 vs 0.45) — the roof
     // panel (instanced, body colour) goes on in buildParkedCars below.
@@ -483,6 +486,8 @@ export function buildParkedVehicles(ctx) {
     return m;
   }
   function addParkedBike(x, z, rotY, bodyHex) {
+    // REMOVE-FIRST (R34): purely procedural bike — removed until a real bike GLB is wired for parking.
+    return;
     const bodyMat = parkedBikeBodyMatFor(bodyHex);
     parkedBikeSpecs.push({ x, z, rotY });
     for (const wz of [-0.85, 0.85]) {
@@ -504,6 +509,8 @@ export function buildParkedVehicles(ctx) {
   // not a motorcycle shape. Same footprint/collider as a parked bike.
   const parkedScooterWheelGeo = new THREE.TorusGeometry(0.3, 0.08, 8, 14);
   function addParkedScooter(x, z, rotY, bodyHex) {
+    // REMOVE-FIRST (R34): purely procedural scooter — removed until a real scooter GLB is wired for parking.
+    return;
     const bodyMat = parkedBikeBodyMatFor(bodyHex || 0x2563eb);
     parkedBikeSpecs.push({ x, z, rotY });
     for (const wz of [-0.75, 0.75]) {
@@ -662,6 +669,6 @@ export function buildParkedVehicles(ctx) {
     addedTris: Math.round(addedTris),
     // ROUND 14 (W5, P-PARKED): harness/debug — how many of the 52 cars
     // baked to real GLB cars vs stayed procedural (see header).
-    counts: { cars: parkedCarSpecs.length, baked: bakedCount, procedural: parkedCarSpecs.length - bakedCount },
+    counts: { cars: parkedCarSpecs.length, baked: bakedCount, procedural: parkedCarSpecs.filter((s) => !s.baked).length }, // REMOVE-FIRST (R34): hidden bays are marked baked, so they no longer count as procedural
   };
 }

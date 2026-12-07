@@ -782,7 +782,7 @@ export function buildNewDistricts(ctx) {
       const n = Math.floor(len / 1.4);
       for (let i = 0; i <= n; i++) {
         const t = n === 0 ? 0 : i / n;
-        if (rnd() > 0.65) continue;
+        continue; // REMOVE-FIRST (R34): no robot crowd figures — every seat stays empty until real seated humans exist.
         const build = deckA ? addDeckASeatedFigure : addFullSeatedCrowdFigure;
         const v = build(ctx, x0 + (x1 - x0) * t, seatY, z0 + (z1 - z0) * t, ry,
           Math.floor(rnd() * 6), Math.floor(rnd() * 2),

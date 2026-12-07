@@ -1312,13 +1312,8 @@ export function buildShips(ctx) {
       loop: CONTAINER_LOOP, dockSeconds: 20, cruiseKmh: 15,
       deckLocal: SHIP_DECK_LOCAL.containership, halfLength: 20, wakeZ: 24,
     });
-  const tanker = makeShip(buildTankerMesh(), TANKER_SPAWN, 'tanker', {
-    topKmh: 25, accel: 3, reverseMax: 2.5,
-    turnRate: 0.35, turnCap: 0.22, steerEase: 2.5, bobAmp: 0.07,
-    loop: TANKER_LOOP, dockSeconds: 20, cruiseKmh: 15,
-    deckLocal: SHIP_DECK_LOCAL.tanker, halfLength: 12, wakeZ: 14,
-  });
-  const ships = [containerShip, tanker];
+  // REMOVE-FIRST (R34): procedural water tanker removed — no licence-safe tanker-vessel GLB on disk. Container ship (real Vinish GLB) stays.
+  const ships = [containerShip];
 
   /* ---------- Piers (Beach + Port) + marina dock ---------- */
   // Wooden pier: plank deck + support posts + end lamps + sign posts.
@@ -1698,7 +1693,7 @@ export function buildShips(ctx) {
     { name: 'Port Pier', nameUr: 'بندرگاہ گھاٹ', x: 270, z: 170, icon: '⛴️' },
     { name: 'Yacht Marina', nameUr: 'یاٹ مرینا', x: -208, z: 168, icon: '🛥️' },
     { name: 'Container Ship', nameUr: 'کنٹینر جہاز', x: 100, z: 187, icon: '🚢' },
-    { name: 'Water Tanker', nameUr: 'پانی کا ٹینکر', x: -222, z: 179, icon: '🛢️' },
+    // REMOVE-FIRST (R34): Water Tanker POI removed with the ship.
   ];
 
   return {
@@ -1708,8 +1703,7 @@ export function buildShips(ctx) {
     ferry,
     yacht,
     containerShip, // ROUND 14 (W10): big ships
-    tanker,
-    ships,
+    ships, // REMOVE-FIRST (R34): tanker removed
     piers: PIERS.map((p) => ({ ...p })),
     marina: { ...MARINA },
     pois,

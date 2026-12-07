@@ -1505,7 +1505,7 @@ export function buildBeachLife(ctx, opts = {}) {
     const female = i % 2 === 1;
     const variant = female ? 'female' : pick(['male', 'male', 'beard', 'moustache']);
     let rec = makeSkinnedBeachgoer(variant, female);
-    if (!rec) rec = makeProceduralBeachgoer(variant);
+    if (!rec) continue; // REMOVE-FIRST (R34): no procedural beachgoer — skip this one until a real skinned human is available.
     const walkStyle = ([2, 5].includes(i % 10)) ? 'walk2' : 'walk';
     const swingAmp = rand(0.9, 1.3);
     const speed = rand(0.9, 1.3); // leisurely beach pace

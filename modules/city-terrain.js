@@ -257,6 +257,8 @@ export function buildTerrain(ctx) {
   // buoys in the extension sea.
   const boats = [];
   function addBoat(x, z, phase) {
+    // REMOVE-FIRST (R34): boxy scenery boat removed — no real boat GLB wired for these spots.
+    return;
     const g = new T.Group();
     const hullGeo = boxGeo.clone();
     hullGeo.applyMatrix4(new T.Matrix4().makeScale(6, 1.2, 2));

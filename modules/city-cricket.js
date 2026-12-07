@@ -379,7 +379,7 @@ export function buildCricketGround(ctx) {
         const x = x0 + (x1 - x0) * t;
         const z = z0 + (z1 - z0) * t;
         if (skipZs && skipZs.some((sz) => Math.abs(z - sz) < 0.7)) continue;
-        if (rnd() > 0.65) continue;
+        continue; // REMOVE-FIRST (R34): no robot crowd figures — every seat stays empty until real seated humans exist.
         const v = addFullSeatedCrowdFigure(ctx, x, seatY, z, ry,
           Math.floor(rnd() * 6), Math.floor(rnd() * 2),
           Math.floor(rnd() * 4), Math.floor(rnd() * 2));

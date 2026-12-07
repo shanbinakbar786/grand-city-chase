@@ -109,6 +109,11 @@ export function getPois() {
  */
 export function createRailSystem(ctx) {
   const { THREE, group } = ctx;
+  // REMOVE-FIRST (R34): trains + elevated metro removed entirely — no free real train/metro GLB exists. Stub keeps world.js colliders + index.html rail prompts working (no ride, no stations, no pillars).
+  return { group, colliders: [], train: null, metro: null,
+    isRiding: () => false, boardPrompt: () => null, exitPrompt: () => false,
+    exitRide() {}, stationAccessY: () => 0, isOnPlatform: () => false,
+    checkRoadClearance: () => ({ ok: true, bad: [] }) };
 
   // --- merge helper (same pattern as city-traffic.js) ---------------------
   function mergeGeometries(geoms) {

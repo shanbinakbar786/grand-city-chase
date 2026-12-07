@@ -1486,6 +1486,9 @@ export function buildMosque(ctx) {
       blob.position.y = 0.02;
       g.add(blob);
     }
+    // REMOVE-FIRST (R34): procedural figure stays HIDDEN until upgradeFigureToSkinned replaces the group with a real rig.
+    g.visible = false;
+    g.userData._procHidden = true;
     return { group: g, torsoPivot, headPivot, armL, armR, legL, legR, cap, tasbih, skinned: false };
   }
   // Hands folded (qiyam): arms forward + inward so the hands meet.
