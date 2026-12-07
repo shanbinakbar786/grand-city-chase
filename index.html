@@ -669,11 +669,12 @@
   #phoneMapBtn { background:rgba(255,210,122,.9); color:#201400; }
 
   /* ---------- Rotate-device overlay (landscape only on phones) ---------- */
-  #rotateOverlay { position:fixed; inset:0; z-index:100; display:none;
+  #rotateOverlay { position:fixed; inset:0; z-index:100; display:none; cursor:pointer;
     background:rgba(4,5,12,.97); align-items:center; justify-content:center; text-align:center; }
   #rotateOverlay .rotUrdu { font-size:30px; font-weight:bold; color:#ffd27a; margin-top:10px; }
   #rotateOverlay .rotEn { font-size:19px; font-weight:bold; color:#fff; margin-top:6px; letter-spacing:1px; }
   #rotateOverlay .rotSub { font-size:14px; color:#9fb3c8; margin-top:10px; }
+  #rotateOverlay .rotTap { font-size:17px; font-weight:bold; color:#00e5ff; margin-top:16px; line-height:1.5; }
   #rotateOverlay svg .phone { transform-origin:60px 54px; animation:tilt 1.8s ease-in-out infinite; }
   @keyframes tilt { 0%,100% { transform:rotate(0deg); } 50% { transform:rotate(90deg); } }
 
@@ -1304,6 +1305,7 @@
     <div class="rotUrdu">فون کو آڑا کریں</div>
     <div class="rotEn">Rotate your device</div>
     <div class="rotSub">Landscape only &nbsp;•&nbsp; صرف لینڈ اسکیپ</div>
+    <div class="rotTap">ٹیپ کریں — اسکرین خود آڑی ہو جائے گی<br>Tap here — the screen will turn by itself</div>
     <!-- R15F W12 (owner orders 4 Dec ~23:27 + ~23:31 PKT — LANDSCAPE
          ONLY): on a touch phone held in portrait this overlay blocks
          EVERY screen (logo, select, story, menu, play) — never a
@@ -4289,30 +4291,61 @@ function checkOrientation() {
   rotateOverlay.style.display = portrait ? 'flex' : 'none';
 }
 let orientationLocked = false;
-function tryLockLandscape() {
+// R34.2 (owner blocker 7 Dec ~12:18 PKT — game never started on his
+// phone: only the rotate overlay showed, and rotating the phone did
+// NOTHING). Root cause: screen.orientation.lock('landscape') REQUIRES
+// fullscreen on Android Chrome, and the game NEVER requested
+// fullscreen — so every lock attempt rejected and the only way forward
+// was the user rotating manually. That does nothing when the phone's
+// auto-rotate is OFF (very common) or the browser does not rotate the
+// viewport, so the overlay stayed forever. Fix: the first tap anywhere
+// (including a tap ON the rotate overlay itself — the document listener
+// below is capture-phase, so it fires) now requests fullscreen FIRST
+// and locks landscape once fullscreen engages. A failed fullscreen
+// attempt does NOT set the once-flag — the next tap retries.
+function tryEnterFullscreen() {
+  if (document.fullscreenElement) return Promise.resolve(true);
+  const el = document.documentElement;
+  try {
+    const req = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' })
+      : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
+    if (req && req.then) return req.then(() => true).catch(() => false);
+    return Promise.resolve(!!document.fullscreenElement);
+  } catch (e) { return Promise.resolve(false); }
+}
+async function tryLockLandscape() {
   if (orientationLocked || !isTouch) return;
   try {
     const o = screen.orientation;
     if (!o || !o.lock) { orientationLocked = true; return; } // unsupported (e.g. iOS) — never retry
+    if (!document.fullscreenElement) {
+      const ok = await tryEnterFullscreen();
+      if (!ok) return; // no fullscreen yet — retry on the next tap
+    }
     const p = o.lock('landscape');
     if (p && p.then) {
-      // R15F W12: the once-flag is set ONLY on success now — the old
-      // code set it before attempting, so one reject (e.g. no
-      // fullscreen on Android Chrome, which the lock needs) killed
-      // every later retry. A reject retries on the next tap; the
-      // overlay prompt above is the fallback where it never succeeds.
-      p.then(() => { orientationLocked = true; }).catch(() => {});
-    } else orientationLocked = true;
+      // The once-flag is set ONLY on success — a reject retries on the
+      // next tap; the overlay prompt is the fallback where it never succeeds.
+      p.then(() => { orientationLocked = true; checkOrientation(); }).catch(() => {});
+    } else { orientationLocked = true; checkOrientation(); }
   } catch (e) { /* not supported — the overlay is the fallback */ }
 }
-// R15F W12: the landscape lock covers the WHOLE flow (logo -> menu ->
-// game), not just enterPlay() — first user tap anywhere attempts it
-// (a tap IS the gesture the lock API needs), and enterPlay() still
-// attempts it too. Where the lock cannot engage (no fullscreen on
-// Android Chrome, no API on iOS Safari) the rotate prompt above is the
-// fallback — the owner rotates manually and the landscape menu fits.
+// R34.2: the landscape lock covers the WHOLE flow (logo -> menu ->
+// game) — first user tap anywhere attempts fullscreen + lock (a tap IS
+// the gesture both APIs need), and enterPlay() still attempts it too.
+// Where neither can engage (no API on iOS Safari) the rotate prompt is
+// the fallback — the owner rotates manually and the landscape menu fits.
 document.addEventListener('pointerdown', () => tryLockLandscape(), true);
-window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 120));
+// R34.2: re-check on EVERY signal that the viewport may have changed,
+// not just one 120 ms timer after orientationchange (that single read
+// can land before the viewport settles, leaving the overlay stuck with
+// no later event to correct it). screen.orientation 'change' +
+// visualViewport resize cover rotations that never fire a window
+// resize; the 500 ms re-check covers a late viewport settle.
+function recheckOrientationSoon() { setTimeout(checkOrientation, 120); setTimeout(checkOrientation, 500); }
+window.addEventListener('orientationchange', recheckOrientationSoon);
+try { if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', checkOrientation); } catch (e) {}
+try { if (window.visualViewport) window.visualViewport.addEventListener('resize', checkOrientation); } catch (e) {}
 checkOrientation();
 
 window.addEventListener('keydown', (e) => {
@@ -10978,11 +11011,16 @@ function animate() {
 
 /* ================= Resize ================= */
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.fov = fovForAspect(camera.aspect); // ROUND 33 (W05): see camera creation
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  // R34.2: orientation FIRST — a throw in the renderer calls below
+  // used to skip checkOrientation entirely, leaving the rotate overlay
+  // stuck after a rotation.
   checkOrientation();
+  try {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.fov = fovForAspect(camera.aspect); // ROUND 33 (W05): see camera creation
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  } catch (e) { console.log('[resize] failed', e); }
 });
 
 /* ================= Boot ================= */
