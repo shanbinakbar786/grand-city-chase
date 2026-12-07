@@ -1,4 +1,7 @@
+import * as THREE from 'three'; // ROUND 33 (W02): Vinish people need AnimationMixer (module-level code below)
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinnedGLB } from 'three/addons/utils/SkeletonUtils.js'; // ROUND 33 (W02): Vinish skinned clone
+import { glbLoader } from './glb-loader.js'; // ROUND 33 (W02): shared Draco-capable loader
 import { MixamoClipPlayer, SkinnedClipPlayer } from './mixamo.js';
 import { cloneCharacter, varyNPCAppearance, applySkinnedProceduralPose, makeSkinnedPlayer } from './skinned.js';
 import { applyPedestrianRouting, nextPedLeg } from './city-pedestrian.js'; // ROUND 13 (W33): sidewalk routing + detour legs
@@ -591,6 +594,7 @@ export function attachNPCClips(npcs, clips) {
   let attached = 0;
   let walkIndex = 0;
   for (const n of npcs || []) {
+    if (n.vinish) continue; // ROUND 33 (W02): Vinish NPCs play their own in-file clips via VinishClipPlayer
     try {
       let clipName = null;
       let exclude = null;
@@ -824,6 +828,178 @@ function disposeProceduralNPCGroup(group) {
   } catch (e) { /* disposal is best-effort — never break the upgrade */ }
 }
 
+// ---- ROUND 33 (W02 — real Vinish humans) ----
+// Vinish people (CC BY 4.0, see CREDITS.md): SKINNED humans with their
+// OWN Idle / Walk / Run clips on a 17-joint rig (Hips/Spine/Chest/
+// Neck/Head + UpperArm/LowerArm/Hand + UpperLeg/LowerLeg/Foot per
+// side). The rig is NOT Mixamo-compatible, so these NPCs NEVER take
+// the game's 13 Mixamo clips — they walk/idle/run on their in-file
+// clips only. Roles: walkers, standing shopkeepers/browsers, children
+// (a REAL 1.32 m child — ends the scaled-adult kids); NEVER sit /
+// chat / drive / cricket roles, which need Mixamo clips. Files in
+// assets/r33/ (copied from the W02 verified set; only the 8 used here
+// are shipped). The child model is 1.32 m at scale 1 — no 0.65 factor.
+export const VINISH_PEOPLE_FILES = Object.freeze({
+  child: 'assets/r33/vinish-lowpoly-people-child.glb',
+  shopkeeper: 'assets/r33/vinish-lowpoly-people-shopkeeper.glb',
+  oldMan: 'assets/r33/vinish-lowpoly-people-old-man.glb',
+  hoodie: 'assets/r33/vinish-casual-man-in-hoodie.glb',
+  summerDress: 'assets/r33/vinish-casual-woman-in-summer-dress.glb',
+  businessman: 'assets/r33/vinish-business-businessman-briefcase.glb',
+  grandmother: 'assets/r33/vinish-older-grandmother-glasses.glb',
+  guard: 'assets/r33/vinish-workers-security-guard.glb',
+});
+// Roles handed to plain walkers, rotating (every 4th walker).
+export const VINISH_WALK_ROLES = Object.freeze(['hoodie', 'summerDress', 'businessman', 'oldMan', 'grandmother']);
+// Roles handed to standing browsers, rotating (every 2nd browser).
+export const VINISH_BROWSE_ROLES = Object.freeze(['oldMan', 'grandmother', 'hoodie', 'summerDress', 'businessman']);
+// Natural ground speed (m/s) the in-file Walk clip was authored for.
+// The clip is IN-PLACE (34 frames, Hips Z range 0.000 — measured from
+// the GLB), no root motion: the game drives the group and the adapter
+// below only matches cadence. Adults ~1.3 m/s, child ~0.9 m/s.
+function vinishNaturalSpeed(role) { return role === 'child' ? 0.9 : 1.3; }
+function _vinishLoadWithTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Vinish GLB load timed out after ' + ms + ' ms')), ms); });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+// Background load (mirrors preloadNPCCharacters: sequential, one
+// retry, never throws — a missing file leaves its slot null and the
+// NPC keeps its Mixamo/procedural path). onEach(key, gltf) fires per
+// GLB as it lands so the caller can upgrade that role's NPCs at once.
+export async function preloadVinishPeople(base = '', onEach) {
+  const out = {};
+  for (const key of Object.keys(VINISH_PEOPLE_FILES)) {
+    const file = VINISH_PEOPLE_FILES[key];
+    try {
+      try { out[key] = await _vinishLoadWithTimeout(glbLoader.loadAsync(base + file), 30000); }
+      catch (e1) { out[key] = await _vinishLoadWithTimeout(glbLoader.loadAsync(base + file), 30000); }
+      if (typeof onEach === 'function') { try { onEach(key, out[key]); } catch (e) {} }
+    } catch (e) {
+      out[key] = null;
+      if (typeof onEach === 'function') { try { onEach(key, null); } catch (e2) {} }
+    }
+  }
+  return out;
+}
+// Clip-player adapter so a Vinish NPC slots into the existing
+// updateNPCClips loop unchanged: it implements the same surface
+// updateNPCClips uses (update / hasClip / play / currentClipName)
+// and reports procedural:false, so poseSkinnedNPC treats the clip
+// as owning the limbs (its pose() becomes a no-op) while the walk
+// advance (group position/rotation) still runs there. Clip names are
+// matched case-insensitively ('idle' from the pause-to-idle logic
+// maps to the file's 'Idle'); currentClipName is lowercase so the
+// loop's === 'idle' comparisons work.
+class VinishClipPlayer {
+  constructor(npc, mixer, actions) {
+    this._npc = npc; this._mixer = mixer; this._actions = actions;
+    this._current = null;
+    this._natural = vinishNaturalSpeed(npc.vinishRole);
+  }
+  get procedural() { return false; }
+  get currentClipName() { return this._current ? this._current.toLowerCase() : null; }
+  _key(name) {
+    if (!name) return null;
+    const low = String(name).toLowerCase();
+    for (const k of Object.keys(this._actions)) if (k.toLowerCase() === low) return k;
+    return null;
+  }
+  hasClip(name) { return !!this._key(name); }
+  play(name) {
+    const key = this._key(name);
+    if (!key) return false;
+    const next = this._actions[key];
+    const cur = this._current ? this._actions[this._current] : null;
+    if (cur === next) return true;
+    try {
+      if (cur) cur.fadeOut(0.25);
+      next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.25).play();
+    } catch (e) { return false; }
+    this._current = key;
+    return true;
+  }
+  update(dt) {
+    // Cadence: the Walk clip is in-place, so match its step rate to
+    // the ground speed the game is actually moving this NPC at.
+    try {
+      const n = this._npc;
+      if (n && this._current === 'Walk' && this._actions.Walk) {
+        const s = Math.max(0.6, Math.min(1.6, (n.speed || 0) / this._natural));
+        this._actions.Walk.setEffectiveTimeScale(s);
+      }
+      this._mixer.update(dt || 0);
+    } catch (e) { /* never break a frame */ }
+  }
+}
+// Upgrade ONE procedural NPC to its Vinish human (same contract as
+// upgradeNPCToSkinned: same record mutated, walk state untouched,
+// returns true when upgraded). Only NPCs marked with a vinishRole at
+// build time are eligible; Mixamo upgrades skip them (see the guard
+// in upgradeNPCToSkinned), so the two systems never fight over one NPC.
+export function upgradeNPCToVinish(npc, vinishGLBs, makeBlobShadow) {
+  if (!npc || npc.skinned || npc.vinish || !npc.vinishRole) return false;
+  const gltf = vinishGLBs && vinishGLBs[npc.vinishRole];
+  if (!gltf || !gltf.scene || !Array.isArray(gltf.animations)) return false;
+  const byName = {};
+  for (const c of gltf.animations) byName[c.name] = c;
+  if (!byName.Idle || !byName.Walk) return false; // the clips are the point
+  let clone = null;
+  try { clone = cloneSkinnedGLB(gltf.scene); } catch (e) { return false; }
+  if (!clone) return false;
+  let mixer = null;
+  const actions = {};
+  try {
+    mixer = new THREE.AnimationMixer(clone);
+    for (const k of ['Idle', 'Walk', 'Run']) if (byName[k]) actions[k] = mixer.clipAction(byName[k], clone);
+    if (!actions.Idle || !actions.Walk) return false;
+  } catch (e) { return false; }
+  try {
+    clone.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    const oldGroup = npc.group;
+    const parent = oldGroup ? oldGroup.parent : null;
+    // The Vinish models are real scale (child 1.32 m) — do NOT copy
+    // the procedural group's 0.65 child scale; position/rotation only.
+    clone.position.copy(oldGroup.position);
+    clone.rotation.copy(oldGroup.rotation);
+    clone.quaternion.copy(oldGroup.quaternion);
+    const blobR = npc.vinishRole === 'child' ? 0.3 : 0.45;
+    if (typeof makeBlobShadow === 'function') clone.add(makeBlobShadow(blobR, blobR, 0.9));
+    if (parent) { parent.remove(oldGroup); parent.add(clone); }
+    disposeProceduralNPCGroup(oldGroup);
+    // Bone handles for any future reader (Vinish joint names).
+    const bones = {};
+    clone.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+    npc.group = clone;
+    npc.legL = bones.UpperLeg_L || null; npc.legR = bones.UpperLeg_R || null;
+    npc.armL = bones.UpperArm_L || null; npc.armR = bones.UpperArm_R || null;
+    npc.head = bones.Head || null;
+    npc.skinned = true;
+    npc.vinish = { mixer, actions };
+    npc._clipPlayer = new VinishClipPlayer(npc, mixer, actions);
+    npc._walkClipName = 'Walk';
+    npc.rigName = 'vinish:' + npc.vinishRole;
+    npc.outfitCard = npc.outfit;
+    npc.outfit = 'vinish:' + npc.vinishRole;
+    npc._clipPlayer.play('Idle');
+    if (npc._prop) {
+      try {
+        if (npc._prop.parent) npc._prop.parent.remove(npc._prop);
+        const hand = bones.Hand_R || bones.LowerArm_R;
+        if (hand) { hand.add(npc._prop); npc._prop.position.set(0, 0.07, 0.03); }
+      } catch (e) { /* prop is cosmetic */ }
+    }
+    if (npc._place) {
+      try {
+        clone.position.set(npc._place.x, npc._place.y, npc._place.z);
+        if (npc._place.quat) clone.quaternion.set(npc._place.quat[0], npc._place.quat[1], npc._place.quat[2], npc._place.quat[3]);
+        else clone.rotation.set(0, npc._place.rotY || 0, 0);
+      } catch (e) { /* placed transform is best-effort */ }
+    }
+    return true;
+  } catch (e) { return false; }
+}
+
 // ROUND 11 (W1 — split preload): upgrade ONE procedural NPC to its
 // skinned rig once that rig's NPC GLB arrives in the background.
 // The SAME record object is mutated — walk state (mode/pos/dir/speed/
@@ -838,7 +1014,9 @@ function disposeProceduralNPCGroup(group) {
 export function upgradeNPCToSkinned(npc, characters, clips, makeBlobShadow) {
   // ROUND 12 (W1): children upgrade too (no `npc.child` block — a
   // scaled skinned rig replaces the box child, same as adults).
-  if (!npc || npc.skinned || !npc.pendingRig) return false;
+  // ROUND 33 (W02): a Vinish-role NPC waits for its real Vinish human
+  // (upgradeNPCToVinish) — never a Mixamo clone.
+  if (!npc || npc.skinned || !npc.pendingRig || npc.vinishRole) return false;
   const chars = characters || {};
   // R15F W2 — SAME-SEX FALLBACK (mirror of the makeNPC build-time
   // branch above): a rig whose GLB never arrives (slow/failed fetch)
@@ -1485,7 +1663,10 @@ export function buildPeople(ctx) {
       ? ((npcRigCounterFemale++ % 2 === 0) ? 'sara' : 'ayesha')
       : ((npcRigCounterMale++ % 2 === 0) ? 'arslan' : 'danish');
     const childScale = opts.child ? 0.65 : 1;
-    if (pendingRig && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
+    // ROUND 33 (W02): a Vinish-role NPC stays procedural here and waits
+    // for its real Vinish human (upgradeNPCToVinish) — never a Mixamo
+    // clone at build time either.
+    if (!opts.vinishRole && pendingRig && chars && (chars.arslanNpc || chars.saraNpc || chars.danishNpc || chars.ayeshaNpc)) {
       const rigName = pendingRig;
       const npcKey = rigName + 'Npc';
       const gltf = (chars[npcKey]) // R30: any arrived rig, same-sex first
@@ -1755,6 +1936,7 @@ export function buildPeople(ctx) {
     };
     const rec = { group: npc, legL, legR, armL, armR, head: headPivot, phase: rand(0, Math.PI * 2),
              variant, hairStyle, skinHex, heightScale, childScale, rig, pendingRig,
+             vinishRole: opts.vinishRole || null, // ROUND 33 (W02): real Vinish human role, or null
              legLShin, legRShin, armLFore, armRFore, torso: torsoPivot, eyelids,
              // ROUND 15 (W7 — NO ROBOTS, finding b): per-NPC gait —
              // no two walkers share a stride. hipSway = side-to-side
@@ -1793,6 +1975,7 @@ export function buildPeople(ctx) {
   // (walk-casual) for walker indices % 10 in {2, 5, 8} — 30% of
   // walkers (15 of every 50) — so the crowd's walk mix is stable run
   // to run instead of re-rolled per build.
+  let browseVinishIdx = 0; // ROUND 33 (W02): every 2nd browser gets a Vinish role
   let walkerIndex = 0;
   // ROUND 9 — NPC rig alternation counters (male Arslan/Danish, female
   // Sara/Ayesha — see the skinned branch of makeNPC above). ROUND 12:
@@ -1824,7 +2007,14 @@ export function buildPeople(ctx) {
     else if (!opts.child && phoneCount < 6 && isAvenue) { activity = 'phone'; prop = 'phone'; phoneCount++; }
     else if (!opts.child && eatCount < 3 && isBeachBazaar) { activity = 'eat'; prop = 'food'; eatCount++; }
     else if (!opts.child && drinkCount < 3 && isBeachBazaar) { activity = 'drink'; prop = 'drink'; drinkCount++; }
-    const npc = makeNPC({ ...opts, prop });
+    // ROUND 33 (W02): Vinish roles — every child gets the REAL child
+    // model; every 4th plain walker (no activity: phone/eat/drink/shop/
+    // home walkers keep their Mixamo clips) rotates through the 5 adult
+    // Vinish humans. Assigned here, upgraded when the GLB lands.
+    let _vinishRole = null;
+    if (opts.child) _vinishRole = 'child';
+    else if (!activity && walkerIndex % 4 === 1) _vinishRole = VINISH_WALK_ROLES[Math.floor(walkerIndex / 4) % VINISH_WALK_ROLES.length];
+    const npc = makeNPC({ ...opts, prop, vinishRole: _vinishRole });
     const lane = nextLane(axis, pathFixed);
     // ROUND 8 — per-NPC variety: swing amplitude 0.8-1.3x, phase offset
     // (n.phase, already random per NPC). Children walk a little slower.
@@ -1963,7 +2153,19 @@ export function buildPeople(ctx) {
   // upgradeNPCToSkinned can re-apply it after swapping the group
   // (the swap otherwise copies the standing procedural transform).
   function addPlacedNPC(mode, x, y, z, rotY, opts = {}) {
-    const npc = makeNPC(opts);
+    // ROUND 33 (W02): Vinish roles — park kids get the REAL child;
+    // every shopkeeper gets the real shopkeeper; every 2nd standing
+    // browser (no prop — the batsman keeps his Mixamo clip) rotates
+    // through the 5 adult Vinish humans. Sitters / chatters / sleepers
+    // keep Mixamo (they need sit/talk clips Vinish models don't have).
+    let _vinishRole = null;
+    if (opts.child) _vinishRole = 'child';
+    else if (mode === 'shopkeep') _vinishRole = 'shopkeeper';
+    else if (mode === 'browse' && !opts.prop) {
+      if (browseVinishIdx % 2 === 0) _vinishRole = VINISH_BROWSE_ROLES[Math.floor(browseVinishIdx / 2) % VINISH_BROWSE_ROLES.length];
+      browseVinishIdx++;
+    }
+    const npc = makeNPC({ ...opts, vinishRole: _vinishRole });
     npc.group.position.set(x, y, z);
     npc.group.rotation.y = rotY;
     const rec = {

@@ -95,7 +95,7 @@ import { buildNature } from './city-nature.js';
 import { buildDecor } from './city-decor.js'; // ROUND 12 (W11): ring-road lamps/trees, benches, bus stops, billboards, cones, flags
 import { buildStreetProps } from './city-streetprops.js'; // ROUND 14 (W5, W32 PS-10): real street/beach/village/port/sports prop GLBs
 import { buildParkedVehicles } from './city-parked.js';
-import { buildPeople, upgradeNPCToSkinned, updateNpcBlink } from './city-people.js'; // ROUND 15 (W7): blink driver for the procedural NPC fallback
+import { buildPeople, upgradeNPCToSkinned, upgradeNPCToVinish, updateNpcBlink } from './city-people.js'; // ROUND 15 (W7): blink driver for the procedural NPC fallback
 import { createTraffic } from './city-traffic.js';
 import { buildHills, buildMargallaHills, combinedTerrainHeight } from './city-hills.js'; // R31: Margalla Hills + pass (owner refs 00:46 + pass rebuild 01:14)
 // ROUND 3 (owner item 6): flyable plane — airstrip at the NE map edge.
@@ -125,7 +125,7 @@ import { buildMosque, buildFaisalMosque, buildWhiteDomeMosque, buildGreenDomeMos
 import { buildMinar } from './city-minar.js'; // ROUND 14 (W28): Greater Iqbal Park + Minar-e-Pakistan (-150,-220) — tower + Pakistani flag
 import { buildSecondPark } from './city-secondpark.js'; // R28 W28A: Airport Family Park (-150,329) near South Airport
 import { collectMovingMeshes, mergeStaticGeometry } from './city-merge.js'; // ROUND 15 (W7): deep geometry merge (draw-call cut)
-import { SEA_WATER_AABBS, LAKE_WATER_AABBS } from './city-swim.js'; // ROUND 14 (W12): swimming — sea + lake water AABBs (river NEVER exempt)
+import { SEA_WATER_AABBS, LAKE_WATER_AABBS, POOL_WATER_AABBS } from './city-swim.js'; // ROUND 14 (W12): swimming — sea + lake water AABBs (river NEVER exempt); R32 (W01): + pool AABB
 import { buildBeachLife } from './city-beachlife.js'; // ROUND 13 (W30)
 import { buildForest } from './city-forest.js'; // ROUND 13 (W31)
 import { buildPedestrian } from './city-pedestrian.js'; // ROUND 13 (W33)
@@ -993,6 +993,17 @@ export function* buildWorldChunks(scene, opts = {}) { // R14 W27: exported so th
     let upgraded = 0;
     for (const n of npcs) {
       try { if (upgradeNPCToSkinned(n, characters, clips, ctx.makeBlobShadow)) upgraded++; } catch (e) { /* one bad NPC never breaks the rest */ }
+    }
+    return upgraded;
+  }
+  // ROUND 33 (W02): same as upgradeNPCs, for the Vinish humans — the
+  // NPCs marked with a vinishRole at build time (real child, shopkeeper,
+  // rotating walkers/browsers) swap to their Vinish GLB + own clips.
+  // Safe to call any time; returns how many NPCs were upgraded by THIS call.
+  function upgradeNPCsToVinish(vinishGLBs) {
+    let upgraded = 0;
+    for (const n of npcs) {
+      try { if (upgradeNPCToVinish(n, vinishGLBs, ctx.makeBlobShadow)) upgraded++; } catch (e) { /* one bad NPC never breaks the rest */ }
     }
     return upgraded;
   }
@@ -2309,8 +2320,10 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
   // ROUND 14 (W12 — swimming): tag the sea + lake water AABBs (exact
   // rect match, 0.01 tolerance) so resolveCollision can skip them while
   // the player swims. The river AABBs are deliberately NOT tagged.
+  // R32 (W01): the second-park pool AABB is tagged too (same exact
+  // rect match); a walker is still blocked by it, a swimmer is not.
   for (const c of allColliders) {
-    for (const w of [...SEA_WATER_AABBS, ...LAKE_WATER_AABBS]) {
+    for (const w of [...SEA_WATER_AABBS, ...LAKE_WATER_AABBS, ...POOL_WATER_AABBS]) {
       if (Math.abs(c.minX - w.minX) < 0.01 && Math.abs(c.maxX - w.maxX) < 0.01
         && Math.abs(c.minZ - w.minZ) < 0.01 && Math.abs(c.maxZ - w.maxZ) < 0.01) {
         swimWaterColliders.add(c);
@@ -2402,7 +2415,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     resolveCollision, // Step A: circle-vs-AABB push-out (pos {x,z}, radius)
     setSwimming, // ROUND 14 (W12): swim exemption — skip sea + lake water AABBs while the player swims
     isSwimming: () => swimming, // ROUND 14 (W12): harness/debug
-    swimWaterColliderCount: () => swimWaterColliders.size, // ROUND 14 (W12): 7 (4 sea + 3 lake); river never tagged
+    swimWaterColliderCount: () => swimWaterColliders.size, // ROUND 14 (W12): 7 (4 sea + 3 lake); R32 (W01): 8 (+ 1 pool); river never tagged
     // Round 2 (D): moving traffic cars are solid — circle push-out.
     // Returns { hit, car, x, z }; caller sets the position + stops.
     checkTrafficCollision: (pos, r) => trafficResult.checkPlayerCollision(pos.x, pos.z, r),
@@ -2424,6 +2437,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     checkNPCCollision, // ROUND 3 (§1 #6): player-vs-NPC push-out on foot
     npcs,           // ROUND 3: NPC list (harness/debug; positions live here)
     upgradeNPCs,    // ROUND 11 (W1): background NPC-GLB upgrade (see above)
+    upgradeNPCsToVinish, // ROUND 33 (W02): background Vinish-human upgrade (see above)
     hdEnv,          // ROUND 4 (E): HDRI/procedural env set (debug/future use)
     facades: facadesResult, // ROUND 12 (W4): facade dressing counts/heights (harness/debug)
     interiorZones: [...interiorsResult.zones, ...civicResult.zones, ...mosqueResult.zones], // ROUND 8 (B2) + ROUND 13 (W3) + ROUND 14 (W14): enterable interior zones for index.html prompts
@@ -2433,6 +2447,7 @@ const discDirVec = new THREE.Vector3(); // ROUND 13 (W34): compressed display di
     terrain: terrainResult.terrain, // ROUND 12 (W8): beach + mountains + shops data — centres, doors, trail, NPC spots
     terrainHeight: combinedTerrainHeight, // R31: Grand Peak + Margalla (the pass road is drivable only on the combined height; 0 outside both massifs)
     roads: roadCounts, // ROUND 12 (W11): trafficLights / crosswalks / roundabouts / roadSigns / dashedCentreDashes
+    buildingsCounts: bResult.counts, // ROUND 33 (W02): village/downtown/EW/bazaar/beach + r33GlbBuildings (harness/debug)
     decor: decorResult, // ROUND 12 (W11): decoration counts + update + billboards/flags (harness/debug)
     streetProps: streetPropsResult, // ROUND 14 (W5, W32 PS-10): real prop GLBs — counts + placed list + ready (harness/debug)
     enterableDoors: [...interiorsResult.doors, ...civicResult.doors, ...mosqueResult.doors], // ROUND 12 (W2) + ROUND 13 (W3) + ROUND 14 (W14): door registry

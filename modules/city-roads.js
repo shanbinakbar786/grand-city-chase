@@ -1152,6 +1152,74 @@ export function buildRoads(ctx) {
   addTrafficLight(-306.8, 6.8, Math.PI / 2);   // west ring × EW avenue
   addTrafficLight(306.8, -6.8, -Math.PI / 2);  // east ring × EW avenue
 
+  /* ---------- ROUND 33 (W06) — real 3D road tiles on the two avenues -- */
+  // 3DAssets.dev "Road module with centre line" (CC0, 4,660 B, 60 tris,
+  // 2 meshes: asphalt + cream lines, no textures, no images). The tile
+  // is 5 m wide x 6 m long with the road running along Z; at a uniform
+  // 2x it is EXACTLY the 10 m avenue width — the only candidate that
+  // covers a 10 m avenue without a non-uniform stretch:
+  //   - Kenney City Kit (Roads): 8 m tiles, ~5 m carriageway — 2 m short
+  //     of the avenue, and the top render shows no visible lane markings.
+  //   - Vinish city-kit 16 m tiles: carriageway only 7.4 m (2.6 m short),
+  //     tile 16 m wide vs the ~13.6 m avenue corridor, 1,362 tris/tile.
+  //   - 3DAssets bus-lane tile: 6 m wide with bus-lane paint — wrong
+  //     for the avenues. The centre-line module's single 0.6 m centre
+  //     dash matches the avenues' existing solid centre treatment (the
+  //     flat roads use a solid double yellow, 0.55 m total width).
+  // The tile is KHR_mesh_quantization (Int16 positions, like the
+  // traffic-light GLB) so it goes through toFloatGeometry BEFORE any
+  // matrix is applied, then normaliseBucketGeo, exactly like
+  // addTrafficLightGLB. The GLB's own materials are used as-is
+  // (asphalt baseColorFactor 0.17 linear, cream 0.91) and registered in
+  // mats.roadMats so the rain wet-look lerp covers them.
+  // Placement: the flat road planes STAY underneath the whole 860 m
+  // (they are the fallback when the tile is not cached, and they carry
+  // the junction markings). Tiles sit on top with the asphalt top at
+  // y 0.05 — above the flat marking strips (0.0395) and the crosswalk
+  // stripes (0.04), so the flat markings hide under the tiles where
+  // tiled and show in the gaps. Tiles are SKIPPED at every junction
+  // (crosswalk stripes ±1.6 m + stop line at +6.5 m) and over the sea /
+  // bridge span, so no crosswalk is ever covered; the boardwalk
+  // crossing (z 109..115) falls inside the z=100 junction gap.
+  // Grid: tile boundaries at -425 + 12k (71 tiles, -425..427); tile i
+  // spans [-425+12i, -413+12i]. NS 57 + EW 61 = 118 tiles, 7,080 tris,
+  // 2 draw calls (one bucket per material). Ring roads, mall link and
+  // bazaar street stay flat: their dashed centre lines do not match
+  // the tile's solid centre line, and the ring loop has corners the
+  // straight module cannot make.
+  const ROAD_TILE_FILE = 'assets/r33/3dassets-road-module-centre-line.glb';
+  let roadTileCount = 0;
+  function addRoadTiles() {
+    const scene = (ctx.cachedGLBs && ctx.cachedGLBs[ROAD_TILE_FILE]) || getCachedFurnitureGLB(ROAD_TILE_FILE);
+    if (!scene) return 0;
+    scene.updateMatrixWorld(true);
+    const parts = [];
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return;
+      const g = toFloatGeometry(THREE, o.geometry.clone());
+      g.applyMatrix4(o.matrixWorld); // the GLB's own node transforms
+      const ng = normaliseBucketGeo(g);
+      parts.push({ geo: ng, mat: o.material });
+      if (o.material) mats.roadMats.push(o.material);
+    });
+    if (!parts.length) return 0;
+    const NS_SKIP = [[-1.6, 6.9], [98.4, 106.9], [-101.6, -93.1], [298.4, 306.9], [-301.6, -293.1], [158, 232]];
+    const EW_SKIP = [[-1.6, 6.9], [98.4, 106.9], [-101.6, -93.1], [128.4, 136.9], [-126.6, -118.1], [298.4, 306.9], [-301.6, -293.1]];
+    const overlaps = (a, b, skips) => skips.some(([s0, s1]) => a < s1 && b > s0);
+    for (let i = 0; i < 71; i++) {
+      const a = -425 + 12 * i, b = a + 12, c = a + 6;
+      if (!overlaps(a, b, NS_SKIP)) {
+        for (const p of parts) bucketAdd(p.mat, p.geo, xform(0, -0.19, c, 0, 2, 2, 2), { receiveShadow: true });
+        roadTileCount++;
+      }
+      if (!overlaps(a, b, EW_SKIP)) {
+        for (const p of parts) bucketAdd(p.mat, p.geo, xform(c, -0.19, 0, Math.PI / 2, 2, 2, 2), { receiveShadow: true });
+        roadTileCount++;
+      }
+    }
+    return roadTileCount;
+  }
+  addRoadTiles();
   /* ------------------------------------------------------------------ */
   /* Road signs: stop / speed / one-way at the 6 baseline positions,    */
   /* all on sidewalks (|x| or |z| = 7.5). Merged: poles -> poleMat,     */
@@ -1785,6 +1853,7 @@ export function buildRoads(ctx) {
       roundabouts: roundaboutCount,
       roadSigns: roadSignCount,
       dashedCentreDashes: dashedDashes,
+      roadTiles: roadTileCount, // ROUND 33 (W06): real 3D road tiles on the two avenues (118 with cache, 0 without)
       // R31 local streets (see R31_LOCAL_STREETS).
       localStreets: R31_LOCAL_STREETS.length,
       localStreetLengthM,

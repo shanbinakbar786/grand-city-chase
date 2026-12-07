@@ -137,9 +137,13 @@ import { buildTrafficBikeRider, syncTrafficBikeRider } from './city-glb-fleet.js
 //   procedural body as a fallback: the bake lands async after build, and
 //   on any load/bake failure the procedural car stays forever — a vehicle
 //   is never missing. Box trucks (W44-5) and two GLB ring buses
-//   (double-decker 34196, minibus 34198) ride the same bake. Dumper and
-//   tanker stay procedural: their GLBs are textured (23/22 images), and
-//   a textured model cannot bake to vertex colours. Bikes stay
+//   (double-decker 34196, minibus 34198) ride the same bake. ROUND 33
+//   (W02): the dumper no longer stays procedural — the Mint dump truck
+//   (assets/r33/mint-dump-truck.glb, 1 mesh, 3 textures) cannot bake to
+//   vertex colours either, so it rides the RAW-CLONE path below
+//   (swapCarToRaw) instead of the bake. The tanker is REMOVED: no tanker
+//   model exists, and the NS lane cannot take the baked semiTanker (a
+//   14 m rig cannot take the 2.5 m NS U-turn arc). Bikes stay
 //   procedural (the Vinish bikes are ~22k tris each).
 // ---------------------------------------------------------------------------
 const TRAFFIC_GLB_FILES = {
@@ -165,6 +169,7 @@ const TRAFFIC_GLB_FILES = {
   busCoach: 'assets/vehicles/vinish-bus-coach-traffic.glb',
   busDD: 'assets/vehicles/vinish-bus-doubledecker-traffic.glb',
   busMini: 'assets/vehicles/vinish-bus-minibus-traffic.glb',
+  mintDumper: 'assets/r33/mint-dump-truck.glb', // ROUND 33 (W02): Mint CC0 dump truck — RAW clone, never baked (textured)
 };
 const TRAFFIC_GLB_WHEELS = {
   sedan: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
@@ -175,10 +180,10 @@ const TRAFFIC_GLB_WHEELS = {
   evWhite: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: EV white wheels
   evBlue: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: EV blue wheels
   boxySuv: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'], // R31: boxy SUV wheels
-  semiContainer: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'], // R31: semi 6 tractor + 4 trailer wheels
-  semiTanker: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
-  semiCurtain: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
-  semiDryVan: ['Wheel_1_L', 'Wheel_1_R', 'Wheel_2_L', 'Wheel_2_R', 'Wheel_3_L', 'Wheel_3_R', 'Trailer_Wheel_1_L', 'Trailer_Wheel_1_R', 'Trailer_Wheel_2_L', 'Trailer_Wheel_2_R'],
+  semiContainer: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right', 'Trailer_Wheel_1_Left', 'Trailer_Wheel_1_Right', 'Trailer_Wheel_2_Left', 'Trailer_Wheel_2_Right'], // R31: semi 6 tractor + 4 trailer wheels
+  semiTanker: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right', 'Trailer_Wheel_1_Left', 'Trailer_Wheel_1_Right', 'Trailer_Wheel_2_Left', 'Trailer_Wheel_2_Right'],
+  semiCurtain: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right', 'Trailer_Wheel_1_Left', 'Trailer_Wheel_1_Right', 'Trailer_Wheel_2_Left', 'Trailer_Wheel_2_Right'],
+  semiDryVan: ['Wheel_1_Left', 'Wheel_1_Right', 'Wheel_2_Left', 'Wheel_2_Right', 'Wheel_3_Left', 'Wheel_3_Right', 'Trailer_Wheel_1_Left', 'Trailer_Wheel_1_Right', 'Trailer_Wheel_2_Left', 'Trailer_Wheel_2_Right'],
   busSchool: ['Wheel_Front_L', 'Wheel_Front_R', 'Wheel_Rear_L', 'Wheel_Rear_R'], // R31: school bus wheels
   hiRoof: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
   pickup: ['Wheel_FL', 'Wheel_FR', 'Wheel_RL', 'Wheel_RR'],
@@ -248,6 +253,46 @@ export function createTraffic(ctx, opts = {}) {
       applyWheelDetail(car);
       return true;
     }).catch(() => false);
+  }
+  // ROUND 33 (W02) — RAW-CLONE swap for textured GLBs that CANNOT bake.
+  // bakeGLBVehicle returns null for textured models (it bakes to vertex
+  // colours), so the Mint dump truck (1 mesh, 3 textures, 19,692 tris,
+  // bbox 0.82 x 0.97 x 1.89 m, minY -0.49) rides this path instead: the
+  // GLB scene is cloned as-is (1 draw call) and added to the car mesh;
+  // the procedural body is hidden by applyWheelDetail via
+  // car.bakedGroup, exactly like the baked path. Wheels do NOT spin (the
+  // truck is a single mesh — no wheel pivots exist) and the GLB's forward
+  // axis is UNVERIFIED (single node named "Mesh") — flag for visual check.
+  const TRAFFIC_GLB_RAW_SCALE = { mintDumper: 3.2 }; // 0.82 x 1.89 m -> 2.6 x 6.0 m truck
+  const rawCache = new Map(); // species -> Promise<scene|null>
+  function getRawSpecies(species) {
+    if (rawCache.has(species)) return rawCache.get(species);
+    const job = Promise.resolve()
+      .then(() => loadGLB(TRAFFIC_GLB_FILES[species]))
+      .then((scene) => scene || null)
+      .catch(() => null);
+    rawCache.set(species, job);
+    return job;
+  }
+  function swapCarToRaw(car, species, scale) {
+    // Tracked in _bakedJobs like the bakes, so traffic.bakedPromise only
+    // settles once the raw clone has landed too.
+    const job = getRawSpecies(species).then((scene) => {
+      if (!scene || !car || !car.mesh) return false;
+      const clone = scene.clone();
+      clone.scale.setScalar(scale);
+      clone.position.y = 0.49 * scale; // Mint truck minY -0.49 m — ground the wheels
+      clone.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      car.mesh.add(clone);
+      car.bakedGroup = clone; // applyWheelDetail hides the procedural body
+      car.rawClone = true;
+      car.procWheelPivots = car.wheelPivots;
+      car.wheelPivots = []; // single mesh — no pivots to spin
+      applyWheelDetail(car);
+      return true;
+    }).catch(() => false);
+    _bakedJobs.push(job);
+    return job;
   }
   // Same for a ring bus: only the body + wheel pivots swap; the doors
   // (attached by attachBusDoors at the bus's own doorway centres) stay.
@@ -508,12 +553,12 @@ export function createTraffic(ctx, opts = {}) {
     { lane: 'EW-west', x: 60, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x21e04c, cruiseKmh: 34, glb: 'suv', tint: true },
     // ROUND 13 (W16 P6): Pakistani traffic variants — same merged-mesh
     // pattern as the existing cars (colours + cruiseKmh + radius from PK_TRAFFIC).
-    { lane: 'NS-north', x: 2.5, z: 140, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 38, radius: 1.6 }, // wagon (ROUND 13 W13: was z=200 — in the sea, coast at z~164)
+    { lane: 'NS-north', x: 2.5, z: 140, dx: 0, dz: -1, rotY: Math.PI, paint: 0xf2f2ee, cruiseKmh: 38, radius: 1.6, glb: 'hiRoof', tint: true }, // wagon (ROUND 13 W13: was z=200 — in the sea, coast at z~164) — ROUND 33 (W02): hi-roof van GLB, was procedural
     { lane: 'NS-south', x: -2.5, z: -200, dx: 0, dz: 1, rotY: 0, paint: 0x2f6fd0, cruiseKmh: 36, radius: 1.6, glb: 'hiRoof', tint: true }, // hi-roof
     { lane: 'EW-east', x: -200, z: 2.5, dx: 1, dz: 0, rotY: Math.PI / 2, paint: 0x8a5a44, cruiseKmh: 40, radius: 1.6, glb: 'pickup', tint: true }, // pickup
     { lane: 'EW-west', x: 200, z: -2.5, dx: -1, dz: 0, rotY: -Math.PI / 2, paint: 0x2e8b57, cruiseKmh: 32, radius: 2.0, glb: 'cargoTruck', tint: true }, // cargo truck
-    { lane: 'NS-north', x: 2.5, z: -160, dx: 0, dz: -1, rotY: Math.PI, paint: 0xff7a00, cruiseKmh: 30, radius: 2.0 }, // dumper (textured GLB — cannot bake, stays procedural)
-    { lane: 'NS-south', x: -2.5, z: 160, dx: 0, dz: 1, rotY: 0, paint: 0xf2f2ee, cruiseKmh: 30, radius: 2.0 }, // tanker (textured GLB — cannot bake, stays procedural)
+    { lane: 'NS-north', x: 2.5, z: -160, dx: 0, dz: -1, rotY: Math.PI, paint: 0xff7a00, cruiseKmh: 30, radius: 2.0, glb: 'mintDumper', rawGlb: true }, // dumper — ROUND 33 (W02): Mint dump truck, RAW clone (textured, cannot bake); wheels do not spin; forward axis unverified
+    // ROUND 33 (W02): tanker spec REMOVED — no tanker model exists, and the NS lane cannot take the baked semiTanker (14 m rig vs 2.5 m U-turn arc).
     // ROUND 14 (W5, W44-5): 2 box trucks (3DAssets CC0 box truck, baked,
     // no tint — the GLB keeps its own livery). Starts in the mid-gaps so
     // same-lane spacing holds (a pre-existing limitation: cars never
@@ -580,7 +625,11 @@ export function createTraffic(ctx, opts = {}) {
     applyWheelDetail(car);
     // R14 W5: swap the procedural car for its baked GLB when the bake
     // lands (async, cached per species+tint; failure keeps procedural).
-    if (s.glb) swapCarToBaked(car, s.glb, s.tint ? s.paint : null);
+    // ROUND 33 (W02): rawGlb species ride the raw-clone path instead.
+    if (s.glb) {
+      if (s.rawGlb) swapCarToRaw(car, s.glb, TRAFFIC_GLB_RAW_SCALE[s.glb] || 1);
+      else swapCarToBaked(car, s.glb, s.tint ? s.paint : null);
+    }
     return car;
   });
 

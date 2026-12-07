@@ -43,6 +43,7 @@ import { glbLoader } from './glb-loader.js'; // R32: shared Draco-capable GLTFLo
 import { loadFurnitureGLB } from './city-furniture.js'; // ROUND 15 (W12 — JOINT D1/D4): the shared GLB cache is the single loader
 import { registerVehicleGLB } from './vehicles.js';
 import { cloneCharacter, applySkinnedProceduralPose, tintMaterials, varyNPCAppearance } from './skinned.js';
+import { clone as cloneSkinnedGLB } from 'three/addons/utils/SkeletonUtils.js'; // ROUND 33 (W02): Vinish guard clone
 import { PK_GLB_MAP, wireGLBBusDoor, createSemiTrailerUpdater, SEMI_WHEEL_NAMES } from './city-pkvehicles.js';
 
 /* ================= Fleet map =================
@@ -664,6 +665,32 @@ function _addCap(inst) {
     brim.position.set(0, 0.1, 0.14);
     head.add(brim);
   } catch (e) { /* cap is cosmetic — never break the guard */ }
+}
+
+// ROUND 33 (W02): REAL uniformed security guard (Vinish, CC BY 4.0 —
+// assets/r33/vinish-workers-security-guard.glb, 1.86 m, own Idle/Walk/
+// Run clips on the 17-joint rig). Replaces the Danish-clone guards:
+// a real uniform + face instead of a recoloured Arslan/Danish. The
+// Idle clip plays on a THREE.AnimationMixer — the caller MUST tick
+// inst.mixer.update(dt) every frame (index.html does, next to
+// updateNPCClips). Returns { group, mixer } or null when the GLB is
+// missing (caller falls back to buildSkinnedGuard).
+export function buildVinishGuard(vinishGLBs) {
+  const gltf = vinishGLBs && vinishGLBs.guard;
+  if (!gltf || !gltf.scene || !Array.isArray(gltf.animations)) return null;
+  let clone = null;
+  try { clone = cloneSkinnedGLB(gltf.scene); } catch (e) { return null; }
+  if (!clone) return null;
+  const idle = gltf.animations.find((c) => c.name === 'Idle');
+  if (!idle) return null;
+  let mixer = null;
+  try {
+    mixer = new THREE.AnimationMixer(clone);
+    const action = mixer.clipAction(idle, clone);
+    action.play();
+  } catch (e) { return null; }
+  clone.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return { group: clone, mixer };
 }
 
 // Guard (mall / bazaar / bank posts): standing, idle. Returns

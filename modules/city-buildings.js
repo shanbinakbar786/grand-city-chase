@@ -112,7 +112,9 @@
 // and the per-base facade photo map. Plain `new Image()` loading
 // (not THREE.TextureLoader) so the headless harness stub keeps working.
 import { enhanceCanvasTexture, facadePhotoForBase, brickFacadeTexture, glassFacadeTexture, concreteFacadeTexture, brickFacadePBR } from './city-shared.js';
-import { placeFurniture } from './city-furniture.js'; // ROUND 13 (W32): real shop GLBs
+import { placeFurniture, getCachedFurnitureGLB } from './city-furniture.js'; // ROUND 13 (W32): real shop GLBs
+import { toFloatGeometry } from './city-glb-bake.js'; // ROUND 33 (W02): de-quantize before bucket-merge (see addBuildingGLB)
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'; // ROUND 33 (W02): index non-indexed GLB geometry
 
 export function buildBuildings(ctx) {
   const T = ctx.THREE;
@@ -125,7 +127,7 @@ export function buildBuildings(ctx) {
     downtownFront: 0, downtownSecond: 0, landmarks: 0, ewFrontage: 0,
     bazaarBuildings: 0, stalls: 0, beachCafes: 0, mall: 0,
     villageHouses: 0, safehouse: 0, streetShops: 0, signs: 0,
-    colliders: 0,
+    colliders: 0, villageVillaPlacements: [],
   };
   const colliders = [];
   function addCollider(minX, maxX, minZ, maxZ) {
@@ -180,6 +182,123 @@ export function buildBuildings(ctx) {
     const c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry));
     const hx = (c * w + s * d) / 2, hz = (s * w + c * d) / 2;
     addCollider(cx - hx, cx + hx, cz - hz, cz + hz);
+  }
+
+  // ---- ROUND 33 (W02 — real Vinish buildings) ----
+  // Measured bboxes (7 Dec 2026, from the GLB POSITION accessors):
+  // file -> [footprintX, footprintZ, height, centreX, centreZ].
+  // All are grounded (minY = 0); several sit off-centre in X/Z, so the
+  // centre offset is baked into the geometry before the bucket merge.
+  // NOT wired (no honest target): shopping-mall / market-hall / police
+  // station / street shops — all ENTERABLE hollow shells; the Vinish
+  // GLBs are solid shells, so swapping them would brick the interiors
+  // (same reason the mall keeps its procedural shell — W02 §3). The
+  // school + clinic have no building in the game at all (W02's premise
+  // was wrong — the new districts are airport/university/port/stadium/
+  // industrial, with no school/clinic shell to replace).
+  const R33_BUILDINGS = {
+    'assets/r33/vinish-houses-stone-cottage.glb': [8.8, 6.78, 7.34, 0, 0.29],
+    'assets/r33/vinish-houses-modern-house.glb': [12.8, 11.0, 6.97, -0.1, 1.45],
+    'assets/r33/vinish-houses-bungalow.glb': [16.39, 12.2, 6.64, 0, 0.9],
+    'assets/r33/vinish-houses-family-house.glb': [14.2, 10.99, 10.14, 1.95, 0.95],
+    'assets/r33/vinish-houses-townhouses.glb': [15.14, 12.22, 11.94, 0, 1.04],
+    'assets/r33/vinish-suburban-ranch-house.glb': [17.8, 15.2, 5.94, 0, 2.65],
+    'assets/r33/vinish-suburban-colonial-house.glb': [16.95, 15.35, 10.02, -1.73, 3.33],
+    'assets/r33/vinish-houses-mediterranean-villa-dec.glb': [19.23, 10.64, 10.13, 2.98, 0.18],
+    'assets/r33/vinish-lowpolycity-apartment-block.glb': [18.6, 12.9, 21.4, 0, 0], // R33 fix: cz was 0.65 (raw-geometry centre); Box3 world centre is 0
+    'assets/r33/vinish-citykit-apartment-block-01.glb': [14.72, 13.61, 23.18, 0, 0.45],
+    'assets/r33/vinish-citykit-apartment-block-02.glb': [11.22, 12.61, 19.98, 0, 0.45],
+    'assets/r33/vinish-lowpolycity-corner-shop.glb': [9.4, 9.75, 6.0, 0, 0], // R33 fix: cz was 0.68 (raw-geometry centre); Box3 world centre is 0
+    'assets/r33/vinish-colorful-corner-cafe.glb': [14.5, 14.5, 9.88, 2.25, 2.25],
+    'assets/r33/vinish-colorful-pastel-townhouses-dec.glb': [20.94, 15.67, 13.39, 0, 2.27],
+    'assets/r33/vinish-colorful-balcony-apartments-dec.glb': [24.0, 17.87, 17.95, 0, 2.57],
+    // ROUND 33 (W33 — Sketchfab, downloaded 7 Dec 2026, CC BY 4.0):
+    // "Free Building" by 3DHorse — tall modern blue-glass hotel tower.
+    // Raw units are ~0.1 m (1100 raw = 110 m at scale 0.1); placed at
+    // scale 0.05 -> 18.5 x 55 x 23.2 m, the tallest building in the
+    // city. Centre offset is the Box3 world centre (geometry sits far
+    // from its own origin). 26,687 tris, 0 textures, 806 KB.
+    'assets/r33/sketchfab-hotel-tower.glb': [370.03, 463.54, 1100.4, -4364.54, 2605.78],
+    // "Modern House Villa | Game Ready" by bralunit — 2-storey brick
+    // villa with black hip roof + garage/carport. Raw units are metres.
+    // Textures downscaled PNG -> JPEG q82 (8.7 MB -> 1.45 MB, same
+    // 1024 px, all materials OPAQUE). 2,342 tris.
+    'assets/r33/sketchfab-modern-villa-1k.glb': [20.1, 15.43, 9.41, 2.5, -7.16],
+  };
+  // Bucket-merge ONE cached Vinish building into the world (same
+  // pattern as city-nature.js addStreetTreeGLB: clone each mesh's
+  // geometry, apply the GLB's own node transforms, bucketAdd with the
+  // GLB's own material under the placement matrix). GLTFLoader splits
+  // a multi-material mesh into one mesh per material, so each
+  // traversed mesh carries a single material. Returns the SCALED
+  // footprint { w, d, h } or null when the GLB is not cached (yet) —
+  // the caller falls back to the procedural shell. Never throws.
+  // NOTE on vertex colours: toFloatGeometry returns Float32 Vinish
+  // geometry unchanged (colour attribute intact), so the vertex-colour
+  // models (low-poly apartment, corner shop) keep their paint.
+  function addBuildingGLB(file, x, z, rotY, scale) {
+    const spec = R33_BUILDINGS[file];
+    const scene = (ctx.cachedGLBs && ctx.cachedGLBs[file]) || getCachedFurnitureGLB(file);
+    if (!spec || !scene) return null;
+    try {
+      scene.updateMatrixWorld(true);
+      const m = place(x, z, rotY, scale, 0, 0, 0);
+      const cx = spec[3], cz = spec[4];
+      const recenter = (cx || cz) ? new T.Matrix4().makeTranslation(-cx, 0, -cz) : null;
+      let used = false;
+      scene.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        let g = toFloatGeometry(T, o.geometry.clone());
+        g.applyMatrix4(o.matrixWorld); // the GLB's own node transforms
+        if (recenter) g.applyMatrix4(recenter);
+        if (!g.index) g = mergeVertices(g);
+        if (!g.attributes.normal) g.computeVertexNormals();
+        if (!g.attributes.uv) {
+          const n = g.attributes.position.count;
+          g.setAttribute('uv', new T.BufferAttribute(new Float32Array(n * 2), 2));
+        }
+        const mat = Array.isArray(o.material) ? o.material[0] : o.material;
+        if (!mat) return;
+        bucketAdd(mat, g, m, { castShadow: true, receiveShadow: true });
+        used = true;
+      });
+      if (!used) return null;
+      r33GlbCount++; // ROUND 33 (W02): headless proof the GLB path was taken
+      return { w: spec[0] * scale, d: spec[1] * scale, h: spec[2] * scale };
+    } catch (e) { return null; }
+  }
+  // Rotation tables (deterministic per plot, so the same house/tower is
+  // the same model every load — no reshuffle between sessions).
+  const R33_HOUSE_FILES = [
+    'assets/r33/vinish-houses-stone-cottage.glb',
+    'assets/r33/vinish-houses-modern-house.glb',
+    'assets/r33/vinish-houses-bungalow.glb',
+    'assets/r33/vinish-houses-family-house.glb',
+    'assets/r33/vinish-houses-townhouses.glb',
+    'assets/r33/vinish-suburban-ranch-house.glb',
+    'assets/r33/vinish-suburban-colonial-house.glb',
+    'assets/r33/vinish-houses-mediterranean-villa-dec.glb',
+    'assets/r33/sketchfab-modern-villa-1k.glb', // ROUND 33 (W33 — Sketchfab): modern brick villa, joins the village rotation
+  ];
+  const R33_TOWER_FILES = [
+    'assets/r33/vinish-lowpolycity-apartment-block.glb',
+    'assets/r33/vinish-citykit-apartment-block-01.glb',
+    'assets/r33/vinish-citykit-apartment-block-02.glb',
+  ];
+  const R33_SHOP_FILES = [
+    'assets/r33/vinish-lowpolycity-corner-shop.glb',
+    'assets/r33/vinish-colorful-pastel-townhouses-dec.glb',
+    'assets/r33/vinish-colorful-balcony-apartments-dec.glb',
+  ];
+  let _r33HouseIdx = 0;
+  let r33GlbCount = 0; // ROUND 33 (W02): successful GLB placements this build
+  // Sign on a GLB building's street face (same bucketSign as the
+  // procedural towers — the shop identity stays). face: '-x' | '+x' |
+  // '-z' | '+z'; fx/fz = face-centre coords on the SCALED footprint.
+  function glbSign(text, color, fx, fz, face, y) {
+    const rotY = face === '-x' ? -Math.PI / 2 : face === '+x' ? Math.PI / 2
+      : face === '-z' ? Math.PI : 0;
+    bucketSign(text, color, fx, y, fz, rotY, 3.4, '');
   }
   function mySign(text, color, x, y, z, rotY, w = 3.4, subText = '') {
     ctx.addSign(text, color, x, y, z, rotY, w, subText);
@@ -1011,6 +1130,20 @@ export function buildBuildings(ctx) {
         const band = bandHeights(zAbs, [9, 20], [7, 16], [5, 13]);
         const h = variedHeight(towerIdx, band[0], band[1]);
         const shop = nextShopSign();
+        // ROUND 33 (W02): real Vinish apartment block when cached; the
+        // procedural tower below is the fallback. Sign stays (shop
+        // identity) on the real face; collider matches the real footprint.
+        const _towerFile = R33_TOWER_FILES[towerIdx % R33_TOWER_FILES.length];
+        const _towerSpec = R33_BUILDINGS[_towerFile];
+        const _towerS = Math.min(w / _towerSpec[0], d / _towerSpec[1]);
+        const _towerGLB = addBuildingGLB(_towerFile, side * (10.2 + w / 2), z, 0, _towerS);
+        if (_towerGLB) {
+          const _face = side > 0 ? '-x' : '+x';
+          const _fx = side * (10.2 + w / 2) + (side > 0 ? -_towerGLB.w / 2 - 0.15 : _towerGLB.w / 2 + 0.15);
+          glbSign(shop.t, shop.c, _fx, z, _face, Math.min(4.8, _towerGLB.h - 1));
+          addCollider(side * (10.2 + w / 2) - _towerGLB.w / 2, side * (10.2 + w / 2) + _towerGLB.w / 2,
+            z - _towerGLB.d / 2, z + _towerGLB.d / 2);
+        } else {
         addBuilding(side * (10.2 + w / 2), z, w, h, d, nextFacade(), {
           face: side > 0 ? '-x' : '+x',
           awning: true,
@@ -1021,6 +1154,7 @@ export function buildBuildings(ctx) {
           stringCourse: true, plinth: true, cornice: true, canopy: true,
           sign: { text: shop.t, color: shop.c, y: 4.8 },
         });
+        }
         counts.downtownFront++;
         towerIdx++;
       }
@@ -1041,11 +1175,25 @@ export function buildBuildings(ctx) {
         // Second-row signs sit high (y 8-12) so they read over the
         // front-row roofs from the avenue.
         const shop2 = nextShopSign();
+        // ROUND 33 (W02): real Vinish apartment block when cached (see
+        // front row above); sign capped below the real roofline.
+        const _towerFile2 = R33_TOWER_FILES[towerIdx % R33_TOWER_FILES.length];
+        const _towerSpec2 = R33_BUILDINGS[_towerFile2];
+        const _towerS2 = Math.min(w / _towerSpec2[0], d / _towerSpec2[1]);
+        const _towerGLB2 = addBuildingGLB(_towerFile2, side * 30, z, 0, _towerS2);
+        if (_towerGLB2) {
+          const _face2 = side > 0 ? '-x' : '+x';
+          const _fx2 = side * 30 + (side > 0 ? -_towerGLB2.w / 2 - 0.15 : _towerGLB2.w / 2 + 0.15);
+          glbSign(shop2.t, shop2.c, _fx2, z, _face2, Math.min(Math.min(12, Math.max(8, h * 0.5)), _towerGLB2.h - 1));
+          addCollider(side * 30 - _towerGLB2.w / 2, side * 30 + _towerGLB2.w / 2,
+            z - _towerGLB2.d / 2, z + _towerGLB2.d / 2);
+        } else {
         addBuilding(side * 30, z, w, h, d, nextFacade(), {
           face: side > 0 ? '-x' : '+x', balconies: true, ac: true,
           shopfront: 'light', roof: roofFor(towerIdx, h),
           sign: { text: shop2.t, color: shop2.c, y: Math.min(12, Math.max(8, h * 0.5)) },
         });
+        }
         counts.downtownSecond++;
         towerIdx++;
       }
@@ -1061,6 +1209,31 @@ export function buildBuildings(ctx) {
     sign: { text: 'CITY', color: '#00e5ff', y: 10, w: 4 },
   });
   counts.landmarks = 2;
+
+  // ROUND 33 (W33 — Sketchfab hotel): real blue-glass hotel tower.
+  // Plot (90,64), east side south of the EW avenue, in the mall
+  // district: clear of the petrol station (forecourt x 41..75),
+  // the mall box (x 102+) and the mall parking lot (z <= 51), and
+  // the hospital at (94,18.2). PLOT HISTORY: (-60,-64) overlapped
+  // the fire station (-65,-55); (60,64) sat inside the Grand Fuel
+  // forecourt (58,56). This plot was picked by a collider scan of
+  // 13 candidates in the full-game probe (7 Dec) — FREE with a 1 m
+  // margin. Scale 0.05 -> 18.5 x 55 x 23.2 m. Street face is -x
+  // (west, toward the NS avenue); HOTEL sign reads from the avenue.
+  // Procedural tower is the fallback when not cached.
+  const _hotelFile = 'assets/r33/sketchfab-hotel-tower.glb';
+  const _hotelGLB = addBuildingGLB(_hotelFile, 90, 64, 0, 0.05);
+  if (_hotelGLB) {
+    glbSign('HOTEL', '#ffd27a', 90 - _hotelGLB.w / 2 - 0.15, 64, '-x', Math.min(12, _hotelGLB.h - 1));
+    addCollider(90 - _hotelGLB.w / 2, 90 + _hotelGLB.w / 2,
+      64 - _hotelGLB.d / 2, 64 + _hotelGLB.d / 2);
+  } else {
+    addBuilding(90, 64, 14, 28, 14, facadeMats[1], {
+      face: '-x', balconies: true, ac: true, roof: 'plant', stringCourse: true,
+      sign: { text: 'HOTEL', color: '#ffd27a', y: 12, w: 5 },
+    });
+  }
+  counts.hotel = 1;
 
   // "GRAND CITY" gantry across the road at z = -52 (as in Test 1).
   for (const s of [-1, 1]) {
@@ -1085,12 +1258,25 @@ export function buildBuildings(ctx) {
         const z = zs * (10.2 + d / 2);
         const h = variedHeight(ewIdx, 5, xAbs >= 76 ? 9 : 13);
         const shop = nextShopSign();
+        // ROUND 33 (W02): real Vinish low shop when cached (corner
+        // shop / pastel townhouses / balcony apartments, rotating).
+        const _ewFile = R33_SHOP_FILES[ewIdx % R33_SHOP_FILES.length];
+        const _ewSpec = R33_BUILDINGS[_ewFile];
+        const _ewS = Math.min(w / _ewSpec[0], d / _ewSpec[1]);
+        const _ewGLB = addBuildingGLB(_ewFile, x, z, 0, _ewS);
+        if (_ewGLB) {
+          const _face = zs > 0 ? '-z' : '+z';
+          const _fz = z + (zs > 0 ? -_ewGLB.d / 2 - 0.15 : _ewGLB.d / 2 + 0.15);
+          glbSign(shop.t, shop.c, x, _fz, _face, Math.min(4.2, _ewGLB.h - 1));
+          addCollider(x - _ewGLB.w / 2, x + _ewGLB.w / 2, z - _ewGLB.d / 2, z + _ewGLB.d / 2);
+        } else {
         addBuilding(x, z, w, h, d, nextFacade(), {
           face: zs > 0 ? '-z' : '+z', awning: true, ac: true,
           shopfront: 'full', roof: roofFor(ewIdx, h),
           stringCourse: true, plinth: true, cornice: true, canopy: true,
           sign: { text: shop.t, color: shop.c, y: 4.2 },
         });
+        }
         counts.ewFrontage++;
         ewIdx++;
       }
@@ -1114,6 +1300,18 @@ export function buildBuildings(ctx) {
       const s = bazaarSigns[bazaarSignIdx % bazaarSigns.length];
       const bx = gx + ctx.rand(-1, 1);
       const bz = gz + ctx.rand(-1, 1);
+      // ROUND 33 (W02): real Vinish low shop when cached (same
+      // rotation as the EW frontage).
+      const _bzFile = R33_SHOP_FILES[bazaarSignIdx % R33_SHOP_FILES.length];
+      const _bzSpec = R33_BUILDINGS[_bzFile];
+      const _bzS = Math.min(w / _bzSpec[0], d / _bzSpec[1]);
+      const _bzGLB = addBuildingGLB(_bzFile, bx, bz, 0, _bzS);
+      if (_bzGLB) {
+        const _face = gx > -125 ? '-x' : '+x';
+        const _fx = bx + (gx > -125 ? -_bzGLB.w / 2 - 0.15 : _bzGLB.w / 2 + 0.15);
+        glbSign(s.t, s.c, _fx, bz, _face, Math.min(3.6, _bzGLB.h - 1));
+        addCollider(bx - _bzGLB.w / 2, bx + _bzGLB.w / 2, bz - _bzGLB.d / 2, bz + _bzGLB.d / 2);
+      } else {
       addBuilding(bx, bz, w, h, d,
         nextFacade(), {
           face: gx > -125 ? '-x' : '+x', awning: true, ac: true,
@@ -1121,11 +1319,12 @@ export function buildBuildings(ctx) {
           cornice: true, canopy: true,
           sign: { text: s.t, color: s.c, y: 3.6, w: 3.0 },
         });
+      }
       // Setback second storey on every third bazaar building —
       // height variety on a low street, with its own lit window.
       // (Skipped on gabled roofs — the box would poke through the
-      // roof slopes.)
-      if (bazaarSignIdx % 3 === 0 && roofFor(bazaarSignIdx, h) !== 'gable') {
+      // roof slopes. Skipped on GLB shops — no procedural roof to sit on.)
+      if (!_bzGLB && bazaarSignIdx % 3 === 0 && roofFor(bazaarSignIdx, h) !== 'gable') {
         bucketAdd(capMat, boxGeo, xform(bx, h + 1.1, bz, 0, w * 0.55, 2.2, d * 0.55),
           { castShadow: true });
         bucketAdd(M.warmWindowMat, winGeo,
@@ -1264,11 +1463,24 @@ export function buildBuildings(ctx) {
     const h = 5 + (i % 3);
     // Open front to the boardwalk: glass + door (via 'light'
     // shopfront) + awning + tables + a low terrace wall.
+    // ROUND 33 (W02): real Vinish corner cafe / corner shop when
+    // cached (alternating); the terrace tables below stay.
+    const _beachFile = i % 2 === 0
+      ? 'assets/r33/vinish-colorful-corner-cafe.glb'
+      : 'assets/r33/vinish-lowpolycity-corner-shop.glb';
+    const _beachSpec = R33_BUILDINGS[_beachFile];
+    const _beachS = Math.min(w / _beachSpec[0], 10 / _beachSpec[1]);
+    const _beachGLB = addBuildingGLB(_beachFile, bx, 100, 0, _beachS);
+    if (_beachGLB) {
+      glbSign(s.t, s.c, bx, 100 + _beachGLB.d / 2 + 0.15, '+z', Math.min(4.2, _beachGLB.h - 1));
+      addCollider(bx - _beachGLB.w / 2, bx + _beachGLB.w / 2, 100 - _beachGLB.d / 2, 100 + _beachGLB.d / 2);
+    } else {
     addBuilding(bx, 100, w, h, 10, beachMat, {
       face: '+z', awning: true, awningMat: shopAwningMat,
       shopfront: 'light', roof: i % 2 === 0 ? 'gable' : 'parapet',
       sign: { text: s.t, color: s.c, y: 4.2, w: 3.2 },
     });
+    }
     bucketAdd(houseStepMat, boxGeo, xform(bx, 0.25, 105.6, 0, w, 0.5, 0.25),
       { receiveShadow: true });
     // Cafe table + chairs on the boardwalk side.
@@ -1509,9 +1721,28 @@ export function buildBuildings(ctx) {
   // bush + low fences with a gap at the door walkway.
   function addHouse(x, z, rotY, idx) {
     const gry = rotY;
-    const w = 6 + (idx % 3);
-    const d = 6 + ((idx + 1) % 3);
-    const h = 3.2 + (idx % 5) * 0.35;
+    // ROUND 33 (W02): real Vinish house when cached (preloaded at boot,
+    // 3 s gate) — the procedural shell below is the fallback. The GLB
+    // footprint sets w/d so the porch/fences/bushes wrap the real house.
+    // The safehouse (idx 99) stays procedural — it is the player's home.
+    let w, d, h;
+    let glb = null;
+    if (idx !== 99) {
+      const file = R33_HOUSE_FILES[_r33HouseIdx % R33_HOUSE_FILES.length];
+      _r33HouseIdx++;
+      const spec = R33_BUILDINGS[file];
+      const s = Math.min(8.5 / spec[0], 8.5 / spec[1]);
+      glb = addBuildingGLB(file, x, z, gry, s);
+      if (glb) { w = glb.w; d = glb.d; h = glb.h; }
+      // R33 debug: record where the Sketchfab villa lands so the
+      // probe can screenshot it (rotation order is preload-dependent).
+      if (glb && file.includes('sketchfab-modern-villa')) counts.villageVillaPlacements.push({ x, z, w, d, h });
+    }
+    if (!glb) {
+    const w0 = 6 + (idx % 3);
+    const d0 = 6 + ((idx + 1) % 3);
+    const h0 = 3.2 + (idx % 5) * 0.35;
+    w = w0; d = d0; h = h0;
     const roofH = 1.6 + (idx % 5) * 0.25;
     bucketAdd(ctx.pick(M.houseWallMats), boxGeo,
       place(x, z, gry, 1, 0, h / 2, 0, 0, w, h, d),
@@ -1608,6 +1839,7 @@ export function buildBuildings(ctx) {
         z: z - (w / 4) * ss + (-d / 5) * cc,
       });
     }
+    } // end if (!glb) — procedural shell; GLB houses skip to the dressing below
     // Porch: slab + roof + posts.
     bucketAdd(housePorchMat, boxGeo,
       place(x, z, gry, 1, 0, 0.09, d / 2 + 0.7, 0, 2.6, 0.18, 1.4),
@@ -1859,6 +2091,7 @@ export function buildBuildings(ctx) {
     smokeMesh.frustumCulled = false; // instances rise above the base bounds
     smokeMesh.userData.isChimneySmoke = true;
     group.add(smokeMesh);
+    counts.r33GlbBuildings = r33GlbCount; // ROUND 33 (W02): real Vinish buildings placed (0 = all procedural fallback)
     counts.chimneys = chimneyTops.length;
     counts.smokePuffs = smokeCount;
     update(0, 0); // place every puff once so frame 0 is never a clump
